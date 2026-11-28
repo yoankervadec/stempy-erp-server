@@ -14,6 +14,26 @@ user.one:
 user.field.userNo:
   en: User no.
   fr: No d'utilisateur
+user.action.setPassword:
+  en: Set password
+  fr: Définir le mot de passe
+user.action.setPassword.confirm:
+  en: "Set a new password for {userNo}? Their open sessions will end."
+  fr: "Définir un nouveau mot de passe pour {userNo} ? Ses sessions ouvertes seront fermées."
+user.action.setPassword.param.password:
+  en: New password
+  fr: Nouveau mot de passe
+
+role:
+  en: Roles
+  fr: Rôles
+role.one:
+  en: Role
+  fr: Rôle
+role.field.allPermissions:
+  en: All permissions
+  fr: Toutes les permissions
+
 audit.action.PASSWORD_CHANGED:
   en: Password changed
   fr: Changement du mot de passe
@@ -23,6 +43,15 @@ audit.action.MEMBERSHIP_GRANTED:
 audit.action.ROLE_ASSIGNED:
   en: Role assigned
   fr: Rôle attribué
+audit.action.ROLE_REVOKED:
+  en: Role removed
+  fr: Rôle retiré
+audit.action.MEMBERSHIP_REVOKED:
+  en: Company access removed
+  fr: Accès à l'entreprise retiré
+audit.action.OVERRIDES_CHANGED:
+  en: Permission overrides changed
+  fr: Exceptions de permissions modifiées
 
 error.INVALID_CREDENTIALS:
   fr: Numéro d'utilisateur ou mot de passe invalide
@@ -38,3 +67,11 @@ error.TOO_MANY_PREFERENCES:
   fr: "Au plus {max} préférences par utilisateur : supprimez-en une avant d'en ajouter une autre"
 error.VALUE_TOO_LARGE:
   fr: doit faire au plus {max} octets en JSON
+error.CANNOT_GRANT:
+  fr: "Vous ne pouvez donner que des permissions que vous détenez vous-même : {permissions}"
+error.CANNOT_MANAGE_USER:
+  fr: "Cet utilisateur a, dans l'entreprise {company}, des accès que vous n'avez pas : vous ne pouvez pas modifier son compte"
+error.LAST_ACCESS_MANAGER:
+  fr: "L'entreprise {company} n'aurait plus personne pour gérer les accès"
+error.UNKNOWN_PERMISSION:
+  fr: "Permission inconnue : {permissions}"

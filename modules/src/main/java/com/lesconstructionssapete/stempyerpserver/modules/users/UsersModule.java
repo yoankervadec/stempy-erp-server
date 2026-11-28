@@ -5,15 +5,22 @@ import java.time.Duration;
 import java.util.Objects;
 
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.AssignRoleOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CreateRoleOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CreateSessionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CreateUserOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.DeletePreferenceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.EnsureSystemUserOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindLoginCandidateOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindRoleOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindUserAccountOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindUserSummariesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.GetUserProfileOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ListPreferencesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ListMembersOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ListUserCompaniesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.LoadEffectivePermissionsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.LoadUserGrantsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.LockAccessOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.PurgeDeadSessionsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.PutPreferenceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ResolveLanguageOperation;
@@ -21,6 +28,10 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.operations.Resol
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.RevokeSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetLanguageOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetPasswordOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SnapshotAccessOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.UpdateMemberOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.UpdateRoleOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.UpdateUserOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
@@ -33,15 +44,18 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.CachedCompan
 import com.lesconstructionssapete.stempyerpserver.platform.security.CompanyAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.security.LoginThrottle;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PasswordHasher;
+import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SessionAuthenticator;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import com.lesconstructionssapete.stempyerpserver.platform.security.UserDirectory;
+import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
 /**
- * Users and authentication (credentials, sessions, /auth routes), and each
- * user's own preferences (/auth/me/preferences).
+ * Users and authentication (credentials, sessions, /auth routes), each
+ * user's own preferences (/auth/me/preferences), and access administration
+ * (/access: user accounts, roles, the company's members; §16.15).
  *
  * Publishes:
  * - SessionAuthenticator, used by the platform's AuthFilter on every request
@@ -64,6 +78,9 @@ public class UsersModule implements ERPModule {
   private AuthService authService; // built in registerServices, used by registerRoutes
   private PreferencesService preferencesService; // likewise
   private SessionCleanupService sessionCleanup; // built in registerServices, used by registerJobs
+  private UserAccountService userAccounts; // built in registerServices, used by registerRoutes
+  private RoleService roles; // likewise
+  private MembershipService memberships; // likewise
 
   /** Tests pass a cheap hasher so seeding and logging in stay fast. */
   public UsersModule(AuthSettings settings, PasswordHasher hasher, Clock clock) {
@@ -80,8 +97,21 @@ public class UsersModule implements ERPModule {
   }
 
   @Override
+  public void registerPermissions(PermissionRegistry permissions) {
+    permissions
+        .declare(UserAccountService.READ, "View user accounts")
+        .declare(UserAccountService.MANAGE,
+            "Create user accounts, rename, enable and disable them, and set their passwords")
+        .declare(RoleService.READ, "View roles and the permissions they give")
+        .declare(RoleService.MANAGE, "Create and change roles and the permissions they give")
+        .declare(MembershipService.READ, "See who may work in the company, with which roles and overrides")
+        .declare(MembershipService.MANAGE,
+            "Give and take away access to the company: memberships, roles and permission overrides");
+  }
+
+  @Override
   public void registerEntities(EntityRegistry entityRegistry) {
-    entityRegistry.registerAll(User.class);
+    entityRegistry.registerAll(User.class, Role.class);
   }
 
   @Override
@@ -114,6 +144,21 @@ public class UsersModule implements ERPModule {
     var authorization = new AuthorizationService(uowFactory, companyAccess, clock,
         new AssignRoleOperation(accounts, access, audit));
 
+    PermissionChecker checker = serviceRegistry.get(PermissionChecker.class);
+    var roleRepository = new RoleRepository();
+    var lock = new LockAccessOperation(access);
+    var snapshot = new SnapshotAccessOperation(access, permissions);
+    userAccounts = new UserAccountService(uowFactory, checker, hasher, companyAccess, clock, lock, snapshot,
+        new LoadUserGrantsOperation(access, permissions), new FindUserAccountOperation(accounts),
+        new CreateUserOperation(accounts, audit), new UpdateUserOperation(accounts, sessions, audit),
+        new SetPasswordOperation(accounts, sessions, audit));
+    roles = new RoleService(uowFactory, checker, permissions, companyAccess, clock, lock, snapshot,
+        new FindRoleOperation(roleRepository), new CreateRoleOperation(roleRepository, audit),
+        new UpdateRoleOperation(roleRepository, audit));
+    memberships = new MembershipService(uowFactory, checker, permissions, companyAccess, clock, lock, snapshot,
+        new ListMembersOperation(access, permissions),
+        new UpdateMemberOperation(accounts, access, roleRepository, audit));
+
     serviceRegistry.register(SessionAuthenticator.class,
         new SessionService(uowFactory, new ResolveSessionOperation(sessions, settings), clock));
     serviceRegistry.register(CompanyAccess.class, companyAccess);
@@ -143,5 +188,7 @@ public class UsersModule implements ERPModule {
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
     new AuthController(authService).register(routes);
     new PreferencesController(preferencesService).register(routes);
+    new AccessController(userAccounts, roles, memberships, serviceRegistry.get(EntityEndpoints.class))
+        .register(routes);
   }
 }

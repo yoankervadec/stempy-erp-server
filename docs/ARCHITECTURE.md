@@ -342,6 +342,14 @@ modules/users/
 ├── UsersModule.java                 ERPModule. Builds repositories, operations and orchestrators.
 │                                    Publishes SessionAuthenticator, CompanyAccess (cached) + UsersApi.
 ├── UsersApi.java                    PUBLIC API: setPassword, assignRole. Used by the CLI commands.
+├── AccessController.java            /access: users, roles, the company's members, the permission catalogue (§16.15)
+├── UserAccountService.java          ORCHESTRATOR: create / change accounts, set passwords (users.user.*)
+├── RoleService.java                 ORCHESTRATOR: create / change roles and their permissions (users.role.*)
+├── MembershipService.java           ORCHESTRATOR: the request's company's members (users.access.*)
+├── AccessChecks.java                Pure helper: no escalation, no account takeover, no lockout
+├── AccessSnapshot.java              Who can do what in some companies, before / after a change
+├── AccessForms.java                 Request bodies -> checked values (users, roles, members)
+├── Role.java, RoleFields.java, UserFields.java
 ├── UsersApiService.java             Implements UsersApi by delegating to AuthService / AuthorizationService.
 ├── AuthController.java              POST /auth/login, POST /auth/logout, GET /auth/me
 ├── PreferencesController.java       GET / PUT / DELETE /auth/me/preferences (§27)
@@ -368,6 +376,11 @@ modules/users/
 │   ├── ListUserCompaniesOperation.java       accessible companies + the default rule (§16.7)
 │   ├── LoadEffectivePermissionsOperation.java membership check + formula; warns once per stale name
 │   ├── AssignRoleOperation.java     adds/re-enables membership, sets default if none, adds role
+│   ├── LockAccessOperation.java     serializes access changes (locks the companies rows)
+│   ├── SnapshotAccessOperation.java, LoadUserGrantsOperation.java   what the checks compare
+│   ├── CreateUserOperation.java, UpdateUserOperation.java (disabling ends sessions), FindUserAccountOperation.java
+│   ├── CreateRoleOperation.java, UpdateRoleOperation.java, FindRoleOperation.java
+│   ├── ListMembersOperation.java, UpdateMemberOperation.java       membership, roles, overrides
 │   ├── ListPreferencesOperation.java, DeletePreferenceOperation.java
 │   └── PutPreferenceOperation.java  locks the user row, then the 500-key limit, then upsert
 ├── UserAccountRepository.java       users + user_credentials
@@ -375,6 +388,7 @@ modules/users/
 ├── SessionRepository.java           user_sessions; every time bound from Java, never NOW() in SQL
 ├── AccessRepository.java            user_companies, roles, role_permissions, user_company_roles,
 │                                    user_permission_overrides
+├── RoleRepository.java              roles, role_permissions
 ├── User.java                        StandardEntity on a GLOBAL table (StandardEntity.defineGlobal); the
 │                                    TARGET of createdByUser/updatedByUser, so it doesn't use Entities.define
 └── dto/
@@ -784,7 +798,7 @@ Decide these early; they are painful to retrofit.
 ## 14. Build order and progress
 
 1.  `platform/db` (UnitOfWork, Hikari), `platform/web` (Javalin, errors, RequestContext), Flyway baseline.
-2.  `platform/security` + `modules/users` (sessions, login throttle, set-password CLI), multi-company users + RBAC (§16); user preferences (done 2026-11-27, §27).  Admin API for roles / overrides / memberships (with the generic write side).
+2.  `platform/security` + `modules/users` (sessions, login throttle, set-password CLI), multi-company users + RBAC (§16); user preferences (done 2026-11-27, §27); access admin API for users, roles, memberships and overrides (done 2026-11-28, §16.15).
 3.  `platform/events` (sync bus ), `platform/audit` (done 2026-11-24, §20),  `platform/numbering`, `platform/settings`.
 4.  `modules/masterdata/items` ; `masterdata/currencies` and `masterdata/units` (done 2026-11-27, §24) ; `modules/company` settings and exchange rates (done 2026-11-27, §25) ; `masterdata/customers` (done 2026-11-27, §26) ; `shared.Money` (done 2026-11-24, §6) ; `modules/tax` calculation (done 2026-11-24, §19) ;  `modules/company`, `masterdata/vendors`.
 5.  `modules/gl` (accounts, periods, journal posting, trial balance): done 2026-11-25, §22.
@@ -806,6 +820,7 @@ Open:
 - **Outbox loose ends:** see §18.8.
 - **Tax loose ends:** see §19.5.
 - **Audit loose ends:** see §20.8.
+- **Access admin loose ends:** see §16.15.
 - **Date-times are `DATETIME` holding UTC** (since V15): never `TIMESTAMP`, which ends in 2038. Correct only because every connection forces its session time zone to UTC (`db.properties`); don't remove those URL parameters.
 - **Login throttling behind a reverse proxy:** `AuthController` keys failures on `ctx.ip()`, the socket address. Behind a proxy (which HTTPS will need) every client shares the proxy's address, so anyone can lock any user out. Needs a trusted-proxies setting for `X-Forwarded-For`, a per-user cap independent of IP, and the failure recorded before the hash check so parallel attempts can't exceed the limit.
 - **Idempotency keys hash `body.toString()`** (`Idempotency.java`): the same body with keys in another order is `IDEMPOTENCY_KEY_REUSED`. Hash a canonical form before clients depend on it.
@@ -834,7 +849,7 @@ Fixed on 2026-11-18:
 
 ## 16. Multi-company users & permissions 
 
-_Status: built 2026-11-22 (migration V4), steps 1-5 of §16.13; step 6 (admin API) comes with the generic write side. Where the code differs from the original design below, this note wins:_
+_Status: built 2026-11-22 (migration V4), steps 1-5 of §16.13; step 6, the admin API, built 2026-11-28 (§16.15, no migration). Where the code differs from the original design below, this note wins:_
 
 - _The company is resolved **lazily**: AuthFilter only validates the session; the first `RequestContexts.require(ctx)` picks the company and loads permissions. Routes that need no company (`/auth/logout`) call `RequestContexts.requireUserId(ctx)` and work for a multi-company user without a default._
 - _`PermissionSource` + `PermissionCache` became one interface, `platform.security.CompanyAccess` (`permissions(user, company)`, `defaultCompany(user)`), implemented by `CompanyAccessService` and wrapped in the `CachedCompanyAccess` decorator (TTL `auth.permissions.cacheTtl`, default PT5M). `Principal` is just `(userId)`._
@@ -1088,6 +1103,39 @@ At login, a user with **no** enabled membership gets the usual invalid-credentia
 ### 16.14 Out of scope
 
 Record-level rules, company-specific roles, role inheritance/hierarchies, time-limited grants, Redis. Each can be added later without changing the model above.
+
+### 16.15 Access administration (built 2026-11-28)
+
+How to call it: docs/API_GUIDE.md §12. Under `/access`, in `modules/users`:
+
+| What | Routes | Permissions | Orchestrator |
+| --- | --- | --- | --- |
+| Permission catalogue | `GET /access/permissions` | `users.role.read` or `users.access.read` | `RoleService` |
+| User accounts (install-wide) | generic QUERY / GET / history on `User.DEF`; hand-written POST, PATCH, `POST {id}/password` (a `setPassword` record action) | `users.user.read` / `.manage` | `UserAccountService` |
+| Roles (install-wide) | generic QUERY / GET / history on `Role.DEF`; hand-written POST, PATCH (`permissions` in the body), `GET {id}/permissions` | `users.role.read` / `.manage` | `RoleService` |
+| Members of the request's company | `GET /access/members`, `GET` / `PUT /access/members/{userId}` | `users.access.read` / `.manage` | `MembershipService` |
+
+Decisions:
+
+- **Same shape as the GL accounts** (§22): generic reads, so `/meta`, layouts, search and history come free; hand-written writes on the same paths and bodies (`declareWrite`), because they need rules the generic writes can't run (passwords, sessions, permission rows, the checks below).
+- **Install-wide data, checked in the request's company**, like currencies (§24): `users.role.manage` in one company changes a role every company uses. That's why the checks below look at every company a change reaches, not just the request's.
+- **Users and roles are disabled, never deleted.** Both are referenced by `created_by` columns and audit entries everywhere. A role's `code` and a user's `userNo` can't change: the CLI and clients name them.
+- **A member PUT replaces each part it sends** (`isEnabled`, `roles`, `overrides`). Memberships have no `version`: the access lock below serializes writers, and the last write wins.
+- **No escalation** (`AccessChecks`, decided 2026-11-28). (1) A change may only add to someone's permissions what the acting user holds in the request's company, so only a holder of every permission can create or give an `allPermissions` role. (2) No change may give the acting user anything new in any company. This covers editing a role you hold in another company. (3) Changing an existing account (password, name, enabled) needs `users.user.manage` plus every permission the account holds, in every company it belongs to, enabled membership or not: setting someone's password is taking their access. Refused with `403 CANNOT_GRANT` / `CANNOT_MANAGE_USER`.
+- **No lockout.** A change may not leave a company where someone held `users.access.manage` with nobody who does (`409 LAST_ACCESS_MANAGER`). A company that never had a manager (a fresh one) isn't blocked. Bootstrap it with `assign-role`.
+- **How the checks run.** The orchestrator takes an `AccessSnapshot` (every active member's effective permissions in the companies concerned) before and after the write, in the same transaction, and compares them. A refusal throws, so nothing is written. One rule, whatever the change was (role, override, membership, account).
+- **One access change at a time.** Each starts by locking every `companies` row (`LockAccessOperation`), so two concurrent changes can't each see the other's manager still in place. This lock is taken before any consistent read, so the snapshot that follows sees what the previous change committed. Companies are few and access changes rare; other writers only take shared locks on those rows (foreign-key checks), briefly.
+- **Cache.** A member or account change invalidates that user's cached access, and a role change invalidates everything, after the commit (§16.9).
+- Audit: account changes `CREATED` / `UPDATED` / `PASSWORD_CHANGED` on `user` (install-wide); role changes on `role`, the permission list as one `permissions` change; member changes on `user` *in that company*: `MEMBERSHIP_GRANTED` / `MEMBERSHIP_REVOKED`, `ROLE_ASSIGNED` / `ROLE_REVOKED`, `OVERRIDES_CHANGED`.
+
+Tests: `AccessAdminRoutesMySqlTest`.
+
+Loose ends:
+
+- The per-company member changes aren't shown by any history route: `GET /access/users/{id}/history` shows the install-wide entries only.
+- A snapshot costs two queries per member per company, which is fine for an on-premise install. Compute it in one query if member counts grow.
+- The `setPassword` action's `password` parameter is described in `/meta` as a plain string. `ActionParam` has no "secret" flag yet, so the client must know to mask it.
+- No route lets users change their own password (`POST /auth/me/password` with the current one), and companies have no route yet.
 
 ---
 

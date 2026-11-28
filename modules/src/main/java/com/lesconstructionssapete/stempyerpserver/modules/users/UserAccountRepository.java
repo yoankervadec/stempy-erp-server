@@ -27,6 +27,10 @@ public class UserAccountRepository {
   public record UserRef(long id) {
   }
 
+  /** A live user account as an administrator changes it. */
+  public record StoredUser(long id, int version, UserFields fields) {
+  }
+
   /** The user's own language and the company's default, as stored (codes or null). */
   public record Languages(String user, String company) {
   }
@@ -128,5 +132,37 @@ public class UserAccountRepository {
   private static UserProfile profile(ResultSet rs) throws SQLException {
     return new UserProfile(rs.getLong("id"), rs.getString("user_no"), rs.getString("name"),
         rs.getString("language"));
+  }
+
+  // ---- account administration ----
+
+  public Optional<StoredUser> findAccount(UnitOfWork uow, long id) {
+    return Jdbc.queryFirst(uow, "SELECT id, version, user_no, name, is_enabled FROM users"
+        + " WHERE id = ? AND deleted_at IS NULL", UserAccountRepository::stored, id);
+  }
+
+  public Optional<StoredUser> findAccountForUpdate(UnitOfWork uow, long id) {
+    return Jdbc.queryFirst(uow, "SELECT id, version, user_no, name, is_enabled FROM users"
+        + " WHERE id = ? AND deleted_at IS NULL FOR UPDATE", UserAccountRepository::stored, id);
+  }
+
+  public long insertUser(UnitOfWork uow, UserFields f, long actingUserId, Instant now) {
+    return Jdbc.insert(uow, """
+        INSERT INTO users (user_no, name, is_enabled, created_at, created_by, updated_at, updated_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        f.userNo(), f.name(), f.isEnabled(), now, actingUserId, now, actingUserId);
+  }
+
+  /** Name and enabled flag, if the row is still at {@code version}; bumps it. Returns the rows changed. */
+  public int updateUser(UnitOfWork uow, long id, int version, UserFields f, long actingUserId, Instant now) {
+    return Jdbc.update(uow, """
+        UPDATE users SET name = ?, is_enabled = ?, version = version + 1, updated_at = ?, updated_by = ?
+        WHERE id = ? AND version = ? AND deleted_at IS NULL""",
+        f.name(), f.isEnabled(), now, actingUserId, id, version);
+  }
+
+  private static StoredUser stored(ResultSet rs) throws SQLException {
+    return new StoredUser(rs.getLong("id"), rs.getInt("version"),
+        new UserFields(rs.getString("user_no"), rs.getString("name"), rs.getBoolean("is_enabled")));
   }
 }

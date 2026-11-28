@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.users;
 
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.SortKey;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity;
 
 /**
@@ -11,10 +12,17 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity
  *
  * Uses StandardEntity.defineGlobal rather than Entities.define: it is the
  * target of the createdByUser / updatedByUser relations, not a holder of them.
+ *
+ * The generic routes only read it (/access/users); writes are
+ * UserAccountService's, which also handles passwords and sessions. Users are
+ * disabled, never deleted.
  */
 public class User extends StandardEntity {
 
-  private boolean isEnabled;
+  /** Letters, digits, '.', '_', '-' and '@', starting with a letter or digit: the login name. */
+  static final String USER_NO_PATTERN = "[A-Za-z0-9][A-Za-z0-9._@-]{0,49}";
+
+  private boolean isEnabled = true;
   private String userNo;
   private String name;
 
@@ -22,15 +30,22 @@ public class User extends StandardEntity {
       "user", "users", User::new);
 
   public static final Field<User, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", User::isEnabled, User::setEnabled);
+      "isEnabled", "is_enabled", User::isEnabled, User::setEnabled)
+      .filterable();
 
   public static final Field<User, String> USER_NO = DEF.string(
       "userNo", "user_no", User::userNo, User::setUserNo)
-      .filterable().sortable();
+      .required().unique().immutable().maxLength(50).pattern(USER_NO_PATTERN).filterable().sortable();
 
   public static final Field<User, String> NAME = DEF.string(
       "name", "name", User::name, User::setName)
-      .filterable().sortable();
+      .required().maxLength(255).filterable().sortable();
+
+  /** UI hints (docs/ARCHITECTURE.md §23.4). */
+  static {
+    IS_ENABLED.defaultValue(true);
+    DEF.subtitleField(NAME).listColumns(USER_NO, NAME, IS_ENABLED).defaultSort(SortKey.asc(USER_NO));
+  }
 
   public boolean isEnabled() {
     return isEnabled;

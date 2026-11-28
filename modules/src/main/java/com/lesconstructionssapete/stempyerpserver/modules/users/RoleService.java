@@ -1,0 +1,145 @@
+package com.lesconstructionssapete.stempyerpserver.modules.users;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.lesconstructionssapete.stempyerpserver.modules.users.dto.PermissionView;
+import com.lesconstructionssapete.stempyerpserver.modules.users.dto.RolePermissions;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CreateRoleOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindRoleOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindRoleOperation.RoleDetails;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.LockAccessOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SnapshotAccessOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.UpdateRoleOperation;
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
+import com.lesconstructionssapete.stempyerpserver.platform.security.CachedCompanyAccess;
+import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
+import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
+
+/**
+ * ORCHESTRATOR for roles (docs/ARCHITECTURE.md §16.15): create and change
+ * them, with their permissions. Reads go through the generic entity routes,
+ * except a role's permissions (rows, not fields). Roles are install-wide; the
+ * permission is checked in the request's company.
+ *
+ * A change may only add permissions the acting user holds in the request's
+ * company (allPermissions: every declared one), may not give the acting user
+ * anything new in any company where they hold the role, and may not leave a
+ * company where the role is held without an access manager (AccessChecks).
+ * Every change clears the whole permission cache: anyone may hold the role.
+ */
+public class RoleService {
+
+  public static final String READ = "users.role.read";
+  public static final String MANAGE = "users.role.manage";
+
+  private final UnitOfWorkFactory uowFactory;
+  private final PermissionChecker permissions;
+  private final PermissionRegistry registry;
+  private final CachedCompanyAccess cache;
+  private final Clock clock;
+  private final LockAccessOperation lock;
+  private final SnapshotAccessOperation snapshot;
+  private final FindRoleOperation findRole;
+  private final CreateRoleOperation createRole;
+  private final UpdateRoleOperation updateRole;
+
+  public RoleService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, PermissionRegistry registry,
+      CachedCompanyAccess cache, Clock clock, LockAccessOperation lock, SnapshotAccessOperation snapshot,
+      FindRoleOperation findRole, CreateRoleOperation createRole, UpdateRoleOperation updateRole) {
+    this.uowFactory = uowFactory;
+    this.permissions = permissions;
+    this.registry = registry;
+    this.cache = cache;
+    this.clock = clock;
+    this.lock = lock;
+    this.snapshot = snapshot;
+    this.findRole = findRole;
+    this.createRole = createRole;
+    this.updateRole = updateRole;
+  }
+
+  /** Every declared permission, by name: what roles and overrides can name. */
+  public List<PermissionView> declaredPermissions(RequestContext rc) {
+    if (!permissions.has(rc, READ)) {
+      permissions.require(rc, MembershipService.READ);
+    }
+    return registry.all().stream()
+        .map(p -> new PermissionView(p.name(), p.description(), true))
+        .sorted(Comparator.comparing(PermissionView::name))
+        .toList();
+  }
+
+  /** What the role gives; stored names no module declares any more are listed with declared false. */
+  public RolePermissions rolePermissions(RequestContext rc, long id) {
+    permissions.require(rc, READ);
+    RoleDetails role = uowFactory.executeReadOnly(uow -> findRole.execute(uow, id)).orElseThrow(() -> notFound(id));
+    List<PermissionView> list = role.permissions().stream()
+        .map(name -> registry.all().stream().filter(p -> p.name().equals(name)).findFirst()
+            .map(p -> new PermissionView(name, p.description(), true))
+            .orElse(new PermissionView(name, null, false)))
+        .toList();
+    return new RolePermissions(role.role().id(), role.role().fields().code(), role.role().version(),
+        role.role().fields().allPermissions(), list);
+  }
+
+  /** Returns the new role's id. */
+  public long create(RequestContext rc, JsonNode body) {
+    permissions.require(rc, MANAGE);
+    AccessForms.RoleResult form = AccessForms.role(body, null, registry.names());
+    Instant now = clock.instant();
+    return uowFactory.execute(uow -> {
+      lock.execute(uow, null);
+      AccessSnapshot actor = snapshot.execute(uow, new SnapshotAccessOperation.Input(Set.of(rc.companyId())));
+      AccessChecks.requireHeld(actor.of(rc.companyId(), rc.userId()), gives(form.fields(), form.permissions()));
+      return createRole.execute(uow, new CreateRoleOperation.Input(form.fields(), form.permissions(), rc.userId(),
+          rc.requestId(), now));
+    });
+  }
+
+  public void update(RequestContext rc, long id, JsonNode body) {
+    permissions.require(rc, MANAGE);
+    Instant now = clock.instant();
+    uowFactory.run(uow -> {
+      lock.execute(uow, null);
+      RoleDetails current = findRole.execute(uow, id).orElseThrow(() -> notFound(id));
+      AccessForms.RoleResult form = AccessForms.role(body, current.role().fields(), registry.names());
+      Set<String> newPermissions = form.permissions() != null ? form.permissions() : current.permissions();
+      Set<String> added = new HashSet<>(gives(form.fields(), newPermissions));
+      added.removeAll(gives(current.role().fields(), current.permissions()));
+
+      Set<Long> companies = new TreeSet<>(current.companies());
+      companies.add(rc.companyId());
+      AccessSnapshot before = snapshot.execute(uow, new SnapshotAccessOperation.Input(companies));
+      AccessChecks.requireHeld(before.of(rc.companyId(), rc.userId()), added);
+      updateRole.execute(uow, new UpdateRoleOperation.Input(id, form.version(), form.fields(), form.permissions(),
+          rc.userId(), rc.requestId(), now));
+      AccessSnapshot after = snapshot.execute(uow, new SnapshotAccessOperation.Input(companies));
+      AccessChecks.requireNoSelfGain(before, after, rc.userId());
+      AccessChecks.requireManagerRemains(before, after);
+    });
+    cache.invalidateAll();
+  }
+
+  /** What holding the role gives: nothing when disabled, every declared permission when allPermissions. */
+  private Set<String> gives(RoleFields role, Set<String> stored) {
+    if (!role.isEnabled()) {
+      return Set.of();
+    }
+    Set<String> out = new HashSet<>(role.allPermissions() ? registry.names() : stored);
+    out.retainAll(registry.names());
+    return out;
+  }
+
+  private static ResourceNotFoundException notFound(long id) {
+    return new ResourceNotFoundException("NOT_FOUND", "Role " + id + " not found");
+  }
+}

@@ -33,7 +33,7 @@ POST /masterdata/units-of-measure  { "code": "UN", "description": "Unit" }
 
 In Postman, run Currencies > Create currency and Units of measure > Create unit: they store `currencyId` and `unitOfMeasureId` for Create product (both default to 1 if the rows already exist). Rows inserted by SQL before migration V16 are kept (their name / description start as their code).
 
-Optional, to test permissions and multiple companies, see §12.
+Optional, to test permissions and multiple companies, see §13.
 
 ---
 
@@ -778,41 +778,115 @@ If-None-Match: "<etag>"    (optional: 304 when nothing changed)
 
 ---
 
-## 12. Optional: a second user and company, to test permissions
+## 12. Users, roles and access
 
-```sql
-INSERT INTO companies (code, description, is_enabled) VALUES ('DEMO', 'Demo company', TRUE);
+Who may do what, through the API (docs/ARCHITECTURE.md §16.15). Three things, under `/access`:
 
--- a read-only role
-INSERT INTO roles (code, name) VALUES ('CATALOG_READER', 'Catalog reader');
-INSERT INTO role_permissions (role_id, permission)
-SELECT id, p FROM roles, (SELECT 'masterdata.product.read' p UNION ALL SELECT 'masterdata.productCategory.read') x
-WHERE code = 'CATALOG_READER';
+- **User accounts**: install-wide, one per person (login name `userNo`, name, password).
+- **Roles**: install-wide named sets of permissions (`ACCOUNTANT`, `CLERK`), defined once and reused in every company.
+- **Members**: per company. A user may work in a company once they are a member of it; their roles and per-user overrides (`GRANT` / `DENY` one permission) apply in that company only. These routes always act on **the request's company** (`X-Company-Id`, else your default).
 
--- a second user (created_by/updated_by: any existing user id)
-INSERT INTO users (user_no, name, created_by, updated_by) VALUES ('U2', 'Reader', 1, 1);
+A new person needs all three steps before they can log in: create the account, set its password, give it access to a company.
+
+```http
+POST /access/users                     { "userNo": "MARIE", "name": "Marie Tremblay" }          -> 201 { "id": 7, ... }
+POST /access/users/7/password          { "password": "at least 8 characters" }                  -> 204
+PUT  /access/members/7                 { "roles": ["ACCOUNTANT"] }                               -> 200 member
 ```
 
-```bash
-java -jar app/target/stempy-erp-server.jar set-password U2
-java -jar app/target/stempy-erp-server.jar assign-role U2 LCS CATALOG_READER   # U2 reads LCS
-java -jar app/target/stempy-erp-server.jar assign-role U1 DEMO ADMINISTRATOR   # U1 now has 2 companies
+| Method | Path | Body | Permission | Returns |
+| --- | --- | --- | --- | --- |
+| `GET` | `/access/permissions` | – | `users.role.read` or `users.access.read` | `200 { "data": [{ name, description }] }`, every permission the code declares |
+| `QUERY` | `/access/users` | search (§6) | `users.user.read` | `200` page |
+| `GET` | `/access/users/{id}` | – | `users.user.read` | `200 user` |
+| `GET` | `/access/users/{id}/history` | – | `users.user.read` + `audit.history.read` | account changes (§5) |
+| `POST` | `/access/users` | `userNo`, `name`, `isEnabled`? | `users.user.manage` | `201 user`, `Location` |
+| `PATCH` | `/access/users/{id}` | `version` + `name`? `isEnabled`? | `users.user.manage` | `200 user` |
+| `POST` | `/access/users/{id}/password` | `{ "password": "..." }` | `users.user.manage` | `204` |
+| `QUERY` | `/access/roles` | search (§6) | `users.role.read` | `200` page |
+| `GET` | `/access/roles/{id}` | – | `users.role.read` | `200 role` |
+| `GET` | `/access/roles/{id}/history` | – | `users.role.read` + `audit.history.read` | role changes, permissions included |
+| `GET` | `/access/roles/{id}/permissions` | – | `users.role.read` | `200 { roleId, code, version, allPermissions, permissions: [{ name, description, declared }] }` |
+| `POST` | `/access/roles` | `code`, `name`, `description`?, `allPermissions`?, `isEnabled`?, `permissions`? | `users.role.manage` | `201 role`, `Location` |
+| `PATCH` | `/access/roles/{id}` | `version` + any of the above but `code` | `users.role.manage` | `200 role` |
+| `GET` | `/access/members` | – | `users.access.read` | `200 { "data": [member] }`, by user number |
+| `GET` | `/access/members/{userId}` | – | `users.access.read` | `200 member` |
+| `PUT` | `/access/members/{userId}` | `isEnabled`?, `roles`?, `overrides`? | `users.access.manage` | `200 member` |
+
+Users and roles are never deleted: set `isEnabled` to `false`. A disabled user can't log in and their sessions end at once; a disabled role gives nothing to anyone.
+
+**Fields**
+
+| Resource | Field | Rules |
+| --- | --- | --- |
+| user | `userNo` | required; letters, digits, `.`, `_`, `-`, `@`, starting with a letter or digit, max 50; unique without regard to case; cannot be changed; `SYSTEM` is reserved |
+| user | `name` | required, max 255 |
+| role | `code` | required; upper-case letters, digits, `_`, starting with a letter, max 50; unique; cannot be changed |
+| role | `name` / `description` | required, max 255 / optional, max 255 |
+| role | `allPermissions` | every permission, including ones added by future releases |
+| role | `permissions` | a list of names from `/access/permissions`; replaces the role's list (left out: unchanged). Changing it moves `version` too |
+
+A password is 8 to 256 characters. Setting it ends the user's sessions. The `SYSTEM` user (the server's own) can't be changed or given access.
+
+**A member**
+
+```json
+{
+  "userId": 7, "userNo": "MARIE", "name": "Marie Tremblay",
+  "userEnabled": true,
+  "isEnabled": true,
+  "roles": [{ "id": 3, "code": "ACCOUNTANT", "name": "Accountant", "isEnabled": true }],
+  "overrides": { "gl.period.reopen": "DENY" },
+  "permissions": ["gl.account.read", "gl.journal.post", "gl.journal.read"]
+}
 ```
 
-`assign-role` runs in its own process, and SQL changes bypass the server, so a running server sees these role and override changes within 5 minutes (`auth.permissions.cacheTtl`). Restart the server to see them at once.
+`permissions` is what the roles and overrides give in this company now (empty while the user or the membership is disabled). In `PUT`, each part you send **replaces** what is stored, and the parts you leave out stay as they are: `{"roles": []}` removes every role, `{"overrides": {}}` removes every override, `{"isEnabled": false}` takes the company away without forgetting the roles. A user who isn't a member yet becomes one (enabled unless you send `isEnabled: false`), and a company they gain becomes their default if they had none.
 
-Per-user overrides (no command yet; SQL):
+**The rules every change obeys.** Each is checked inside the change's transaction, and a refused change writes nothing:
 
-```sql
--- take product deletion away from U1 in LCS, even though ADMINISTRATOR has everything
-INSERT INTO user_permission_overrides (user_id, company_id, permission, effect)
-SELECT u.id, c.id, 'masterdata.product.delete', 'DENY' FROM users u, companies c
-WHERE u.user_no = 'U1' AND c.code = 'LCS';
-```
+| Rule | Refused with |
+| --- | --- |
+| You can only give permissions you hold yourself in the request's company: a role you assign, a `GRANT`, a `DENY` you take away, a permission you add to a role. Only someone holding every permission can create or give an `allPermissions` role. No change may give *you* a permission you don't hold, in any company. | `403 CANNOT_GRANT` (the message and `params.permissions` list the missing ones) |
+| To change another user's account (password, name, enabled) you need `users.user.manage` and everything they hold, in every company they belong to: whoever sets the password gets their access. | `403 CANNOT_MANAGE_USER` |
+| A company that has someone who can manage access (`users.access.manage`) can't be left with nobody: not by disabling them, their membership or their role, nor by a `DENY`. | `409 LAST_ACCESS_MANAGER` |
+
+Other codes: `ROLE_NOT_FOUND` and `UNKNOWN_PERMISSION` (422, on `roles` / `overrides` / `permissions`), `INVALID_VALUE` (an override that isn't `GRANT` or `DENY`), `ALREADY_EXISTS`, `RESERVED_USER`, `VERSION_CONFLICT` (409), `USER_NOT_FOUND` (404, `PUT /access/members/{userId}` for an unknown user).
+
+Changes made through these routes apply on the user's next request. Changes made with the `assign-role` command or in SQL take up to 5 minutes (`auth.permissions.cacheTtl`).
 
 ---
 
-## 13. Things worth trying
+## 13. Optional: a second user and company, to test permissions
+
+Companies have no route yet, so the second company is SQL:
+
+```sql
+INSERT INTO companies (code, description, is_enabled) VALUES ('DEMO', 'Demo company', TRUE);
+```
+
+```bash
+java -jar app/target/stempy-erp-server.jar assign-role U1 DEMO ADMINISTRATOR   # U1 now has 2 companies
+```
+
+The rest goes through the API (§12), as U1 in LCS:
+
+```http
+POST /access/roles               { "code": "CATALOG_READER", "name": "Catalog reader",
+                                   "permissions": ["masterdata.product.read", "masterdata.productCategory.read"] }
+POST /access/users               { "userNo": "U2", "name": "Reader" }               -> note the id
+POST /access/users/{id}/password { "password": "..." }
+PUT  /access/members/{id}        { "roles": ["CATALOG_READER"] }                    -> U2 reads LCS
+
+-- take product deletion away from U1 in LCS, even though ADMINISTRATOR has everything
+PUT  /access/members/{U1's id}   { "overrides": { "masterdata.product.delete": "DENY" } }
+```
+
+`assign-role` runs in its own process, so a running server sees what it changes within 5 minutes (`auth.permissions.cacheTtl`); restart the server to see it at once. Changes through `/access` apply at once.
+
+---
+
+## 14. Things worth trying
 
 **Authentication**
 - [ ] Login with a wrong password, then an unknown user: same `401 INVALID_CREDENTIALS`, same message.
@@ -822,12 +896,20 @@ WHERE u.user_no = 'U1' AND c.code = 'LCS';
 - [ ] Logout, then reuse the token: `401`.
 - [ ] `set-password U1` while logged in: every session of U1 ends.
 
-**Companies and permissions** (after §12)
+**Companies and permissions** (after §13)
 - [ ] U1 with two companies: `GET /auth/me` without `X-Company-Id` uses the default; with `X-Company-Id: <DEMO id>` you see DEMO.
 - [ ] `X-Company-Id: 999` → `403 COMPANY_ACCESS_DENIED`; `X-Company-Id: abc` → `400 INVALID_COMPANY_ID`.
 - [ ] Data created in LCS is invisible (`404` / not listed) with `X-Company-Id: <DEMO id>`.
 - [ ] U2 (reader): `QUERY` works, `POST` / `PATCH` / `DELETE` → `403 PERMISSION_DENIED` naming the permission.
 - [ ] The DENY override: U1 can still create and update products in LCS, but not delete them.
+
+**Users, roles and access** (§12)
+- [ ] Create a user and set its password, but give it no company: logging in is `401 INVALID_CREDENTIALS`. `PUT /access/members/{id}` with a role, and the same login works.
+- [ ] Give U2 `users.access.manage` through an override, then as U2 try `PUT /access/members/{someone}` with `{"roles": ["ADMINISTRATOR"]}` → `403 CANNOT_GRANT`.
+- [ ] As U2, `POST /access/users/{U1's id}/password` → `403 CANNOT_MANAGE_USER` (U1 holds more than U2).
+- [ ] As the only access manager of DEMO, `PUT /access/members/{your id}` with `{"isEnabled": false}` (`X-Company-Id: <DEMO id>`) → `409 LAST_ACCESS_MANAGER`.
+- [ ] Add a permission to a role while one of its holders is logged in: their next `GET /auth/me` lists it.
+- [ ] `PATCH /access/users/{id}` with `"isEnabled": false`: that user's token is `401` on its next request.
 
 **Writes**
 - [ ] Create with an empty body `{}`: one `422` listing every required field.
