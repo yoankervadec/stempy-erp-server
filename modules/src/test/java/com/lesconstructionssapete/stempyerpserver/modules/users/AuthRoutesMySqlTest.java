@@ -47,7 +47,7 @@ class AuthRoutesMySqlTest {
   @SuppressWarnings("unused")
   static void startStack() throws Exception {
     stack = MySqlTestStack.start(AuthRoutesMySqlTest.class, SETTINGS, AuthRoutesMySqlTest::seed);
-    for (String userNo : new String[] { "U1", "U2", "U3", "U4", "U5", "U6", "U7" }) {
+    for (String userNo : new String[] { "U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8", "U9", "U10" }) {
       stack.users().setPassword(userNo, PASSWORD.toCharArray());
     }
     sql("UPDATE user_credentials SET is_enabled = FALSE WHERE user_id = 6");
@@ -72,10 +72,13 @@ class AuthRoutesMySqlTest {
           (4, 1, 'U4', 'Lockout target',      TRUE,  1, 1),
           (5, 2, 'U5', 'Closed company user', TRUE,  1, 1),
           (6, 1, 'U6', 'Credential disabled', TRUE,  1, 1),
-          (7, 1, 'U7', 'Password changer',    TRUE,  1, 1)""");
+          (7, 1, 'U7', 'Password changer',    TRUE,  1, 1),
+          (8, 1, 'U8', 'Changes own',         TRUE,  1, 1),
+          (9, 1, 'U9', 'Mistypes own',        TRUE,  1, 1),
+          (10, 1, 'U10', 'Guesses own',       TRUE,  1, 1)""");
     st.execute("""
         INSERT INTO user_companies (user_id, company_id) VALUES
-          (1, 1), (2, 1), (3, 1), (4, 1), (5, 2), (6, 1), (7, 1)""");
+          (1, 1), (2, 1), (3, 1), (4, 1), (5, 2), (6, 1), (7, 1), (8, 1), (9, 1), (10, 1)""");
     // U1 may read products in ACME
     st.execute("INSERT INTO roles (id, code, name) VALUES (10, 'READER', 'Reader')");
     st.execute("INSERT INTO role_permissions (role_id, permission) VALUES (10, 'masterdata.product.read')");
@@ -316,5 +319,71 @@ class AuthRoutesMySqlTest {
     assertThrows(ValidationFailedException.class, () -> stack.users().setPassword("U1", "short".toCharArray()));
     assertThrows(ResourceNotFoundException.class,
         () -> stack.users().setPassword("NOBODY", "long enough password".toCharArray()));
+  }
+
+  // ---- POST /auth/me/password ----
+
+  private static HttpResponse<String> changeOwn(String token, String current, String next) throws Exception {
+    return stack.send("POST", "/auth/me/password",
+        "{\"currentPassword\":\"" + current + "\",\"newPassword\":\"" + next + "\"}", token);
+  }
+
+  private static String fieldError(HttpResponse<String> r, String field) throws Exception {
+    assertEquals(422, r.statusCode(), r.body());
+    for (var e : MySqlTestStack.json(r).get("errors")) {
+      if (e.get("field").asText().equals(field)) {
+        return e.get("code").asText();
+      }
+    }
+    return null;
+  }
+
+  @Test
+  void changingYourOwnPasswordKeepsThisSessionAndEndsTheOthers() throws Exception {
+    String here = stack.login("U8", PASSWORD);
+    String elsewhere = stack.login("U8", PASSWORD);
+
+    assertEquals(204, changeOwn(here, PASSWORD, "a brand new secret").statusCode());
+
+    assertEquals(200, me(here).statusCode());
+    assertRejected(401, "SESSION_INVALID", me(elsewhere));
+    assertRejected(401, "INVALID_CREDENTIALS", login("U8", PASSWORD));
+    assertEquals(200, login("U8", "a brand new secret").statusCode());
+    try (Connection c = stack.dataSource().getConnection();
+        PreparedStatement ps = c.prepareStatement(
+            "SELECT user_id FROM audit_log WHERE entity = 'user' AND entity_id = 8 AND action = 'PASSWORD_CHANGED'"
+                + " ORDER BY id DESC LIMIT 1")) { // the setup's CLI set-password came first
+      var rs = ps.executeQuery();
+      assertTrue(rs.next(), "audited");
+      assertEquals(8, rs.getLong("user_id")); // the user changed it themselves
+    }
+  }
+
+  @Test
+  void theCurrentPasswordMustBeRightAndTheNewOneDifferent() throws Exception {
+    String token = stack.login("U9", PASSWORD);
+
+    assertEquals("WRONG_PASSWORD", fieldError(changeOwn(token, "not my password", "a brand new secret"),
+        "currentPassword"));
+    assertEquals("SAME_PASSWORD", fieldError(changeOwn(token, PASSWORD, PASSWORD), "newPassword"));
+    assertEquals("INVALID_LENGTH", fieldError(changeOwn(token, PASSWORD, "short"), "newPassword"));
+    assertEquals("UNKNOWN_FIELD", fieldError(stack.send("POST", "/auth/me/password",
+        "{\"currentPassword\":\"x\",\"newPassword\":\"yyyyyyyy\",\"userNo\":\"U1\"}", token), "userNo"));
+    assertEquals(401, stack.send("POST", "/auth/me/password", "{}", null).statusCode());
+    // nothing changed
+    assertEquals(200, login("U9", PASSWORD).statusCode());
+  }
+
+  @Test
+  void guessingTheCurrentPasswordIsThrottled() throws Exception {
+    String token = stack.login("U10", PASSWORD);
+    for (int i = 0; i < SETTINGS.maxFailedLogins(); i++) {
+      assertEquals("WRONG_PASSWORD", fieldError(changeOwn(token, "guess " + i, "a brand new secret"),
+          "currentPassword"));
+    }
+
+    // locked out, even with the right password; the session itself is fine
+    assertRejected(429, "LOGIN_RATE_LIMITED", changeOwn(token, PASSWORD, "a brand new secret"));
+    assertEquals(200, me(token).statusCode());
   }
 }

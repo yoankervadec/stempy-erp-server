@@ -62,6 +62,12 @@ public class SessionRepository {
         "UPDATE user_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL", now, userId);
   }
 
+  /** Revokes every live session of the user but the one with this token. */
+  public int revokeOthersForUser(UnitOfWork uow, long userId, byte[] keepTokenHash, Instant now) {
+    return Jdbc.update(uow, "UPDATE user_sessions SET revoked_at = ?"
+        + " WHERE user_id = ? AND revoked_at IS NULL AND token_hash <> ?", now, userId, keepTokenHash);
+  }
+
   /** Housekeeping at login: drops this user's sessions that can never be used again. */
   public int deleteDeadForUser(UnitOfWork uow, long userId, Instant now, Instant idleCutoff) {
     return Jdbc.update(uow, "DELETE FROM user_sessions WHERE user_id = ?"

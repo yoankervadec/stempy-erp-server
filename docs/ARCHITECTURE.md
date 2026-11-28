@@ -351,7 +351,8 @@ modules/users/
 ├── AccessForms.java                 Request bodies -> checked values (users, roles, members)
 ├── Role.java, RoleFields.java, UserFields.java
 ├── UsersApiService.java             Implements UsersApi by delegating to AuthService / AuthorizationService.
-├── AuthController.java              POST /auth/login, POST /auth/logout, GET /auth/me
+├── AuthController.java              POST /auth/login, POST /auth/logout, GET / PATCH /auth/me,
+│                                    POST /auth/me/password (own password: keeps this session, ends the others)
 ├── PreferencesController.java       GET / PUT / DELETE /auth/me/preferences (§27)
 ├── PreferencesService.java          ORCHESTRATOR: checks key, value and size; not company-scoped.
 ├── AuthService.java                 ORCHESTRATOR: login (two short transactions, slow hash between them,
@@ -372,6 +373,8 @@ modules/users/
 │   ├── ResolveSessionOperation.java touches last_seen_at at most once a minute
 │   ├── RevokeSessionOperation.java
 │   ├── SetPasswordOperation.java    replaces credential (keeps history) + revokes all sessions
+│   ├── FindCredentialOperation.java, ChangeOwnPasswordOperation.java   own password: checks the credential
+│   │                                is still the verified one, revokes the other sessions
 │   ├── GetUserProfileOperation.java
 │   ├── ListUserCompaniesOperation.java       accessible companies + the default rule (§16.7)
 │   ├── LoadEffectivePermissionsOperation.java membership check + formula; warns once per stale name
@@ -1135,7 +1138,8 @@ Loose ends:
 - The per-company member changes aren't shown by any history route: `GET /access/users/{id}/history` shows the install-wide entries only.
 - A snapshot costs two queries per member per company, which is fine for an on-premise install. Compute it in one query if member counts grow.
 - The `setPassword` action's `password` parameter is described in `/meta` as a plain string. `ActionParam` has no "secret" flag yet, so the client must know to mask it.
-- No route lets users change their own password (`POST /auth/me/password` with the current one), and companies have no route yet.
+- Companies have no route yet.
+- Users change their own password with `POST /auth/me/password` (built 2026-11-28): the current one is checked outside any transaction and throttled like a login (key `password-change|<userId>`, whatever the address), and a stale credential (reset meanwhile) is `409 PASSWORD_CHANGED`. Their other sessions end; the one making the change stays open.
 
 ---
 

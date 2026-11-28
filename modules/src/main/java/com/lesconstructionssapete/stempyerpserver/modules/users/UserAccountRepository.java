@@ -27,6 +27,10 @@ public class UserAccountRepository {
   public record UserRef(long id) {
   }
 
+  /** A user's current password: the latest credential that isn't deleted. */
+  public record Credential(long id, String passwordHash, boolean isEnabled) {
+  }
+
   /** A live user account as an administrator changes it. */
   public record StoredUser(long id, int version, UserFields fields) {
   }
@@ -119,6 +123,27 @@ public class UserAccountRepository {
   public void setLanguage(UnitOfWork uow, long userId, String language, Instant now) {
     Jdbc.update(uow, "UPDATE users SET language = ?, updated_at = ?, updated_by = id WHERE id = ?",
         language, now, userId);
+  }
+
+  /** The current credential of a live, enabled user. */
+  public Optional<Credential> findCredential(UnitOfWork uow, long userId) {
+    return Jdbc.queryFirst(uow, CREDENTIAL_SQL, UserAccountRepository::credential, userId);
+  }
+
+  /** As findCredential, locking the credential row. */
+  public Optional<Credential> findCredentialForUpdate(UnitOfWork uow, long userId) {
+    return Jdbc.queryFirst(uow, CREDENTIAL_SQL + " FOR UPDATE", UserAccountRepository::credential, userId);
+  }
+
+  private static final String CREDENTIAL_SQL = """
+      SELECT cr.id, cr.password_hash, cr.is_enabled
+      FROM user_credentials cr JOIN users u ON u.id = cr.user_id AND u.is_enabled AND u.deleted_at IS NULL
+      WHERE cr.user_id = ? AND cr.deleted_at IS NULL
+      ORDER BY cr.id DESC
+      LIMIT 1""";
+
+  private static Credential credential(ResultSet rs) throws SQLException {
+    return new Credential(rs.getLong("id"), rs.getString("password_hash"), rs.getBoolean("is_enabled"));
   }
 
   /** Soft-deletes the current credential(s) and inserts the new one (keeps history). */

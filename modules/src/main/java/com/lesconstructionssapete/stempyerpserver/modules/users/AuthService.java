@@ -9,13 +9,16 @@ import java.util.Optional;
 import java.util.TreeSet;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.lesconstructionssapete.stempyerpserver.modules.users.UserAccountRepository.Credential;
 import com.lesconstructionssapete.stempyerpserver.modules.users.UserAccountRepository.LoginCandidate;
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.CompanySummary;
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.LoginRequest;
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.LoginResponse;
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.MeResponse;
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.UserProfile;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ChangeOwnPasswordOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CreateSessionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindCredentialOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindLoginCandidateOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.GetUserProfileOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ListUserCompaniesOperation;
@@ -33,10 +36,12 @@ import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
 import com.lesconstructionssapete.stempyerpserver.platform.security.CachedCompanyAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.security.LoginThrottle;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PasswordHasher;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SessionTokens;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 
 /**
- * ORCHESTRATOR for login, logout, "who am I" and password changes.
+ * ORCHESTRATOR for login, logout, "who am I" and password changes (by the
+ * CLI, and by users themselves).
  *
  * The clock must tick in whole seconds, what a MySQL DATETIME column stores
  * (UsersModule sets that up).
@@ -65,13 +70,16 @@ public class AuthService {
   private final ResolveLanguageOperation resolveLanguage;
   private final SetLanguageOperation setLanguage;
   private final CachedCompanyAccess companyAccess;
+  private final FindCredentialOperation findCredential;
+  private final ChangeOwnPasswordOperation changeOwnPassword;
 
   public AuthService(UnitOfWorkFactory uowFactory, AuthSettings settings, PasswordHasher hasher,
       CredentialVerifier verifier, LoginThrottle throttle, Clock clock,
       FindLoginCandidateOperation findLoginCandidate, CreateSessionOperation createSession,
       RevokeSessionOperation revokeSession, SetPasswordOperation setPassword, GetUserProfileOperation getProfile,
       ListUserCompaniesOperation listCompanies, ResolveLanguageOperation resolveLanguage,
-      SetLanguageOperation setLanguage, CachedCompanyAccess companyAccess) {
+      SetLanguageOperation setLanguage, CachedCompanyAccess companyAccess, FindCredentialOperation findCredential,
+      ChangeOwnPasswordOperation changeOwnPassword) {
     this.uowFactory = uowFactory;
     this.settings = settings;
     this.hasher = hasher;
@@ -87,6 +95,8 @@ public class AuthService {
     this.resolveLanguage = resolveLanguage;
     this.setLanguage = setLanguage;
     this.companyAccess = companyAccess;
+    this.findCredential = findCredential;
+    this.changeOwnPassword = changeOwnPassword;
   }
 
   public LoginResponse login(LoginRequest request, String clientIp, String userAgent) {
@@ -208,6 +218,65 @@ public class AuthService {
     } finally {
       PasswordHasher.wipe(password);
     }
+  }
+
+  /**
+   * POST /auth/me/password {"currentPassword", "newPassword"}: the caller
+   * changes their own password. Ends their other sessions; this one stays
+   * open. A wrong current password is 422 on currentPassword, and counts like
+   * a failed login (per user, whatever the address): after too many, 429
+   * LOGIN_RATE_LIMITED, so a stolen session can't be used to guess the
+   * password. Both hashes run outside any transaction, like login.
+   *
+   * @param token the session making the change
+   */
+  public void changeOwnPassword(long userId, String token, String requestId, JsonNode body) {
+    if (body == null || !body.isObject()) {
+      throw new ValidationFailedException("The request body must be a JSON object");
+    }
+    var v = Validation.check();
+    body.fieldNames().forEachRemaining(f -> {
+      if (!f.equals("currentPassword") && !f.equals("newPassword")) {
+        v.add(f, "UNKNOWN_FIELD", "unknown field '" + f + "'");
+      }
+    });
+    char[] current = chars(v, body, "currentPassword");
+    char[] next = chars(v, body, "newPassword");
+    try {
+      v.required("currentPassword", current).lengthBetween("currentPassword", current, 1, MAX_PASSWORD_LENGTH)
+          .lengthBetween("newPassword", next, MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH)
+          .throwIfInvalid();
+      String throttleKey = "password-change|" + userId;
+      throttle.checkAllowed(throttleKey);
+
+      Optional<Credential> credential = uowFactory.executeReadOnly(uow -> findCredential.execute(uow, userId));
+      boolean matches = credential.filter(Credential::isEnabled)
+          .map(c -> hasher.verify(current, c.passwordHash())).orElse(false); // no connection held here
+      if (!matches) {
+        throttle.recordFailure(throttleKey);
+        throw ValidationFailedException.field("currentPassword", "WRONG_PASSWORD", "is not your current password");
+      }
+      throttle.recordSuccess(throttleKey);
+      if (hasher.verify(next, credential.get().passwordHash())) {
+        throw ValidationFailedException.field("newPassword", "SAME_PASSWORD", "must differ from the current one");
+      }
+      String hash = hasher.hash(next);
+      long credentialId = credential.get().id();
+      uowFactory.run(uow -> changeOwnPassword.execute(uow, new ChangeOwnPasswordOperation.Input(userId,
+          credentialId, hash, SessionTokens.hash(token), requestId, now())));
+    } finally {
+      PasswordHasher.wipe(current);
+      PasswordHasher.wipe(next);
+    }
+  }
+
+  /** The field's text as a char[] (empty if missing); INVALID_TYPE unless a string. */
+  private static char[] chars(Validation v, JsonNode body, String field) {
+    JsonNode n = body.get(field);
+    if (n != null && !n.isNull() && !n.isTextual()) {
+      v.add(field, "INVALID_TYPE", "must be a string");
+    }
+    return n != null && n.isTextual() ? n.textValue().toCharArray() : new char[0];
   }
 
   private static String trimmed(String s) {

@@ -144,6 +144,24 @@ Who you are in the request's company and what you may do there:
 
 Choose the language the server answers you in, in every company: `{"language": "en"}` (or `"fr"`). `{"language": null}` goes back to each company's default. Answers like `GET /auth/me`, already in the new language. Anything else in the body is `422 UNKNOWN_FIELD`; another language is `422 INVALID_VALUE`.
 
+### `POST /auth/me/password`
+
+Change your own password. Signed in is enough (no company needed).
+
+```http
+POST /auth/me/password
+{ "currentPassword": "the one you have", "newPassword": "8 to 256 characters" }
+204
+```
+
+- This session stays open; your **other** sessions end (other machines, other browsers).
+- A wrong `currentPassword` is `422 currentPassword: WRONG_PASSWORD`, not `401`: the session is still fine. Wrong guesses count like failed logins: after 5 in 15 minutes, `429 LOGIN_RATE_LIMITED` (even with the right one), so a session left open can't be used to guess your password.
+- `newPassword` the same as the current one: `422 SAME_PASSWORD`; too short or too long: `422 INVALID_LENGTH`. Any other field: `422 UNKNOWN_FIELD`.
+- `409 PASSWORD_CHANGED`: an administrator set your password meanwhile; try again with the new one.
+- Audited as `PASSWORD_CHANGED` on your user, with you as the actor, never the password.
+
+An administrator sets someone else's password with `POST /access/users/{id}/password` (§12).
+
 ### `GET /auth/me/preferences`, `PUT` / `DELETE /auth/me/preferences/{key}`
 
 Your own preferences: JSON values under keys the client chooses (layout choices: list columns, sort, filter views, menu). Signed in is enough; they are yours in every company, so `X-Company-Id` is ignored (docs/ARCHITECTURE.md §27).
@@ -895,6 +913,8 @@ PUT  /access/members/{U1's id}   { "overrides": { "masterdata.product.delete": "
 - [ ] Any route with `Authorization: Bearer garbage`: `401 SESSION_INVALID`. With `Basic ...`: `401 AUTH_HEADER_INVALID`.
 - [ ] Logout, then reuse the token: `401`.
 - [ ] `set-password U1` while logged in: every session of U1 ends.
+- [ ] Log in twice as U1, then `POST /auth/me/password` with the first token: the first stays valid, the second is `401`. The old password no longer logs in.
+- [ ] `POST /auth/me/password` with a wrong `currentPassword` five times: the sixth try is `429`, but `GET /auth/me` still works.
 
 **Companies and permissions** (after §13)
 - [ ] U1 with two companies: `GET /auth/me` without `X-Company-Id` uses the default; with `X-Company-Id: <DEMO id>` you see DEMO.

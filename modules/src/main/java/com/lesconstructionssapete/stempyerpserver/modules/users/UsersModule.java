@@ -5,11 +5,13 @@ import java.time.Duration;
 import java.util.Objects;
 
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.AssignRoleOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ChangeOwnPasswordOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CreateRoleOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CreateSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CreateUserOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.DeletePreferenceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.EnsureSystemUserOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindCredentialOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindLoginCandidateOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindRoleOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindUserAccountOperation;
@@ -137,7 +139,8 @@ public class UsersModule implements ERPModule {
         new RevokeSessionOperation(sessions),
         new SetPasswordOperation(accounts, sessions, audit),
         new GetUserProfileOperation(accounts),
-        listCompanies, resolveLanguage, new SetLanguageOperation(accounts, audit), companyAccess);
+        listCompanies, resolveLanguage, new SetLanguageOperation(accounts, audit), companyAccess,
+        new FindCredentialOperation(accounts), new ChangeOwnPasswordOperation(accounts, sessions, audit));
     var preferences = new PreferenceRepository();
     preferencesService = new PreferencesService(uowFactory, clock, new ListPreferencesOperation(preferences),
         new PutPreferenceOperation(preferences, PreferencesService.MAX_KEYS), new DeletePreferenceOperation(preferences));

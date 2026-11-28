@@ -17,6 +17,8 @@ import io.javalin.http.Context;
  *                                                company (X-Company-Id, else the default)
  * PATCH /auth/me    {"language": "fr" | "en" | null}  -> 200 as GET: the caller's own language
  *                                                (null: follow each company's)
+ * POST /auth/me/password {"currentPassword","newPassword"} -> 204   (no company needed): ends the
+ *                                                caller's other sessions, keeps this one
  *
  * Login is public. Don't send an Authorization header with it: a stale token
  * is rejected (401 SESSION_INVALID) before login runs.
@@ -34,6 +36,7 @@ public class AuthController {
     routes.post("/auth/logout", this::logout);
     routes.get("/auth/me", this::me);
     routes.patch("/auth/me", this::updateMe);
+    routes.post("/auth/me/password", this::changePassword);
   }
 
   private void login(Context ctx) {
@@ -51,6 +54,13 @@ public class AuthController {
 
   private void me(Context ctx) {
     ctx.json(auth.profile(RequestContexts.require(ctx)));
+  }
+
+  private void changePassword(Context ctx) {
+    long userId = RequestContexts.requireUserId(ctx); // 401 if no valid session; any company is fine
+    auth.changeOwnPassword(userId, AuthFilter.bearerToken(ctx).orElseThrow(), RequestContexts.requestId(ctx),
+        JsonBodies.read(ctx, JsonNode.class));
+    ctx.status(204);
   }
 
   private void updateMe(Context ctx) {

@@ -75,3 +75,9 @@ error.LAST_ACCESS_MANAGER:
   fr: "L'entreprise {company} n'aurait plus personne pour gérer les accès"
 error.UNKNOWN_PERMISSION:
   fr: "Permission inconnue : {permissions}"
+error.WRONG_PASSWORD:
+  fr: n'est pas votre mot de passe actuel
+error.SAME_PASSWORD:
+  fr: doit être différent du mot de passe actuel
+error.PASSWORD_CHANGED:
+  fr: Votre mot de passe a été changé entre-temps ; réessayez avec le nouveau
