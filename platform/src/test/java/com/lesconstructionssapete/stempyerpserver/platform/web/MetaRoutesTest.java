@@ -86,7 +86,15 @@ class MetaRoutesTest {
       endpoints.layout(TestStock.DEF, RecordLayout.of(TestStock.DEF)
           .section("general", 2, TestStock.PART_ID, TestStock.STATUS, TestStock.QUANTITY)
           .section("value", 1, TestStock.VALUE)
-          .summary(TestStock.VALUE));
+          .summary(TestStock.VALUE)
+          .customTab("moves", "note", "quantity"));
+      endpoints.action(TestStock.DEF, ResourceAction.onRecord("lock").post("/lock").permission("inv.stock.manage")
+          .param(ActionParam.string("pin").required().secret())
+          .param(ActionParam.string("reason")));
+      endpoints.screen(Screen.of("stockCount", "/inventory/counts").permission("inv.stock.read")
+          .capability("manage", "inv.stock.manage")
+          .texts("counter", "quantity")
+          .values("state", "OPEN", "DONE"));
       catalog.freeze();
       new MetaRoutes(catalog, checker, messages).register(routes);
     });
@@ -142,7 +150,7 @@ class MetaRoutesTest {
     // cost needs widget.cost.read
     assertTrue(field(widget, "name") != null);
     assertEquals(null, field(widget, "cost"));
-    assertEquals("[{\"module\":\"widgets\",\"label\":\"Widgets\",\"resources\":[\"widget\"],\"reports\":[]}]",
+    assertEquals("[{\"module\":\"widgets\",\"label\":\"Widgets\",\"resources\":[\"widget\"],\"reports\":[],\"screens\":[]}]",
         meta.get("menu").toString());
   }
 
@@ -412,5 +420,74 @@ class MetaRoutesTest {
     assertEquals("page", resource(meta("inv.part.read"), "part").get("presentation").asText());
     assertEquals("modal", resource(meta("inv.stock.read"), "stock").get("presentation").asText());
     assertEquals("modal", resource(meta("widget.widget.read"), "widget").get("presentation").asText());
+  }
+
+  // ---- secret parameters, custom tabs, screens (§23.12) ----
+
+  @Test
+  void aSecretParameterIsMarkedSoTheClientMasksIt() throws Exception {
+    start();
+
+    JsonNode params = resource(meta("inv.stock.read, inv.stock.manage"), "stock").get("actions").get(0).get("params");
+
+    assertTrue(params.get(0).get("secret").asBoolean());
+    assertFalse(params.get(1).get("secret").asBoolean());
+    assertThrows(IllegalArgumentException.class, () -> ActionParam.integer("pin").secret());
+  }
+
+  @Test
+  void aCustomTabCarriesItsLabelAndTexts() throws Exception {
+    start();
+
+    JsonNode tab = resource(meta("inv.stock.read", DevAuthFilter.LANGUAGE_HEADER, "fr"), "stock")
+        .get("layout").get("tabs").get(0);
+
+    assertEquals("moves", tab.get("name").asText());
+    assertTrue(tab.get("custom").asBoolean());
+    assertEquals("Mouvements", tab.get("label").asText());
+    assertEquals("Remarque", tab.get("texts").get("note").asText()); // its own text
+    assertEquals("Quantity", tab.get("texts").get("quantity").asText()); // none: humanized
+    assertThrows(IllegalArgumentException.class, () -> RecordLayout.of(TestStock.DEF).customTab("history"));
+  }
+
+  @Test
+  void aScreenIsListedWithWhatTheCallerCanDoThere() throws Exception {
+    start();
+
+    JsonNode reader = meta("inv.stock.read", DevAuthFilter.LANGUAGE_HEADER, "fr");
+    JsonNode manager = meta("inv.stock.read, inv.stock.manage");
+    JsonNode outsider = meta("inv.part.read");
+
+    JsonNode screen = reader.get("screens").get(0);
+    assertEquals("stockCount", screen.get("key").asText());
+    assertEquals("Inventaire physique", screen.get("label").asText());
+    assertEquals("inventory", screen.get("module").asText());
+    assertEquals("/inventory/counts", screen.get("path").asText());
+    assertFalse(screen.get("can").get("manage").asBoolean());
+    assertEquals("Compteur", screen.get("texts").get("counter").asText());
+    assertEquals("[{\"value\":\"OPEN\",\"label\":\"Ouvert\"},{\"value\":\"DONE\",\"label\":\"Done\"}]",
+        screen.get("values").get("state").toString());
+    assertTrue(manager.get("screens").get(0).get("can").get("manage").asBoolean());
+    for (JsonNode group : reader.get("menu")) {
+      if (group.get("module").asText().equals("inventory")) {
+        assertEquals("[\"stockCount\"]", group.get("screens").toString());
+      }
+    }
+    assertEquals("[]", outsider.get("screens").toString());
+  }
+
+  @Test
+  void aScreenNeedsAPermissionAndALabelInEveryLanguage() {
+    var catalog = new ResourceCatalog();
+    catalog.enterModule("inventory");
+    assertThrows(IllegalStateException.class, () -> catalog.screen(Screen.of("bare", "/bare")));
+    catalog.screen(Screen.of("stockCount", "/inventory/counts").permission("inv.stock.read").texts("counter"));
+    assertThrows(IllegalStateException.class,
+        () -> catalog.screen(Screen.of("stockCount", "/again").permission("inv.stock.read")));
+
+    List<String> missing = catalog.missingLabels(messages);
+    // "en: screen.stockCount" is there (metatest.yaml); the counter has a French text only
+    assertTrue(missing.contains("en: screen.stockCount.text.counter or field.counter"), missing.toString());
+    assertFalse(missing.stream().anyMatch(m -> m.startsWith("fr: screen.stockCount")), missing.toString());
   }
 }

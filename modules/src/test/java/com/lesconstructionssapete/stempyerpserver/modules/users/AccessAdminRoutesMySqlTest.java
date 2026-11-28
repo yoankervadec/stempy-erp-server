@@ -357,10 +357,31 @@ class AccessAdminRoutesMySqlTest {
     assertTrue(user.get("can").get("create").asBoolean() && user.get("can").get("update").asBoolean());
     assertFalse(user.get("can").get("delete").asBoolean());
     assertTrue(role.get("can").get("create").asBoolean());
-    assertTrue(user.toString().contains("setPassword"), user.toString());
+    JsonNode setPassword = user.get("actions").get(0);
+    assertEquals("setPassword", setPassword.get("name").asText());
+    assertTrue(setPassword.get("params").get(0).get("secret").asBoolean()); // the client masks it
+    JsonNode permissionsTab = role.get("layout").get("tabs").get(0);
+    assertEquals("permissions", permissionsTab.get("name").asText());
+    assertTrue(permissionsTab.get("custom").asBoolean());
+    assertEquals("Permission", permissionsTab.get("texts").get("permission").asText());
     // CLERK may read neither, so neither is listed
     assertEquals(null, metaResource(clerk, "user"));
     assertEquals(null, metaResource(clerk, "role"));
+  }
+
+  @Test
+  void metaDescribesTheMembersScreen() throws Exception {
+    String manager = stack.login("MANAGER", PASSWORD);
+    String clerk = stack.login("CLERK", PASSWORD);
+
+    JsonNode screen = expect(200, send("GET", "/meta", null, manager, 1L)).get("screens").get(0);
+    assertEquals("member", screen.get("key").asText());
+    assertEquals("users", screen.get("module").asText());
+    assertEquals("/access/members", screen.get("path").asText());
+    assertTrue(screen.get("can").get("manage").asBoolean());
+    assertEquals("Rôles", screen.get("texts").get("roles").asText()); // ACME's language: French by default
+    assertEquals("Refusée", screen.get("values").get("effect").get(1).get("label").asText());
+    assertEquals("[]", expect(200, send("GET", "/meta", null, clerk, 1L)).get("screens").toString());
   }
 
   private static JsonNode metaResource(String token, String key) throws Exception {

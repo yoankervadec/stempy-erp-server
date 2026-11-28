@@ -758,7 +758,8 @@ If-None-Match: "<etag>"    (optional: 304 when nothing changed)
 {
   "apiVersion": 1,
   "language": "fr",
-  "menu": [{ "module": "masterdata.items", "label": "Articles", "resources": ["product", "productCategory"] }],
+  "menu": [{ "module": "masterdata.items", "label": "Articles", "resources": ["product", "productCategory"],
+             "reports": [], "screens": [] }],
   "resources": [{
     "key": "product", "label": "Produits", "labelOne": "Produit", "module": "masterdata.items", "path": "/masterdata/products",
     "can": { "read": true, "create": true, "update": true, "delete": true, "history": false },
@@ -787,9 +788,17 @@ If-None-Match: "<etag>"    (optional: 304 when nothing changed)
 - **`writable`**: whether a form may send the field when creating / updating: you can do the action, the field isn't server-managed (`id`, `version`, `createdAt`...) or immutable (on update), and you hold its write permission, if it has one. The server checks again on every write.
 - **`type`**: `string`, `integer`, `decimal`, `boolean`, `date`, `timestamp`, `enum` (with `values`), or `reference` (with `ref`, the target resource's `key`) for a foreign key whose target you can read. A foreign key to something you can't read is a plain `integer`.
 - **`searchable`**: `QUERY`'s `"search"` works for this resource (§6).
-- **`layout`**: how one record is laid out. `sections` (header fields by name, on `columns` columns), `collections` (tables of child rows: `columns` described like fields, `footerSums`, `editable`; `source: {resource, field}` says where the rows are: `QUERY` that resource where `field` equals the record's id), `summary` (read-only totals), `tabs` (`history`). `derived: true` when the resource declares none (its own fields, then created / updated, then one table per child resource). `presentation` is `page` when the layout has tables.
+- **`layout`**: how one record is laid out. `sections` (header fields by name, on `columns` columns), `collections` (tables of child rows: `columns` described like fields, `footerSums`, `editable`; `source: {resource, field}` says where the rows are: `QUERY` that resource where `field` equals the record's id), `summary` (read-only totals), `tabs` (`[{ name, label, custom, texts }]`: `history` is built in; a `custom` tab is one the client builds itself, with the words it shows in `texts`, such as a role's `permissions` tab: `{ "permission": "Permission", "description": "Description" }`). `derived: true` when the resource declares none (its own fields, then created / updated, then one table per child resource). `presentation` is `page` when the layout has tables.
 - **`reports`** (top level, and per menu group): the reports you may run, for one generic report page: `params` (the form, described like fields), `figures` (values of the whole answer, shown above the rows: an account's opening and closing), `rows` (where the rows are in the answer), `columns` (`path` into a row such as `amounts.closing`, `label`, `type`, `format`, `total`: the path of its total in `totals`), `level` (a row's indentation, e.g. the chart's depth), `emphasis` (a row field marking rows to show in bold: headings). Run it with `GET {path}?param=value...`.
-- **`actions`**: what the resource does besides create / update / delete, among those you hold the permission for: `name`, `label`, `scope` (`record`: on one record, see its `_meta.actions`; `resource`: on the list), `method`, `path` (`{id}` to fill in), `confirm` (ask first), `params` (described like fields: the action's dialog).
+- **`actions`**: what the resource does besides create / update / delete, among those you hold the permission for: `name`, `label`, `scope` (`record`: on one record, see its `_meta.actions`; `resource`: on the list), `method`, `path` (`{id}` to fill in), `confirm` (ask first), `params` (described like fields: the action's dialog; `secret: true` on a value to mask and never keep, such as a password).
+- **`screens`** (top level, and per menu group): screens the client builds itself, for what is neither a resource nor a report, among those you may see. Each has `key`, `label`, `module`, `path` (where its routes start), `can` (what you may do there, such as `manage`), `texts` (every word it shows, by name) and `values` (labelled value lists). Today there is one: `member`, the company's members (§12):
+
+  ```json
+  { "key": "member", "label": "Accès à l'entreprise", "module": "users", "path": "/access/members",
+    "can": { "manage": true },
+    "texts": { "userNo": "No d'utilisateur", "roles": "Rôles", "overrides": "Exceptions", "...": "..." },
+    "values": { "effect": [{ "value": "GRANT", "label": "Accordée" }, { "value": "DENY", "label": "Refusée" }] } }
+  ```
 - **Display hints:** `title` / `subtitle` name a row (pickers, modal titles); `listColumns` are the columns to show first; `defaultSort` is the first order (send it as the `QUERY` `sort`); `presentation` says whether a record opens in a `modal` or on a `page`. Decimals have a `scale` (decimals to show and accept: sending more is `422 TOO_MANY_DECIMALS` when the server declares it); `format` is `money` (in the row's `currencyField`, else the company's currency), `percent` (5.25 means 5.25 %) or `multiline` (a text area).
 - `maxLength`, `min`, `max` appear only when the field has them (decimals as strings, like every amount). `operators` (for `QUERY` filters, §6) appear only on filterable fields.
 - **`ETag`**: send it back in `If-None-Match` and the answer is `304` with no body until your permissions, the company or the server's resources change.

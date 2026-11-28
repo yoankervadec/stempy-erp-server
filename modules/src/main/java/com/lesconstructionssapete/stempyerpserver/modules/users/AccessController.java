@@ -15,6 +15,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContexts;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceAction;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Screen;
 
 import io.javalin.http.Context;
 
@@ -56,9 +57,18 @@ public class AccessController {
   /** Shown on a user's record (§23.9); the route checks everything again. */
   static final ResourceAction SET_PASSWORD = ResourceAction.onRecord("setPassword").post("/password")
       .permission(UserAccountService.MANAGE)
-      .param(ActionParam.string("password").required().maxLength(AuthService.MAX_PASSWORD_LENGTH))
+      .param(ActionParam.string("password").required().secret().maxLength(AuthService.MAX_PASSWORD_LENGTH))
       .confirm()
       .when(row -> !SystemActor.USER_NO.equalsIgnoreCase(String.valueOf(row.get("userNo"))));
+
+  /**
+   * The members screen (§23.12): not an entity, so the client builds it from
+   * these texts and the GET / PUT /access/members routes.
+   */
+  static final Screen MEMBERS_SCREEN = Screen.of("member", MEMBERS).permission(MembershipService.READ)
+      .capability("manage", MembershipService.MANAGE)
+      .texts("userNo", "name", "userEnabled", "isEnabled", "roles", "overrides", "permissions", "permission", "effect")
+      .values("effect", "GRANT", "DENY");
 
   private final UserAccountService users;
   private final RoleService roles;
@@ -112,6 +122,8 @@ public class AccessController {
     entities.declareWrite(Role.DEF, EntityEndpoints.Action.UPDATE, RoleService.MANAGE);
     entities.layout(Role.DEF, RecordLayout.of(Role.DEF)
         .section("general", 2, Role.CODE, Role.NAME, Role.DESCRIPTION, Role.ALL_PERMISSIONS, Role.IS_ENABLED)
+        // the client's: GET / PATCH {permissions} on the role (GET /access/roles/{id}/permissions)
+        .customTab("permissions", "permission", "description")
         .tab(RecordLayout.HISTORY));
     routes.get(ROLES + "/{id}/permissions", ctx -> ctx.json(roles.rolePermissions(RequestContexts.require(ctx),
         id(ctx, "Role"))));
@@ -132,6 +144,7 @@ public class AccessController {
     });
 
     // ---- the request's company's members ----
+    entities.screen(MEMBERS_SCREEN);
     routes.get(MEMBERS, ctx -> ctx.json(Map.of("data", members.list(RequestContexts.require(ctx)))));
     routes.get(MEMBERS + "/{id}", ctx -> ctx.json(members.get(RequestContexts.require(ctx), id(ctx, "User"))));
     routes.put(MEMBERS + "/{id}", ctx -> ctx.json(members.put(RequestContexts.require(ctx), id(ctx, "User"),

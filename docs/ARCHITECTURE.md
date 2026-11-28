@@ -1137,7 +1137,7 @@ Loose ends:
 
 - The per-company member changes aren't shown by any history route: `GET /access/users/{id}/history` shows the install-wide entries only.
 - A snapshot costs two queries per member per company, which is fine for an on-premise install. Compute it in one query if member counts grow.
-- The `setPassword` action's `password` parameter is described in `/meta` as a plain string. `ActionParam` has no "secret" flag yet, so the client must know to mask it.
+- Permission descriptions (in `/access/permissions` and a role's permissions) are English only: they are written in the code. Translating them means a `permission.<name>` label per permission. Deferred 2026-11-28.
 - Companies have no route yet.
 - Users change their own password with `POST /auth/me/password` (built 2026-11-28): the current one is checked outside any transaction and throttled like a login (key `password-change|<userId>`, whatever the address), and a stale credential (reset meanwhile) is `409 PASSWORD_CHANGED`. Their other sessions end; the one making the change stays open.
 
@@ -1907,7 +1907,7 @@ All per company (the request's), `ADMINISTRATOR` has them all, writes audited (�
 
 ## 23. Server-driven UI
 
-_Status: planned 2026-11-25; steps 2 to 9 built 2026-11-25/26 (catalog, `GET /meta`, UI hints, translation, list and record reads, layouts, documents, GL pilot; migration V14). How to call it: docs/API_GUIDE.md §11. Steps in §23.12._
+_Status: planned 2026-11-25; steps 2 to 9 built 2026-11-25/26 (catalog, `GET /meta`, UI hints, translation, list and record reads, layouts, documents, GL pilot; migration V14). How to call it: docs/API_GUIDE.md §11. Steps in §23.13; screens, custom tabs and secret parameters (built 2026-11-28) in §23.12._
 
 The desktop client (Electron + React, in its own repository, built later) should be almost entirely generic: one list page, one record modal, one record page and one action dialog serve every resource. The server already describes its entities (`EntityDefinition`, §5) and their routes (`EntityEndpoints`). This section makes it publish everything a screen needs, **per caller, per company and in the caller's language**, so the client only renders what it is told. Hand-written React is kept for screens the layouts below can't express.
 
@@ -2198,7 +2198,18 @@ The client gets one generic report page with export. The trial balance and accou
 
 **As built (step 9):** `platform/web/Report` (`of(key, path).permission(...).param(ActionParam...).figure(path, type, format).rows(path).level(path).emphasis(path).column(path, type, format).summedAs(totalPath).totals(path)`), declared with `EntityEndpoints.report(report)` in the module's route registration; the module serves `GET {path}?...` itself. `/meta` has a top-level `reports` list (those the caller holds the permission for) and each menu group a `reports` list. Labels `report.<key>`, `.param.<name>` (else `field.<name>`), `.column.<path>`, `.figure.<path>`, part of the startup check. GL declares `glTrialBalance` (rows by chart level, headings in bold, four money columns with their totals) and `glAccountLedger` (opening / debits / credits / closing as figures, the lines with their running balance).
 
-### 23.12 Implementation order
+### 23.12 Screens, custom tabs and secret parameters (built 2026-11-28)
+
+The client asked for these once it built the access screens (§16.15). Each fills the same gap: something the client must build by hand, but whose words and permissions should still come from the server.
+
+- **Screens** (`platform/web/Screen`, declared with `EntityEndpoints.screen(...)`): for something that is neither an entity nor a report. A screen has a key, a path where its routes start, a permission to see it, named capabilities (`"can": {"manage": true}`), the texts it shows and its value lists. `/meta` has a top-level `screens` list and each menu group a `screens` list, holding only the screens the caller may see. Labels: `screen.<key>`, `.text.<name>` (else `field.<name>`), `.value.<list>.<VALUE>`, all part of the startup check. First one: `member`, the company's members (`/access/members`). The routes stay hand-written; the screen only describes.
+  - Decided 2026-11-28 over a read-only entity on a SQL view of `user_companies`. A membership has no id, its roles and overrides are rows of two other tables, and its audit entries are on `user`. So a generic resource would have given a list without the parts that matter and a history that doesn't match.
+- **Custom tabs** (`RecordLayout.customTab(name, texts...)`): a tab on a generic record page whose content the client builds itself: a role's permissions. In `layout.tabs`, each tab is `{name, label, custom, texts}`. A built-in tab (`history`) is `custom: false` with no texts. Labels: `<resource>.tab.<name>` (else `tab.<name>`) and `<resource>.tab.<name>.<text>` (else `field.<text>`).
+- **Secret parameters** (`ActionParam.secret()`, strings only): every parameter in `/meta` has `"secret": true|false`, and the client masks a secret one. First use: the password of a user's `setPassword` action.
+
+All three are additions to the `/meta` body, so `apiVersion` stays 1.
+
+### 23.13 Implementation order
 
 1. This plan. Done 2026-11-25.
 2. **Catalog and `GET /meta`**: `ResourceCatalog` filled by `EntityEndpoints`, `MetaRoutes` with fields, permissions (`can`, `writable`), enum values, references from relations, the menu, the ETag. Tests: two users with different roles see different resources and fields. Done 2026-11-25.
@@ -2217,7 +2228,7 @@ The client gets one generic report page with export. The trial balance and accou
 
 The client starts once step 6 is done: products and accounts are then fully usable through the generic screens.
 
-### 23.13 Known gaps and limits (planned)
+### 23.14 Known gaps and limits (planned)
 
 - **Two languages only** (`fr`, `en`), and only for the texts the server owns. Data the users type (product names, account names) isn't translated. A third language is a `Language` constant (with its locale), a third text under each key, and the V14 check constraints widened.
 - **A company's default language** changes through `PATCH /company/companies/{id}` (§25.2), which empties the permission cache so the next request uses it. Only on the instance that took the change: others wait for the cache's TTL.

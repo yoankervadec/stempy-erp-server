@@ -249,6 +249,14 @@ public final class EntityEndpoints {
     return record;
   }
 
+  /** Describes a screen for GET /meta (docs/ARCHITECTURE.md §23.12); the module serves its routes. */
+  public void screen(Screen screen) {
+    screen.check();
+    permissions.requireDeclared(screen.permission());
+    screen.capabilities().values().forEach(permissions::requireDeclared);
+    catalog.screen(screen);
+  }
+
   /** Describes a report for GET /meta (docs/ARCHITECTURE.md §23.11); the module serves its route. */
   public void report(Report report) {
     report.check();

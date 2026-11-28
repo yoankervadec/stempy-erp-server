@@ -33,6 +33,49 @@ role.one:
 role.field.allPermissions:
   en: All permissions
   fr: Toutes les permissions
+role.tab.permissions:
+  en: Permissions
+  fr: Permissions
+role.tab.permissions.permission:
+  en: Permission
+  fr: Permission
+role.tab.permissions.description:
+  en: Description
+  fr: Description
+
+screen.member:
+  en: Company access
+  fr: Accès à l'entreprise
+screen.member.text.userNo:
+  en: User no.
+  fr: No d'utilisateur
+screen.member.text.userEnabled:
+  en: Account enabled
+  fr: Compte actif
+screen.member.text.isEnabled:
+  en: Access to this company
+  fr: Accès à cette entreprise
+screen.member.text.roles:
+  en: Roles
+  fr: Rôles
+screen.member.text.overrides:
+  en: Exceptions
+  fr: Exceptions
+screen.member.text.permissions:
+  en: Resulting permissions
+  fr: Permissions qui en résultent
+screen.member.text.permission:
+  en: Permission
+  fr: Permission
+screen.member.text.effect:
+  en: Effect
+  fr: Effet
+screen.member.value.effect.GRANT:
+  en: Granted
+  fr: Accordée
+screen.member.value.effect.DENY:
+  en: Denied
+  fr: Refusée
 
 audit.action.PASSWORD_CHANGED:
   en: Password changed

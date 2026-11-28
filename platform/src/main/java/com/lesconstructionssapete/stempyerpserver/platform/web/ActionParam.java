@@ -17,6 +17,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldType;
  * ActionParam.date("postingDate").required()
  * ActionParam.string("description").maxLength(255)
  * ActionParam.reference("accountId", () -> Account.DEF)
+ * ActionParam.string("password").required().secret()
  * </pre>
  */
 public final class ActionParam {
@@ -25,6 +26,7 @@ public final class ActionParam {
   private final FieldType<?> type;
   private final Supplier<? extends EntityDefinition<?>> references;
   private boolean required;
+  private boolean secret;
   private Integer maxLength;
   private BigDecimal min;
   private BigDecimal max;
@@ -85,6 +87,22 @@ public final class ActionParam {
   public ActionParam max(String max) {
     this.max = new BigDecimal(max);
     return this;
+  }
+
+  /**
+   * A value the client must not show or keep: a password. Sent as "secret"
+   * in GET /meta so the client masks the input. Strings only.
+   */
+  public ActionParam secret() {
+    if (type != FieldType.STRING) {
+      throw new IllegalArgumentException(name + ": only a string parameter can be secret");
+    }
+    this.secret = true;
+    return this;
+  }
+
+  public boolean isSecret() {
+    return secret;
   }
 
   public String name() {

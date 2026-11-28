@@ -63,7 +63,7 @@ public class JournalController {
   }
 
   public void register(Routes routes) {
-    // the generic list, the Reverse button and the entry page (docs/ARCHITECTURE.md §23.12, GL pilot)
+    // the generic list, the Reverse button and the entry page (docs/ARCHITECTURE.md §23.13, GL pilot)
     entities.registerQuery(routes, PATH, JournalEntry.DEF, "gl.journal");
     entities.action(JournalEntry.DEF, REVERSE);
     entities.layout(JournalEntry.DEF, RecordLayout.of(JournalEntry.DEF)

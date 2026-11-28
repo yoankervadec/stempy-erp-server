@@ -527,7 +527,7 @@ class GlJournalMySqlTest {
         e.fieldErrors().stream().map(f -> f.field() + ":" + f.code()).sorted().toList());
   }
 
-  // ---- the GL pilot of the server-driven UI (docs/ARCHITECTURE.md §23.12 step 9) ----
+  // ---- the GL pilot of the server-driven UI (docs/ARCHITECTURE.md §23.13 step 9) ----
 
   private static JsonNode metaResource(String token, String key) throws Exception {
     for (JsonNode r : ok(200, call("GET", "/meta", null, token)).get("resources")) {

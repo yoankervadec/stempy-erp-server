@@ -61,9 +61,29 @@ public final class LabelKeys {
     return new String[] { resourceKey + ".collection." + collection, resource(childKey) };
   }
 
-  /** A built-in record tab ("tab.history"). */
-  public static String tab(String tab) {
-    return "tab." + tab;
+  /** A record tab: the resource's own, else a shared one ("tab.history"). */
+  public static String[] tab(String resourceKey, String tab) {
+    return new String[] { resourceKey + ".tab." + tab, "tab." + tab };
+  }
+
+  /** A text a custom tab shows: its own, else the field label of the same name. */
+  public static String[] tabText(String resourceKey, String tab, String text) {
+    return new String[] { resourceKey + ".tab." + tab + "." + text, "field." + text };
+  }
+
+  /** A screen's title ("screen.accessMember"). */
+  public static String screen(String screenKey) {
+    return "screen." + screenKey;
+  }
+
+  /** A text a screen shows: its own, else the field label of the same name. */
+  public static String[] screenText(String screenKey, String text) {
+    return new String[] { "screen." + screenKey + ".text." + text, "field." + text };
+  }
+
+  /** One value of a screen's value list ("screen.accessMember.value.effect.GRANT"). */
+  public static String screenValue(String screenKey, String list, String value) {
+    return "screen." + screenKey + ".value." + list + "." + value;
   }
 
   /** A report's title ("report.glTrialBalance"). */

@@ -39,7 +39,10 @@ import io.javalin.http.Context;
  *
  * <pre>
  * { "apiVersion": 1, "language": "fr",
- *   "menu": [{ "module": "masterdata.items", "label", "resources": ["product", "productCategory"], "reports": [] }],
+ *   "menu": [{ "module": "masterdata.items", "label", "resources": ["product", "productCategory"], "reports": [],
+ *              "screens": [] }],
+ *   "screens": [{ "key", "label", "module", "path", "can": { name: true|false },
+ *                 "texts": { name: label }, "values": { list: [{ "value", "label" }] } }],
  *   "reports": [{ "key", "label", "module", "method", "path", "params", "figures", "rows", "level", "emphasis",
  *                 "columns": [{ "path", "label", "type", "scale"?, "format"?, "values"?, "total" }], "totals" }],
  *   "resources": [{ "key": "product", "label", "labelOne", "module": "masterdata.items", "path": "/masterdata/products",
@@ -112,6 +115,7 @@ public final class MetaRoutes {
   public Map<String, Object> describe(RequestContext rc) {
     Map<String, List<String>> menuResources = new LinkedHashMap<>();
     Map<String, List<String>> menuReports = new LinkedHashMap<>();
+    Map<String, List<String>> menuScreens = new LinkedHashMap<>();
     List<Map<String, Object>> resources = new ArrayList<>();
     FieldAccess access = FieldAccess.forPermissions(rc::hasPermission);
     for (Resource r : catalog.all()) {
@@ -120,6 +124,7 @@ public final class MetaRoutes {
       }
       menuResources.computeIfAbsent(r.module(), m -> new ArrayList<>()).add(r.key());
       menuReports.computeIfAbsent(r.module(), m -> new ArrayList<>());
+      menuScreens.computeIfAbsent(r.module(), m -> new ArrayList<>());
       resources.add(resource(rc, r, access));
     }
     List<Map<String, Object>> reports = new ArrayList<>();
@@ -129,7 +134,18 @@ public final class MetaRoutes {
       }
       menuResources.computeIfAbsent(d.module(), m -> new ArrayList<>());
       menuReports.computeIfAbsent(d.module(), m -> new ArrayList<>()).add(d.report().key());
+      menuScreens.computeIfAbsent(d.module(), m -> new ArrayList<>());
       reports.add(report(rc, d));
+    }
+    List<Map<String, Object>> screens = new ArrayList<>();
+    for (ResourceCatalog.DeclaredScreen d : catalog.screens()) {
+      if (!permissions.has(rc, d.screen().permission())) {
+        continue;
+      }
+      menuResources.computeIfAbsent(d.module(), m -> new ArrayList<>());
+      menuReports.computeIfAbsent(d.module(), m -> new ArrayList<>());
+      menuScreens.computeIfAbsent(d.module(), m -> new ArrayList<>()).add(d.screen().key());
+      screens.add(screen(rc, d));
     }
     Language language = rc.language();
     List<Map<String, Object>> groups = new ArrayList<>();
@@ -139,6 +155,7 @@ public final class MetaRoutes {
       group.put("label", messages.label(language, module, LabelKeys.module(module)));
       group.put("resources", keys);
       group.put("reports", menuReports.get(module));
+      group.put("screens", menuScreens.getOrDefault(module, List.of()));
       groups.add(group);
     });
     Map<String, Object> out = new LinkedHashMap<>();
@@ -147,6 +164,34 @@ public final class MetaRoutes {
     out.put("menu", groups);
     out.put("resources", resources);
     out.put("reports", reports);
+    out.put("screens", screens);
+    return out;
+  }
+
+  // ---- screens (§23.12) ----
+
+  private Map<String, Object> screen(RequestContext rc, ResourceCatalog.DeclaredScreen d) {
+    Language language = rc.language();
+    Screen s = d.screen();
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("key", s.key());
+    out.put("label", messages.label(language, s.key(), LabelKeys.screen(s.key())));
+    out.put("module", d.module());
+    out.put("path", s.path());
+    Map<String, Boolean> can = new LinkedHashMap<>();
+    s.capabilities().forEach((name, permission) -> can.put(name, permissions.has(rc, permission)));
+    out.put("can", can);
+    Map<String, String> texts = new LinkedHashMap<>();
+    for (String t : s.texts()) {
+      texts.put(t, messages.label(language, t, LabelKeys.screenText(s.key(), t)));
+    }
+    out.put("texts", texts);
+    Map<String, List<Map<String, Object>>> values = new LinkedHashMap<>();
+    s.values().forEach((list, codes) -> values.put(list, codes.stream()
+        .map(code -> pair("value", code, "label", messages.label(language, code,
+            LabelKeys.screenValue(s.key(), list, code))))
+        .toList()));
+    out.put("values", values);
     return out;
   }
 
@@ -309,7 +354,16 @@ public final class MetaRoutes {
     List<Map<String, Object>> tabs = new ArrayList<>();
     for (String tab : layout.tabs()) {
       if (!tab.equals(RecordLayout.HISTORY) || history) {
-        tabs.add(pair("name", tab, "label", messages.label(language, tab, LabelKeys.tab(tab))));
+        Map<String, Object> t = new LinkedHashMap<>();
+        t.put("name", tab);
+        t.put("label", messages.label(language, tab, LabelKeys.tab(r.key(), tab)));
+        t.put("custom", layout.isCustomTab(tab));
+        Map<String, String> texts = new LinkedHashMap<>();
+        for (String text : layout.tabTexts(tab)) {
+          texts.put(text, messages.label(language, text, LabelKeys.tabText(r.key(), tab, text)));
+        }
+        t.put("texts", texts);
+        tabs.add(t);
       }
     }
     Map<String, Object> out = new LinkedHashMap<>();
@@ -436,6 +490,7 @@ public final class MetaRoutes {
       out.put("values", values);
     }
     out.put("required", p.isRequired());
+    out.put("secret", p.isSecret());
     putIfSet(out, "maxLength", p.maxLength());
     putIfSet(out, "min", p.min());
     putIfSet(out, "max", p.max());

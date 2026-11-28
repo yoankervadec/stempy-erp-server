@@ -1,7 +1,9 @@
 package com.lesconstructionssapete.stempyerpserver.platform.web;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -33,7 +35,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
  *
  * Labels (LabelKeys): "{resource}.section.{name}" else "section.{name}",
  * "{resource}.collection.{name}" else the child resource's plural, tabs
- * "tab.{name}". ModuleHost refuses to start when one is missing.
+ * "{resource}.tab.{name}" else "tab.{name}", a custom tab's texts
+ * "{resource}.tab.{name}.{text}" else "field.{text}". ModuleHost refuses to
+ * start when one is missing.
  */
 public final class RecordLayout {
 
@@ -104,6 +108,7 @@ public final class RecordLayout {
   private final List<Collection> collections = new ArrayList<>();
   private final List<Field<?, ?>> summary = new ArrayList<>();
   private final List<String> tabs = new ArrayList<>();
+  private final Map<String, List<String>> customTabs = new LinkedHashMap<>();
 
   private RecordLayout(EntityDefinition<?> entity) {
     this.entity = Objects.requireNonNull(entity, "entity");
@@ -165,6 +170,38 @@ public final class RecordLayout {
     requireName(name, tabs);
     tabs.add(name);
     return this;
+  }
+
+  /**
+   * A tab the client builds itself (a role's permissions): the server only
+   * names it and gives its label and the texts it shows, so the client has
+   * no words of its own. The routes behind it are the module's.
+   *
+   * @param texts names of the texts the tab shows ("permission", "description")
+   */
+  public RecordLayout customTab(String name, String... texts) {
+    if (name == null || !name.matches("[a-z][A-Za-z0-9]*") || name.equals(HISTORY)) {
+      throw new IllegalArgumentException(entity.name() + ": invalid custom tab name " + name);
+    }
+    requireName(name, tabs);
+    for (String t : texts) {
+      if (t == null || !t.matches("[a-z][A-Za-z0-9]*")) {
+        throw new IllegalArgumentException(entity.name() + " tab " + name + ": invalid text name " + t);
+      }
+    }
+    tabs.add(name);
+    customTabs.put(name, List.of(texts));
+    return this;
+  }
+
+  /** Whether the tab is a custom one (customTab), not a built-in. */
+  public boolean isCustomTab(String name) {
+    return customTabs.containsKey(name);
+  }
+
+  /** The text names of a custom tab; empty for a built-in. */
+  public List<String> tabTexts(String name) {
+    return customTabs.getOrDefault(name, List.of());
   }
 
   public EntityDefinition<?> entity() {

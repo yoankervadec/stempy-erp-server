@@ -36,3 +36,19 @@ part.action.archive.param.reason:
 part.action.import:
   en: Import
   fr: Importer
+
+# MetaRoutesTest: custom tab and screen (§23.12)
+stock.tab.moves:
+  en: Moves
+  fr: Mouvements
+stock.tab.moves.note:
+  en: Note
+  fr: Remarque
+screen.stockCount:
+  en: Stock count
+  fr: Inventaire physique
+screen.stockCount.text.counter:
+  fr: Compteur
+screen.stockCount.value.state.OPEN:
+  en: Open
+  fr: Ouvert

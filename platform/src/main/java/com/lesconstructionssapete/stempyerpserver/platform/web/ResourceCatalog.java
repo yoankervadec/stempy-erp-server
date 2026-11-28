@@ -75,8 +75,13 @@ public final class ResourceCatalog {
   public record DeclaredReport(String module, Report report) {
   }
 
+  /** A screen and the module that declared it. */
+  public record DeclaredScreen(String module, Screen screen) {
+  }
+
   private final Map<String, Resource> byKey = new LinkedHashMap<>();
   private final Map<String, DeclaredReport> reports = new LinkedHashMap<>();
+  private final Map<String, DeclaredScreen> screens = new LinkedHashMap<>();
   private String module;
   private volatile boolean frozen;
 
@@ -158,6 +163,23 @@ public final class ResourceCatalog {
     return Collections.unmodifiableCollection(reports.values());
   }
 
+  /** From EntityEndpoints.screen(). */
+  synchronized void screen(Screen screen) {
+    requireOpen();
+    if (module == null) {
+      throw new IllegalStateException("No module is registering routes; call enterModule() first");
+    }
+    screen.check();
+    if (screens.putIfAbsent(screen.key(), new DeclaredScreen(module, screen)) != null) {
+      throw new IllegalStateException("Screen " + screen.key() + " is declared twice");
+    }
+  }
+
+  /** In declaration order. */
+  public Collection<DeclaredScreen> screens() {
+    return Collections.unmodifiableCollection(screens.values());
+  }
+
   /** From EntityEndpoints.action(). */
   synchronized void action(EntityDefinition<?> entity, ResourceAction action) {
     Resource r = existing(entity);
@@ -199,6 +221,12 @@ public final class ResourceCatalog {
           for (RecordLayout.Collection c : r.layout().collections()) {
             check(texts, LabelKeys.collection(r.key(), c.name(), c.relation().target().name()), language, missing);
           }
+          for (String tab : r.layout().tabs()) {
+            check(texts, LabelKeys.tab(r.key(), tab), language, missing);
+            for (String text : r.layout().tabTexts(tab)) {
+              check(texts, LabelKeys.tabText(r.key(), tab, text), language, missing);
+            }
+          }
         }
       }
     }
@@ -212,6 +240,13 @@ public final class ResourceCatalog {
             missing));
         r.figures().forEach(f -> check(texts, new String[] { LabelKeys.reportFigure(r.key(), f.path()) }, language,
             missing));
+      }
+      for (DeclaredScreen d : screens.values()) {
+        Screen sc = d.screen();
+        check(texts, new String[] { LabelKeys.screen(sc.key()) }, language, missing);
+        sc.texts().forEach(t -> check(texts, LabelKeys.screenText(sc.key(), t), language, missing));
+        sc.values().forEach((list, codes) -> codes.forEach(code -> check(texts,
+            new String[] { LabelKeys.screenValue(sc.key(), list, code) }, language, missing)));
       }
     }
     return missing;
