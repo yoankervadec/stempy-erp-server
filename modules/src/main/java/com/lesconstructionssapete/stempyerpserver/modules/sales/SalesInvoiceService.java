@@ -190,14 +190,18 @@ public class SalesInvoiceService implements DocumentRules {
       BigDecimal remaining = inv.total().subtract(inv.creditedTotal());
       if (total.amount().compareTo(remaining) > 0) {
         draft.warn(SalesInvoice.TOTAL.name(), "CREDIT_EXCEEDS_INVOICE", "more than the " + remaining.toPlainString()
-            + " that remains to credit on invoice " + inv.invoiceNo(), Map.of("invoiceNo", inv.invoiceNo(),
+            + " that remains to credit on invoice " + inv.invoiceNo(),
+            Map.of("invoiceNo", inv.invoiceNo(),
                 "remaining", Money.of(remaining, currency.get())));
       }
     });
   }
 
   private static long currencyId(Draft draft) {
-    return draft.get(SalesInvoice.CURRENCY_ID.name()) instanceof Long id ? id : -1;
+    if (draft.get(SalesInvoice.CURRENCY_ID.name()) instanceof Long id) {
+      return id;
+    }
+    return -1;
   }
 
   private static void fillHeader(Draft draft, String field, Object value) {
@@ -206,7 +210,10 @@ public class SalesInvoiceService implements DocumentRules {
     }
   }
 
-  /** The customer's currency and place of supply, and the due date, where the draft has none. */
+  /**
+   * The customer's currency and place of supply, and the due date, where the
+   * draft has none.
+   */
   private static void fillHeader(Draft draft, Optional<CustomerInfo> customer) {
     customer.ifPresent(c -> {
       if (draft.get(SalesInvoice.CURRENCY_ID.name()) == null) {
@@ -223,7 +230,10 @@ public class SalesInvoiceService implements DocumentRules {
     }
   }
 
-  /** A line's description, unit, tax category and price from its product, where the line has none. */
+  /**
+   * A line's description, unit, tax category and price from its product, where
+   * the line has none.
+   */
   private static void fillLine(Draft draft, int i, Map<Long, ProductInfo> products) {
     String at = LINES + "[" + i + "].";
     ProductInfo p = draft.get(LINES, i, SalesInvoiceLine.PRODUCT_ID.name()) instanceof Long id ? products.get(id)
@@ -240,7 +250,8 @@ public class SalesInvoiceService implements DocumentRules {
           draft.set(LINES, i, SalesInvoiceLine.UNIT_PRICE.name(), p.unitAmount());
         } else {
           draft.warn(at + SalesInvoiceLine.UNIT_PRICE.name(), "PRICE_IN_OTHER_CURRENCY", "product "
-              + p.productNo() + " is priced in another currency: give the price", Map.of("productNo",
+              + p.productNo() + " is priced in another currency: give the price",
+              Map.of("productNo",
                   p.productNo()));
         }
       }
@@ -254,7 +265,10 @@ public class SalesInvoiceService implements DocumentRules {
     }
   }
 
-  /** The taxes on {@code date}, or empty with a warning when they can't be computed yet. */
+  /**
+   * The taxes on {@code date}, or empty with a warning when they can't be
+   * computed yet.
+   */
   private Optional<TaxResult> taxes(UnitOfWork uow, Draft draft, Currency currency, List<TaxLine> lines,
       LocalDate date) {
     String place = (String) draft.get(SalesInvoice.PLACE_OF_SUPPLY.name());

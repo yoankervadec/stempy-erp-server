@@ -224,14 +224,16 @@ public final class DocumentEndpoints {
         }));
       } catch (ErpException e) {
         if ("VERSION_CONFLICT".equals(e.code()) && e.current() == null) {
-          uowFactory.executeReadOnly(uow -> {
+          Object current = uowFactory.executeReadOnly(uow -> {
             try {
-              e.withCurrent(render(uow, document, id, rc));
+              return render(uow, document, id, rc);
             } catch (ResourceNotFoundException gone) {
-              // deleted meanwhile: no current
+              return null; // deleted meanwhile: no current
             }
-            return null;
           });
+          if (current != null) {
+            throw e.withCurrent(current);
+          }
         }
         throw e;
       }
@@ -515,7 +517,10 @@ public final class DocumentEndpoints {
     EntityDefinition<?> header = document.header();
     Map<String, Object> computed = changedOnly(draft.computedHeader(), storedHeader, parsed.header().keySet());
     // a missing version is reported by parse() on a save; a calculation checks the fields with any version
-    Long version = parsed.version() != null || !saving ? (parsed.version() == null ? 0L : parsed.version()) : null;
+    Long version = parsed.version();
+    if (version == null && !saving) {
+      version = 0L;
+    }
     try {
       if (id == null) {
         return writes.insert(header, parsed.header(), wc, access(rc), draft.computedHeader());

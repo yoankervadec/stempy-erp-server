@@ -1,9 +1,5 @@
 package com.lesconstructionssapete.stempyerpserver.documents;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -14,6 +10,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -57,38 +57,38 @@ class DocumentRoutesMySqlTest {
   }
 
   private static final String STANDARD = """
-        `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
-        `company_id` BIGINT UNSIGNED NOT NULL,
-        `version` INT UNSIGNED NOT NULL DEFAULT 0,
-        `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        `created_by` BIGINT UNSIGNED NOT NULL,
-        `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        `updated_by` BIGINT UNSIGNED NOT NULL,
-        `deleted_at` TIMESTAMP NULL DEFAULT NULL,""";
+      `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+      `company_id` BIGINT UNSIGNED NOT NULL,
+      `version` INT UNSIGNED NOT NULL DEFAULT 0,
+      `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      `created_by` BIGINT UNSIGNED NOT NULL,
+      `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      `updated_by` BIGINT UNSIGNED NOT NULL,
+      `deleted_at` TIMESTAMP NULL DEFAULT NULL,""";
 
   private static void seed(Statement st) throws SQLException {
     st.execute("CREATE TABLE test_orders (" + STANDARD + """
-          `order_no` VARCHAR(20) NOT NULL,
-          `customer` VARCHAR(100) NULL,
-          `status` VARCHAR(10) NOT NULL DEFAULT 'DRAFT',
-          `currency_id` BIGINT UNSIGNED NOT NULL,
-          `total` DECIMAL(19, 2) NOT NULL DEFAULT 0,
-          UNIQUE KEY (`company_id`, `order_no`))""");
+        `order_no` VARCHAR(20) NOT NULL,
+        `customer` VARCHAR(100) NULL,
+        `status` VARCHAR(10) NOT NULL DEFAULT 'DRAFT',
+        `currency_id` BIGINT UNSIGNED NOT NULL,
+        `total` DECIMAL(19, 2) NOT NULL DEFAULT 0,
+        UNIQUE KEY (`company_id`, `order_no`))""");
     st.execute("CREATE TABLE test_order_lines (" + STANDARD + """
-          `order_id` BIGINT UNSIGNED NOT NULL,
-          `line_no` INT UNSIGNED NOT NULL DEFAULT 0,
-          `description` VARCHAR(100) NULL,
-          `quantity` DECIMAL(19, 3) NOT NULL,
-          `unit_price` DECIMAL(19, 2) NOT NULL,
-          `line_amount` DECIMAL(19, 2) NOT NULL DEFAULT 0,
-          FOREIGN KEY (`order_id`) REFERENCES `test_orders` (`id`))""");
+        `order_id` BIGINT UNSIGNED NOT NULL,
+        `line_no` INT UNSIGNED NOT NULL DEFAULT 0,
+        `description` VARCHAR(100) NULL,
+        `quantity` DECIMAL(19, 3) NOT NULL,
+        `unit_price` DECIMAL(19, 2) NOT NULL,
+        `line_amount` DECIMAL(19, 2) NOT NULL DEFAULT 0,
+        FOREIGN KEY (`order_id`) REFERENCES `test_orders` (`id`))""");
     st.execute("CREATE TABLE test_payments (" + STANDARD + """
-          `order_id` BIGINT UNSIGNED NOT NULL,
-          `amount` DECIMAL(19, 2) NOT NULL,
-          FOREIGN KEY (`order_id`) REFERENCES `test_orders` (`id`))""");
+        `order_id` BIGINT UNSIGNED NOT NULL,
+        `amount` DECIMAL(19, 2) NOT NULL,
+        FOREIGN KEY (`order_id`) REFERENCES `test_orders` (`id`))""");
     st.execute("CREATE TABLE test_prices (" + STANDARD + """
-          `currency_id` BIGINT UNSIGNED NOT NULL,
-          `amount` DECIMAL(19, 4) NOT NULL)""");
+        `currency_id` BIGINT UNSIGNED NOT NULL,
+        `amount` DECIMAL(19, 4) NOT NULL)""");
     st.execute("INSERT INTO companies (id, code, is_enabled, base_currency_code) VALUES (1, 'ACME', TRUE, 'CAD')");
     st.execute("INSERT INTO currencies (id, code, name, is_enabled) VALUES (1, 'CAD', 'Canadian dollar', TRUE), "
         + "(2, 'JPY', 'Yen', TRUE)");
@@ -133,7 +133,8 @@ class DocumentRoutesMySqlTest {
   }
 
   private static long count(String sql) throws SQLException {
-    try (Connection c = stack.dataSource().getConnection(); PreparedStatement ps = c.prepareStatement(sql);
+    try (Connection c = stack.dataSource().getConnection();
+        PreparedStatement ps = c.prepareStatement(sql);
         ResultSet rs = ps.executeQuery()) {
       rs.next();
       return rs.getLong(1);
@@ -256,7 +257,8 @@ class DocumentRoutesMySqlTest {
 
     assertEquals(List.of("lines[0].id:UNKNOWN_LINE"), errors(send("PATCH", PATH + "/" + id,
         "{\"version\": 0, \"lines\": [{\"id\": %d, \"quantity\": \"1\", \"unitPrice\": \"1\"}]}"
-            .formatted(other), clerk)));
+            .formatted(other),
+        clerk)));
   }
 
   @Test
@@ -341,6 +343,7 @@ class DocumentRoutesMySqlTest {
     assertEquals(204, send("POST", PATH + "/" + id + "/post", null, clerk).statusCode());
     JsonNode posted = ok(200, send("GET", PATH + "/" + id, null, clerk)).get("_meta");
 
+    assertNotNull(described, "/meta describes testOrder");
     assertEquals("post", described.get(0).get("name").asText());
     assertEquals("record", described.get(0).get("scope").asText());
     assertEquals(1, draft.size());
@@ -385,7 +388,8 @@ class DocumentRoutesMySqlTest {
     HttpResponse<String> saved = send("PATCH", PATH + "/" + id,
         "{\"version\": 0, \"currencyId\": %d}".formatted(JPY), clerk);
 
-    // the line is recomputed in yen (2.50 -> 3); the stored payment of 0.50 can't be
+    // the line is recomputed in yen (2.50 -> 3); the stored payment of 0.50 can't
+    // be
     assertEquals("3", calculated.get("document").get("lines").get(0).get("lineAmount").asText());
     assertEquals("payments[0].amount", calculated.get("errors").get(0).get("field").asText());
     assertEquals(List.of("payments[0].amount:TOO_MANY_DECIMALS"), errors(saved));

@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
 import java.util.Set;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
@@ -26,7 +27,10 @@ public class SalesInvoiceController {
 
   private static final ObjectMapper JSON = new ObjectMapper();
 
-  /** The refusals that mean "what you see is no longer the invoice": they carry the current one. */
+  /**
+   * The refusals that mean "what you see is no longer the invoice": they carry
+   * the current one.
+   */
   private static final Set<String> STALE = Set.of("VERSION_CONFLICT", "ALREADY_POSTED");
 
   private final SalesPostingService posting;
@@ -46,7 +50,8 @@ public class SalesInvoiceController {
       try {
         posting.post(rc, id, version(ctx.body()));
       } catch (ConflictException e) {
-        // a stale view: the invoice as it is now, for the client's conflict dialog (§23.8, §23.9)
+        // a stale view: the invoice as it is now, for the client's conflict dialog
+        // (§23.8, §23.9)
         if (e.current() == null && STALE.contains(e.code())) {
           throw e.withCurrent(documents.read(rc, invoices, id));
         }
@@ -65,7 +70,10 @@ public class SalesInvoiceController {
     }
   }
 
-  /** The optional {"version": n}: no body, or no version, posts the invoice as it stands. */
+  /**
+   * The optional {"version": n}: no body, or no version, posts the invoice as it
+   * stands.
+   */
   private static Long version(String body) {
     if (body == null || body.isBlank()) {
       return null;
@@ -73,7 +81,7 @@ public class SalesInvoiceController {
     JsonNode node;
     try {
       node = JSON.readTree(body);
-    } catch (Exception e) {
+    } catch (JsonProcessingException e) {
       throw new BadRequestResponse("Request body is not valid JSON for this endpoint");
     }
     JsonNode version = node == null ? null : node.get("version");
