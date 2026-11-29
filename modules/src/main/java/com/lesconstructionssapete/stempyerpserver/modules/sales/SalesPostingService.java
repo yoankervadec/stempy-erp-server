@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
@@ -125,7 +126,7 @@ public class SalesPostingService {
     }
 
     // 1. what a draft may lack and a posted invoice may not
-    CustomerInfo customer = customers.customer(uow, companyId, invoice.customerId()).orElse(null);
+    Optional<CustomerInfo> found = customers.customer(uow, companyId, invoice.customerId());
     Validation v = Validation.check();
     if (lines.isEmpty()) {
       v.add(SalesInvoiceService.LINES, "NO_LINES", "an invoice needs at least one line");
@@ -134,12 +135,14 @@ public class SalesPostingService {
       v.add(SalesInvoice.PLACE_OF_SUPPLY.name(), "PLACE_OF_SUPPLY_REQUIRED",
           "the place of supply is needed to calculate the taxes");
     }
-    if (customer == null || !customer.isEnabled()) {
-      String no = customer == null ? String.valueOf(invoice.customerId()) : customer.customerNo();
+    if (found.filter(CustomerInfo::isEnabled).isEmpty()) {
+      String no = found.map(CustomerInfo::customerNo).orElse(String.valueOf(invoice.customerId()));
       v.add(SalesInvoice.CUSTOMER_ID.name(), "CUSTOMER_DISABLED", "customer " + no + " is disabled",
           Validation.params("customerNo", no));
     }
     v.throwIfInvalid();
+    // a live, enabled customer from here on: a missing one was refused just above
+    CustomerInfo customer = found.orElseThrow();
 
     // 2. the taxes, as they are on the invoice date (a gap is now an error, from TaxApi)
     Currency currency = currencies.currency(uow, invoice.currencyId())
