@@ -1,0 +1,65 @@
+# Sales module (docs/ARCHITECTURE.md §23.5, §28). UTF-8.
+# Each key lists its texts by language. error.* and status.* are French only: English is the code's own message.
+
+module.sales:
+  en: Sales
+  fr: Ventes
+
+salesSetup:
+  en: Sales setup
+  fr: Paramètres des ventes
+salesSetup.one:
+  en: Sales setup
+  fr: Paramètres des ventes
+salesSetup.field.receivablesAccountId:
+  en: Receivables account
+  fr: Compte clients
+salesSetup.field.revenueAccountId:
+  en: Revenue account
+  fr: Compte de revenus
+salesSetup.field.gstAccountId:
+  en: GST payable account
+  fr: Compte de TPS à payer
+salesSetup.field.hstAccountId:
+  en: HST payable account
+  fr: Compte de TVH à payer
+salesSetup.field.qstAccountId:
+  en: QST payable account
+  fr: Compte de TVQ à payer
+salesSetup.field.pstAccountId:
+  en: PST payable account
+  fr: Compte de TVP à payer
+salesSetup.section.accounts:
+  en: Accounts
+  fr: Comptes
+salesSetup.section.taxes:
+  en: Sales taxes
+  fr: Taxes de vente
+salesSetup.collection.categoryAccounts:
+  en: Revenue by product category
+  fr: Revenus par catégorie de produits
+
+salesCategoryAccount:
+  en: Category revenue accounts
+  fr: Comptes de revenus par catégorie
+salesCategoryAccount.one:
+  en: Category revenue account
+  fr: Compte de revenus par catégorie
+salesCategoryAccount.field.setupId:
+  en: Sales setup
+  fr: Paramètres des ventes
+salesCategoryAccount.field.productCategoryId:
+  en: Product category
+  fr: Catégorie de produits
+salesCategoryAccount.field.revenueAccountId:
+  en: Revenue account
+  fr: Compte de revenus
+
+error.SALES_SETUP_EXISTS:
+  fr: "L'entreprise a déjà ses paramètres des ventes : modifiez-les plutôt"
+error.DUPLICATE_CATEGORY:
+  fr: Cette catégorie a déjà un compte de revenus dans ces paramètres
+error.WRONG_ACCOUNT_TYPE:
+  fr: "Le compte {accountNo} est de type {actual}, pas {expected}"
+error.NOT_A_CONTROL_ACCOUNT:
+  fr: "Le compte {accountNo} accepte les écritures manuelles : les comptes clients ne pourraient pas être conciliés"

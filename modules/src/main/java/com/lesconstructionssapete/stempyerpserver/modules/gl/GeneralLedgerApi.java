@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
@@ -54,6 +55,22 @@ public interface GeneralLedgerApi {
    *         PERIOD_NOT_FOUND / PERIOD_CLOSED for the posting date
    */
   JournalEntryRef post(UnitOfWork uow, RequestContext rc, JournalEntryRequest request);
+
+  /**
+   * An account of the company, for a module that checks the accounts of its
+   * own setup (a sales setup's receivables, revenue and tax accounts). Empty
+   * when {@code accountId} isn't a live account of {@code companyId}.
+   */
+  Optional<AccountInfo> account(UnitOfWork uow, long companyId, long accountId);
+
+  /**
+   * What another module may know of an account.
+   *
+   * @param accountType ASSET, LIABILITY, EQUITY, REVENUE or EXPENSE
+   */
+  record AccountInfo(long id, String accountNo, String name, String accountType, boolean isHeading,
+      boolean manualPosting, boolean isEnabled) {
+  }
 
   // ---- request ----
 

@@ -9,6 +9,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.currencies.
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersModule;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsModule;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.units.UnitsModule;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesModule;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.NumberingModule;
 import com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.SchedulingModule;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxModule;
@@ -46,6 +47,7 @@ public final class AllModules {
         new ItemsModule(),
         new SchedulingModule(Clock.systemUTC()),
         new NumberingModule(Clock.systemUTC()),
-        new GlModule(Clock.systemUTC()));
+        new GlModule(Clock.systemUTC()),
+        new SalesModule());
   }
 }

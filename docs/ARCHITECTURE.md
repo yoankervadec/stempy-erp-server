@@ -322,7 +322,7 @@ modules/
 │                     Tax postings to GL later
 ├── gl/               general ledger (§22): GeneralLedgerApi; chart of accounts, fiscal years and periods,
 │                     dimensions, journal entries and reversals, trial balance and account ledger
-├── sales/            quotes, sales orders, fulfillment, invoicing
+├── sales/            invoicing (§28; the posting setup built, invoices next); later quotes, orders, fulfillment
 ├── ar/               customer invoices, receipts, aging
 ├── ap/               vendor bills, payments, aging
 ├── inventory/        warehouses, locations, stock moves, costing (FIFO / weighted avg)
@@ -1872,7 +1872,7 @@ JournalEntryRef je = generalLedger.post(uow, rc, JournalEntryRequest.of(invoiceD
     .line(LineRequest.credit("2320", qst)));
 ```
 
-- Accounts and dimension values by **code**, as people know them; the API resolves them. A module whose setup stores accounts may name them **by id** instead (`LineRequest.debit(long accountId, amount)`, since 2026-11-29, §28.6): a renumbered account stays the same account. The same checks apply, reported on `lines[i].accountId`, and an id that isn't an account of the company is `UNKNOWN_ACCOUNT_ID`. A line names its account one way only.
+- Accounts and dimension values by **code**, as people know them; the API resolves them. A module whose setup stores accounts may name them **by id** instead (`LineRequest.debit(long accountId, amount)`, since 2026-11-29, §28.6): a renumbered account stays the same account. The same checks apply, reported on `lines[i].accountId`, and an id that isn't an account of the company is `UNKNOWN_ACCOUNT_ID`. A line names its account one way only. `generalLedger.account(uow, companyId, id)` describes an account (`AccountInfo`: number, name, type code, heading, manual posting, enabled) for a module checking its own setup.
 - Lines from other modules may post to control accounts (`manual_posting = false`); manual entries may not.
 - In the caller's UnitOfWork: the invoice and its journal entry commit together or not at all.
 - `rc` gives the company and who posted (`posted_by`, audit). Amounts are `BigDecimal`s in the company's base currency, rounded to its minor unit. No permission is checked: the calling module checked its own.
@@ -2461,15 +2461,16 @@ _Status: planned 2026-11-29, for review. The first transactional module (§14 st
 
 ```
 modules/sales/
-├── SalesModule.java              ERPModule ("sales"), after gl in AllModules. Document type, permissions, routes
+├── SalesModule.java              ERPModule ("sales"), last in AllModules (after gl and items). Permissions, routes
 ├── SalesInvoice.java             DEF on sales_invoices (header)
 ├── SalesInvoiceLine.java         DEF on sales_invoice_lines
 ├── SalesInvoiceService.java      DocumentRules: defaults, calculate (TaxApi), validate, locked, actions
 ├── SalesPostingService.java      the "post" action (orchestrator): number, snapshots, GL entry, event
-├── SalesSetup.java               DEF on sales_setup (one row per company): the GL accounts
-├── SalesCategoryAccount.java     DEF on sales_category_accounts: revenue account per product category
+├── SalesSetup.java               DEF on sales_setup (one row per company): the GL accounts          (built)
+├── SalesCategoryAccount.java     DEF on sales_category_accounts: revenue account per product category (built)
+├── SalesSetupService.java        DocumentRules of the setup: one per company, postable accounts, warnings (built)
 ├── SalesRepository.java          setup, tax snapshots, status updates; no rules
-├── operations/                   LoadSetup, BuildJournalEntry (pure), MarkPosted, SaveTaxSnapshots, ...
+├── operations/                   FindSetupId (built), LoadSetup, BuildJournalEntry (pure), MarkPosted, ...
 └── events/SalesInvoicePosted.java   published synchronously in the posting transaction
 ```
 
@@ -2549,20 +2550,27 @@ The answer is the posted invoice as `GET` shows it.
 
 ### 28.6 Setup (`/sales/setup`, one row per company)
 
-`sales_setup`: `receivables_account_id`, `revenue_account_id`, `gst_account_id`, `hst_account_id`, `qst_account_id`, `pst_account_id`, with category overrides as its collection `categoryAccounts` (`product_category_id`, `revenue_account_id`, unique per category). So it is a document too: one save, one version, one history. It is created with `POST` (unique per company) and changed with `PATCH`. Permissions `sales.setup.read` / `.update`.
+`sales_setup`: `receivables_account_id`, `revenue_account_id`, `gst_account_id`, `hst_account_id`, `qst_account_id`, `pst_account_id`, with category overrides as its collection `categoryAccounts` (`product_category_id`, `revenue_account_id`). So it is a document too: one save, one version, one history.
 
-- Accounts by id (rename-safe), each a posting account of the company. Receivables should be a control account (`manual_posting = false`): a warning otherwise, so the sub-ledger stays reconcilable (§13).
-- `GeneralLedgerApi` gains lines by account id (`LineRequest.debit(long accountId, ...)`), next to the account-number form.
+**As built (step 3, 2026-11-29, V21):**
+- Routes: the document routes at `/sales/setup` (`QUERY` gives the company's one row or none, `GET /new`, `GET`, `POST`, `PATCH`, `/calculate`, `DELETE`, history). Permissions `sales.setup.read`, `.create`, `.update`, `.delete` (`declareEntity`): creating the first setup needs its own permission.
+- **One live setup per company**: a second `POST` is `409 SALES_SETUP_EXISTS`, and the unique key on (company, `live_key`) is the backstop. A deleted setup stops posting (`SALES_SETUP_INCOMPLETE`) and can be created again; the `live_key` column (as V17) leaves deleted rows out of the unique keys. The same applies to a category, once per setup.
+- **Every account may stay empty** until the books are ready; posting names what is missing for the invoice at hand.
+- **Checks** (`SalesSetupService.validate`): an account is a live account of the company (`INVALID_REFERENCE`, the generic check), not a heading (`HEADING_ACCOUNT`), enabled (`ACCOUNT_DISABLED`). A category is given once (`DUPLICATE_CATEGORY` on `categoryAccounts[i].productCategoryId`).
+- **Warnings** (`calculate`, shown by `/calculate`, never blocking): an account of an unexpected type (`WRONG_ACCOUNT_TYPE`, params `accountNo`, `expected`, `actual`: receivables `ASSET`, revenue `REVENUE`, taxes `LIABILITY`), receivables open to manual entries (`NOT_A_CONTROL_ACCOUNT`).
+- Accounts by id (rename-safe), read through `GeneralLedgerApi.account(uow, companyId, id)` (`AccountInfo`: number, name, type as its code, heading, manual posting, enabled), since other modules may not use the GL's own types (ArchUnit). Posting will name them with `LineRequest.debit(long accountId, ...)` (§22.7).
+- Page layout: sections `accounts` (receivables, revenue) and `taxes` (GST, HST, QST, PST), the editable `categoryAccounts` table, history. `_refs` show each account's number and name.
+- Tests: `SalesSetupMySqlTest` (a complete setup and a change of its lines, one per company and again after a delete, postable accounts of the company, duplicate categories, warnings, readers, `/meta`).
 
 ### 28.7 Credit notes (a later step, same tables)
 
 `kind`: `INVOICE` or `CREDIT_NOTE` on the header. A credit note has its own type and series (`sales.credit-note`, `CN-{SEQ:6}`, gapless), optionally points at the invoice it credits, keeps positive amounts, and posts the mirror entry (receivables credited). Taxes mirror line by line (§19.1). Full credit of an invoice sets it `CANCELLED`.
 
-### 28.8 Tables (V20, V21)
+### 28.8 Tables (V20 to V22)
 
 | Table | Holds |
 | --- | --- |
-| `sales_setup`, `sales_category_accounts` | §28.6; unique `company_id`, unique (setup, category) |
+| `sales_setup`, `sales_category_accounts` | V21 (built): §28.6; one live row per company, a category once per setup (`live_key`) |
 | `sales_invoices` | §28.2, standard columns; unique (company, `invoice_no`), with `invoice_no` NULL for drafts; index (company, customer, date) |
 | `sales_invoice_lines` | §28.3, standard columns, `invoice_id` |
 | `sales_invoice_line_taxes` | at posting: line, rate code, description, kind, percent, compound, base, tax, recoverable (§19's snapshot) |
@@ -2572,14 +2580,14 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 
 ### 28.9 Permissions
 
-`sales.invoice.read`, `.create`, `.update`, `.delete` (drafts only), `.post`; `sales.setup.read`, `.update`. `ADMINISTRATOR` has them all. Customers gain the rule §26.4 asked for: `canDelete` refuses a customer with invoices (`HAS_DOCUMENTS`).
+`sales.invoice.read`, `.create`, `.update`, `.delete` (drafts only), `.post`; `sales.setup.read`, `.create`, `.update`, `.delete`. `ADMINISTRATOR` has them all. Customers gain the rule §26.4 asked for: `canDelete` refuses a customer with invoices (`HAS_DOCUMENTS`).
 
 ### 28.10 Implementation order
 
 1. **Platform checks first**: a document header's record actions (`post`) in `/meta` and `_meta.actions`, and lines read back in their declared default order. Done 2026-11-29: both hold as built, no platform change. `EntityEndpoints.action(header, ...)` after `DocumentEndpoints.register` describes the action, offers it per record while `when` holds and only to holders of its permission. Stored lines follow the child's `defaultSort` (`QueryTranslator` applies it when the query has no sort), so a `lineNo` set by the rules keeps a reordered document in order. Tested on the test order (`DocumentRoutesMySqlTest`: a `post` action with its texts in the test bundle `i18n/test.documents.yaml`, lines moved by a PATCH).
 2. **`GeneralLedgerApi` lines by account id**, and `products.tax_category_code`. Done 2026-11-29: `LineRequest.debit/credit(long accountId, ...)` (§22.7); V20 adds the product's `taxCategoryCode` (optional, default `STANDARD`, in the pricing section), checked by `ProductService.validateWrite` through `TaxApi.isCategory` (`UNKNOWN_TAX_CATEGORY`), the foreign key as backstop. Tests in `GlJournalMySqlTest` and `ItemWriteRoutesMySqlTest`.
-3. **Setup** (V21 part 1): entities, document routes, account checks, tests.
-4. **Drafts** (V21 part 2): header, lines, `SalesInvoiceService` (defaults, tax calculation, warnings), labels, layout (general, amounts, lines with sums, history), tests: Quebec and Ontario taxes, a USD draft, negative lines, tax gaps as warnings, deleting a draft.
+3. **Setup** (V21): entities, document routes, account checks, tests. Done 2026-11-29 (§28.6).
+4. **Drafts** (V22): header, lines, `SalesInvoiceService` (defaults, tax calculation, warnings), labels, layout (general, amounts, lines with sums, history), tests: Quebec and Ontario taxes, a USD draft, negative lines, tax gaps as warnings, deleting a draft.
 5. **Posting**: `SalesPostingService`, the journal entry builder (pure, tested on its own with random rates: always balanced), snapshots, event, tests: posted and locked, the entry's lines, a USD invoice converted, no rate / closed period / incomplete setup roll back with no number used, concurrent posts post once.
 6. **Customers can't be deleted with invoices**; Postman requests; API guide section.
 7. **Credit notes** (§28.7), then printing (`GET .../pdf`, §23.11), each on its own.

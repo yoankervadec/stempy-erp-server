@@ -1,0 +1,62 @@
+package com.lesconstructionssapete.stempyerpserver.modules.sales;
+
+import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
+import com.lesconstructionssapete.stempyerpserver.modules.gl.Account;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Presentation;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity;
+
+/**
+ * A company's sales posting setup (docs/ARCHITECTURE.md §28.6): the GL
+ * accounts its invoices post to, with revenue overrides per product category
+ * as its lines (categoryAccounts). One live row per company. Every account may
+ * stay empty while the books are set up: posting names what is missing.
+ */
+public final class SalesSetup extends StandardEntity {
+
+  public static final EntityDefinition<SalesSetup> DEF = Entities.define("salesSetup", "sales_setup",
+      SalesSetup::new);
+
+  public static final Field<SalesSetup, Long> RECEIVABLES_ACCOUNT_ID = DEF.integer("receivablesAccountId",
+      "receivables_account_id", s -> s.receivablesAccountId, (s, v) -> s.receivablesAccountId = v).filterable();
+  public static final Field<SalesSetup, Long> REVENUE_ACCOUNT_ID = DEF.integer("revenueAccountId",
+      "revenue_account_id", s -> s.revenueAccountId, (s, v) -> s.revenueAccountId = v).filterable();
+  public static final Field<SalesSetup, Long> GST_ACCOUNT_ID = DEF.integer("gstAccountId", "gst_account_id",
+      s -> s.gstAccountId, (s, v) -> s.gstAccountId = v).filterable();
+  public static final Field<SalesSetup, Long> HST_ACCOUNT_ID = DEF.integer("hstAccountId", "hst_account_id",
+      s -> s.hstAccountId, (s, v) -> s.hstAccountId = v).filterable();
+  public static final Field<SalesSetup, Long> QST_ACCOUNT_ID = DEF.integer("qstAccountId", "qst_account_id",
+      s -> s.qstAccountId, (s, v) -> s.qstAccountId = v).filterable();
+  public static final Field<SalesSetup, Long> PST_ACCOUNT_ID = DEF.integer("pstAccountId", "pst_account_id",
+      s -> s.pstAccountId, (s, v) -> s.pstAccountId = v).filterable();
+
+  public static final Relation<SalesSetup, Account> RECEIVABLES_ACCOUNT_REL = DEF.manyToOne("receivablesAccount",
+      () -> Account.DEF, "receivables_account_id");
+  public static final Relation<SalesSetup, Account> REVENUE_ACCOUNT_REL = DEF.manyToOne("revenueAccount",
+      () -> Account.DEF, "revenue_account_id");
+  public static final Relation<SalesSetup, Account> GST_ACCOUNT_REL = DEF.manyToOne("gstAccount", () -> Account.DEF,
+      "gst_account_id");
+  public static final Relation<SalesSetup, Account> HST_ACCOUNT_REL = DEF.manyToOne("hstAccount", () -> Account.DEF,
+      "hst_account_id");
+  public static final Relation<SalesSetup, Account> QST_ACCOUNT_REL = DEF.manyToOne("qstAccount", () -> Account.DEF,
+      "qst_account_id");
+  public static final Relation<SalesSetup, Account> PST_ACCOUNT_REL = DEF.manyToOne("pstAccount", () -> Account.DEF,
+      "pst_account_id");
+
+  /** Revenue accounts per product category. */
+  public static final Relation<SalesSetup, SalesCategoryAccount> CATEGORY_ACCOUNTS_REL = DEF.oneToMany(
+      "categoryAccounts", () -> SalesCategoryAccount.DEF, "setup_id");
+
+  static {
+    DEF.presentation(Presentation.PAGE);
+  }
+
+  private Long receivablesAccountId;
+  private Long revenueAccountId;
+  private Long gstAccountId;
+  private Long hstAccountId;
+  private Long qstAccountId;
+  private Long pstAccountId;
+}

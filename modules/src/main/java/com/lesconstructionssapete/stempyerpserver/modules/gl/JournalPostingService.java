@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import com.lesconstructionssapete.stempyerpserver.modules.gl.events.JournalEntryPosted;
+import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.FindAccountOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.FindJournalEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.InsertJournalEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.ListJournalLinesOperation;
@@ -67,10 +68,12 @@ public class JournalPostingService implements GeneralLedgerApi {
   private final FindJournalEntryOperation findEntry;
   private final ListJournalLinesOperation listLines;
   private final MarkReversedOperation markReversed;
+  private final FindAccountOperation findAccount;
 
   public JournalPostingService(DimensionService dimensions, DocumentNumbers numbers, EventBus eventBus, Clock clock,
       LoadPostingContextOperation loadContext, InsertJournalEntryOperation insertEntry,
-      FindJournalEntryOperation findEntry, ListJournalLinesOperation listLines, MarkReversedOperation markReversed) {
+      FindJournalEntryOperation findEntry, ListJournalLinesOperation listLines, MarkReversedOperation markReversed,
+      FindAccountOperation findAccount) {
     this.dimensions = dimensions;
     this.numbers = numbers;
     this.eventBus = eventBus;
@@ -80,6 +83,16 @@ public class JournalPostingService implements GeneralLedgerApi {
     this.findEntry = findEntry;
     this.listLines = listLines;
     this.markReversed = markReversed;
+    this.findAccount = findAccount;
+  }
+
+  @Override
+  public Optional<AccountInfo> account(UnitOfWork uow, long companyId, long accountId) {
+    return findAccount.execute(uow, new FindAccountOperation.Input(companyId, accountId)).map(a -> {
+      AccountFields f = a.fields();
+      return new AccountInfo(a.id(), f.accountNo(), f.name(), f.accountType().name(), f.isHeading(),
+          f.manualPosting(), f.isEnabled());
+    });
   }
 
   // ---- posting ----

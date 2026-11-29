@@ -125,7 +125,8 @@ public class GlModule implements ERPModule {
         serviceRegistry.get(EventBus.class), clock,
         new LoadPostingContextOperation(journalRepository, periodRepository, accountRepository, dimensionRepository),
         new InsertJournalEntryOperation(journalRepository, audit), new FindJournalEntryOperation(journalRepository),
-        new ListJournalLinesOperation(journalRepository), new MarkReversedOperation(journalRepository, audit));
+        new ListJournalLinesOperation(journalRepository), new MarkReversedOperation(journalRepository, audit),
+        new FindAccountOperation(accountRepository));
     serviceRegistry.register(GeneralLedgerApi.class, posting);
     journal = new JournalService(uowFactory, permissions, posting, dimensions,
         serviceRegistry.get(Idempotency.class), new FindJournalEntryOperation(journalRepository),
