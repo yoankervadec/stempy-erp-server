@@ -388,8 +388,7 @@ class DocumentRoutesMySqlTest {
     HttpResponse<String> saved = send("PATCH", PATH + "/" + id,
         "{\"version\": 0, \"currencyId\": %d}".formatted(JPY), clerk);
 
-    // the line is recomputed in yen (2.50 -> 3); the stored payment of 0.50 can't
-    // be
+    // the line is recomputed in yen (2.50 -> 3); the stored payment of 0.50 can't be
     assertEquals("3", calculated.get("document").get("lines").get(0).get("lineAmount").asText());
     assertEquals("payments[0].amount", calculated.get("errors").get(0).get("field").asText());
     assertEquals(List.of("payments[0].amount:TOO_MANY_DECIMALS"), errors(saved));
