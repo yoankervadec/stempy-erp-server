@@ -1447,7 +1447,8 @@ Disabled rows drop out with what refers to them (`TaxRepository`): disabling a g
 
 ```
 modules/tax/
-├── TaxApi.java              calculate(uow, TaxRequest) + its request / result types (nested: public surface)
+├── TaxApi.java              calculate(uow, TaxRequest) + its request / result types (nested: public surface);
+│                            isCategory(uow, code): an enabled category, what products and lines may name
 ├── TaxService.java          TaxApi: LoadTaxRuleSetOperation, then TaxCalculator
 ├── TaxCalculator.java       Pure: rules -> rates -> per-rate document rounding -> line snapshots
 ├── TaxRuleSet.java          The tax data in memory; groupFor(place, category, date), ratesOf(group, date)
@@ -1871,7 +1872,7 @@ JournalEntryRef je = generalLedger.post(uow, rc, JournalEntryRequest.of(invoiceD
     .line(LineRequest.credit("2320", qst)));
 ```
 
-- Accounts and dimension values by **code**, as people know them; the API resolves them.
+- Accounts and dimension values by **code**, as people know them; the API resolves them. A module whose setup stores accounts may name them **by id** instead (`LineRequest.debit(long accountId, amount)`, since 2026-11-29, §28.6): a renumbered account stays the same account. The same checks apply, reported on `lines[i].accountId`, and an id that isn't an account of the company is `UNKNOWN_ACCOUNT_ID`. A line names its account one way only.
 - Lines from other modules may post to control accounts (`manual_posting = false`); manual entries may not.
 - In the caller's UnitOfWork: the invoice and its journal entry commit together or not at all.
 - `rc` gives the company and who posted (`posted_by`, audit). Amounts are `BigDecimal`s in the company's base currency, rounded to its minor unit. No permission is checked: the calling module checked its own.
@@ -2557,7 +2558,7 @@ The answer is the posted invoice as `GET` shows it.
 
 `kind`: `INVOICE` or `CREDIT_NOTE` on the header. A credit note has its own type and series (`sales.credit-note`, `CN-{SEQ:6}`, gapless), optionally points at the invoice it credits, keeps positive amounts, and posts the mirror entry (receivables credited). Taxes mirror line by line (§19.1). Full credit of an invoice sets it `CANCELLED`.
 
-### 28.8 Tables (V20)
+### 28.8 Tables (V20, V21)
 
 | Table | Holds |
 | --- | --- |
@@ -2565,7 +2566,7 @@ The answer is the posted invoice as `GET` shows it.
 | `sales_invoices` | §28.2, standard columns; unique (company, `invoice_no`), with `invoice_no` NULL for drafts; index (company, customer, date) |
 | `sales_invoice_lines` | §28.3, standard columns, `invoice_id` |
 | `sales_invoice_line_taxes` | at posting: line, rate code, description, kind, percent, compound, base, tax, recoverable (§19's snapshot) |
-| `products.tax_category_code` | added: `STANDARD` by default, FK `tax_categories(code)` |
+| `products.tax_category_code` | V20 (built 2026-11-29): `STANDARD` by default, FK `tax_categories(code)` |
 
 Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (customers, currencies, products, units, gl_accounts, product_categories).
 
@@ -2576,9 +2577,9 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 ### 28.10 Implementation order
 
 1. **Platform checks first**: a document header's record actions (`post`) in `/meta` and `_meta.actions`, and lines read back in their declared default order. Done 2026-11-29: both hold as built, no platform change. `EntityEndpoints.action(header, ...)` after `DocumentEndpoints.register` describes the action, offers it per record while `when` holds and only to holders of its permission. Stored lines follow the child's `defaultSort` (`QueryTranslator` applies it when the query has no sort), so a `lineNo` set by the rules keeps a reordered document in order. Tested on the test order (`DocumentRoutesMySqlTest`: a `post` action with its texts in the test bundle `i18n/test.documents.yaml`, lines moved by a PATCH).
-2. **`GeneralLedgerApi` lines by account id**, and `products.tax_category_code`.
-3. **Setup** (V20 part 1): entities, document routes, account checks, tests.
-4. **Drafts** (V20 part 2): header, lines, `SalesInvoiceService` (defaults, tax calculation, warnings), labels, layout (general, amounts, lines with sums, history), tests: Quebec and Ontario taxes, a USD draft, negative lines, tax gaps as warnings, deleting a draft.
+2. **`GeneralLedgerApi` lines by account id**, and `products.tax_category_code`. Done 2026-11-29: `LineRequest.debit/credit(long accountId, ...)` (§22.7); V20 adds the product's `taxCategoryCode` (optional, default `STANDARD`, in the pricing section), checked by `ProductService.validateWrite` through `TaxApi.isCategory` (`UNKNOWN_TAX_CATEGORY`), the foreign key as backstop. Tests in `GlJournalMySqlTest` and `ItemWriteRoutesMySqlTest`.
+3. **Setup** (V21 part 1): entities, document routes, account checks, tests.
+4. **Drafts** (V21 part 2): header, lines, `SalesInvoiceService` (defaults, tax calculation, warnings), labels, layout (general, amounts, lines with sums, history), tests: Quebec and Ontario taxes, a USD draft, negative lines, tax gaps as warnings, deleting a draft.
 5. **Posting**: `SalesPostingService`, the journal entry builder (pure, tested on its own with random rates: always balanced), snapshots, event, tests: posted and locked, the entry's lines, a USD invoice converted, no rate / closed period / incomplete setup roll back with no number used, concurrent posts post once.
 6. **Customers can't be deleted with invoices**; Postman requests; API guide section.
 7. **Credit notes** (§28.7), then printing (`GET .../pdf`, §23.11), each on its own.

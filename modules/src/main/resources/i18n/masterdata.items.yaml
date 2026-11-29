@@ -29,6 +29,9 @@ product.field.currencyId:
 product.field.productCategoryId:
   en: Category
   fr: Catégorie
+product.field.taxCategoryCode:
+  en: Tax category
+  fr: Catégorie de taxe
 
 product.section.pricing:
   en: Pricing
@@ -40,3 +43,6 @@ productCategory:
 productCategory.one:
   en: Product category
   fr: Catégorie de produits
+
+error.UNKNOWN_TAX_CATEGORY:
+  fr: Aucune catégorie de taxe active {code}

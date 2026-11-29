@@ -474,6 +474,24 @@ class ItemWriteRoutesMySqlTest {
   // ---- one record: _meta, GET /new, a version conflict (docs/ARCHITECTURE.md §23.9) ----
 
   @Test
+  void aProductHasAnEnabledTaxCategoryStandardUnlessSaid() throws Exception {
+    JsonNode standard = created(product("P-TAX1"));
+    JsonNode zeroRated = created(product("P-TAX2", "taxCategoryCode", "ZERO_RATED"));
+    JsonNode blank = MySqlTestStack.json(send("GET", PRODUCTS + "/new", null, editor));
+
+    assertEquals("STANDARD", standard.get("taxCategoryCode").asText()); // the database default
+    assertEquals("ZERO_RATED", zeroRated.get("taxCategoryCode").asText());
+    assertEquals("STANDARD", blank.get("taxCategoryCode").asText());
+    assertEquals(Map.of("taxCategoryCode", "UNKNOWN_TAX_CATEGORY"),
+        fieldErrors(send("POST", PRODUCTS, product("P-TAX3", "taxCategoryCode", "LUXURY"), editor)));
+    assertEquals(Map.of("taxCategoryCode", "UNKNOWN_TAX_CATEGORY"), fieldErrors(send("PATCH",
+        PRODUCTS + "/" + standard.get("id").asLong(), Map.of("version", 0, "taxCategoryCode", "LUXURY"), editor)));
+    JsonNode exempt = MySqlTestStack.json(send("PATCH", PRODUCTS + "/" + standard.get("id").asLong(),
+        Map.of("version", 0, "taxCategoryCode", "EXEMPT"), editor));
+    assertEquals("EXEMPT", exempt.get("taxCategoryCode").asText());
+  }
+
+  @Test
   void aNewProductStartsInTheCompanysCurrency() throws Exception {
     HttpResponse<String> r = send("GET", PRODUCTS + "/new", null, editor);
     assertEquals(200, r.statusCode(), r.body());
@@ -525,7 +543,8 @@ class ItemWriteRoutesMySqlTest {
     JsonNode sections = product.get("layout").get("sections");
     assertEquals("Général", sections.get(0).get("label").asText());
     assertEquals("Prix", sections.get(1).get("label").asText());
-    assertEquals("[\"unitAmount\",\"currencyId\",\"unitOfMeasureId\"]", sections.get(1).get("fields").toString());
+    assertEquals("[\"unitAmount\",\"currencyId\",\"unitOfMeasureId\",\"taxCategoryCode\"]",
+        sections.get(1).get("fields").toString());
     assertEquals("modal", product.get("presentation").asText());
     // a category's page lists its products: QUERY /masterdata/products where productCategoryId = its id
     JsonNode products = category.get("layout").get("collections").get(0);

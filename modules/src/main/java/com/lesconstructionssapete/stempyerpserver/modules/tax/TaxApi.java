@@ -40,6 +40,13 @@ public interface TaxApi {
    */
   TaxResult calculate(UnitOfWork uow, TaxRequest request);
 
+  /**
+   * Whether {@code code} is an enabled tax category (STANDARD, ZERO_RATED,
+   * EXEMPT...): what a product or a document line may name. Exact code, as
+   * the tax rules use it.
+   */
+  boolean isCategory(UnitOfWork uow, String code);
+
   // ---- request ----
 
   /**

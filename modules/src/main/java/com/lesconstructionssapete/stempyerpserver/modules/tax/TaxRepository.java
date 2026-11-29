@@ -25,6 +25,12 @@ public class TaxRepository {
     return Jdbc.queryList(uow, "SELECT code FROM tax_jurisdictions WHERE is_enabled", rs -> rs.getString(1));
   }
 
+  /** Whether an enabled category has this code (the column's collation decides the case). */
+  public boolean categoryEnabled(UnitOfWork uow, String code) {
+    return Jdbc.queryFirst(uow, "SELECT 1 FROM tax_categories WHERE code = ? AND is_enabled", rs -> true, code)
+        .isPresent();
+  }
+
   public List<String> categoryCodes(UnitOfWork uow) {
     return Jdbc.queryList(uow, "SELECT code FROM tax_categories WHERE is_enabled", rs -> rs.getString(1));
   }

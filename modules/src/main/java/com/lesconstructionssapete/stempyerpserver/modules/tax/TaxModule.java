@@ -1,5 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.tax;
 
+import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.FindTaxCategoryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.LoadTaxRuleSetOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
@@ -10,6 +11,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistr
  * entities yet; the tax data is maintained with migrations (V7) or SQL.
  */
 public class TaxModule implements ERPModule {
+
+  private final TaxRepository repository = new TaxRepository();
 
   @Override
   public String name() {
@@ -24,6 +27,7 @@ public class TaxModule implements ERPModule {
   @Override
   public void registerServices(ServiceRegistry serviceRegistry) {
     serviceRegistry.register(TaxApi.class,
-        new TaxService(new LoadTaxRuleSetOperation(new TaxRepository()), new TaxCalculator()));
+        new TaxService(new LoadTaxRuleSetOperation(repository), new TaxCalculator(),
+            new FindTaxCategoryOperation(repository)));
   }
 }

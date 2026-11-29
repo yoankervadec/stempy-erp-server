@@ -19,6 +19,7 @@ public class Product extends StandardEntity {
   private BigDecimal unitAmount;
   private Long currencyId;
   private Long productCategoryId;
+  private String taxCategoryCode;
   private boolean isEnabled;
 
   public static final EntityDefinition<Product> DEF = Entities.define(
@@ -48,6 +49,15 @@ public class Product extends StandardEntity {
       "productCategoryId", "product_category_id", Product::productCategoryId, Product::setProductCategoryId)
       .required().filterable();
 
+  /**
+   * The tax category its sales lines start from (docs/ARCHITECTURE.md §28.3):
+   * an enabled tax_categories code, checked by ProductService. The database
+   * default, STANDARD, when a create leaves it out.
+   */
+  public static final Field<Product, String> TAX_CATEGORY_CODE = DEF.string(
+      "taxCategoryCode", "tax_category_code", Product::taxCategoryCode, Product::setTaxCategoryCode)
+      .maxLength(50).filterable();
+
   /** The unit the product is sold in; filters like "unitOfMeasure.code". */
   public static final Relation<Product, UnitOfMeasure> UNIT_OF_MEASURE_REL = DEF.manyToOne(
       "unitOfMeasure", () -> UnitOfMeasure.DEF, "unit_of_measure_id");
@@ -67,10 +77,19 @@ public class Product extends StandardEntity {
   /** UI hints (docs/ARCHITECTURE.md §23.4). unit_amount is DECIMAL(19, 4). */
   static {
     UNIT_AMOUNT.scale(4).money(CURRENCY_ID);
-    IS_ENABLED.defaultValue(true); // a new product's currency: the company's (ProductService)
+    IS_ENABLED.defaultValue(true);
+    TAX_CATEGORY_CODE.defaultValue("STANDARD"); // a new product's currency: the company's (ProductService)
     DEF.subtitleField(NAME)
         .listColumns(PRODUCT_NO, NAME, PRODUCT_CATEGORY_ID, UNIT_AMOUNT, IS_ENABLED)
         .defaultSort(SortKey.asc(PRODUCT_NO));
+  }
+
+  public String taxCategoryCode() {
+    return taxCategoryCode;
+  }
+
+  public void setTaxCategoryCode(String taxCategoryCode) {
+    this.taxCategoryCode = taxCategoryCode;
   }
 
   public String productNo() {

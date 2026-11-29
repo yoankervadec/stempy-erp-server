@@ -296,6 +296,7 @@ The address is checked as a whole: changing only `provinceCode` is checked again
 | `productCategoryId` | integer | required | a live category of **your** company |
 | `unitOfMeasureId` | integer | required | an existing unit of measure (`unitOfMeasure.code` in filters and sorts) |
 | `currencyId` | integer | required | an existing currency (`currency.code` in filters and sorts) |
+| `taxCategoryCode` | string | optional (default `STANDARD`) | an enabled tax category: `STANDARD`, `ZERO_RATED`, `EXEMPT` (`UNKNOWN_TAX_CATEGORY` otherwise); what its sales lines start from |
 | `isEnabled` | boolean | optional (default `true`) | |
 
 ### Create

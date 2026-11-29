@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.tax;
 
 import java.util.Objects;
 
+import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.FindTaxCategoryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.LoadTaxRuleSetOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
@@ -14,10 +15,19 @@ public class TaxService implements TaxApi {
 
   private final LoadTaxRuleSetOperation loadRules;
   private final TaxCalculator calculator;
+  private final FindTaxCategoryOperation findCategory;
 
-  public TaxService(LoadTaxRuleSetOperation loadRules, TaxCalculator calculator) {
+  public TaxService(LoadTaxRuleSetOperation loadRules, TaxCalculator calculator,
+      FindTaxCategoryOperation findCategory) {
     this.loadRules = loadRules;
     this.calculator = calculator;
+    this.findCategory = findCategory;
+  }
+
+  @Override
+  public boolean isCategory(UnitOfWork uow, String code) {
+    Objects.requireNonNull(uow, "uow");
+    return code != null && !code.isBlank() && findCategory.execute(uow, code);
   }
 
   @Override
