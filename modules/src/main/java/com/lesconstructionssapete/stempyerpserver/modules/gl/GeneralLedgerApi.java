@@ -26,7 +26,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  * </pre>
  *
  * <ul>
- * <li>Accounts and dimension values by code, as people know them.</li>
+ * <li>Accounts and dimension values by code, as people know them; or an
+ * account by id, for a module that stores accounts in its own setup (a
+ * renumbered account stays the same account).</li>
  * <li>Amounts in the company's base currency, already rounded to its minor
  * unit (2 decimals for CAD), each line one side only, debits = credits.</li>
  * <li>The posting date must fall in an OPEN period.</li>
@@ -84,36 +86,57 @@ public interface GeneralLedgerApi {
   }
 
   /**
-   * One line: an account and exactly one of debit / credit above zero.
+   * One line: an account (by number or by id, not both) and exactly one of
+   * debit / credit above zero.
    *
+   * @param accountNo  the account's number, any case; null when given by id
+   * @param accountId  the account's id; null when given by number
    * @param debit      null or zero when the line is a credit
    * @param credit     null or zero when the line is a debit
    * @param dimensions dimension code -> value code; may be empty
    */
-  record LineRequest(String accountNo, BigDecimal debit, BigDecimal credit, String description,
+  record LineRequest(String accountNo, Long accountId, BigDecimal debit, BigDecimal credit, String description,
       Map<String, String> dimensions) {
 
     public LineRequest {
+      if (accountNo != null && accountId != null) {
+        throw new IllegalArgumentException("A line names its account by number or by id, not both");
+      }
       dimensions = Collections.unmodifiableMap(new LinkedHashMap<>(
           Objects.requireNonNull(dimensions, "dimensions")));
     }
 
     public static LineRequest debit(String accountNo, BigDecimal amount) {
-      return new LineRequest(accountNo, amount, null, null, Map.of());
+      return new LineRequest(accountNo, null, amount, null, null, Map.of());
     }
 
     public static LineRequest credit(String accountNo, BigDecimal amount) {
-      return new LineRequest(accountNo, null, amount, null, Map.of());
+      return new LineRequest(accountNo, null, null, amount, null, Map.of());
+    }
+
+    /** The account by id: errors are reported on {@code lines[i].accountId}. */
+    public static LineRequest debit(long accountId, BigDecimal amount) {
+      return new LineRequest(null, accountId, amount, null, null, Map.of());
+    }
+
+    /** The account by id: errors are reported on {@code lines[i].accountId}. */
+    public static LineRequest credit(long accountId, BigDecimal amount) {
+      return new LineRequest(null, accountId, null, amount, null, Map.of());
     }
 
     public LineRequest description(String text) {
-      return new LineRequest(accountNo, debit, credit, text, dimensions);
+      return new LineRequest(accountNo, accountId, debit, credit, text, dimensions);
     }
 
     public LineRequest dimension(String dimensionCode, String valueCode) {
       Map<String, String> more = new LinkedHashMap<>(dimensions);
       more.put(dimensionCode, valueCode);
-      return new LineRequest(accountNo, debit, credit, description, more);
+      return new LineRequest(accountNo, accountId, debit, credit, description, more);
+    }
+
+    /** Where this line's account errors go: "accountId" or "accountNo". */
+    String accountField() {
+      return accountId != null ? "accountId" : "accountNo";
     }
   }
 

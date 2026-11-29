@@ -12,6 +12,7 @@ import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -525,6 +526,54 @@ class GlJournalMySqlTest {
         () -> uow.execute(u -> ledger.post(u, moduleContext(), request)));
     assertEquals(List.of("lines:UNBALANCED", "sourceType:REQUIRED"),
         e.fieldErrors().stream().map(f -> f.field() + ":" + f.code()).sorted().toList());
+  }
+
+  private static long accountId(String accountNo) {
+    return count("SELECT id FROM gl_accounts WHERE company_id = " + ACME + " AND account_no = '" + accountNo + "'");
+  }
+
+  @Test
+  void aModuleMayNameAccountsById() {
+    long receivables = accountId("1200");
+    long sales = accountId("4000");
+    var request = JournalEntryRequest.of(LocalDate.of(2026, 3, 5), "Invoice INV-9")
+        .source("sales.invoice", 9L, "INV-9")
+        .line(LineRequest.debit(receivables, new BigDecimal("50.00")))
+        .line(LineRequest.credit(sales, new BigDecimal("50.00")).dimension("STORE", "012"));
+
+    var ref = uow.execute(u -> ledger.post(u, moduleContext(), request));
+
+    assertEquals(1, count("SELECT COUNT(*) FROM gl_journal_lines WHERE entry_id = " + ref.id() + " AND account_id = "
+        + receivables + " AND debit = 50"));
+    assertEquals(1, count("SELECT COUNT(*) FROM gl_journal_lines WHERE entry_id = " + ref.id() + " AND account_id = "
+        + sales + " AND credit = 50"));
+  }
+
+  @Test
+  void accountsByIdAreCheckedLikeNumbersOnTheirOwnPath() throws Exception {
+    long otherCompanys = ok(201, call("POST", "/gl/accounts",
+        "{\"accountNo\":\"4000\",\"name\":\"Their sales\",\"accountType\":\"REVENUE\"}", outsider))
+        .get("id").asLong();
+    var request = JournalEntryRequest.of(LocalDate.of(2026, 3, 5), "Bad ids")
+        .source("sales.invoice", 10L, "INV-10")
+        .line(LineRequest.debit(999_999L, new BigDecimal("20.00")))
+        .line(LineRequest.credit(otherCompanys, new BigDecimal("5.00")))
+        .line(LineRequest.credit(accountId("1000"), new BigDecimal("5.00")))
+        .line(LineRequest.credit(accountId("5000"), new BigDecimal("10.00")));
+
+    ValidationFailedException e = assertThrows(ValidationFailedException.class,
+        () -> uow.execute(u -> ledger.post(u, moduleContext(), request)));
+
+    assertEquals(List.of("lines[0].accountId:UNKNOWN_ACCOUNT_ID", "lines[1].accountId:UNKNOWN_ACCOUNT_ID",
+        "lines[2].accountId:HEADING_ACCOUNT", "lines[3].dimensions.PROJECT:DIMENSION_REQUIRED"),
+        e.fieldErrors().stream().map(f -> f.field() + ":" + f.code()).sorted().toList());
+    assertEquals(0, count("SELECT COUNT(*) FROM gl_journal_entries"));
+  }
+
+  @Test
+  void aLineNamesItsAccountOneWay() {
+    assertThrows(IllegalArgumentException.class,
+        () -> new LineRequest("1200", 1L, new BigDecimal("1.00"), null, null, Map.of()));
   }
 
   // ---- the GL pilot of the server-driven UI (docs/ARCHITECTURE.md §23.13 step 9) ----

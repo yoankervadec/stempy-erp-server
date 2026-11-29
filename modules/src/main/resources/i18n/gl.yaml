@@ -323,6 +323,8 @@ error.ACCOUNT_DISABLED:
   fr: Le compte {accountNo} est désactivé
 error.UNKNOWN_ACCOUNT:
   fr: Aucun compte {accountNo} dans cette entreprise
+error.UNKNOWN_ACCOUNT_ID:
+  fr: Aucun compte d'identifiant {accountId} dans cette entreprise
 error.HEADING_ACCOUNT:
   fr: "Le compte {accountNo} est un compte de regroupement : il ne reçoit pas d'écritures"
 error.CONTROL_ACCOUNT:

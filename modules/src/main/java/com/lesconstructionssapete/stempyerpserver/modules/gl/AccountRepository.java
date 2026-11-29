@@ -113,6 +113,19 @@ public class AccountRepository {
         AccountRepository::map, params.toArray());
   }
 
+  /** As findByNumbersForPosting, by id (a module's setup names accounts by id). */
+  public List<StoredAccount> findByIdsForPosting(UnitOfWork uow, long companyId, Collection<Long> ids) {
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    List<Object> params = new ArrayList<>();
+    params.add(companyId);
+    params.addAll(ids);
+    return Jdbc.queryList(uow, "SELECT " + COLUMNS + " FROM gl_accounts WHERE company_id = ? AND id IN ("
+        + String.join(", ", Collections.nCopies(ids.size(), "?")) + ") AND deleted_at IS NULL FOR SHARE",
+        AccountRepository::map, params.toArray());
+  }
+
   /** Whether any journal line uses the account. */
   public boolean hasPostings(UnitOfWork uow, long id) {
     return Jdbc.queryFirst(uow, "SELECT 1 FROM gl_journal_lines WHERE account_id = ? LIMIT 1", rs -> true, id)

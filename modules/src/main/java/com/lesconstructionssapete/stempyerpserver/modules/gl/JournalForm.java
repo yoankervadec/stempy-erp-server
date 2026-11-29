@@ -88,7 +88,7 @@ final class JournalForm {
   private static LineRequest line(Validation v, String at, JsonNode n) {
     if (!n.isObject()) {
       v.add(at, "INVALID_TYPE", "must be an object");
-      return new LineRequest(null, null, null, null, Map.of());
+      return new LineRequest(null, null, null, null, null, Map.of());
     }
     String accountNo = null;
     BigDecimal debit = null;
@@ -120,7 +120,7 @@ final class JournalForm {
         default -> v.add(f, "UNKNOWN_FIELD", "unknown field '" + e.getKey() + "'");
       }
     }
-    return new LineRequest(accountNo, debit, credit, description, dimensions);
+    return new LineRequest(accountNo, null, debit, credit, description, dimensions);
   }
 
   private static void requireObject(JsonNode body) {

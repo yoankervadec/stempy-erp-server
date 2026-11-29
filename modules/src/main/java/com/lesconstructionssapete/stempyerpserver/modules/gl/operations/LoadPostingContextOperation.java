@@ -2,6 +2,8 @@ package com.lesconstructionssapete.stempyerpserver.modules.gl.operations;
 
 import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -27,16 +29,20 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 public class LoadPostingContextOperation implements Operation<LoadPostingContextOperation.Input,
     LoadPostingContextOperation.Output> {
 
-  /** @param accountNos the numbers the lines use (any case) */
-  public record Input(long companyId, LocalDate postingDate, Set<String> accountNos) {
+  /**
+   * @param accountNos the numbers the lines use (any case)
+   * @param accountIds the ids the lines use
+   */
+  public record Input(long companyId, LocalDate postingDate, Set<String> accountNos, Set<Long> accountIds) {
   }
 
   /**
-   * @param accounts by upper-case account number
-   * @param rules    account id -> upper-case dimension code -> rule
+   * @param accounts     by upper-case account number
+   * @param accountsById the accounts the lines name by id
+   * @param rules        account id -> upper-case dimension code -> rule
    */
   public record Output(String currencyCode, Optional<StoredPeriod> period, Map<String, StoredAccount> accounts,
-      Map<Long, Map<String, DimensionRule>> rules) {
+      Map<Long, StoredAccount> accountsById, Map<Long, Map<String, DimensionRule>> rules) {
   }
 
   private final JournalRepository journal;
@@ -61,11 +67,17 @@ public class LoadPostingContextOperation implements Operation<LoadPostingContext
     for (StoredAccount a : accounts.findByNumbersForPosting(uow, in.companyId(), in.accountNos())) {
       byNo.put(a.fields().accountNo().toUpperCase(Locale.ROOT), a);
     }
+    Map<Long, StoredAccount> byId = new HashMap<>();
+    for (StoredAccount a : accounts.findByIdsForPosting(uow, in.companyId(), in.accountIds())) {
+      byId.put(a.id(), a);
+    }
+    Set<Long> used = new HashSet<>(byId.keySet());
+    byNo.values().forEach(a -> used.add(a.id()));
     Map<Long, Map<String, DimensionRule>> rules = new HashMap<>();
-    for (var r : dimensions.rulesOf(uow, byNo.values().stream().map(StoredAccount::id).toList())) {
+    for (var r : dimensions.rulesOf(uow, List.copyOf(used))) {
       rules.computeIfAbsent(r.accountId(), k -> new HashMap<>()).put(r.dimensionCode().toUpperCase(Locale.ROOT),
           r.rule());
     }
-    return new Output(currency, period, byNo, rules);
+    return new Output(currency, period, byNo, byId, rules);
   }
 }

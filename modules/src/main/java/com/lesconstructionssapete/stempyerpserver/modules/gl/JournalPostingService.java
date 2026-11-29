@@ -112,8 +112,11 @@ public class JournalPostingService implements GeneralLedgerApi {
 
     Set<String> accountNos = new HashSet<>();
     request.lines().stream().map(LineRequest::accountNo).filter(Objects::nonNull).forEach(accountNos::add);
+    Set<Long> accountIds = new HashSet<>();
+    request.lines().stream().map(LineRequest::accountId).filter(Objects::nonNull).forEach(accountIds::add);
     LocalDate date = request.postingDate() == null ? LocalDate.EPOCH : request.postingDate();
-    var ctx = loadContext.execute(uow, new LoadPostingContextOperation.Input(companyId, date, accountNos));
+    var ctx = loadContext.execute(uow, new LoadPostingContextOperation.Input(companyId, date, accountNos,
+        accountIds));
 
     int digits = Currency.getInstance(ctx.currencyCode()).getDefaultFractionDigits();
     BigDecimal debits = BigDecimal.ZERO;
@@ -135,9 +138,9 @@ public class JournalPostingService implements GeneralLedgerApi {
       debits = debits.add(debit);
       credits = credits.add(credit);
 
-      StoredAccount account = line.accountNo() == null ? null
-          : ctx.accounts().get(line.accountNo().toUpperCase(Locale.ROOT));
-      if (line.accountNo() != null) {
+      StoredAccount account = line.accountId() != null ? ctx.accountsById().get(line.accountId())
+          : line.accountNo() == null ? null : ctx.accounts().get(line.accountNo().toUpperCase(Locale.ROOT));
+      if (line.accountNo() != null || line.accountId() != null) {
         checkAccount(v, at, line, account, manual, ctx.rules().getOrDefault(account == null ? -1L : account.id(),
             Map.of()));
       }
@@ -180,7 +183,7 @@ public class JournalPostingService implements GeneralLedgerApi {
     for (int i = 0; i < r.lines().size(); i++) {
       LineRequest l = r.lines().get(i);
       String at = "lines[" + i + "]";
-      if (l.accountNo() == null || l.accountNo().isBlank()) {
+      if (l.accountId() == null && (l.accountNo() == null || l.accountNo().isBlank())) {
         v.add(at + ".accountNo", "REQUIRED", "is required");
       }
       v.maxLength(at + ".description", l.description(), 255);
@@ -215,22 +218,28 @@ public class JournalPostingService implements GeneralLedgerApi {
 
   private static void checkAccount(Validation v, String at, LineRequest line, StoredAccount account, boolean manual,
       Map<String, DimensionRule> rules) {
+    if (account == null && line.accountId() != null) {
+      v.add(at + ".accountId", "UNKNOWN_ACCOUNT_ID", "no account with id " + line.accountId() + " in this company",
+          Validation.params("accountId", line.accountId()));
+      return;
+    }
     if (account == null) {
       v.add(at + ".accountNo", "UNKNOWN_ACCOUNT", "no account " + line.accountNo() + " in this company",
           Validation.params("accountNo", line.accountNo()));
       return;
     }
+    String field = at + "." + line.accountField();
     AccountFields a = account.fields();
     if (!a.isEnabled()) {
-      v.add(at + ".accountNo", "ACCOUNT_DISABLED", "account " + a.accountNo() + " is disabled",
+      v.add(field, "ACCOUNT_DISABLED", "account " + a.accountNo() + " is disabled",
           Validation.params("accountNo", a.accountNo()));
     }
     if (a.isHeading()) {
-      v.add(at + ".accountNo", "HEADING_ACCOUNT", "account " + a.accountNo() + " is a heading: it takes no postings",
+      v.add(field, "HEADING_ACCOUNT", "account " + a.accountNo() + " is a heading: it takes no postings",
           Validation.params("accountNo", a.accountNo()));
     }
     if (manual && !a.manualPosting()) {
-      v.add(at + ".accountNo", "CONTROL_ACCOUNT", "account " + a.accountNo()
+      v.add(field, "CONTROL_ACCOUNT", "account " + a.accountNo()
           + " is a control account: only its module posts there", Validation.params("accountNo", a.accountNo()));
     }
     Set<String> given = new HashSet<>();
@@ -272,7 +281,8 @@ public class JournalPostingService implements GeneralLedgerApi {
     if (original.reversedById() != null) {
       throw new ConflictException("ALREADY_REVERSED", "The entry has already been reversed");
     }
-    var ctx = loadContext.execute(uow, new LoadPostingContextOperation.Input(rc.companyId(), postingDate, Set.of()));
+    var ctx = loadContext.execute(uow, new LoadPostingContextOperation.Input(rc.companyId(), postingDate, Set.of(),
+        Set.of()));
     StoredPeriod period = requireOpenPeriod(ctx.period(), postingDate);
     List<PostingLine> mirrored = listLines.execute(uow, entryId).stream()
         .map(l -> new PostingLine(l.accountId(), l.credit(), l.debit(), l.description(), l.dimensionSetId()))
