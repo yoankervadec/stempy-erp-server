@@ -327,9 +327,17 @@ class SalesInvoicePostingMySqlTest {
   @Test
   void anInvoiceIsPostedOnceEvenWhenTwoPostItAtOnce() throws Exception {
     long id = quebecDraft();
-    refused(409, "VERSION_CONFLICT", post(id, "{\"version\": 7}", admin));
+    HttpResponse<String> stale = post(id, "{\"version\": 7}", admin);
+    refused(409, "VERSION_CONFLICT", stale);
+    // the invoice as it is now, whole, for the client's conflict dialog
+    JsonNode current = MySqlTestStack.json(stale).get("current");
+    assertEquals(0, current.get("version").asInt());
+    assertEquals("DRAFT", current.get("status").asText());
+    assertEquals(2, current.get("lines").size());
     ok(200, post(id, "{\"version\": 0}", admin));
-    refused(409, "ALREADY_POSTED", post(id, null, admin));
+    HttpResponse<String> again = post(id, null, admin);
+    refused(409, "ALREADY_POSTED", again);
+    assertEquals("POSTED", MySqlTestStack.json(again).get("current").get("status").asText());
 
     long racing = quebecDraft();
     CountDownLatch start = new CountDownLatch(1);

@@ -955,7 +955,7 @@ POST /sales/invoices
 | `409 EXCHANGE_RATE_NOT_FOUND` | no rate of the invoice's currency on or before its date (§10) |
 | `409 PERIOD_CLOSED` / `PERIOD_NOT_FOUND` | the invoice date's period |
 | `409 JOURNAL_ENTRY_REFUSED` | the GL refused the entry (an account of the setup disabled since) |
-| `409 ALREADY_POSTED`, `VERSION_CONFLICT` | posted already, or changed since you read it |
+| `409 ALREADY_POSTED`, `VERSION_CONFLICT` | posted already, or changed since you read it: `current` is the invoice as it is now, whole |
 
 Any refusal changes nothing: the invoice stays a draft and its number isn't used. A customer with invoices (drafts included) can't be deleted (`409 RECORD_LOCKED`): disable it.
 

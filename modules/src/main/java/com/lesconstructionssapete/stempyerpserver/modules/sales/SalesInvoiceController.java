@@ -1,7 +1,10 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
+import java.util.Set;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
@@ -15,11 +18,16 @@ import io.javalin.http.BadRequestResponse;
 /**
  * The hand-written route of sales invoices (docs/ARCHITECTURE.md §28.5):
  * POST /sales/invoices/{id}/post with an optional {"version": n}, answering
- * with the posted invoice as GET shows it. The rest are document routes.
+ * with the posted invoice as GET shows it; a 409 VERSION_CONFLICT or
+ * ALREADY_POSTED carries the invoice as it is now as "current", like the
+ * document routes' conflicts. The rest are document routes.
  */
 public class SalesInvoiceController {
 
   private static final ObjectMapper JSON = new ObjectMapper();
+
+  /** The refusals that mean "what you see is no longer the invoice": they carry the current one. */
+  private static final Set<String> STALE = Set.of("VERSION_CONFLICT", "ALREADY_POSTED");
 
   private final SalesPostingService posting;
   private final DocumentEndpoints documents;
@@ -35,7 +43,15 @@ public class SalesInvoiceController {
     routes.post(path + "/{id}/post", ctx -> {
       RequestContext rc = RequestContexts.require(ctx);
       long id = invoiceId(ctx.pathParam("id"));
-      posting.post(rc, id, version(ctx.body()));
+      try {
+        posting.post(rc, id, version(ctx.body()));
+      } catch (ConflictException e) {
+        // a stale view: the invoice as it is now, for the client's conflict dialog (§23.8, §23.9)
+        if (e.current() == null && STALE.contains(e.code())) {
+          throw e.withCurrent(documents.read(rc, invoices, id));
+        }
+        throw e;
+      }
       ctx.json(documents.read(rc, invoices, id));
     });
   }
