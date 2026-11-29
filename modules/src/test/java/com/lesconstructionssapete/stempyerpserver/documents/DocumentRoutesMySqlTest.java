@@ -280,6 +280,7 @@ class DocumentRoutesMySqlTest {
         "{\"currencyId\": 1, \"lines\": [{\"quantity\": \"200\", \"unitPrice\": \"1.5\"}]}", clerk));
 
     assertEquals("300.00", r.get("document").get("total").asText());
+    assertEquals("DRAFT", r.get("document").get("status").asText()); // the declared default, as GET /new shows it
     assertEquals("300.00", r.get("document").get("lines").get(0).get("lineAmount").asText());
     JsonNode warning = r.get("warnings").get(0);
     assertEquals("lines[0].quantity", warning.get("field").asText());

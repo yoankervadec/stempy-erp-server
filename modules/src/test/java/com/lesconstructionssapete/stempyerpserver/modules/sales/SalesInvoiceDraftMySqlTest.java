@@ -177,6 +177,16 @@ class SalesInvoiceDraftMySqlTest {
   }
 
   @Test
+  void aNewInvoicesCalculationKeepsTheDeclaredDefaultsGetNewShows() throws Exception {
+    JsonNode doc = ok(200, send("POST", INVOICES + "/calculate", """
+        {"customerId": %d, "invoiceDate": "%s", "lines": [{"productId": %d, "quantity": "1"}]}"""
+        .formatted(quebec, DATE, bolts), admin)).get("document");
+
+    assertEquals("DRAFT", doc.get("status").asText());
+    assertEquals("INVOICE", doc.get("kind").asText());
+  }
+
+  @Test
   void anOntarioDraftHasHstAndAZeroRatedLineNone() throws Exception {
     JsonNode inv = create("""
         {"customerId": %d, "invoiceDate": "%s",

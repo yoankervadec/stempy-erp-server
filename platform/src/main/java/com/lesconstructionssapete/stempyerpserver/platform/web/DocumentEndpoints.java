@@ -310,6 +310,9 @@ public final class DocumentEndpoints {
         .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", header.name() + " not found"));
     Map<String, Object> merged = new LinkedHashMap<>(storedHeader);
     parsed.header().forEach((name, raw) -> header.field(name).ifPresent(f -> merged.put(name, lenient(f, raw))));
+    if (id == null) {
+      withDeclaredDefaults(header, merged);
+    }
 
     Map<String, List<Map<String, Object>>> lines = new LinkedHashMap<>();
     Map<String, List<LinePlan>> plans = new LinkedHashMap<>();
@@ -348,6 +351,9 @@ public final class DocumentEndpoints {
             }
           }
           line.forEach((name, raw) -> c.child().field(name).ifPresent(f -> draftLine.put(name, lenient(f, raw))));
+          if (lineId == null && !unknown) {
+            withDeclaredDefaults(c.child(), draftLine);
+          }
           draftLines.add(draftLine);
           plan.add(new LinePlan(i, lineId, lineId == null ? null : version(c, stored), line, stored, unknown));
         }
@@ -430,6 +436,21 @@ public final class DocumentEndpoints {
         return base[0];
       }
     };
+  }
+
+  /**
+   * A new record's declared defaults (Field.defaultValue) where the request
+   * sent nothing, as GET {path}/new shows them: the draft that rules compute
+   * and /calculate answers says DRAFT, INVOICE..., not null. Only the
+   * declared ones, which match the database's: a save writes none of them,
+   * the database does, so what /calculate shows is what a save stores.
+   */
+  private static void withDeclaredDefaults(EntityDefinition<?> entity, Map<String, Object> record) {
+    for (Field<?, ?> f : entity.fields()) {
+      if (!f.isInternal() && f.defaultValue() != null && !record.containsKey(f.name())) {
+        record.put(f.name(), f.defaultValue());
+      }
+    }
   }
 
   private Parsed parse(Document document, Map<String, Object> body, boolean updating, boolean saving,

@@ -919,7 +919,7 @@ A second setup is `409 SALES_SETUP_EXISTS`. Warnings, never refusals: an account
 | `GET` | `/sales/invoices/{id}`, `.../history` | – | `sales.invoice.read` (+ `audit.history.read`) |
 | `POST` | `/sales/invoices` | the header + `lines` | `sales.invoice.create` |
 | `PATCH` | `/sales/invoices/{id}` | `version` + what changes; `lines` replaces the lines (with an `id`: changed; without: added; left out: deleted) | `sales.invoice.update` |
-| `POST` | `/sales/invoices/calculate`, `/sales/invoices/{id}/calculate` | a draft, any part missing | `.create` / `.update`: the draft computed, `warnings`, `errors`; saves nothing |
+| `POST` | `/sales/invoices/calculate`, `/sales/invoices/{id}/calculate` | a draft, any part missing | `.create` / `.update`: the draft computed (a new one with its defaults, `status` `DRAFT`, `kind` `INVOICE`, as `GET /new`), `warnings`, `errors`; saves nothing |
 | `DELETE` | `/sales/invoices/{id}?version=` | – | `sales.invoice.delete` (drafts only) |
 
 ```json
