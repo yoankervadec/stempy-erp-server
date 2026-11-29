@@ -76,6 +76,7 @@ class DocumentRoutesMySqlTest {
           UNIQUE KEY (`company_id`, `order_no`))""");
     st.execute("CREATE TABLE test_order_lines (" + STANDARD + """
           `order_id` BIGINT UNSIGNED NOT NULL,
+          `line_no` INT UNSIGNED NOT NULL DEFAULT 0,
           `description` VARCHAR(100) NULL,
           `quantity` DECIMAL(19, 3) NOT NULL,
           `unit_price` DECIMAL(19, 2) NOT NULL,
@@ -300,6 +301,54 @@ class DocumentRoutesMySqlTest {
     assertEquals("[]", r.get("errors").toString());
     assertEquals("1.00", changed.get("document").get("total").asText());
     assertEquals(2, ok(200, send("GET", PATH + "/" + id, null, clerk)).get("lines").size());
+  }
+
+  // ---- what sales invoices rely on (docs/ARCHITECTURE.md §28.10 step 1) ----
+
+  @Test
+  void linesComeBackInTheirDeclaredOrderNotTheirIdOrder() throws Exception {
+    JsonNode doc = order("O-30");
+    long id = doc.get("id").asLong();
+    long bolt = doc.get("lines").get(0).get("id").asLong();
+    long nut = doc.get("lines").get(1).get("id").asLong();
+    assertEquals(1, doc.get("lines").get(0).get("lineNo").asInt());
+
+    // the nut moves first: its id is still the larger one
+    JsonNode after = ok(200, send("PATCH", PATH + "/" + id,
+        "{\"version\": 0, \"lines\": [{\"id\": %d}, {\"id\": %d}]}".formatted(nut, bolt), clerk));
+    JsonNode read = ok(200, send("GET", PATH + "/" + id, null, clerk));
+
+    for (JsonNode d : List.of(after, read)) {
+      assertEquals(nut, d.get("lines").get(0).get("id").asLong());
+      assertEquals(1, d.get("lines").get(0).get("lineNo").asInt());
+      assertEquals(bolt, d.get("lines").get(1).get("id").asLong());
+      assertEquals(2, d.get("lines").get(1).get("lineNo").asInt());
+    }
+  }
+
+  @Test
+  void aDocumentOffersItsRecordActionsWhileTheyApply() throws Exception {
+    long id = order("O-31").get("id").asLong();
+    JsonNode described = null;
+    for (JsonNode r : ok(200, send("GET", "/meta", null, clerk)).get("resources")) {
+      if (r.get("key").asText().equals("testOrder")) {
+        described = r.get("actions");
+      }
+    }
+
+    JsonNode draft = ok(200, send("GET", PATH + "/" + id, null, clerk)).get("_meta").get("actions");
+    assertEquals(204, send("POST", PATH + "/" + id + "/post", null, clerk).statusCode());
+    JsonNode posted = ok(200, send("GET", PATH + "/" + id, null, clerk)).get("_meta");
+
+    assertEquals("post", described.get(0).get("name").asText());
+    assertEquals("record", described.get(0).get("scope").asText());
+    assertEquals(1, draft.size());
+    assertEquals("post", draft.get(0).get("name").asText());
+    assertTrue(draft.get(0).get("confirm").asText().contains("O-31"), draft.toString());
+    assertEquals("[]", posted.get("actions").toString());
+    assertEquals("[\"*\"]", posted.get("locked").toString());
+    // a reader sees neither the action nor its route
+    assertEquals("[]", ok(200, send("GET", PATH + "/" + id, null, reader)).get("_meta").get("actions").toString());
   }
 
   // ---- money (docs/ARCHITECTURE.md §5.4) ----

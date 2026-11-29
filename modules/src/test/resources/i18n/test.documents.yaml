@@ -1,0 +1,7 @@
+# Test-only texts of TestDocumentsModule (docs/ARCHITECTURE.md §23.5): the order's "post" action.
+testOrder.action.post:
+  en: Post
+  fr: Comptabiliser
+testOrder.action.post.confirm:
+  en: "Post order {orderNo}?"
+  fr: "Comptabiliser la commande {orderNo} ?"

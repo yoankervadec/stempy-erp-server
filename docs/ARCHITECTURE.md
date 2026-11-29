@@ -2575,7 +2575,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 
 ### 28.10 Implementation order
 
-1. **Platform checks first**: a document header's record actions (`post`) in `/meta` and `_meta.actions`, and lines read back in their declared default order. Fix and test whatever doesn't hold.
+1. **Platform checks first**: a document header's record actions (`post`) in `/meta` and `_meta.actions`, and lines read back in their declared default order. Done 2026-11-29: both hold as built, no platform change. `EntityEndpoints.action(header, ...)` after `DocumentEndpoints.register` describes the action, offers it per record while `when` holds and only to holders of its permission. Stored lines follow the child's `defaultSort` (`QueryTranslator` applies it when the query has no sort), so a `lineNo` set by the rules keeps a reordered document in order. Tested on the test order (`DocumentRoutesMySqlTest`: a `post` action with its texts in the test bundle `i18n/test.documents.yaml`, lines moved by a PATCH).
 2. **`GeneralLedgerApi` lines by account id**, and `products.tax_category_code`.
 3. **Setup** (V20 part 1): entities, document routes, account checks, tests.
 4. **Drafts** (V20 part 2): header, lines, `SalesInvoiceService` (defaults, tax calculation, warnings), labels, layout (general, amounts, lines with sums, history), tests: Quebec and Ontario taxes, a USD draft, negative lines, tax gaps as warnings, deleting a draft.

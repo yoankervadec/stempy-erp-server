@@ -15,7 +15,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.shared.Money;
 
 /**
- * The test order's rules, in the order's currency: line amount = quantity x
+ * The test order's rules: lines numbered by position; in the order's currency,
+ * line amount = quantity x
  * unit price (rounded to the currency), total = the lines' sum; a warning
  * above 100 units; at least one line; payments up to the total; a posted
  * order is locked.
@@ -25,6 +26,9 @@ public final class TestOrderService implements DocumentRules {
   @Override
   public void calculate(UnitOfWork uow, RequestContext rc, Draft draft) {
     // amounts in the order's currency (docs/ARCHITECTURE.md §5.4); none yet: nothing to compute
+    for (int i = 0; i < draft.size("lines"); i++) {
+      draft.set("lines", i, "lineNo", (long) i + 1);
+    }
     Optional<Currency> currency = draft.currency("total");
     if (currency.isEmpty()) {
       return;
