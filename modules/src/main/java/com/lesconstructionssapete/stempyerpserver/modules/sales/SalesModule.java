@@ -2,26 +2,41 @@ package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
 import java.time.Clock;
 
+import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindSetupIdOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadInvoiceForPostingOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadPostingSetupOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.MarkInvoicePostedOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
+import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.CurrencyResolver;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentNumbers;
+import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentType;
+import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTypes;
+import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
+import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordLayout;
+import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceAction;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
 /**
- * Sales (docs/ARCHITECTURE.md §28): invoices at /sales/invoices (drafts so
- * far; posting comes next), and the posting setup at /sales/setup, a document
- * whose lines are the revenue accounts per product category. Last in
- * AllModules: it uses the customers, items, tax and gl modules' APIs.
+ * Sales (docs/ARCHITECTURE.md §28): invoices at /sales/invoices, drafts on
+ * the document routes and POST /sales/invoices/{id}/post (the "post" action),
+ * and the posting setup at /sales/setup, a document whose lines are the
+ * revenue accounts per product category. Last in AllModules: it uses the
+ * customers, items, tax, company and gl modules' APIs.
  */
 public class SalesModule implements ERPModule {
 
@@ -29,6 +44,11 @@ public class SalesModule implements ERPModule {
   public static final String SETUP_PATH = "/sales/setup";
   static final String INVOICE = "sales.invoice";
   public static final String INVOICES_PATH = "/sales/invoices";
+
+  /** Offered on a draft to holders of sales.invoice.post; the confirmation names the total. */
+  static final ResourceAction POST = ResourceAction.onRecord("post").post("/post")
+      .permission(SalesPostingService.POST_PERMISSION).confirm()
+      .when(row -> !SalesInvoiceService.posted(row));
 
   private final SalesRepository repository = new SalesRepository();
   private final Clock clock;
@@ -46,6 +66,15 @@ public class SalesModule implements ERPModule {
   public void registerPermissions(PermissionRegistry permissions) {
     permissions.declareEntity(SETUP, "the sales posting setup");
     permissions.declareEntity(INVOICE, "sales invoices (drafts: posted ones are never changed or deleted)");
+    permissions.declare(SalesPostingService.POST_PERMISSION,
+        "Post sales invoices: number them and record them in the general ledger");
+  }
+
+  @Override
+  public void registerDocumentTypes(DocumentTypes documentTypes) {
+    documentTypes.register(DocumentType.of(SalesPostingService.DOCUMENT_TYPE, "Sales invoices")
+        .gaplessRequired()
+        .withDefaultSeries("INV", "INV-{SEQ:6}", Mode.GAPLESS));
   }
 
   @Override
@@ -58,10 +87,23 @@ public class SalesModule implements ERPModule {
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
     DocumentEndpoints documents = serviceRegistry.get(DocumentEndpoints.class);
     EntityEndpoints entities = serviceRegistry.get(EntityEndpoints.class);
-    documents.register(routes, INVOICES_PATH, Document.of(SalesInvoice.DEF)
+    CustomersApi customers = serviceRegistry.get(CustomersApi.class);
+    ItemsApi items = serviceRegistry.get(ItemsApi.class);
+    TaxApi taxes = serviceRegistry.get(TaxApi.class);
+    Document invoices = Document.of(SalesInvoice.DEF)
         .collection(SalesInvoice.LINES_REL)
-        .rules(new SalesInvoiceService(serviceRegistry.get(CustomersApi.class), serviceRegistry.get(ItemsApi.class),
-            serviceRegistry.get(TaxApi.class), clock)), INVOICE);
+        .rules(new SalesInvoiceService(customers, items, taxes, clock));
+    documents.register(routes, INVOICES_PATH, invoices, INVOICE);
+
+    // posting (§28.5): the action, then its route, answering with the posted invoice
+    entities.action(SalesInvoice.DEF, POST);
+    var posting = new SalesPostingService(serviceRegistry.get(UnitOfWorkFactory.class),
+        serviceRegistry.get(PermissionChecker.class), customers, items, taxes, serviceRegistry.get(CompanyApi.class),
+        serviceRegistry.get(CurrencyResolver.class), serviceRegistry.get(GeneralLedgerApi.class),
+        serviceRegistry.get(DocumentNumbers.class), serviceRegistry.get(EventBus.class), clock,
+        new LoadInvoiceForPostingOperation(repository), new LoadPostingSetupOperation(repository),
+        new MarkInvoicePostedOperation(repository, serviceRegistry.get(AuditLog.class)));
+    new SalesInvoiceController(posting, documents, invoices).register(routes, INVOICES_PATH);
     entities.layout(SalesInvoice.DEF, RecordLayout.of(SalesInvoice.DEF)
         .section("general", 2, SalesInvoice.CUSTOMER_ID, SalesInvoice.CUSTOMER_REFERENCE, SalesInvoice.INVOICE_DATE,
             SalesInvoice.DUE_DATE, SalesInvoice.CURRENCY_ID, SalesInvoice.PLACE_OF_SUPPLY)

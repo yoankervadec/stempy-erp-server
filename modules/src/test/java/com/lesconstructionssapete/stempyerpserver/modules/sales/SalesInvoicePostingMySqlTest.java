@@ -1,0 +1,368 @@
+package com.lesconstructionssapete.stempyerpserver.modules.sales;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.math.BigDecimal;
+import java.net.http.HttpResponse;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.events.SalesInvoicePosted;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
+import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
+import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
+import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
+
+/**
+ * Posting a sales invoice (docs/ARCHITECTURE.md §28.5) against MySQL: the
+ * gapless number, the locked invoice, the tax snapshots and the bill-to copy,
+ * the base-currency journal entry (converted for a USD invoice), the event,
+ * and every refusal rolling back with no number used.
+ */
+class SalesInvoicePostingMySqlTest {
+
+  private static final String PASSWORD = "test-password";
+  private static final String INVOICES = SalesModule.INVOICES_PATH;
+  private static final String DATE = "2026-11-15";
+  private static final long CAD = 1, USD = 2, EUR = 3;
+
+  static final List<SalesInvoicePosted> EVENTS = new CopyOnWriteArrayList<>();
+
+  /** Records every SalesInvoicePosted, as a module after sales would see it. */
+  static final class ListenerModule implements ERPModule {
+    @Override
+    public String name() {
+      return "test-sales-listener";
+    }
+
+    @Override
+    public void registerEntities(EntityRegistry entityRegistry) {
+    }
+
+    @Override
+    public void registerEventHandlers(EventBus eventBus, ServiceRegistry serviceRegistry) {
+      eventBus.subscribe(SalesInvoicePosted.class, (uow, event) -> EVENTS.add(event));
+    }
+  }
+
+  private static MySqlTestStack stack;
+  private static UnitOfWorkFactory uow;
+  private static String admin; // U1: ADMINISTRATOR of ACME (CAD)
+  private static String clerk; // U2: drafts, but may not post
+
+  private static long november;
+  private static long quebec, ontario, american, european;
+  private static long bolts, labour;
+
+  @BeforeAll
+  @SuppressWarnings("unused")
+  static void startStack() throws Exception {
+    stack = MySqlTestStack.start(SalesInvoicePostingMySqlTest.class, AuthSettings.defaults(),
+        SalesInvoicePostingMySqlTest::seed, List.of(new ListenerModule()));
+    for (String u : List.of("U1", "U2")) {
+      stack.users().setPassword(u, PASSWORD.toCharArray());
+    }
+    admin = stack.login("U1", PASSWORD);
+    clerk = stack.login("U2", PASSWORD);
+    uow = new UnitOfWorkFactory(stack.dataSource());
+
+    // the books: 2026, receivables, two revenue accounts, GST and QST payable (no HST account)
+    november = ok(201, send("POST", "/gl/fiscal-years", "{\"startDate\":\"2026-01-01\"}", admin)).get("periods")
+        .get(10).get("id").asLong();
+    long receivables = account("1200", "ASSET", ",\"manualPosting\":false");
+    long sales = account("4000", "REVENUE", "");
+    long labourRevenue = account("4100", "REVENUE", "");
+    long gst = account("2310", "LIABILITY", ",\"manualPosting\":false");
+    long qst = account("2320", "LIABILITY", ",\"manualPosting\":false");
+    long hardware = id(ok(201, send("POST", "/masterdata/product-categories",
+        "{\"code\":\"HW\",\"description\":\"Hardware\"}", admin)));
+    long labourCategory = id(ok(201, send("POST", "/masterdata/product-categories",
+        "{\"code\":\"LAB\",\"description\":\"Labour\"}", admin)));
+    ok(201, send("POST", SalesModule.SETUP_PATH, """
+        {"receivablesAccountId": %d, "revenueAccountId": %d, "gstAccountId": %d, "qstAccountId": %d,
+         "categoryAccounts": [{"productCategoryId": %d, "revenueAccountId": %d}]}"""
+        .formatted(receivables, sales, gst, qst, labourCategory, labourRevenue), admin));
+    ok(201, send("POST", "/company/exchange-rates",
+        "{\"currencyId\": %d, \"startingDate\": \"2026-01-01\", \"rate\": \"1.37\"}".formatted(USD), admin));
+
+    quebec = customer("Quebec client", CAD, "CA", ",\"provinceCode\":\"QC\",\"postalCode\":\"H2X 1Y4\""
+        + ",\"addressLine1\":\"1 rue Principale\",\"city\":\"Montreal\"");
+    ontario = customer("Ontario client", CAD, "CA", ",\"provinceCode\":\"ON\",\"postalCode\":\"M5V 2T6\"");
+    american = customer("US client", USD, "US", "");
+    european = customer("EU client", EUR, "FR", "");
+    bolts = product("BOLT", "Bolts", "100.0000", hardware);
+    labour = product("LAB-H", "Labour hour", "50.0000", labourCategory);
+  }
+
+  @AfterAll
+  @SuppressWarnings("unused")
+  static void stopStack() {
+    if (stack != null) {
+      stack.close();
+    }
+  }
+
+  private static void seed(Statement st) throws SQLException {
+    st.execute("INSERT INTO companies (id, code, is_enabled, base_currency_code) VALUES (1, 'ACME', TRUE, 'CAD')");
+    st.execute("INSERT INTO currencies (id, code, name, is_enabled) VALUES (1, 'CAD', 'Canadian dollar', TRUE), "
+        + "(2, 'USD', 'US dollar', TRUE), (3, 'EUR', 'Euro', TRUE)");
+    st.execute("INSERT INTO units_of_measure (id, code, description) VALUES (1, 'UN', 'Unit')");
+    st.execute("""
+        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by) VALUES
+          (1, 1, 'U1', 'Admin', 1, 1), (2, 1, 'U2', 'Clerk', 1, 1)""");
+    st.execute("INSERT INTO user_companies (user_id, company_id) VALUES (1, 1), (2, 1)");
+    st.execute("INSERT INTO roles (id, code, name) VALUES (11, 'SALES_CLERK', 'Clerk')");
+    st.execute("""
+        INSERT INTO role_permissions (role_id, permission) VALUES
+          (11, 'sales.invoice.read'), (11, 'sales.invoice.create'), (11, 'sales.invoice.update')""");
+    st.execute("""
+        INSERT INTO user_company_roles (user_id, company_id, role_id)
+        SELECT 1, 1, id FROM roles WHERE code = 'ADMINISTRATOR'""");
+    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id) VALUES (2, 1, 11)");
+  }
+
+  // ---- helpers ----
+
+  private static HttpResponse<String> send(String method, String path, String body, String token) throws Exception {
+    return stack.send(method, path, body, token);
+  }
+
+  private static JsonNode ok(int status, HttpResponse<String> r) throws Exception {
+    assertEquals(status, r.statusCode(), r.body());
+    return MySqlTestStack.json(r);
+  }
+
+  private static void refused(int status, String code, HttpResponse<String> r) throws Exception {
+    assertEquals(status, r.statusCode(), r.body());
+    assertEquals(code, MySqlTestStack.json(r).get("code").asText(), r.body());
+  }
+
+  private static long id(JsonNode row) {
+    return row.get("id").asLong();
+  }
+
+  private static long account(String no, String type, String more) throws Exception {
+    return id(ok(201, send("POST", "/gl/accounts", "{\"accountNo\":\"%s\",\"name\":\"Account %s\",\"accountType\":\"%s\"%s}"
+        .formatted(no, no, type, more), admin)));
+  }
+
+  private static long customer(String name, long currency, String country, String more) throws Exception {
+    return id(ok(201, send("POST", "/masterdata/customers", "{\"name\":\"%s\",\"currencyId\":%d,\"countryCode\":\"%s\"%s}"
+        .formatted(name, currency, country, more), admin)));
+  }
+
+  private static long product(String no, String name, String price, long category) throws Exception {
+    return id(ok(201, send("POST", "/masterdata/products", """
+        {"productNo": "%s", "name": "%s", "unitAmount": "%s", "currencyId": 1, "unitOfMeasureId": 1,
+         "productCategoryId": %d}""".formatted(no, name, price, category), admin)));
+  }
+
+  /** A draft for {@code customer}; {@code header} adds fields (with a leading comma). */
+  private static long draft(long customer, String date, String header, String lines) throws Exception {
+    return id(ok(201, send("POST", INVOICES, "{\"customerId\": %d, \"invoiceDate\": \"%s\"%s, \"lines\": [%s]}"
+        .formatted(customer, date, header, lines), admin)));
+  }
+
+  /** The Quebec draft of these tests: 2 bolts (100.00) and 3 labour hours (50.00), 402.41 with taxes. */
+  private static long quebecDraft() throws Exception {
+    return draft(quebec, DATE, "", "{\"productId\": %d, \"quantity\": \"2\"}, {\"productId\": %d, \"quantity\": \"3\"}"
+        .formatted(bolts, labour));
+  }
+
+  private static HttpResponse<String> post(long invoice, String body, String token) throws Exception {
+    return send("POST", INVOICES + "/" + invoice + "/post", body, token);
+  }
+
+  /** The entry's lines as "accountNo D|C amount", sorted. */
+  private static List<String> entryLines(long entryId) throws Exception {
+    List<String> out = new ArrayList<>();
+    for (JsonNode l : ok(200, send("GET", "/gl/journal-entries/" + entryId, null, admin)).get("lines")) {
+      boolean debit = !l.get("debit").isNull() && new BigDecimal(l.get("debit").asText()).signum() != 0;
+      out.add(l.get("accountNo").asText() + (debit ? " D " + l.get("debit").asText() : " C " + l.get("credit")
+          .asText()));
+    }
+    return out.stream().sorted().toList();
+  }
+
+  private static long count(String sql) {
+    return uow.executeReadOnly(u -> Jdbc.queryFirst(u, sql, rs -> rs.getLong(1)).orElseThrow());
+  }
+
+  private static void assertAmount(String expected, JsonNode value) {
+    assertEquals(0, new BigDecimal(expected).compareTo(new BigDecimal(value.asText())),
+        "expected " + expected + ", was " + value);
+  }
+
+  // ---- posting ----
+
+  @Test
+  void aPostedInvoiceIsNumberedLockedAndInTheBooks() throws Exception {
+    long id = quebecDraft();
+
+    JsonNode inv = ok(200, post(id, "{\"version\": 0}", admin));
+
+    assertEquals("POSTED", inv.get("status").asText());
+    assertTrue(inv.get("invoiceNo").asText().matches("INV-\\d{6}"), inv.get("invoiceNo").asText());
+    assertEquals(1, inv.get("version").asInt());
+    assertAmount("1", inv.get("exchangeRate"));
+    assertAmount("402.41", inv.get("total"));
+    assertEquals("Quebec client", inv.get("billToName").asText());
+    assertEquals("1 rue Principale", inv.get("billToAddressLine1").asText());
+    assertEquals("QC", inv.get("billToProvinceCode").asText());
+    assertEquals(1, inv.get("postedBy").asLong());
+    assertFalse(inv.get("postedAt").isNull());
+    assertEquals("[\"*\"]", inv.get("_meta").get("locked").toString());
+    assertEquals("[]", inv.get("_meta").get("actions").toString());
+
+    // the entry: receivables against sales, labour (its category's account), GST and QST payable
+    long entry = inv.get("journalEntryId").asLong();
+    assertEquals(List.of("1200 D 402.41", "2310 C 17.50", "2320 C 34.91", "4000 C 200.00", "4100 C 150.00"),
+        entryLines(entry));
+    JsonNode je = ok(200, send("GET", "/gl/journal-entries/" + entry, null, admin));
+    assertEquals("sales.invoice", je.get("sourceType").asText());
+    assertEquals(inv.get("invoiceNo").asText(), je.get("sourceNo").asText());
+    assertEquals(id, je.get("sourceId").asLong());
+
+    // each line's taxes per rate, frozen; the history says POSTED; the event went out
+    assertEquals(4, count("SELECT COUNT(*) FROM sales_invoice_line_taxes t JOIN sales_invoice_lines l"
+        + " ON l.id = t.line_id WHERE l.invoice_id = " + id));
+    assertEquals("POSTED", ok(200, send("GET", INVOICES + "/" + id + "/history", null, admin)).get("data").get(0)
+        .get("action").asText());
+    SalesInvoicePosted event = EVENTS.stream().filter(e -> e.invoiceId() == id).findFirst().orElseThrow();
+    assertEquals(inv.get("invoiceNo").asText(), event.invoiceNo());
+    assertEquals(0, new BigDecimal("402.41").compareTo(event.baseTotal()));
+    assertEquals(entry, event.journalEntryId());
+  }
+
+  @Test
+  void aUsdInvoiceIsPostedInCadAtTheRateOfItsDate() throws Exception {
+    long id = draft(american, DATE, ", \"placeOfSupply\": \"CA-QC\"",
+        "{\"description\": \"Consulting\", \"quantity\": \"1\", \"unitPrice\": \"100\"}");
+
+    JsonNode inv = ok(200, post(id, null, admin));
+
+    // 100.00 USD + GST 5.00 + QST 9.98 = 114.98 USD; at 1.37: 137.00 + 6.85 + 13.6726 -> 157.52 CAD
+    assertAmount("114.98", inv.get("total"));
+    assertAmount("1.37", inv.get("exchangeRate"));
+    assertEquals(List.of("1200 D 157.52", "2310 C 6.85", "2320 C 13.67", "4000 C 137.00"),
+        entryLines(inv.get("journalEntryId").asLong()));
+  }
+
+  // ---- refusals ----
+
+  @Test
+  void aRefusedPostingChangesNothingAndUsesNoNumber() throws Exception {
+    long ontarioDraft = draft(ontario, DATE, "", "{\"productId\": %d, \"quantity\": \"1\"}".formatted(bolts));
+    long euroDraft = draft(european, DATE, ", \"placeOfSupply\": \"CA-QC\"",
+        "{\"description\": \"Work\", \"quantity\": \"1\", \"unitPrice\": \"10\"}");
+    long closedDraft = quebecDraft();
+
+    HttpResponse<String> noHstAccount = post(ontarioDraft, null, admin);
+    HttpResponse<String> noRate = post(euroDraft, null, admin);
+    ok(200, send("POST", "/gl/periods/" + november + "/close", null, admin));
+    HttpResponse<String> closed;
+    try {
+      closed = post(closedDraft, null, admin);
+    } finally {
+      ok(200, send("POST", "/gl/periods/" + november + "/reopen", null, admin));
+    }
+
+    refused(409, "SALES_SETUP_INCOMPLETE", noHstAccount);
+    assertTrue(MySqlTestStack.json(noHstAccount).get("detail").asText().contains("hstAccountId"), noHstAccount.body());
+    refused(409, "EXCHANGE_RATE_NOT_FOUND", noRate);
+    refused(409, "PERIOD_CLOSED", closed); // after the number was taken: it rolled back with the rest
+    for (long id : List.of(ontarioDraft, euroDraft, closedDraft)) {
+      JsonNode still = ok(200, send("GET", INVOICES + "/" + id, null, admin));
+      assertEquals("DRAFT", still.get("status").asText());
+      assertTrue(still.get("invoiceNo").isNull());
+      assertEquals(0, count("SELECT COUNT(*) FROM gl_journal_entries WHERE source_type = 'sales.invoice'"
+          + " AND source_id = " + id));
+    }
+
+    // gapless: every number from INV-000001 up, none skipped, whatever the other tests posted
+    ok(200, post(closedDraft, null, admin));
+    List<String> numbers = uow.executeReadOnly(u -> Jdbc.queryList(u,
+        "SELECT invoice_no FROM sales_invoices WHERE invoice_no IS NOT NULL ORDER BY invoice_no",
+        rs -> rs.getString(1)));
+    for (int i = 0; i < numbers.size(); i++) {
+      assertEquals(String.format("INV-%06d", i + 1), numbers.get(i));
+    }
+  }
+
+  @Test
+  void whatADraftMayLackAnInvoiceMayNot() throws Exception {
+    long noPlace = draft(american, DATE, "", "{\"description\": \"Work\", \"quantity\": \"1\", \"unitPrice\": \"10\"}");
+    long beforeRates = draft(quebec, "1990-01-02", "",
+        "{\"description\": \"Work\", \"quantity\": \"1\", \"unitPrice\": \"10\"}");
+    long negative = draft(quebec, DATE, "",
+        "{\"description\": \"Refund\", \"quantity\": \"1\", \"unitPrice\": \"-10\"}");
+
+    HttpResponse<String> r = post(noPlace, null, admin);
+    assertEquals(422, r.statusCode(), r.body());
+    assertEquals("placeOfSupply", MySqlTestStack.json(r).get("errors").get(0).get("field").asText());
+    assertEquals("PLACE_OF_SUPPLY_REQUIRED", MySqlTestStack.json(r).get("errors").get(0).get("code").asText());
+    refused(409, "TAX_RULE_NOT_FOUND", post(beforeRates, null, admin));
+    refused(409, "TOTAL_NOT_POSITIVE", post(negative, null, admin));
+  }
+
+  @Test
+  void anInvoiceIsPostedOnceEvenWhenTwoPostItAtOnce() throws Exception {
+    long id = quebecDraft();
+    refused(409, "VERSION_CONFLICT", post(id, "{\"version\": 7}", admin));
+    ok(200, post(id, "{\"version\": 0}", admin));
+    refused(409, "ALREADY_POSTED", post(id, null, admin));
+
+    long racing = quebecDraft();
+    CountDownLatch start = new CountDownLatch(1);
+    Callable<Integer> attempt = () -> {
+      start.await();
+      return post(racing, null, admin).statusCode();
+    };
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      Future<Integer> a = pool.submit(attempt);
+      Future<Integer> b = pool.submit(attempt);
+      start.countDown();
+      assertEquals(List.of(200, 409), List.of(a.get(), b.get()).stream().sorted().toList());
+    } finally {
+      pool.shutdownNow();
+    }
+    assertEquals(1, count("SELECT COUNT(*) FROM gl_journal_entries WHERE source_type = 'sales.invoice'"
+        + " AND source_id = " + racing));
+  }
+
+  @Test
+  void postingNeedsItsOwnPermissionAndIsOfferedOnDrafts() throws Exception {
+    long id = quebecDraft();
+
+    JsonNode forAdmin = ok(200, send("GET", INVOICES + "/" + id, null, admin)).get("_meta").get("actions");
+    JsonNode forClerk = ok(200, send("GET", INVOICES + "/" + id, null, clerk)).get("_meta").get("actions");
+
+    assertEquals("post", forAdmin.get(0).get("name").asText());
+    // the total as an amount in the invoice's currency, not the stored 402.4100
+    String confirm = forAdmin.get(0).get("confirm").asText();
+    assertTrue(confirm.contains("402,41") && confirm.contains("$"), confirm); // French: a no-break space before $
+    assertEquals("[]", forClerk.toString());
+    refused(403, "PERMISSION_DENIED", post(id, null, clerk));
+    assertEquals("DRAFT", ok(200, send("GET", INVOICES + "/" + id, null, admin)).get("status").asText());
+  }
+}

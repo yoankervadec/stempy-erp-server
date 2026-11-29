@@ -151,6 +151,12 @@ salesInvoice.section.billTo:
 salesInvoice.section.notes:
   en: Notes
   fr: Notes
+salesInvoice.action.post:
+  en: Post
+  fr: Comptabiliser
+salesInvoice.action.post.confirm:
+  en: "Post this invoice of {total}? Its number is taken and it can no longer be changed."
+  fr: "Comptabiliser cette facture de {total} ? Elle reçoit son numéro et ne pourra plus être modifiée."
 salesInvoice.collection.lines:
   en: Lines
   fr: Lignes
@@ -218,3 +224,11 @@ error.PRICE_IN_OTHER_CURRENCY:
   fr: "Le produit {productNo} a son prix dans une autre devise : indiquez le prix"
 error.PLACE_OF_SUPPLY_REQUIRED:
   fr: Le lieu de fourniture est requis pour calculer les taxes
+error.ALREADY_POSTED:
+  fr: La facture est déjà comptabilisée
+error.TOTAL_NOT_POSITIVE:
+  fr: "Le total d'une facture doit être plus grand que zéro : créditez par une note de crédit"
+error.SALES_SETUP_INCOMPLETE:
+  fr: "Il manque aux paramètres des ventes les comptes de cette facture : {missing}"
+error.JOURNAL_ENTRY_REFUSED:
+  fr: "Le grand livre a refusé l'écriture de la facture ({problems}) : vérifiez les comptes des paramètres des ventes"

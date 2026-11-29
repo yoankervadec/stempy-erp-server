@@ -2472,13 +2472,15 @@ modules/sales/
 ├── SalesInvoiceLine.java         DEF on sales_invoice_lines                                         (built)
 ├── InvoiceStatus.java            DRAFT, POSTED                                                      (built)
 ├── SalesInvoiceService.java      DocumentRules: defaults, calculate (TaxApi), validate, locked      (built)
-├── SalesPostingService.java      the "post" action (orchestrator): number, snapshots, GL entry, event
+├── SalesPostingService.java      the "post" action (orchestrator): number, snapshots, GL entry, event (built)
+├── SalesInvoiceController.java   POST /sales/invoices/{id}/post, the one hand-written route          (built)
+├── InvoiceJournal.java           pure: the invoice's base-currency entry, balanced whatever the rate  (built)
 ├── SalesSetup.java               DEF on sales_setup (one row per company): the GL accounts          (built)
 ├── SalesCategoryAccount.java     DEF on sales_category_accounts: revenue account per product category (built)
 ├── SalesSetupService.java        DocumentRules of the setup: one per company, postable accounts, warnings (built)
 ├── SalesRepository.java          setup, tax snapshots, status updates; no rules
-├── operations/                   FindSetupId (built), LoadSetup, BuildJournalEntry (pure), MarkPosted, ...
-└── events/SalesInvoicePosted.java   published synchronously in the posting transaction
+├── operations/                   FindSetupId, LoadInvoiceForPosting, LoadPostingSetup, MarkInvoicePosted (built)
+└── events/SalesInvoicePosted.java   published synchronously in the posting transaction              (built)
 ```
 
 ### 28.1 Decisions this design rests on
@@ -2567,6 +2569,15 @@ Action `post`, record scope, permission `sales.invoice.post`, confirmed ("Post i
 
 The answer is the posted invoice as `GET` shows it.
 
+**As built (step 5, 2026-11-29):**
+- `POST /sales/invoices/{id}/post`, body optional: `{"version": n}` refuses a stale view (`409 VERSION_CONFLICT`), no body posts the invoice as it stands, since the generic action dialog doesn't send a version. Permission `sales.invoice.post` (its own: a clerk may prepare drafts without posting them). The `post` action is offered on drafts to holders of it, confirmed with the total in the invoice's currency.
+- Document type `sales.invoice`, `gaplessRequired`, default series `INV` with `INV-{SEQ:6}` (`INV-000001`).
+- Order, in one transaction: lock the invoice (`FOR UPDATE`: two posts of one invoice run one after the other, the second gets `ALREADY_POSTED`), then the 422 checks (`NO_LINES`, `PLACE_OF_SUPPLY_REQUIRED`, `CUSTOMER_DISABLED`), then the taxes from `TaxApi` on the stored line amounts (`TAX_RULE_NOT_FOUND` is now a 409), then `TOTAL_NOT_POSITIVE`, then the setup (`SALES_SETUP_INCOMPLETE` names, in its message, only the accounts this invoice needs), then the rate, then the number, then the entry. Everything that can refuse without the GL comes before the number.
+- Revenue: a product's category account when the setup has one, else the default; a free-text line takes the default. Credits on one account are summed, so the entry has one line per account.
+- The entry (`InvoiceJournal`, pure, `InvoiceJournalTest` on 2,000 random invoices and rates): source `sales.invoice`, the invoice's id and number, description `Invoice INV-000001 - Customer name`, accounts by id. A GL refusal (an account of the setup disabled since) is `409 JOURNAL_ENTRY_REFUSED` with the GL's codes, not field errors on lines the invoice doesn't have.
+- The posting rewrites the totals and the line taxes as recalculated, writes the snapshots, the rate, the bill-to copy, `postedAt` / `postedBy` / `journalEntryId`, bumps the version, audits `POSTED` (number, status, total, rate, entry) on `salesInvoice`, and publishes `SalesInvoicePosted` (company, invoice id and number, customer, dates, currency, total, rate, base total, entry).
+- Tests: `SalesInvoicePostingMySqlTest` (a Quebec invoice numbered, locked and in the books with its category revenue account, snapshots, history and event; a USD invoice at 1.37 booked in CAD; no HST account, no EUR rate and a closed period each rolling back with no number used and no entry, then the numbers gapless; no place of supply, a date before the rates and a negative total; a stale version, a second post, two posts at once posting once; the post permission and the offered action).
+
 ### 28.6 Setup (`/sales/setup`, one row per company)
 
 `sales_setup`: `receivables_account_id`, `revenue_account_id`, `gst_account_id`, `hst_account_id`, `qst_account_id`, `pst_account_id`, with category overrides as its collection `categoryAccounts` (`product_category_id`, `revenue_account_id`). So it is a document too: one save, one version, one history.
@@ -2607,7 +2618,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 2. **`GeneralLedgerApi` lines by account id**, and `products.tax_category_code`. Done 2026-11-29: `LineRequest.debit/credit(long accountId, ...)` (§22.7); V20 adds the product's `taxCategoryCode` (optional, default `STANDARD`, in the pricing section), checked by `ProductService.validateWrite` through `TaxApi.isCategory` (`UNKNOWN_TAX_CATEGORY`), the foreign key as backstop. Tests in `GlJournalMySqlTest` and `ItemWriteRoutesMySqlTest`.
 3. **Setup** (V21): entities, document routes, account checks, tests. Done 2026-11-29 (§28.6).
 4. **Drafts** (V22): done 2026-11-29 (§28.4, as built). header, lines, `SalesInvoiceService` (defaults, tax calculation, warnings), labels, layout (general, amounts, lines with sums, history), tests: Quebec and Ontario taxes, a USD draft, negative lines, tax gaps as warnings, deleting a draft.
-5. **Posting**: `SalesPostingService`, the journal entry builder (pure, tested on its own with random rates: always balanced), snapshots, event, tests: posted and locked, the entry's lines, a USD invoice converted, no rate / closed period / incomplete setup roll back with no number used, concurrent posts post once.
+5. **Posting**: done 2026-11-29 (§28.5, as built). `SalesPostingService`, the journal entry builder (pure, tested on its own with random rates: always balanced), snapshots, event, tests: posted and locked, the entry's lines, a USD invoice converted, no rate / closed period / incomplete setup roll back with no number used, concurrent posts post once.
 6. **Customers can't be deleted with invoices**; Postman requests; API guide section.
 7. **Credit notes** (§28.7), then printing (`GET .../pdf`, §23.11), each on its own.
 
@@ -2620,4 +2631,5 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 - **The company's GST/QST registration numbers** aren't stored yet; printing needs them.
 - **`GET /new` dates an invoice today in UTC**: in the evening in Quebec that is already tomorrow. A company time zone setting would fix it.
 - **Changing a draft's customer keeps its currency and place of supply** (they are only filled when empty): the client clears them, or the user corrects them.
+- **A top-level error's params aren't in the error body** (only field errors carry theirs): `SALES_SETUP_INCOMPLETE` names the missing accounts in its message only. Exposing `params` on `ApiError` would let the client point at the setup's fields.
 - **Posting a large invoice holds two gapless counters** (the invoice's and the entry's) until commit: posting is serialised per company. Fine at this size.
