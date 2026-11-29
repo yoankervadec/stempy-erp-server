@@ -1,6 +1,8 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
 import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -29,9 +31,35 @@ public class SalesRepository {
 
   // ---- posting (docs/ARCHITECTURE.md §28.5) ----
 
-  /** An invoice as posting reads it. */
-  public record PostingInvoice(long id, long version, InvoiceStatus status, long customerId, long currencyId,
-      LocalDate invoiceDate, LocalDate dueDate, String placeOfSupply) {
+  /**
+   * An invoice as posting (and a credit note's rules) read it.
+   *
+   * @param exchangeRate  null until posted
+   * @param creditedTotal what the posted credit notes of an invoice credited
+   */
+  public record PostingInvoice(long id, long version, InvoiceKind kind, InvoiceStatus status, String invoiceNo,
+      long customerId, Long creditedInvoiceId, long currencyId, LocalDate invoiceDate, LocalDate dueDate,
+      String placeOfSupply, BigDecimal total, BigDecimal creditedTotal, BigDecimal exchangeRate) {
+  }
+
+  private static final String INVOICE_COLUMNS = """
+      id, version, kind, status, invoice_no, customer_id, credited_invoice_id, currency_id, invoice_date, due_date,
+      place_of_supply, total, credited_total, exchange_rate""";
+
+  private static PostingInvoice invoice(ResultSet rs) throws SQLException {
+    return new PostingInvoice(rs.getLong("id"), rs.getLong("version"), InvoiceKind.valueOf(rs.getString("kind")),
+        InvoiceStatus.valueOf(rs.getString("status")), rs.getString("invoice_no"), rs.getLong("customer_id"),
+        rs.getObject("credited_invoice_id", Long.class), rs.getLong("currency_id"),
+        rs.getObject("invoice_date", LocalDate.class), rs.getObject("due_date", LocalDate.class),
+        rs.getString("place_of_supply"), rs.getBigDecimal("total"), rs.getBigDecimal("credited_total"),
+        rs.getBigDecimal("exchange_rate"));
+  }
+
+  /** A live invoice of the company, read without locking it (a credit note's rules, on every save). */
+  public Optional<PostingInvoice> findInvoice(UnitOfWork uow, long companyId, long id) {
+    return Jdbc.queryFirst(uow, "SELECT " + INVOICE_COLUMNS
+        + " FROM sales_invoices WHERE id = ? AND company_id = ? AND deleted_at IS NULL", SalesRepository::invoice,
+        id, companyId);
   }
 
   /** A line as posting reads it, in line order. */
@@ -58,14 +86,9 @@ public class SalesRepository {
 
   /** The live invoice, locked until the caller ends: two posts of one invoice run one after the other. */
   public Optional<PostingInvoice> lockInvoice(UnitOfWork uow, long companyId, long id) {
-    return Jdbc.queryFirst(uow, """
-        SELECT id, version, status, customer_id, currency_id, invoice_date, due_date, place_of_supply
-        FROM sales_invoices WHERE id = ? AND company_id = ? AND deleted_at IS NULL FOR UPDATE""",
-        rs -> new PostingInvoice(rs.getLong("id"), rs.getLong("version"),
-            InvoiceStatus.valueOf(rs.getString("status")), rs.getLong("customer_id"), rs.getLong("currency_id"),
-            rs.getObject("invoice_date", LocalDate.class), rs.getObject("due_date", LocalDate.class),
-            rs.getString("place_of_supply")),
-        id, companyId);
+    return Jdbc.queryFirst(uow, "SELECT " + INVOICE_COLUMNS
+        + " FROM sales_invoices WHERE id = ? AND company_id = ? AND deleted_at IS NULL FOR UPDATE",
+        SalesRepository::invoice, id, companyId);
   }
 
   public List<PostingLine> lines(UnitOfWork uow, long invoiceId) {
@@ -116,6 +139,19 @@ public class SalesRepository {
         p.billToCity(), p.billToProvinceCode(), p.billToPostalCode(), p.billToCountryCode(), p.postedAt(),
         p.postedBy(), p.journalEntryId(), p.subtotal(), p.gstAmount(), p.hstAmount(), p.qstAmount(),
         p.pstAmount(), p.taxTotal(), p.total(), p.postedAt(), p.postedBy(), p.id(), p.companyId(), p.version());
+  }
+
+  /**
+   * A posted credit note's total added to its invoice's credited total; the
+   * invoice CANCELLED when that reaches its total. The caller holds the
+   * invoice's lock.
+   */
+  public void applyCredit(UnitOfWork uow, long invoiceId, BigDecimal creditedTotal, boolean cancel, Instant at,
+      long userId) {
+    Jdbc.update(uow, """
+        UPDATE sales_invoices SET credited_total = ?, status = CASE WHEN ? THEN 'CANCELLED' ELSE status END,
+          updated_at = ?, updated_by = ?, version = version + 1
+        WHERE id = ?""", creditedTotal, cancel, at, userId, invoiceId);
   }
 
   /** A line's tax as posted (the document's taxes, recalculated at posting). */

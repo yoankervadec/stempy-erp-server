@@ -270,6 +270,11 @@
       "key": "invoiceLineId",
       "value": "",
       "description": "Set by Create / Update draft invoice"
+    },
+    {
+      "key": "creditNoteId",
+      "value": "",
+      "description": "Set by Sales > Create a credit note"
     }
   ],
   "item": [
@@ -5539,6 +5544,126 @@
               ]
             }
           }
+        },
+        {
+          "name": "Create a credit note of the invoice (stores its id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/invoices",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "invoices"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"CREDIT_NOTE\",\n  \"creditedInvoiceId\": {{invoiceId}},\n  \"invoiceDate\": \"{{invoiceDate}}\",\n  \"lines\": [\n    { \"productId\": {{productId}}, \"quantity\": \"2\" }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Left out, the customer, currency and place of supply are the invoice's; taxed at the invoice's date. Crediting more than remains on the invoice is a warning here, a 409 when posting."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300 && pm.response.text()) {",
+                  "  const row = pm.response.json();",
+                  "  pm.collectionVariables.set(\"creditNoteId\", row.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Post the credit note (the mirror entry, CN-000001)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/invoices/{{creditNoteId}}/post",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "invoices",
+                "{{creditNoteId}}",
+                "post"
+              ]
+            },
+            "description": "Receivables credited, sales and taxes debited, at the invoice's rate. The invoice's creditedTotal grows; credited in full, it is CANCELLED."
+          }
+        },
+        {
+          "name": "The invoice, credited",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/invoices/{{invoiceId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "invoices",
+                "{{invoiceId}}"
+              ]
+            },
+            "description": "creditedTotal, and status CANCELLED once credited in full."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300 && pm.response.text()) {",
+                  "  const row = pm.response.json();",
+                  "  pm.collectionVariables.set(\"invoiceVersion\", row.version);",
+                  "}"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Invoice history (created, changed, posted)",

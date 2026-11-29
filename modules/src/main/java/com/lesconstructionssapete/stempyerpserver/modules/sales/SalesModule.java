@@ -6,7 +6,9 @@ import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyCreditOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CheckCustomerInvoicesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindSetupIdOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadInvoiceForPostingOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadPostingSetupOperation;
@@ -84,6 +86,9 @@ public class SalesModule implements ERPModule {
     documentTypes.register(DocumentType.of(SalesPostingService.DOCUMENT_TYPE, "Sales invoices")
         .gaplessRequired()
         .withDefaultSeries("INV", "INV-{SEQ:6}", Mode.GAPLESS));
+    documentTypes.register(DocumentType.of(SalesPostingService.CREDIT_NOTE_TYPE, "Sales credit notes")
+        .gaplessRequired()
+        .withDefaultSeries("CN", "CN-{SEQ:6}", Mode.GAPLESS));
   }
 
   @Override
@@ -101,7 +106,7 @@ public class SalesModule implements ERPModule {
     TaxApi taxes = serviceRegistry.get(TaxApi.class);
     Document invoices = Document.of(SalesInvoice.DEF)
         .collection(SalesInvoice.LINES_REL)
-        .rules(new SalesInvoiceService(customers, items, taxes, clock));
+        .rules(new SalesInvoiceService(customers, items, taxes, clock, new FindInvoiceOperation(repository)));
     documents.register(routes, INVOICES_PATH, invoices, INVOICE);
 
     // posting (§28.5): the action, then its route, answering with the posted invoice
@@ -111,13 +116,16 @@ public class SalesModule implements ERPModule {
         serviceRegistry.get(CurrencyResolver.class), serviceRegistry.get(GeneralLedgerApi.class),
         serviceRegistry.get(DocumentNumbers.class), serviceRegistry.get(EventBus.class), clock,
         new LoadInvoiceForPostingOperation(repository), new LoadPostingSetupOperation(repository),
-        new MarkInvoicePostedOperation(repository, serviceRegistry.get(AuditLog.class)));
+        new MarkInvoicePostedOperation(repository, serviceRegistry.get(AuditLog.class)),
+        new FindInvoiceOperation(repository), new ApplyCreditOperation(repository, serviceRegistry.get(AuditLog.class)));
     new SalesInvoiceController(posting, documents, invoices).register(routes, INVOICES_PATH);
     entities.layout(SalesInvoice.DEF, RecordLayout.of(SalesInvoice.DEF)
-        .section("general", 2, SalesInvoice.CUSTOMER_ID, SalesInvoice.CUSTOMER_REFERENCE, SalesInvoice.INVOICE_DATE,
-            SalesInvoice.DUE_DATE, SalesInvoice.CURRENCY_ID, SalesInvoice.PLACE_OF_SUPPLY)
+        .section("general", 2, SalesInvoice.KIND, SalesInvoice.CUSTOMER_ID, SalesInvoice.CREDITED_INVOICE_ID,
+            SalesInvoice.CUSTOMER_REFERENCE, SalesInvoice.INVOICE_DATE, SalesInvoice.DUE_DATE,
+            SalesInvoice.CURRENCY_ID, SalesInvoice.PLACE_OF_SUPPLY)
         .section("posting", 2, SalesInvoice.INVOICE_NO, SalesInvoice.STATUS, SalesInvoice.POSTED_AT,
-            SalesInvoice.POSTED_BY, SalesInvoice.EXCHANGE_RATE, SalesInvoice.JOURNAL_ENTRY_ID)
+            SalesInvoice.POSTED_BY, SalesInvoice.EXCHANGE_RATE, SalesInvoice.JOURNAL_ENTRY_ID,
+            SalesInvoice.CREDITED_TOTAL)
         .section("billTo", 2, SalesInvoice.BILL_TO_NAME, SalesInvoice.BILL_TO_ADDRESS_LINE1,
             SalesInvoice.BILL_TO_ADDRESS_LINE2, SalesInvoice.BILL_TO_CITY, SalesInvoice.BILL_TO_PROVINCE_CODE,
             SalesInvoice.BILL_TO_POSTAL_CODE, SalesInvoice.BILL_TO_COUNTRY_CODE)

@@ -64,6 +64,15 @@ salesInvoice.one:
 salesInvoice.field.invoiceNo:
   en: Invoice no.
   fr: No de facture
+salesInvoice.field.kind:
+  en: Kind
+  fr: Type
+salesInvoice.field.creditedInvoiceId:
+  en: Credited invoice
+  fr: Facture créditée
+salesInvoice.field.creditedTotal:
+  en: Credited
+  fr: Crédité
 salesInvoice.field.status:
   en: Status
   fr: État
@@ -155,8 +164,8 @@ salesInvoice.action.post:
   en: Post
   fr: Comptabiliser
 salesInvoice.action.post.confirm:
-  en: "Post this invoice of {total}? Its number is taken and it can no longer be changed."
-  fr: "Comptabiliser cette facture de {total} ? Elle reçoit son numéro et ne pourra plus être modifiée."
+  en: "Post this document of {total}? Its number is taken and it can no longer be changed."
+  fr: "Comptabiliser ce document de {total} ? Il reçoit son numéro et ne pourra plus être modifié."
 salesInvoice.collection.lines:
   en: Lines
   fr: Lignes
@@ -166,6 +175,18 @@ enum.InvoiceStatus.DRAFT:
 enum.InvoiceStatus.POSTED:
   en: Posted
   fr: Comptabilisée
+enum.InvoiceStatus.CANCELLED:
+  en: Cancelled
+  fr: Annulée
+enum.InvoiceKind.INVOICE:
+  en: Invoice
+  fr: Facture
+enum.InvoiceKind.CREDIT_NOTE:
+  en: Credit note
+  fr: Note de crédit
+audit.action.CREDITED:
+  en: Credited
+  fr: Créditée
 
 salesInvoiceLine:
   en: Sales invoice lines
@@ -232,3 +253,15 @@ error.SALES_SETUP_INCOMPLETE:
   fr: "Il manque aux paramètres des ventes les comptes de cette facture : {missing}"
 error.JOURNAL_ENTRY_REFUSED:
   fr: "Le grand livre a refusé l'écriture de la facture ({problems}) : vérifiez les comptes des paramètres des ventes"
+error.NOT_A_CREDIT_NOTE:
+  fr: Seule une note de crédit crédite une facture
+error.INVOICE_NOT_CREDITABLE:
+  fr: "La facture {invoiceNo} ne peut pas être créditée : seule une facture comptabilisée, pas encore créditée en entier, peut l'être"
+error.CREDIT_CUSTOMER_MISMATCH:
+  fr: La facture {invoiceNo} est celle d'un autre client
+error.CREDIT_CURRENCY_MISMATCH:
+  fr: La facture {invoiceNo} est dans une autre devise
+error.CREDIT_PLACE_MISMATCH:
+  fr: La facture {invoiceNo} a été fournie en {placeOfSupply}
+error.CREDIT_EXCEEDS_INVOICE:
+  fr: Plus que les {remaining} qui restent à créditer sur la facture {invoiceNo}

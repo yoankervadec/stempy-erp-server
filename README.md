@@ -24,7 +24,7 @@ Early and evolving. Expect breaking changes.
 - Master data: products and product categories, customers, currencies, units of measure; the company's settings and exchange rates
 - Canadian sales taxes for every province and territory (GST, HST, QST, PST), data-driven, rounded on the document
 - General ledger: chart of accounts, fiscal years and periods, dimensions, balanced journal entries with gapless numbers, reversals, trial balance and account ledger
-- Sales invoices: drafts with taxes computed as you type, posted to the general ledger in one transaction, in the customer's currency (see [docs/API_GUIDE.md](docs/API_GUIDE.md) §13)
+- Sales invoices and credit notes: drafts with taxes computed as you type, posted to the general ledger in one transaction, in the customer's currency (see [docs/API_GUIDE.md](docs/API_GUIDE.md) §13)
 - Audit trail of every change, and document numbering per company (gapless or not)
 - Server-driven UI metadata (`GET /meta`): resources, fields, layouts, actions and reports per caller, in French and English
 - A scheduler for recurring jobs (cron or fixed interval, per company or install-wide), configured in the database and editable while the server runs, safe with several server instances, with retries, timeouts, "run now" and run history (see [docs/API_GUIDE.md](docs/API_GUIDE.md) §7)
@@ -34,7 +34,7 @@ Early and evolving. Expect breaking changes.
 
 **Planned** (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), section 14)
 
-- Credit notes and printed invoices; vendors
+- Printed invoices; vendors
 - Purchasing, inventory, AR / AP, banking, fixed assets, approvals
 
 ---

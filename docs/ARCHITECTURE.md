@@ -835,7 +835,7 @@ Decide these early; they are painful to retrofit.
 3.  `platform/events` (sync bus ), `platform/audit` (done 2026-11-24, §20),  `platform/numbering`, `platform/settings`.
 4.  `modules/masterdata/items` ; `masterdata/currencies` and `masterdata/units` (done 2026-11-27, §24) ; `modules/company` settings and exchange rates (done 2026-11-27, §25) ; `masterdata/customers` (done 2026-11-27, §26) ; `shared.Money` (done 2026-11-24, §6) ; `modules/tax` calculation (done 2026-11-24, §19) ;  `modules/company`, `masterdata/vendors`.
 5.  `modules/gl` (accounts, periods, journal posting, trial balance): done 2026-11-25, §22.
-6.  First transactional module: sales invoices, posting to the GL through `GeneralLedgerApi` and publishing `SalesInvoicePosted` (done 2026-11-29, §28; credit notes and printing next), as the reference implementation for all later modules.
+6.  First transactional module: sales invoices, posting to the GL through `GeneralLedgerApi` and publishing `SalesInvoicePosted` (done 2026-11-29, §28, with credit notes; printing next), as the reference implementation for all later modules.
 7.  `platform/scheduler` (done 2026-11-23, §17) + outbox dispatcher (done 2026-11-24, its own loop, §18).
 8.  Remaining modules (inventory, purchasing, bank, fixed assets, approvals).
 9.  ArchUnit rules (§11).
@@ -2463,7 +2463,7 @@ In `modules/users` (§4.4): `PreferencesController`, `PreferencesService`, `Pref
 
 ## 28. Sales invoices
 
-_Status: steps 1 to 6 built 2026-11-29 (migrations V20 to V22): the setup, drafts and posting. How to call it: docs/API_GUIDE.md §13. Credit notes and printing next (§28.10 step 7). The first transactional module (§14 step 6): the reference every later module (purchasing, AP, inventory) copies. Decided with the user 2026-11-29: drafts then posting, invoices in the customer's currency, GL accounts from a per-company setup with per-category revenue overrides._
+_Status: steps 1 to 7 built 2026-11-29 (migrations V20 to V23): the setup, drafts, posting and credit notes. How to call it: docs/API_GUIDE.md §13. Printing next (§28.10 step 7). The first transactional module (§14 step 6): the reference every later module (purchasing, AP, inventory) copies. Decided with the user 2026-11-29: drafts then posting, invoices in the customer's currency, GL accounts from a per-company setup with per-category revenue overrides._
 
 ```
 modules/sales/
@@ -2592,9 +2592,17 @@ The answer is the posted invoice as `GET` shows it.
 - Page layout: sections `accounts` (receivables, revenue) and `taxes` (GST, HST, QST, PST), the editable `categoryAccounts` table, history. `_refs` show each account's number and name.
 - Tests: `SalesSetupMySqlTest` (a complete setup and a change of its lines, one per company and again after a delete, postable accounts of the company, duplicate categories, warnings, readers, `/meta`).
 
-### 28.7 Credit notes (a later step, same tables)
+### 28.7 Credit notes
 
 `kind`: `INVOICE` or `CREDIT_NOTE` on the header. A credit note has its own type and series (`sales.credit-note`, `CN-{SEQ:6}`, gapless), optionally points at the invoice it credits, keeps positive amounts, and posts the mirror entry (receivables credited). Taxes mirror line by line (§19.1). Full credit of an invoice sets it `CANCELLED`.
+
+**As built (step 7, 2026-11-29, V23).** Decided with the user: credit notes are invoices with a kind (same routes, permissions and `post` action, one list filterable by `kind`); one that credits an invoice follows that invoice's date, place and rate; posted credit notes may not credit more than an invoice's total, and an invoice credited in full is cancelled.
+- Header: `kind` (immutable, default `INVOICE`), `creditedInvoiceId` (a credit note's invoice, relation `creditedInvoice`), `creditedTotal` (read-only, on an invoice: what its posted credit notes credited). Status `CANCELLED`, locked like `POSTED`.
+- **Drafts** (`SalesInvoiceService`): a linked credit note takes the invoice's customer, currency and place of supply when left out, and is taxed at the invoice's date. Errors: `NOT_A_CREDIT_NOTE` (a link on an invoice), `INVOICE_NOT_CREDITABLE` (not a posted invoice: a draft, a credit note, a cancelled invoice), `CREDIT_CUSTOMER_MISMATCH`, `CREDIT_CURRENCY_MISMATCH`, `CREDIT_PLACE_MISMATCH`. More than remains to credit is a warning (`CREDIT_EXCEEDS_INVOICE`, params `invoiceNo`, `remaining`).
+- **Posting** (`SalesPostingService`): the credit note is locked, then the invoice it credits (`FOR UPDATE`: two credit notes of one invoice post one after the other) and the link rechecked; taxes at the invoice's date; `409 CREDIT_EXCEEDS_INVOICE` before any number; converted at the invoice's `exchangeRate`, so a full credit nets receivables to zero in the base currency; numbered from `CN-`; the mirror entry (`InvoiceJournal` with `mirror`), source type `sales.credit-note`. Then `ApplyCreditOperation` adds the total to the invoice's `creditedTotal`, cancels it when that reaches its total, and audits `CREDITED` on the invoice (credited total, status, the credit note's number). `SalesInvoicePosted` gained `kind` and `creditedInvoiceId`.
+- An unlinked credit note (a goodwill credit) is computed and posted like an invoice, on its own date and rate, with no limit.
+- V23 also widens the status check and adds `credited_total = 0 OR credited_total <= total` (a draft or a credit note credits nothing; a negative draft stays possible).
+- Tests: `SalesCreditNoteMySqlTest` (the mirror entry and the invoice's credited total, a full credit cancelling, the limit as a warning then a refusal with no number used, a USD invoice credited at its own rate after a new rate, every link check, an unlinked credit note, both series gapless) and `InvoiceJournalTest` (the mirror).
 
 ### 28.8 Tables (V20 to V22)
 
@@ -2620,7 +2628,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 4. **Drafts** (V22): done 2026-11-29 (§28.4, as built). header, lines, `SalesInvoiceService` (defaults, tax calculation, warnings), labels, layout (general, amounts, lines with sums, history), tests: Quebec and Ontario taxes, a USD draft, negative lines, tax gaps as warnings, deleting a draft.
 5. **Posting**: done 2026-11-29 (§28.5, as built). `SalesPostingService`, the journal entry builder (pure, tested on its own with random rates: always balanced), snapshots, event, tests: posted and locked, the entry's lines, a USD invoice converted, no rate / closed period / incomplete setup roll back with no number used, concurrent posts post once.
 6. **Customers can't be deleted with invoices**; Postman requests; API guide section. Done 2026-11-29: `CustomersApi.addUsageCheck` (§26.4), Postman folder **Sales**, docs/API_GUIDE.md §13.
-7. **Credit notes** (§28.7), then printing (`GET .../pdf`, §23.11), each on its own.
+7. **Credit notes** (§28.7): done 2026-11-29 (V23). Then printing (`GET .../pdf`, §23.11), on its own.
 
 ### 28.11 Known gaps and limits (planned)
 
@@ -2632,4 +2640,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 - **`GET /new` dates an invoice today in UTC**: in the evening in Quebec that is already tomorrow. A company time zone setting would fix it.
 - **Changing a draft's customer keeps its currency and place of supply** (they are only filled when empty): the client clears them, or the user corrects them.
 - **A top-level error's params aren't in the error body** (only field errors carry theirs): `SALES_SETUP_INCOMPLETE` names the missing accounts in its message only. Exposing `params` on `ApiError` would let the client point at the setup's fields.
+- **No "credit this invoice" form**: a credit note's lines are typed (or copied by the client); copying an invoice's lines into a draft credit note would be `GET /sales/invoices/{id}/credit-note`.
+- **No exchange difference for a credit note of a foreign invoice**: it converts at the invoice's rate by design (§28.7). Realised gains and losses arrive with payments (AR).
+- **A database check that fails is a 500**: MySQL's 3819 (`CHECK` constraint) isn't mapped by `ErrorTranslator`. The rules catch everything the checks guard, so it only shows a bug, like this step's first draft of `chk_sales_invoices_credited` did.
 - **Posting a large invoice holds two gapless counters** (the invoice's and the entry's) until commit: posting is serialised per company. Fine at this size.

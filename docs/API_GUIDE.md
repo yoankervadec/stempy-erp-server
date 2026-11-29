@@ -959,6 +959,20 @@ POST /sales/invoices
 
 Any refusal changes nothing: the invoice stays a draft and its number isn't used. A customer with invoices (drafts included) can't be deleted (`409 RECORD_LOCKED`): disable it.
 
+### Credit notes
+
+A credit note is a sales invoice with `"kind": "CREDIT_NOTE"` (chosen on creation, never changed; `INVOICE` by default): the same routes, permissions and `post` action, positive amounts, its own gapless series (`CN-000001`, document type `sales.credit-note`), and the mirror entry (receivables credited, sales and taxes debited). List them with `QUERY /sales/invoices` and `{"where": {"field": "kind", "op": "equals", "value": "CREDIT_NOTE"}}`.
+
+```json
+POST /sales/invoices
+{ "kind": "CREDIT_NOTE", "creditedInvoiceId": 41, "invoiceDate": "2026-11-20",
+  "lines": [ { "productId": 9, "quantity": "1" } ] }
+```
+
+**Crediting an invoice** (`creditedInvoiceId`): left out, the customer, currency and place of supply are the invoice's; taxes are at the invoice's date and the amount converts at its rate, so a full credit cancels it exactly. The invoice must be a posted one of the same customer, currency and place (`INVOICE_NOT_CREDITABLE`, `CREDIT_CUSTOMER_MISMATCH`, `CREDIT_CURRENCY_MISMATCH`, `CREDIT_PLACE_MISMATCH`; `NOT_A_CREDIT_NOTE` on an invoice). Its posted credit notes may not credit more than its total: a warning on the draft, `409 CREDIT_EXCEEDS_INVOICE` when posting. The invoice shows what was credited (`creditedTotal`) and becomes `CANCELLED` once credited in full; its history says `CREDITED`.
+
+A credit note naming no invoice (a goodwill credit) is computed and posted like an invoice, on its own date and rate.
+
 ---
 
 ## 14. Optional: a second user and company, to test permissions

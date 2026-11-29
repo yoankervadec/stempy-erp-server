@@ -23,13 +23,18 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * {@link Money#roundKeepingTotal}, so they add up to {@code round(total x
  * rate)}: the receivables debit. The entry balances whatever the rate. A
  * negative revenue sum (more discount than sales on an account) is a debit;
- * a zero one is left out.
+ * a zero one is left out. A credit note's entry is the mirror (§28.7):
+ * receivables credited, revenue and taxes debited.
  */
 public final class InvoiceJournal {
 
-  /** What the entry is built from. Credits keep their order (revenue first, then taxes). */
+  /**
+   * What the entry is built from. Credits keep their order (revenue first,
+   * then taxes); {@code mirror}: a credit note's entry, every side swapped.
+   */
   public record Input(LocalDate postingDate, String description, String sourceType, long sourceId, String sourceNo,
-      long receivablesAccountId, Map<Long, Money> creditsByAccount, Currency baseCurrency, BigDecimal rate) {
+      long receivablesAccountId, Map<Long, Money> creditsByAccount, Currency baseCurrency, BigDecimal rate,
+      boolean mirror) {
     public Input {
       Objects.requireNonNull(baseCurrency, "baseCurrency");
       if (rate.signum() <= 0) {
@@ -39,7 +44,7 @@ public final class InvoiceJournal {
     }
   }
 
-  /** The entry, and the receivables it debits (the invoice's total in the base currency). */
+  /** The entry, and the receivables it debits, or credits for a credit note (the total in the base currency). */
   public record Output(JournalEntryRequest entry, Money receivables) {
   }
 
@@ -57,15 +62,18 @@ public final class InvoiceJournal {
 
     JournalEntryRequest entry = JournalEntryRequest.of(in.postingDate(), in.description())
         .source(in.sourceType(), in.sourceId(), in.sourceNo())
-        .line(LineRequest.debit(in.receivablesAccountId(), receivables.amount()));
+        .line(side(in.receivablesAccountId(), receivables.amount(), !in.mirror()));
     for (int i = 0; i < accounts.size(); i++) {
       BigDecimal amount = rounded.get(i).amount();
-      if (amount.signum() > 0) {
-        entry = entry.line(LineRequest.credit(accounts.get(i), amount));
-      } else if (amount.signum() < 0) {
-        entry = entry.line(LineRequest.debit(accounts.get(i), amount.negate()));
+      if (amount.signum() != 0) {
+        // a positive part is a credit on an invoice, a debit on a credit note; a negative one the other way
+        entry = entry.line(side(accounts.get(i), amount.abs(), (amount.signum() < 0) != in.mirror()));
       }
     }
     return new Output(entry, receivables);
+  }
+
+  private static LineRequest side(long account, BigDecimal amount, boolean debit) {
+    return debit ? LineRequest.debit(account, amount) : LineRequest.credit(account, amount);
   }
 }

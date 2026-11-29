@@ -28,10 +28,16 @@ public final class SalesInvoice extends StandardEntity {
 
   public static final Field<SalesInvoice, String> INVOICE_NO = DEF.string("invoiceNo", "invoice_no",
       i -> i.invoiceNo, (i, v) -> i.invoiceNo = v).readOnly().unique().maxLength(50).filterable().sortable();
+  /** INVOICE or CREDIT_NOTE, chosen on creation (the database default: INVOICE). */
+  public static final Field<SalesInvoice, InvoiceKind> KIND = DEF.enumeration("kind", "kind", InvoiceKind.class,
+      i -> i.kind, (i, v) -> i.kind = v).immutable().filterable();
   public static final Field<SalesInvoice, InvoiceStatus> STATUS = DEF.enumeration("status", "status",
       InvoiceStatus.class, i -> i.status, (i, v) -> i.status = v).readOnly().filterable();
   public static final Field<SalesInvoice, Long> CUSTOMER_ID = DEF.integer("customerId", "customer_id",
       i -> i.customerId, (i, v) -> i.customerId = v).required().filterable();
+  /** A credit note's invoice, when it credits one: a posted invoice of the same customer and currency. */
+  public static final Field<SalesInvoice, Long> CREDITED_INVOICE_ID = DEF.integer("creditedInvoiceId",
+      "credited_invoice_id", i -> i.creditedInvoiceId, (i, v) -> i.creditedInvoiceId = v).filterable();
   public static final Field<SalesInvoice, Long> CURRENCY_ID = DEF.integer("currencyId", "currency_id",
       i -> i.currencyId, (i, v) -> i.currencyId = v).required().filterable();
   public static final Field<SalesInvoice, LocalDate> INVOICE_DATE = DEF.date("invoiceDate", "invoice_date",
@@ -61,6 +67,9 @@ public final class SalesInvoice extends StandardEntity {
       (i, v) -> i.taxTotal = v).readOnly().sortable();
   public static final Field<SalesInvoice, BigDecimal> TOTAL = DEF.decimal("total", "total", i -> i.total,
       (i, v) -> i.total = v).readOnly().sortable();
+  /** On an invoice: what its posted credit notes credited, at most its total. */
+  public static final Field<SalesInvoice, BigDecimal> CREDITED_TOTAL = DEF.decimal("creditedTotal",
+      "credited_total", i -> i.creditedTotal, (i, v) -> i.creditedTotal = v).readOnly();
 
   // set at posting (§28.5)
   public static final Field<SalesInvoice, BigDecimal> EXCHANGE_RATE = DEF.decimal("exchangeRate", "exchange_rate",
@@ -90,25 +99,31 @@ public final class SalesInvoice extends StandardEntity {
       () -> Customer.DEF, "customer_id");
   public static final Relation<SalesInvoice, Currency> CURRENCY_REL = DEF.manyToOne("currency",
       () -> Currency.DEF, "currency_id");
+  public static final Relation<SalesInvoice, SalesInvoice> CREDITED_INVOICE_REL = DEF.manyToOne("creditedInvoice",
+      () -> SalesInvoice.DEF, "credited_invoice_id");
   public static final Relation<SalesInvoice, SalesInvoiceLine> LINES_REL = DEF.oneToMany("lines",
       () -> SalesInvoiceLine.DEF, "invoice_id");
 
   /** UI hints (docs/ARCHITECTURE.md §23.4): newest first; amounts in the invoice's currency. */
   static {
     for (Field<SalesInvoice, BigDecimal> f : List.of(SUBTOTAL, GST_AMOUNT, HST_AMOUNT, QST_AMOUNT,
-        PST_AMOUNT, TAX_TOTAL, TOTAL)) {
+        PST_AMOUNT, TAX_TOTAL, TOTAL, CREDITED_TOTAL)) {
       f.money(CURRENCY_ID).rounded();
     }
     STATUS.defaultValue(InvoiceStatus.DRAFT);
+    KIND.defaultValue(InvoiceKind.INVOICE);
     NOTES.multiline();
     POSTED_BY.references(() -> User.DEF);
     JOURNAL_ENTRY_ID.references(() -> JournalEntry.DEF);
     DEF.subtitleField(CUSTOMER_REFERENCE)
-        .listColumns(INVOICE_NO, STATUS, CUSTOMER_ID, INVOICE_DATE, DUE_DATE, TOTAL)
+        .listColumns(INVOICE_NO, KIND, STATUS, CUSTOMER_ID, INVOICE_DATE, DUE_DATE, TOTAL)
         .defaultSort(SortKey.desc(INVOICE_DATE));
   }
 
   private String invoiceNo;
+  private InvoiceKind kind;
+  private Long creditedInvoiceId;
+  private BigDecimal creditedTotal;
   private InvoiceStatus status;
   private Long customerId;
   private Long currencyId;

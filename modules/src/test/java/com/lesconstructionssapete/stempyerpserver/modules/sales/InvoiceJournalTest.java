@@ -28,7 +28,7 @@ class InvoiceJournalTest {
 
   private static InvoiceJournal.Output build(Map<Long, Money> credits, Currency base, String rate) {
     return InvoiceJournal.build(new InvoiceJournal.Input(LocalDate.of(2026, 11, 15), "Invoice INV-000001 - Client",
-        "sales.invoice", 7, "INV-000001", RECEIVABLES, credits, base, new BigDecimal(rate)));
+        "sales.invoice", 7, "INV-000001", RECEIVABLES, credits, base, new BigDecimal(rate), false));
   }
 
   private static Map<Long, Money> credits(Object... accountAndAmount) {
@@ -93,6 +93,20 @@ class InvoiceJournalTest {
         Money.of("0.00", "CAD"), GST, Money.of("4.00", "CAD")), CAD, "1");
 
     assertEquals(List.of("1:D:84.00", "2:C:100.00", "3:D:20.00", "4:C:4.00"), lines(out));
+  }
+
+  @Test
+  void aCreditNotesEntryIsTheMirror() {
+    var credits = credits(SALES, Money.of("100.00", "USD"), LABOUR, Money.of("-20.00", "USD"), GST,
+        Money.of("4.00", "USD"));
+    var invoice = build(credits, CAD, "1.37");
+    var note = InvoiceJournal.build(new InvoiceJournal.Input(LocalDate.of(2026, 11, 20), "Credit note CN-000001",
+        "sales.credit-note", 8, "CN-000001", RECEIVABLES, credits, CAD, new BigDecimal("1.37"), true));
+
+    assertEquals(List.of("1:D:115.08", "2:C:137.00", "3:D:27.40", "4:C:5.48"), lines(invoice));
+    assertEquals(List.of("1:C:115.08", "2:D:137.00", "3:C:27.40", "4:D:5.48"), lines(note));
+    assertEquals(invoice.receivables(), note.receivables());
+    assertBalanced(note);
   }
 
   @Test

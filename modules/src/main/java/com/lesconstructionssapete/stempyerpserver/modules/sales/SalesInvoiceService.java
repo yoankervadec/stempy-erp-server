@@ -17,6 +17,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.C
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi.CustomerInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.PostingInvoice;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.RateTotal;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxKind;
@@ -51,6 +53,13 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * enabled customer, enabled tax categories.
  *
  * <p>
+ * A credit note (§28.7) is computed the same way, in positive amounts. One
+ * that names the invoice it credits takes that invoice's customer, currency
+ * and place of supply when left out, and is taxed at the invoice's date; the
+ * invoice must be a posted one of the same customer, currency and place, and
+ * crediting more than remains to credit is a warning (an error at posting).
+ *
+ * <p>
  * A field is only filled when the draft has no value for it: leave it out of
  * the request to get the default (sending it as null is READ_ONLY, since the
  * server sets it).
@@ -73,12 +82,15 @@ public class SalesInvoiceService implements DocumentRules {
   private final ItemsApi items;
   private final TaxApi taxes;
   private final Clock clock;
+  private final FindInvoiceOperation findInvoice;
 
-  public SalesInvoiceService(CustomersApi customers, ItemsApi items, TaxApi taxes, Clock clock) {
+  public SalesInvoiceService(CustomersApi customers, ItemsApi items, TaxApi taxes, Clock clock,
+      FindInvoiceOperation findInvoice) {
     this.customers = customers;
     this.items = items;
     this.taxes = taxes;
     this.clock = clock;
+    this.findInvoice = findInvoice;
   }
 
   // ---- record rules ----
@@ -104,14 +116,25 @@ public class SalesInvoiceService implements DocumentRules {
     return !posted(row);
   }
 
+  /** Posted or cancelled: no longer a draft. */
   static boolean posted(Map<String, Object> row) {
-    return InvoiceStatus.POSTED.name().equals(String.valueOf(row.get(SalesInvoice.STATUS.name())));
+    return !InvoiceStatus.DRAFT.name().equals(String.valueOf(row.get(SalesInvoice.STATUS.name())));
+  }
+
+  static boolean isCreditNote(Draft draft) {
+    return InvoiceKind.CREDIT_NOTE.name().equals(String.valueOf(draft.get(SalesInvoice.KIND.name())));
   }
 
   // ---- calculate ----
 
   @Override
   public void calculate(UnitOfWork uow, RequestContext rc, Draft draft) {
+    Optional<PostingInvoice> credited = credited(uow, rc, draft);
+    credited.ifPresent(inv -> {
+      fillHeader(draft, SalesInvoice.CUSTOMER_ID.name(), inv.customerId());
+      fillHeader(draft, SalesInvoice.CURRENCY_ID.name(), inv.currencyId());
+      fillHeader(draft, SalesInvoice.PLACE_OF_SUPPLY.name(), inv.placeOfSupply());
+    });
     Optional<CustomerInfo> customer = customer(uow, rc, draft);
     fillHeader(draft, customer);
     Map<Long, ProductInfo> products = products(uow, rc, draft);
@@ -145,7 +168,10 @@ public class SalesInvoiceService implements DocumentRules {
 
     Map<TaxKind, Money> byKind = new EnumMap<>(TaxKind.class);
     Money taxTotal = Money.zero(currency.get());
-    Optional<TaxResult> result = taxes(uow, draft, currency.get(), taxLines);
+    // a credit note of an invoice is taxed as the invoice was: at its date
+    LocalDate taxDate = credited.map(PostingInvoice::invoiceDate)
+        .orElse(draft.get(SalesInvoice.INVOICE_DATE.name()) instanceof LocalDate d ? d : null);
+    Optional<TaxResult> result = taxes(uow, draft, currency.get(), taxLines, taxDate);
     if (result.isPresent()) {
       taxTotal = result.get().taxTotal();
       for (RateTotal rate : result.get().rates()) {
@@ -158,7 +184,26 @@ public class SalesInvoiceService implements DocumentRules {
     KIND_FIELDS.forEach((kind, field) -> draft.set(field, byKind.getOrDefault(kind, zero)));
     draft.set(SalesInvoice.SUBTOTAL.name(), subtotal);
     draft.set(SalesInvoice.TAX_TOTAL.name(), taxTotal);
-    draft.set(SalesInvoice.TOTAL.name(), subtotal.plus(taxTotal));
+    Money total = subtotal.plus(taxTotal);
+    draft.set(SalesInvoice.TOTAL.name(), total);
+    credited.filter(inv -> inv.currencyId() == currencyId(draft)).ifPresent(inv -> {
+      BigDecimal remaining = inv.total().subtract(inv.creditedTotal());
+      if (total.amount().compareTo(remaining) > 0) {
+        draft.warn(SalesInvoice.TOTAL.name(), "CREDIT_EXCEEDS_INVOICE", "more than the " + remaining.toPlainString()
+            + " that remains to credit on invoice " + inv.invoiceNo(), Map.of("invoiceNo", inv.invoiceNo(),
+                "remaining", Money.of(remaining, currency.get())));
+      }
+    });
+  }
+
+  private static long currencyId(Draft draft) {
+    return draft.get(SalesInvoice.CURRENCY_ID.name()) instanceof Long id ? id : -1;
+  }
+
+  private static void fillHeader(Draft draft, String field, Object value) {
+    if (draft.get(field) == null && value != null) {
+      draft.set(field, value);
+    }
   }
 
   /** The customer's currency and place of supply, and the due date, where the draft has none. */
@@ -209,10 +254,11 @@ public class SalesInvoiceService implements DocumentRules {
     }
   }
 
-  /** The taxes, or empty with a warning when they can't be computed yet. */
-  private Optional<TaxResult> taxes(UnitOfWork uow, Draft draft, Currency currency, List<TaxLine> lines) {
+  /** The taxes on {@code date}, or empty with a warning when they can't be computed yet. */
+  private Optional<TaxResult> taxes(UnitOfWork uow, Draft draft, Currency currency, List<TaxLine> lines,
+      LocalDate date) {
     String place = (String) draft.get(SalesInvoice.PLACE_OF_SUPPLY.name());
-    if (!(draft.get(SalesInvoice.INVOICE_DATE.name()) instanceof LocalDate date) || lines.isEmpty()) {
+    if (date == null || lines.isEmpty()) {
       return Optional.empty();
     }
     if (place == null) {
@@ -236,6 +282,10 @@ public class SalesInvoiceService implements DocumentRules {
 
   @Override
   public void validate(UnitOfWork uow, RequestContext rc, Draft draft, Validation v) {
+    if (!isCreditNote(draft) && draft.get(SalesInvoice.CREDITED_INVOICE_ID.name()) != null) {
+      v.add(SalesInvoice.CREDITED_INVOICE_ID.name(), "NOT_A_CREDIT_NOTE", "only a credit note credits an invoice");
+    }
+    credited(uow, rc, draft).ifPresent(inv -> checkCredited(draft, inv, v));
     if (draft.size(LINES) == 0) {
       v.add(LINES, "NO_LINES", "an invoice needs at least one line");
     }
@@ -256,7 +306,36 @@ public class SalesInvoiceService implements DocumentRules {
     }
   }
 
+  /** What makes a credited invoice wrong for this draft. */
+  private static void checkCredited(Draft draft, PostingInvoice inv, Validation v) {
+    String no = inv.invoiceNo() == null ? String.valueOf(inv.id()) : inv.invoiceNo();
+    if (inv.kind() != InvoiceKind.INVOICE || inv.status() != InvoiceStatus.POSTED) {
+      v.add(SalesInvoice.CREDITED_INVOICE_ID.name(), "INVOICE_NOT_CREDITABLE", "only a posted invoice not credited"
+          + " in full can be credited", Validation.params("invoiceNo", no));
+      return;
+    }
+    if (!Long.valueOf(inv.customerId()).equals(draft.get(SalesInvoice.CUSTOMER_ID.name()))) {
+      v.add(SalesInvoice.CUSTOMER_ID.name(), "CREDIT_CUSTOMER_MISMATCH", "invoice " + no + " is another customer's",
+          Validation.params("invoiceNo", no));
+    }
+    if (!Long.valueOf(inv.currencyId()).equals(draft.get(SalesInvoice.CURRENCY_ID.name()))) {
+      v.add(SalesInvoice.CURRENCY_ID.name(), "CREDIT_CURRENCY_MISMATCH", "invoice " + no
+          + " is in another currency", Validation.params("invoiceNo", no));
+    }
+    if (inv.placeOfSupply() != null && !inv.placeOfSupply().equals(draft.get(SalesInvoice.PLACE_OF_SUPPLY.name()))) {
+      v.add(SalesInvoice.PLACE_OF_SUPPLY.name(), "CREDIT_PLACE_MISMATCH", "invoice " + no + " was supplied in "
+          + inv.placeOfSupply(), Validation.params("invoiceNo", no, "placeOfSupply", inv.placeOfSupply()));
+    }
+  }
+
   // ---- lookups ----
+
+  /** The invoice a credit note credits, when it names one that exists. */
+  private Optional<PostingInvoice> credited(UnitOfWork uow, RequestContext rc, Draft draft) {
+    return isCreditNote(draft) && draft.get(SalesInvoice.CREDITED_INVOICE_ID.name()) instanceof Long id
+        ? findInvoice.execute(uow, new FindInvoiceOperation.Input(rc.companyId(), id, false))
+        : Optional.empty();
+  }
 
   private Optional<CustomerInfo> customer(UnitOfWork uow, RequestContext rc, Draft draft) {
     return draft.get(SalesInvoice.CUSTOMER_ID.name()) instanceof Long id

@@ -26,6 +26,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.PostingLine;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.PostingSetup;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.events.SalesInvoicePosted;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyCreditOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadInvoiceForPostingOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadPostingSetupOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.MarkInvoicePostedOperation;
@@ -59,10 +61,19 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * posting (number, rate, bill-to copy, tax snapshots), audit it and publish
  * SalesInvoicePosted. Anything refused rolls back everything, the number
  * included.
+ *
+ * <p>
+ * A credit note (§28.7) posts the same way with its own series (CN-000001)
+ * and the mirror entry. One that credits an invoice locks that invoice
+ * (credit notes of one invoice post one after the other), is taxed at its
+ * date and converted at its rate, may not credit more than remains on it
+ * (CREDIT_EXCEEDS_INVOICE), and adds its total to the invoice's credited
+ * total, which cancels the invoice once credited in full.
  */
 public class SalesPostingService {
 
   public static final String DOCUMENT_TYPE = "sales.invoice";
+  public static final String CREDIT_NOTE_TYPE = "sales.credit-note";
   public static final String POST_PERMISSION = "sales.invoice.post";
 
   private final UnitOfWorkFactory uowFactory;
@@ -79,11 +90,14 @@ public class SalesPostingService {
   private final LoadInvoiceForPostingOperation loadInvoice;
   private final LoadPostingSetupOperation loadSetup;
   private final MarkInvoicePostedOperation markPosted;
+  private final FindInvoiceOperation findInvoice;
+  private final ApplyCreditOperation applyCredit;
 
   public SalesPostingService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, CustomersApi customers,
       ItemsApi items, TaxApi taxes, CompanyApi company, CurrencyResolver currencies, GeneralLedgerApi generalLedger,
       DocumentNumbers numbers, EventBus eventBus, Clock clock, LoadInvoiceForPostingOperation loadInvoice,
-      LoadPostingSetupOperation loadSetup, MarkInvoicePostedOperation markPosted) {
+      LoadPostingSetupOperation loadSetup, MarkInvoicePostedOperation markPosted, FindInvoiceOperation findInvoice,
+      ApplyCreditOperation applyCredit) {
     this.uowFactory = uowFactory;
     this.permissions = permissions;
     this.customers = customers;
@@ -98,6 +112,8 @@ public class SalesPostingService {
     this.loadInvoice = loadInvoice;
     this.loadSetup = loadSetup;
     this.markPosted = markPosted;
+    this.findInvoice = findInvoice;
+    this.applyCredit = applyCredit;
   }
 
   /**
@@ -118,7 +134,7 @@ public class SalesPostingService {
         .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "salesInvoice not found"));
     PostingInvoice invoice = loaded.invoice();
     List<PostingLine> lines = loaded.lines();
-    if (invoice.status() == InvoiceStatus.POSTED) {
+    if (invoice.status() != InvoiceStatus.DRAFT) {
       throw new ConflictException("ALREADY_POSTED", "The invoice is already posted");
     }
     if (expectedVersion != null && expectedVersion != invoice.version()) {
@@ -140,6 +156,10 @@ public class SalesPostingService {
       v.add(SalesInvoice.CUSTOMER_ID.name(), "CUSTOMER_DISABLED", "customer " + no + " is disabled",
           Validation.params("customerNo", no));
     }
+    boolean creditNote = invoice.kind() == InvoiceKind.CREDIT_NOTE;
+    PostingInvoice credited = creditNote && invoice.creditedInvoiceId() != null
+        ? credited(uow, companyId, invoice, v)
+        : null;
     v.throwIfInvalid();
     // a live, enabled customer from here on: a missing one was refused just above
     CustomerInfo customer = found.orElseThrow();
@@ -154,12 +174,20 @@ public class SalesPostingService {
       subtotal = subtotal.plus(amount);
       taxLines.add(new TaxLine(String.valueOf(i), amount, lines.get(i).taxCategoryCode()));
     }
-    TaxResult tax = taxes.calculate(uow, new TaxRequest(invoice.invoiceDate(), invoice.placeOfSupply(), currency,
-        taxLines));
+    // a credit note of an invoice is taxed as the invoice was: at its date
+    TaxResult tax = taxes.calculate(uow, new TaxRequest(credited != null ? credited.invoiceDate()
+        : invoice.invoiceDate(), invoice.placeOfSupply(), currency, taxLines));
     Money total = subtotal.plus(tax.taxTotal());
     if (total.amount().signum() <= 0) {
       throw new ConflictException("TOTAL_NOT_POSITIVE", "An invoice's total must be above zero: credit with a "
           + "credit note instead");
+    }
+    if (credited != null && total.amount().compareTo(credited.total().subtract(credited.creditedTotal())) > 0) {
+      BigDecimal remaining = credited.total().subtract(credited.creditedTotal());
+      throw (ConflictException) new ConflictException("CREDIT_EXCEEDS_INVOICE", "The credit note's "
+          + total.amount().toPlainString() + " is more than the " + remaining.toPlainString()
+          + " that remains to credit on invoice " + credited.invoiceNo())
+          .param("invoiceNo", credited.invoiceNo()).param("remaining", Money.of(remaining, currency));
     }
     Map<TaxKind, Money> byKind = new EnumMap<>(TaxKind.class);
     for (RateTotal r : tax.rates()) {
@@ -205,13 +233,16 @@ public class SalesPostingService {
     }
 
     // 4. the rate, the number (gapless: last before the entry), the entry
-    BigDecimal rate = company.exchangeRate(uow, companyId, currency, invoice.invoiceDate());
+    // a credit note of an invoice converts at the invoice's rate: a full credit cancels it in receivables
+    BigDecimal rate = credited != null ? credited.exchangeRate()
+        : company.exchangeRate(uow, companyId, currency, invoice.invoiceDate());
     Currency base = company.baseCurrency(uow, companyId);
-    String invoiceNo = numbers.next(uow, NumberRequest.of(companyId, DOCUMENT_TYPE));
-    String description = "Invoice " + invoiceNo + " - " + customer.name();
+    String documentType = creditNote ? CREDIT_NOTE_TYPE : DOCUMENT_TYPE;
+    String invoiceNo = numbers.next(uow, NumberRequest.of(companyId, documentType));
+    String description = (creditNote ? "Credit note " : "Invoice ") + invoiceNo + " - " + customer.name();
     var journal = InvoiceJournal.build(new InvoiceJournal.Input(invoice.invoiceDate(),
-        description.length() > 255 ? description.substring(0, 255) : description, DOCUMENT_TYPE, invoiceId,
-        invoiceNo, receivables, credits, base, rate));
+        description.length() > 255 ? description.substring(0, 255) : description, documentType, invoiceId,
+        invoiceNo, receivables, credits, base, rate, creditNote));
     JournalEntryRef entry;
     try {
       entry = generalLedger.post(uow, rc, journal.entry());
@@ -244,9 +275,42 @@ public class SalesPostingService {
         byKind.getOrDefault(TaxKind.HST, zero).amount(), byKind.getOrDefault(TaxKind.QST, zero).amount(),
         byKind.getOrDefault(TaxKind.PST, zero).amount(), tax.taxTotal().amount(), total.amount()), lineTaxes,
         snapshots, rc.requestId()));
-    eventBus.publish(uow, new SalesInvoicePosted(companyId, invoiceId, invoiceNo, invoice.customerId(),
-        invoice.invoiceDate(), invoice.dueDate(), currency.getCurrencyCode(), total.amount(), rate,
-        journal.receivables().amount(), entry.id()));
+    if (credited != null) {
+      applyCredit.execute(uow, new ApplyCreditOperation.Input(companyId, credited.id(), credited.creditedTotal(),
+          credited.total(), total.amount(), invoiceNo, now, rc.userId(), rc.requestId()));
+    }
+    eventBus.publish(uow, new SalesInvoicePosted(companyId, invoiceId, invoice.kind().name(), invoiceNo,
+        invoice.customerId(), invoice.creditedInvoiceId(), invoice.invoiceDate(), invoice.dueDate(),
+        currency.getCurrencyCode(), total.amount(), rate, journal.receivables().amount(), entry.id()));
+  }
+
+  /**
+   * The invoice a credit note credits, locked until the transaction ends: a
+   * posted invoice (409 INVOICE_NOT_CREDITABLE otherwise) of the note's
+   * customer, currency and place (422 otherwise, added to {@code v}).
+   */
+  private PostingInvoice credited(UnitOfWork uow, long companyId, PostingInvoice note, Validation v) {
+    PostingInvoice inv = findInvoice.execute(uow, new FindInvoiceOperation.Input(companyId,
+        note.creditedInvoiceId(), true)).orElse(null);
+    if (inv == null || inv.kind() != InvoiceKind.INVOICE || inv.status() != InvoiceStatus.POSTED) {
+      String no = inv == null || inv.invoiceNo() == null ? String.valueOf(note.creditedInvoiceId()) : inv.invoiceNo();
+      throw (ConflictException) new ConflictException("INVOICE_NOT_CREDITABLE", "Only a posted invoice not "
+          + "credited in full can be credited").param("invoiceNo", no);
+    }
+    if (inv.customerId() != note.customerId()) {
+      v.add(SalesInvoice.CUSTOMER_ID.name(), "CREDIT_CUSTOMER_MISMATCH", "invoice " + inv.invoiceNo()
+          + " is another customer's", Validation.params("invoiceNo", inv.invoiceNo()));
+    }
+    if (inv.currencyId() != note.currencyId()) {
+      v.add(SalesInvoice.CURRENCY_ID.name(), "CREDIT_CURRENCY_MISMATCH", "invoice " + inv.invoiceNo()
+          + " is in another currency", Validation.params("invoiceNo", inv.invoiceNo()));
+    }
+    if (inv.placeOfSupply() != null && !inv.placeOfSupply().equals(note.placeOfSupply())) {
+      v.add(SalesInvoice.PLACE_OF_SUPPLY.name(), "CREDIT_PLACE_MISMATCH", "invoice " + inv.invoiceNo()
+          + " was supplied in " + inv.placeOfSupply(), Validation.params("invoiceNo", inv.invoiceNo(),
+              "placeOfSupply", inv.placeOfSupply()));
+    }
+    return inv;
   }
 
   private Map<Long, ProductInfo> products(UnitOfWork uow, long companyId, List<PostingLine> lines) {
