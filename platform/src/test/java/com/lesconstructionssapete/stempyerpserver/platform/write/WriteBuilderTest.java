@@ -3,13 +3,16 @@ package com.lesconstructionssapete.stempyerpserver.platform.write;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.error.FieldError;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
@@ -44,6 +47,27 @@ class WriteBuilderTest {
     assertEquals("INSERT INTO parts (code, name, company_id, created_at, created_by, updated_at, updated_by)"
         + " VALUES (?, ?, ?, ?, ?, ?, ?)", w.sql());
     assertEquals(List.of("P1", "Bolt", 42L, NOW, 7L, NOW, 7L), values(w.binds()));
+  }
+
+  static final class Dated {
+    Long id;
+    LocalDate dueDate;
+    BigDecimal amount;
+  }
+
+  @Test
+  void serverValuesAreKeptWhenTypedAndCoercedOtherwise() {
+    EntityDefinition<Dated> def = EntityDefinition.of("dated", "dated", Dated::new);
+    def.id("id", d -> d.id, (d, v) -> d.id = v);
+    def.date("dueDate", "due_date", d -> d.dueDate, (d, v) -> d.dueDate = v).readOnly();
+    def.decimal("amount", "amount", d -> d.amount, (d, v) -> d.amount = v).readOnly();
+    Map<String, Object> server = new LinkedHashMap<>();
+    server.put("dueDate", LocalDate.of(2026, 12, 15)); // computed by rules: already a LocalDate
+    server.put("amount", 12); // a plain number: coerced to a decimal
+
+    SQLWrite<Dated> w = builder.insert(def, Map.of(), CTX, FieldAccess.ALLOW_ALL, server);
+
+    assertEquals(List.of(LocalDate.of(2026, 12, 15), new BigDecimal("12"), 42L), values(w.binds()).subList(0, 3));
   }
 
   @Test

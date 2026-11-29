@@ -142,13 +142,18 @@ public final class WriteBuilder {
     return out;
   }
 
-  /** Server values by field, coerced; a name that isn't a field or a bad value is a bug, not a client error. */
+  /**
+   * Server values by field: kept when already of the field's type (a
+   * LocalDate the rules computed), else coerced like JSON (a number for a
+   * decimal). A name that isn't a field or a bad value is a bug, not a client
+   * error.
+   */
   private static <E> Map<Field<E, ?>, Object> server(EntityDefinition<E> def, Map<String, ?> serverValues) {
     Map<Field<E, ?>, Object> out = new LinkedHashMap<>();
     serverValues.forEach((name, value) -> {
       Field<E, ?> f = def.field(name)
           .orElseThrow(() -> new IllegalStateException(def.name() + " has no field " + name));
-      out.put(f, value == null ? null : f.type().coerce(value));
+      out.put(f, value == null || f.type().javaType().isInstance(value) ? value : f.type().coerce(value));
     });
     return out;
   }
