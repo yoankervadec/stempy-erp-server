@@ -146,6 +146,16 @@ public final class DocumentEndpoints {
     }
   }
 
+  /**
+   * The document as GET {path}/{id} shows it (header, lines, _refs, _meta),
+   * in a read-only transaction of its own: for a hand-written route of the
+   * document, an action, to answer with it once its own transaction
+   * committed. No permission is checked: the route checked its own.
+   */
+  public Map<String, Object> read(RequestContext rc, Document document, long id) {
+    return uowFactory.executeReadOnly(uow -> render(uow, document, id, rc));
+  }
+
   // ---- handlers ----
 
   private Handler get(Document document, String permission) {

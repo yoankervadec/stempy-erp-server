@@ -174,7 +174,7 @@ public final class EntityEndpoints {
     this.catalog = Objects.requireNonNull(catalog, "catalog");
     this.messages = Objects.requireNonNull(messages, "messages");
     this.references = new ReferenceTitles(catalog, permissions);
-    this.recordMeta = new RecordMeta(permissions, messages);
+    this.recordMeta = new RecordMeta(permissions, messages, currencies);
     this.parser = new QuerySpecParser(limits);
     this.translator = new QueryTranslator(limits);
   }
