@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.operations.FindCustomerOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.operations.TakeCustomerNumberOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
@@ -53,6 +54,12 @@ public class CustomersModule implements ERPModule {
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
     entityRegistry.registerAll(Customer.class);
+  }
+
+  @Override
+  public void registerServices(ServiceRegistry serviceRegistry) {
+    serviceRegistry.register(CustomersApi.class,
+        new CustomersApiService(new FindCustomerOperation(new CustomerRepository())));
   }
 
   @Override

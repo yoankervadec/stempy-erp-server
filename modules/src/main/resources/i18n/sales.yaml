@@ -55,6 +55,149 @@ salesCategoryAccount.field.revenueAccountId:
   en: Revenue account
   fr: Compte de revenus
 
+salesInvoice:
+  en: Sales invoices
+  fr: Factures de vente
+salesInvoice.one:
+  en: Sales invoice
+  fr: Facture de vente
+salesInvoice.field.invoiceNo:
+  en: Invoice no.
+  fr: No de facture
+salesInvoice.field.status:
+  en: Status
+  fr: État
+salesInvoice.field.customerId:
+  en: Customer
+  fr: Client
+salesInvoice.field.currencyId:
+  en: Currency
+  fr: Devise
+salesInvoice.field.invoiceDate:
+  en: Invoice date
+  fr: Date de facture
+salesInvoice.field.dueDate:
+  en: Due date
+  fr: Date d'échéance
+salesInvoice.field.placeOfSupply:
+  en: Place of supply
+  fr: Lieu de fourniture
+salesInvoice.field.customerReference:
+  en: Customer reference
+  fr: Référence du client
+salesInvoice.field.notes:
+  en: Notes
+  fr: Notes
+salesInvoice.field.subtotal:
+  en: Subtotal
+  fr: Sous-total
+salesInvoice.field.gstAmount:
+  en: GST
+  fr: TPS
+salesInvoice.field.hstAmount:
+  en: HST
+  fr: TVH
+salesInvoice.field.qstAmount:
+  en: QST
+  fr: TVQ
+salesInvoice.field.pstAmount:
+  en: PST
+  fr: TVP
+salesInvoice.field.taxTotal:
+  en: Taxes
+  fr: Taxes
+salesInvoice.field.total:
+  en: Total
+  fr: Total
+salesInvoice.field.exchangeRate:
+  en: Exchange rate
+  fr: Taux de change
+salesInvoice.field.billToName:
+  en: Bill to
+  fr: Facturer à
+salesInvoice.field.billToAddressLine1:
+  en: Address
+  fr: Adresse
+salesInvoice.field.billToAddressLine2:
+  en: Address (line 2)
+  fr: Adresse (ligne 2)
+salesInvoice.field.billToCity:
+  en: City
+  fr: Ville
+salesInvoice.field.billToProvinceCode:
+  en: Province
+  fr: Province
+salesInvoice.field.billToPostalCode:
+  en: Postal code
+  fr: Code postal
+salesInvoice.field.billToCountryCode:
+  en: Country
+  fr: Pays
+salesInvoice.field.postedAt:
+  en: Posted at
+  fr: Comptabilisée le
+salesInvoice.field.postedBy:
+  en: Posted by
+  fr: Comptabilisée par
+salesInvoice.field.journalEntryId:
+  en: Journal entry
+  fr: Écriture de journal
+salesInvoice.section.posting:
+  en: Posting
+  fr: Comptabilisation
+salesInvoice.section.billTo:
+  en: Bill to
+  fr: Facturer à
+salesInvoice.section.notes:
+  en: Notes
+  fr: Notes
+salesInvoice.collection.lines:
+  en: Lines
+  fr: Lignes
+enum.InvoiceStatus.DRAFT:
+  en: Draft
+  fr: Brouillon
+enum.InvoiceStatus.POSTED:
+  en: Posted
+  fr: Comptabilisée
+
+salesInvoiceLine:
+  en: Sales invoice lines
+  fr: Lignes de facture de vente
+salesInvoiceLine.one:
+  en: Sales invoice line
+  fr: Ligne de facture de vente
+salesInvoiceLine.field.invoiceId:
+  en: Invoice
+  fr: Facture
+salesInvoiceLine.field.lineNo:
+  en: Line
+  fr: Ligne
+salesInvoiceLine.field.productId:
+  en: Product
+  fr: Produit
+salesInvoiceLine.field.description:
+  en: Description
+  fr: Description
+salesInvoiceLine.field.quantity:
+  en: Quantity
+  fr: Quantité
+salesInvoiceLine.field.unitOfMeasureId:
+  en: Unit
+  fr: Unité
+salesInvoiceLine.field.unitPrice:
+  en: Unit price
+  fr: Prix unitaire
+salesInvoiceLine.field.taxCategoryCode:
+  en: Tax category
+  fr: Catégorie de taxe
+salesInvoiceLine.field.lineAmount:
+  en: Amount
+  fr: Montant
+salesInvoiceLine.field.taxAmount:
+  en: Taxes
+  fr: Taxes
+
 error.SALES_SETUP_EXISTS:
   fr: "L'entreprise a déjà ses paramètres des ventes : modifiez-les plutôt"
 error.DUPLICATE_CATEGORY:
@@ -63,3 +206,15 @@ error.WRONG_ACCOUNT_TYPE:
   fr: "Le compte {accountNo} est de type {actual}, pas {expected}"
 error.NOT_A_CONTROL_ACCOUNT:
   fr: "Le compte {accountNo} accepte les écritures manuelles : les comptes clients ne pourraient pas être conciliés"
+error.NO_LINES:
+  fr: Une facture compte au moins une ligne
+error.DUE_BEFORE_INVOICE:
+  fr: La date d'échéance précède la date de facture
+error.CUSTOMER_DISABLED:
+  fr: Le client {customerNo} est désactivé
+error.PRODUCT_DISABLED:
+  fr: Le produit {productNo} est désactivé
+error.PRICE_IN_OTHER_CURRENCY:
+  fr: "Le produit {productNo} a son prix dans une autre devise : indiquez le prix"
+error.PLACE_OF_SUPPLY_REQUIRED:
+  fr: Le lieu de fourniture est requis pour calculer les taxes

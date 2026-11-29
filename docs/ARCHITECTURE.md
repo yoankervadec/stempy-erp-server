@@ -411,15 +411,18 @@ Note: `CredentialVerifier` and `EffectivePermissions` show the pattern for logic
 
 ```
 modules/masterdata/items/
-├── ItemsModule.java                 ERPModule (name "masterdata.items"). No services, no handlers yet.
+├── ItemsModule.java                 ERPModule (name "masterdata.items"). Publishes ItemsApi.
 │                                    QUERY/POST /masterdata/products, GET/PATCH/DELETE .../{id}
 │                                    the same on /masterdata/product-categories
+├── ItemsApi.java                    PUBLIC API: products(uow, companyId, ids) -> ProductInfo, for document lines
+│                                    (§28.3); ItemsApiService implements it
+├── ProductService.java              RecordRules: a new product's currency, an enabled tax category (V20)
 ├── Product.java                     DEF on `products`; relations category -> ProductCategory,
 │                                    createdByUser / updatedByUser -> User
 └── ProductCategory.java             DEF on `product_categories`
 ```
 
-The whole module is entity declarations, `declareEntity(...)` permissions and two `EntityEndpoints.register(...)` lines: QUERY / GET / POST / PATCH / DELETE on both entities.
+Mostly entity declarations, `declareEntity(...)` permissions and two `EntityEndpoints.register(...)` lines: QUERY / GET / POST / PATCH / DELETE on both entities, plus `ProductService` and the read API sales uses.
 
 ### 4.6 Target example: `sales` 
 
@@ -2388,6 +2391,7 @@ _Status: built 2026-11-27 (migration V18). How to call it: docs/API_GUIDE.md §5
 ```
 modules/masterdata/customers/
 ├── CustomersModule.java   ERPModule ("masterdata.customers"). QUERY / GET / POST / PATCH / DELETE /masterdata/customers
+├── CustomersApi.java      PUBLIC API: customer(uow, companyId, id) -> CustomerInfo, for documents (§28); CustomersApiService
 ├── Customer.java          DEF on customers
 ├── CustomerService.java   RecordRules: a new customer's number and currency, address rules
 ├── AddressRules.java      pure helper: Canadian province codes and postal codes
@@ -2462,9 +2466,10 @@ _Status: planned 2026-11-29, for review. The first transactional module (§14 st
 ```
 modules/sales/
 ├── SalesModule.java              ERPModule ("sales"), last in AllModules (after gl and items). Permissions, routes
-├── SalesInvoice.java             DEF on sales_invoices (header)
-├── SalesInvoiceLine.java         DEF on sales_invoice_lines
-├── SalesInvoiceService.java      DocumentRules: defaults, calculate (TaxApi), validate, locked, actions
+├── SalesInvoice.java             DEF on sales_invoices (header)                                     (built)
+├── SalesInvoiceLine.java         DEF on sales_invoice_lines                                         (built)
+├── InvoiceStatus.java            DRAFT, POSTED                                                      (built)
+├── SalesInvoiceService.java      DocumentRules: defaults, calculate (TaxApi), validate, locked      (built)
 ├── SalesPostingService.java      the "post" action (orchestrator): number, snapshots, GL entry, event
 ├── SalesSetup.java               DEF on sales_setup (one row per company): the GL accounts          (built)
 ├── SalesCategoryAccount.java     DEF on sales_category_accounts: revenue account per product category (built)
@@ -2530,6 +2535,18 @@ A discount is a negative line for now: no discount percentages.
 
 Tax gaps (`TAX_RULE_NOT_FOUND`, no place of supply) are **warnings** on a draft, so an incomplete draft can still be saved, and **errors** when posting. `validate`: at least one line; `dueDate` not before `invoiceDate`; the customer enabled.
 
+**As built (step 4, 2026-11-29, V22):**
+- Routes: the document routes at `/sales/invoices`, permissions `sales.invoice.read`, `.create`, `.update`, `.delete` (`declareEntity`). Page layout: sections `general`, `posting`, `billTo`, `notes`; the editable `lines` table with sums of amounts and taxes; the totals as its summary; history.
+- **What the rules read:** customers through the new `CustomersApi.customer(uow, companyId, id)`, products through `ItemsApi.products(uow, companyId, ids)` (one query for all the lines), tax categories and taxes through `TaxApi`. Each module's own types stay inside it (ArchUnit).
+- **Filled only when the draft has no value**: currency and place of supply from the customer (place only for a Canadian address with a province), due date `invoiceDate + 30`, a line's description, unit, price and tax category from its product (category `STANDARD` for a free-text line). Leave a field out to get its default: sending it as null is `READ_ONLY`, as the server sets it then. A product priced in another currency gives no price: warning `PRICE_IN_OTHER_CURRENCY`, then `REQUIRED` on the save. A disabled product is a warning (`PRODUCT_DISABLED`).
+- **Amounts and taxes**: `lineAmount = (unitPrice x quantity).rounded()` as `Money`. One `TaxApi` call for the lines that have an amount and an enabled category. Line `taxAmount` is the line's share; `gst/hst/qst/pstAmount` are the document's rate totals by kind; then `subtotal`, `taxTotal`, `total`. No currency yet (no customer): nothing is computed.
+- **Tax gaps are warnings on `placeOfSupply`**: `PLACE_OF_SUPPLY_REQUIRED`, or the tax module's own code (`TAX_RULE_NOT_FOUND` for a date before the seeded rates, an unknown jurisdiction). The draft saves with no tax.
+- **Errors** (`validate`): `NO_LINES` (not GL's `TOO_FEW_LINES`, whose text is about journal entries), `DUE_BEFORE_INVOICE`, `CUSTOMER_DISABLED`, `UNKNOWN_TAX_CATEGORY` on the line, plus the field checks (`placeOfSupply` must look like `CA-QC`).
+- **Posted invoices** are locked whole (`locked: ["*"]`, `canUpdate` / `canDelete` false: `409 RECORD_LOCKED`).
+- V22 creates all three tables of §28.8 now: the posting columns of the header and `sales_invoice_line_taxes` stay empty until step 5.
+- A platform fix on the way: `WriteBuilder` coerced every server value as JSON, so a `LocalDate` the rules computed (the due date) failed. A value already of the field's type is now kept.
+- Tests: `SalesInvoiceDraftMySqlTest` (Quebec GST + QST with the document rounding spread over the lines, Ontario HST, a zero-rated line, a negative discount line, a USD customer at its own prices, tax gaps as warnings, the refusals, recalculation on a change, deletion, a posted invoice locked, `GET /new` and `/meta`, readers).
+
 ### 28.5 Posting (`POST /sales/invoices/{id}/post {version}`)
 
 Action `post`, record scope, permission `sales.invoice.post`, confirmed ("Post invoice for {customer}, {total}?"), offered while `DRAFT`. In one transaction:
@@ -2587,7 +2604,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 1. **Platform checks first**: a document header's record actions (`post`) in `/meta` and `_meta.actions`, and lines read back in their declared default order. Done 2026-11-29: both hold as built, no platform change. `EntityEndpoints.action(header, ...)` after `DocumentEndpoints.register` describes the action, offers it per record while `when` holds and only to holders of its permission. Stored lines follow the child's `defaultSort` (`QueryTranslator` applies it when the query has no sort), so a `lineNo` set by the rules keeps a reordered document in order. Tested on the test order (`DocumentRoutesMySqlTest`: a `post` action with its texts in the test bundle `i18n/test.documents.yaml`, lines moved by a PATCH).
 2. **`GeneralLedgerApi` lines by account id**, and `products.tax_category_code`. Done 2026-11-29: `LineRequest.debit/credit(long accountId, ...)` (§22.7); V20 adds the product's `taxCategoryCode` (optional, default `STANDARD`, in the pricing section), checked by `ProductService.validateWrite` through `TaxApi.isCategory` (`UNKNOWN_TAX_CATEGORY`), the foreign key as backstop. Tests in `GlJournalMySqlTest` and `ItemWriteRoutesMySqlTest`.
 3. **Setup** (V21): entities, document routes, account checks, tests. Done 2026-11-29 (§28.6).
-4. **Drafts** (V22): header, lines, `SalesInvoiceService` (defaults, tax calculation, warnings), labels, layout (general, amounts, lines with sums, history), tests: Quebec and Ontario taxes, a USD draft, negative lines, tax gaps as warnings, deleting a draft.
+4. **Drafts** (V22): done 2026-11-29 (§28.4, as built). header, lines, `SalesInvoiceService` (defaults, tax calculation, warnings), labels, layout (general, amounts, lines with sums, history), tests: Quebec and Ontario taxes, a USD draft, negative lines, tax gaps as warnings, deleting a draft.
 5. **Posting**: `SalesPostingService`, the journal entry builder (pure, tested on its own with random rates: always balanced), snapshots, event, tests: posted and locked, the entry's lines, a USD invoice converted, no rate / closed period / incomplete setup roll back with no number used, concurrent posts post once.
 6. **Customers can't be deleted with invoices**; Postman requests; API guide section.
 7. **Credit notes** (§28.7), then printing (`GET .../pdf`, §23.11), each on its own.
@@ -2599,4 +2616,6 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 - **No exports**: a place of supply outside Canada has no tax rules (`TAX_RULE_NOT_FOUND`) until zero-rated exports are seeded.
 - **No discount percentages, no tax-included prices** (§19.1).
 - **The company's GST/QST registration numbers** aren't stored yet; printing needs them.
+- **`GET /new` dates an invoice today in UTC**: in the evening in Quebec that is already tomorrow. A company time zone setting would fix it.
+- **Changing a draft's customer keeps its currency and place of supply** (they are only filled when empty): the client clears them, or the user corrects them.
 - **Posting a large invoice holds two gapless counters** (the invoice's and the entry's) until commit: posting is serialised per company. Fine at this size.

@@ -1,7 +1,12 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
+import java.time.Clock;
+
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindSetupIdOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
@@ -13,17 +18,24 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RecordLayout;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
 /**
- * Sales (docs/ARCHITECTURE.md §28): so far the posting setup, at
- * /sales/setup, a document whose lines are the revenue accounts per product
- * category. After gl in AllModules (it names GL accounts and uses
- * GeneralLedgerApi) and masterdata.items (product categories).
+ * Sales (docs/ARCHITECTURE.md §28): invoices at /sales/invoices (drafts so
+ * far; posting comes next), and the posting setup at /sales/setup, a document
+ * whose lines are the revenue accounts per product category. Last in
+ * AllModules: it uses the customers, items, tax and gl modules' APIs.
  */
 public class SalesModule implements ERPModule {
 
   static final String SETUP = "sales.setup";
   public static final String SETUP_PATH = "/sales/setup";
+  static final String INVOICE = "sales.invoice";
+  public static final String INVOICES_PATH = "/sales/invoices";
 
   private final SalesRepository repository = new SalesRepository();
+  private final Clock clock;
+
+  public SalesModule(Clock clock) {
+    this.clock = clock;
+  }
 
   @Override
   public String name() {
@@ -33,20 +45,47 @@ public class SalesModule implements ERPModule {
   @Override
   public void registerPermissions(PermissionRegistry permissions) {
     permissions.declareEntity(SETUP, "the sales posting setup");
+    permissions.declareEntity(INVOICE, "sales invoices (drafts: posted ones are never changed or deleted)");
   }
 
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
-    entityRegistry.registerAll(SalesSetup.class, SalesCategoryAccount.class);
+    entityRegistry.registerAll(SalesSetup.class, SalesCategoryAccount.class, SalesInvoice.class,
+        SalesInvoiceLine.class);
   }
 
   @Override
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
-    serviceRegistry.get(DocumentEndpoints.class).register(routes, SETUP_PATH, Document.of(SalesSetup.DEF)
+    DocumentEndpoints documents = serviceRegistry.get(DocumentEndpoints.class);
+    EntityEndpoints entities = serviceRegistry.get(EntityEndpoints.class);
+    documents.register(routes, INVOICES_PATH, Document.of(SalesInvoice.DEF)
+        .collection(SalesInvoice.LINES_REL)
+        .rules(new SalesInvoiceService(serviceRegistry.get(CustomersApi.class), serviceRegistry.get(ItemsApi.class),
+            serviceRegistry.get(TaxApi.class), clock)), INVOICE);
+    entities.layout(SalesInvoice.DEF, RecordLayout.of(SalesInvoice.DEF)
+        .section("general", 2, SalesInvoice.CUSTOMER_ID, SalesInvoice.CUSTOMER_REFERENCE, SalesInvoice.INVOICE_DATE,
+            SalesInvoice.DUE_DATE, SalesInvoice.CURRENCY_ID, SalesInvoice.PLACE_OF_SUPPLY)
+        .section("posting", 2, SalesInvoice.INVOICE_NO, SalesInvoice.STATUS, SalesInvoice.POSTED_AT,
+            SalesInvoice.POSTED_BY, SalesInvoice.EXCHANGE_RATE, SalesInvoice.JOURNAL_ENTRY_ID)
+        .section("billTo", 2, SalesInvoice.BILL_TO_NAME, SalesInvoice.BILL_TO_ADDRESS_LINE1,
+            SalesInvoice.BILL_TO_ADDRESS_LINE2, SalesInvoice.BILL_TO_CITY, SalesInvoice.BILL_TO_PROVINCE_CODE,
+            SalesInvoice.BILL_TO_POSTAL_CODE, SalesInvoice.BILL_TO_COUNTRY_CODE)
+        .section("notes", 1, SalesInvoice.NOTES)
+        .collection(SalesInvoice.LINES_REL, c -> c
+            .columns(SalesInvoiceLine.PRODUCT_ID, SalesInvoiceLine.DESCRIPTION, SalesInvoiceLine.QUANTITY,
+                SalesInvoiceLine.UNIT_OF_MEASURE_ID, SalesInvoiceLine.UNIT_PRICE, SalesInvoiceLine.TAX_CATEGORY_CODE,
+                SalesInvoiceLine.LINE_AMOUNT, SalesInvoiceLine.TAX_AMOUNT)
+            .footerSum(SalesInvoiceLine.LINE_AMOUNT, SalesInvoiceLine.TAX_AMOUNT)
+            .editable())
+        .summary(SalesInvoice.SUBTOTAL, SalesInvoice.GST_AMOUNT, SalesInvoice.HST_AMOUNT, SalesInvoice.QST_AMOUNT,
+            SalesInvoice.PST_AMOUNT, SalesInvoice.TAX_TOTAL, SalesInvoice.TOTAL)
+        .tab(RecordLayout.HISTORY));
+
+    documents.register(routes, SETUP_PATH, Document.of(SalesSetup.DEF)
         .collection(SalesSetup.CATEGORY_ACCOUNTS_REL)
         .rules(new SalesSetupService(serviceRegistry.get(GeneralLedgerApi.class),
             new FindSetupIdOperation(repository))), SETUP);
-    serviceRegistry.get(EntityEndpoints.class).layout(SalesSetup.DEF, RecordLayout.of(SalesSetup.DEF)
+    entities.layout(SalesSetup.DEF, RecordLayout.of(SalesSetup.DEF)
         .section("accounts", 2, SalesSetup.RECEIVABLES_ACCOUNT_ID, SalesSetup.REVENUE_ACCOUNT_ID)
         .section("taxes", 2, SalesSetup.GST_ACCOUNT_ID, SalesSetup.HST_ACCOUNT_ID, SalesSetup.QST_ACCOUNT_ID,
             SalesSetup.PST_ACCOUNT_ID)

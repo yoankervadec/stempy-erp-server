@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.masterdata.items;
 
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindBaseCurrencyOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindProductsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
@@ -40,6 +41,11 @@ public class ItemsModule implements ERPModule {
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
     entityRegistry.registerAll(Product.class, ProductCategory.class);
+  }
+
+  @Override
+  public void registerServices(ServiceRegistry serviceRegistry) {
+    serviceRegistry.register(ItemsApi.class, new ItemsApiService(new FindProductsOperation(new ItemRepository())));
   }
 
   @Override
