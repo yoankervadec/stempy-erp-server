@@ -727,7 +727,7 @@ Use savepoints (`uow.withSavepoint(...)` / `uow.runInSavepoint(...)`) for "proce
 
 ## 9. Event flow: sales order to GL 
 
-The `EventBus` is built; no module publishes events yet. Target flow:
+The `EventBus` is built. Target flow, as first sketched (sales invoices post to the GL directly through `GeneralLedgerApi` instead, and publish their event for the modules after them: §28.1):
 
 ```
 Controller
@@ -832,7 +832,7 @@ Decide these early; they are painful to retrofit.
 3.  `platform/events` (sync bus ), `platform/audit` (done 2026-11-24, §20),  `platform/numbering`, `platform/settings`.
 4.  `modules/masterdata/items` ; `masterdata/currencies` and `masterdata/units` (done 2026-11-27, §24) ; `modules/company` settings and exchange rates (done 2026-11-27, §25) ; `masterdata/customers` (done 2026-11-27, §26) ; `shared.Money` (done 2026-11-24, §6) ; `modules/tax` calculation (done 2026-11-24, §19) ;  `modules/company`, `masterdata/vendors`.
 5.  `modules/gl` (accounts, periods, journal posting, trial balance): done 2026-11-25, §22.
-6.  First transactional module (e.g. `sales` or `ap`) wired to GL through events, as the reference implementation for all later modules.
+6.  First transactional module: sales invoices, posting to the GL through `GeneralLedgerApi` and publishing `SalesInvoicePosted` (planned 2026-11-29, §28), as the reference implementation for all later modules.
 7.  `platform/scheduler` (done 2026-11-23, §17) + outbox dispatcher (done 2026-11-24, its own loop, §18).
 8.  Remaining modules (inventory, purchasing, bank, fixed assets, approvals).
 9.  ArchUnit rules (§11).
@@ -2451,3 +2451,143 @@ In `modules/users` (§4.4): `PreferencesController`, `PreferencesService`, `Pref
 
 - **No way to clear all of a user's preferences at once**, and an administrator can't see or reset another user's: delete them in SQL for now.
 - **Deleted users keep their rows** (users are soft-deleted; the cascade only acts on a hard delete).
+
+---
+
+## 28. Sales invoices
+
+_Status: planned 2026-11-29, for review. The first transactional module (§14 step 6): the reference every later module (purchasing, AP, inventory) copies. Decided with the user 2026-11-29: drafts then posting, invoices in the customer's currency, GL accounts from a per-company setup with per-category revenue overrides._
+
+```
+modules/sales/
+├── SalesModule.java              ERPModule ("sales"), after gl in AllModules. Document type, permissions, routes
+├── SalesInvoice.java             DEF on sales_invoices (header)
+├── SalesInvoiceLine.java         DEF on sales_invoice_lines
+├── SalesInvoiceService.java      DocumentRules: defaults, calculate (TaxApi), validate, locked, actions
+├── SalesPostingService.java      the "post" action (orchestrator): number, snapshots, GL entry, event
+├── SalesSetup.java               DEF on sales_setup (one row per company): the GL accounts
+├── SalesCategoryAccount.java     DEF on sales_category_accounts: revenue account per product category
+├── SalesRepository.java          setup, tax snapshots, status updates; no rules
+├── operations/                   LoadSetup, BuildJournalEntry (pure), MarkPosted, SaveTaxSnapshots, ...
+└── events/SalesInvoicePosted.java   published synchronously in the posting transaction
+```
+
+### 28.1 Decisions this design rests on
+
+- **Drafts, then posting.** An invoice is saved as a `DRAFT`: no number, editable, deletable (soft delete), recalculated on every save. The `post` action takes its gapless number, freezes its taxes, rate and address, and posts the GL entry, all in one transaction. A `POSTED` invoice is entirely locked (`locked: ["*"]`, no delete). A mistake is corrected by a credit note (§28.7), never by an edit.
+- **A document on the platform as built.** Header and lines through `DocumentEndpoints` (§23.8): `QUERY`, `GET /new`, `GET`, `POST`, `PATCH`, `/calculate`, `DELETE`, history. Only posting is hand-written, as a record action (§23.9).
+- **In the invoice's currency.** `currencyId` defaults to the customer's. Every amount on the invoice and its lines is money in that currency (`money(INVOICE_REL, SalesInvoice.CURRENCY_ID)`, §5.4). Totals and taxes are `rounded()`, unit prices are not (4 decimals).
+- **The GL stays base-currency only** (§22.1). Posting takes the exchange rate of the invoice date (`CompanyApi.exchangeRate`, `409 EXCHANGE_RATE_NOT_FOUND` when there is none), stores it on the invoice, and posts converted amounts (§28.5). A base-currency invoice has rate 1.
+- **Taxes from `TaxApi`** (§19) in the invoice's transaction. Place of supply on the header (defaulted from the customer's address, `CA-QC`), tax category per line (defaulted from the product, else `STANDARD`). Drafts store the line tax amounts and the totals per tax kind. Posting stores the full snapshot per line and per rate, so a later rate change never alters an issued invoice.
+- **Sales posts to the GL directly**, through `GeneralLedgerApi.post` in its own transaction (§22.7), rather than a GL listener as §9 sketched. The GL would otherwise have to know sales' accounts and rules: the dependency would point the wrong way. Sales then publishes `SalesInvoicePosted` (synchronous) for what comes next: AR open items, notifications through the outbox.
+- **Accounts from a setup, not from the lines.** Per company: receivables control account, default revenue account, one tax-payable account per tax kind (`GST`, `HST`, `QST`, `PST`). A product category may name its own revenue account. Lines never carry accounts. Missing setup is a clear `409 SALES_SETUP_INCOMPLETE` at posting (params: what is missing), never a guess.
+- **Gapless numbers** (§21): document type `sales.invoice`, `gaplessRequired`, default series `INV` with `INV-{SEQ:6}`. Taken last, just before the GL entry, so a refused posting uses no number.
+- **No `Idempotency-Key` on posting.** Posting is a transition guarded by the invoice's `version`: a retry is `409 VERSION_CONFLICT` or `ALREADY_POSTED`, never a second posting. Creating a draft posts nothing, so a duplicate draft costs a delete, not a correction.
+
+### 28.2 Header (`salesInvoice`)
+
+| Field | Rules |
+| --- | --- |
+| `invoiceNo` | read-only, null until posted; unique in the company |
+| `status` | read-only: `DRAFT`, `POSTED` (later `CANCELLED`, by a credit note) |
+| `customerId` | required, a live enabled customer of the company |
+| `currencyId` | defaulted from the customer when left out; a live currency |
+| `invoiceDate` | required, today on `GET /new`; the tax date and the posting date |
+| `dueDate` | defaults to `invoiceDate + 30 days` until payment terms exist (§26.4); not before `invoiceDate` |
+| `placeOfSupply` | `CA-QC` form, defaulted from the customer's address when it is Canadian; required to post |
+| `customerReference` | the customer's PO number, max 50 |
+| `notes` | multiline, printed |
+| `subtotal`, `taxTotal`, `total` | read-only, rounded money, computed |
+| `gstAmount`, `hstAmount`, `qstAmount`, `pstAmount` | read-only, rounded money: the tax per kind, as Quebec and the other provinces require on the invoice |
+| `exchangeRate` | read-only, set at posting (`DECIMAL(20, 10)`) |
+| `billTo*` | read-only: name and address copied from the customer at posting, so a later address change doesn't rewrite an issued invoice |
+| `postedAt`, `postedBy`, `journalEntryId` | read-only, set at posting |
+
+### 28.3 Lines (`salesInvoiceLine`)
+
+| Field | Rules |
+| --- | --- |
+| `lineNo` | read-only, computed: the line's position (the declared default sort, so lines come back in order) |
+| `productId` | optional: a free-text line (progress billing, labour) has none |
+| `description` | required; filled from the product's name when left empty |
+| `quantity` | required, 4 decimals, may be negative (a return on the same invoice) |
+| `unitOfMeasureId` | optional, defaulted from the product |
+| `unitPrice` | required, money in the invoice's currency, 4 decimals, not rounded. Defaulted from the product only when the product's price is in the invoice's currency (otherwise a warning, `PRICE_IN_OTHER_CURRENCY`) |
+| `taxCategoryCode` | defaulted from the product, else `STANDARD` |
+| `lineAmount` | read-only, rounded money: `quantity x unitPrice`, rounded to the currency |
+| `taxAmount` | read-only, rounded money: the line's share of the document's taxes (§19's document rounding) |
+
+A discount is a negative line for now: no discount percentages.
+
+### 28.4 Calculation (`SalesInvoiceService.calculate`, on every save and `/calculate`)
+
+1. Defaults the draft hasn't set: the customer's currency and place of supply, product descriptions, units, prices and tax categories.
+2. `lineNo = index + 1`; `lineAmount = (unitPrice x quantity).rounded()`.
+3. `TaxApi.calculate(uow, TaxRequest(invoiceDate, placeOfSupply, currency, lines))`, with one `TaxLine` per line (key = index, its line amount and category). The line taxes and the per-kind totals come from the `TaxResult`.
+4. `subtotal = sum(lineAmount)`, `taxTotal`, `total = subtotal + taxTotal`.
+
+Tax gaps (`TAX_RULE_NOT_FOUND`, no place of supply) are **warnings** on a draft, so an incomplete draft can still be saved, and **errors** when posting. `validate`: at least one line; `dueDate` not before `invoiceDate`; the customer enabled.
+
+### 28.5 Posting (`POST /sales/invoices/{id}/post {version}`)
+
+Action `post`, record scope, permission `sales.invoice.post`, confirmed ("Post invoice for {customer}, {total}?"), offered while `DRAFT`. In one transaction:
+
+1. Lock the invoice (`version` guard: `409 VERSION_CONFLICT`), refuse a posted one (`ALREADY_POSTED`).
+2. Recalculate as §28.4 with the stored draft. Tax gaps are now errors. Refuse a total that isn't above zero (`TOTAL_NOT_POSITIVE`: a credit note's job).
+3. Load the setup and the category accounts (`SALES_SETUP_INCOMPLETE` lists what is missing, only for the tax kinds this invoice uses). Take the exchange rate.
+4. Build the journal entry (pure, `BuildJournalEntryOperation`), in the base currency:
+   - convert each line amount and each tax kind total exactly (`amount x rate`);
+   - round them with `Money.roundKeepingTotal`, so they add up to `round(total x rate)` exactly and the entry balances whatever the rate;
+   - **debit** receivables with that total; **credit** each revenue account with the sum of its lines (a negative sum is a debit); **credit** each tax kind's account;
+   - source `sales.invoice`, the invoice's id and number; description "Invoice INV-000042 - Customer name".
+5. Take the invoice number (gapless).
+6. `GeneralLedgerApi.post(uow, rc, entry)`: the GL's own checks (open period, accounts, balance). A closed period is `409 PERIOD_CLOSED`, and everything rolls back, number included.
+7. Write the posting: number, status, rate, `billTo*`, `postedAt` / `By`, `journalEntryId`, and the snapshot rows (`sales_invoice_line_taxes`). Audit `POSTED` on the invoice. Publish `SalesInvoicePosted`.
+
+The answer is the posted invoice as `GET` shows it.
+
+### 28.6 Setup (`/sales/setup`, one row per company)
+
+`sales_setup`: `receivables_account_id`, `revenue_account_id`, `gst_account_id`, `hst_account_id`, `qst_account_id`, `pst_account_id`, with category overrides as its collection `categoryAccounts` (`product_category_id`, `revenue_account_id`, unique per category). So it is a document too: one save, one version, one history. It is created with `POST` (unique per company) and changed with `PATCH`. Permissions `sales.setup.read` / `.update`.
+
+- Accounts by id (rename-safe), each a posting account of the company. Receivables should be a control account (`manual_posting = false`): a warning otherwise, so the sub-ledger stays reconcilable (§13).
+- `GeneralLedgerApi` gains lines by account id (`LineRequest.debit(long accountId, ...)`), next to the account-number form.
+
+### 28.7 Credit notes (a later step, same tables)
+
+`kind`: `INVOICE` or `CREDIT_NOTE` on the header. A credit note has its own type and series (`sales.credit-note`, `CN-{SEQ:6}`, gapless), optionally points at the invoice it credits, keeps positive amounts, and posts the mirror entry (receivables credited). Taxes mirror line by line (§19.1). Full credit of an invoice sets it `CANCELLED`.
+
+### 28.8 Tables (V20)
+
+| Table | Holds |
+| --- | --- |
+| `sales_setup`, `sales_category_accounts` | §28.6; unique `company_id`, unique (setup, category) |
+| `sales_invoices` | §28.2, standard columns; unique (company, `invoice_no`), with `invoice_no` NULL for drafts; index (company, customer, date) |
+| `sales_invoice_lines` | §28.3, standard columns, `invoice_id` |
+| `sales_invoice_line_taxes` | at posting: line, rate code, description, kind, percent, compound, base, tax, recoverable (§19's snapshot) |
+| `products.tax_category_code` | added: `STANDARD` by default, FK `tax_categories(code)` |
+
+Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (customers, currencies, products, units, gl_accounts, product_categories).
+
+### 28.9 Permissions
+
+`sales.invoice.read`, `.create`, `.update`, `.delete` (drafts only), `.post`; `sales.setup.read`, `.update`. `ADMINISTRATOR` has them all. Customers gain the rule §26.4 asked for: `canDelete` refuses a customer with invoices (`HAS_DOCUMENTS`).
+
+### 28.10 Implementation order
+
+1. **Platform checks first**: a document header's record actions (`post`) in `/meta` and `_meta.actions`, and lines read back in their declared default order. Fix and test whatever doesn't hold.
+2. **`GeneralLedgerApi` lines by account id**, and `products.tax_category_code`.
+3. **Setup** (V20 part 1): entities, document routes, account checks, tests.
+4. **Drafts** (V20 part 2): header, lines, `SalesInvoiceService` (defaults, tax calculation, warnings), labels, layout (general, amounts, lines with sums, history), tests: Quebec and Ontario taxes, a USD draft, negative lines, tax gaps as warnings, deleting a draft.
+5. **Posting**: `SalesPostingService`, the journal entry builder (pure, tested on its own with random rates: always balanced), snapshots, event, tests: posted and locked, the entry's lines, a USD invoice converted, no rate / closed period / incomplete setup roll back with no number used, concurrent posts post once.
+6. **Customers can't be deleted with invoices**; Postman requests; API guide section.
+7. **Credit notes** (§28.7), then printing (`GET .../pdf`, §23.11), each on its own.
+
+### 28.11 Known gaps and limits (planned)
+
+- **No payments or open items**: receivables are only the GL control account until an AR module consumes `SalesInvoicePosted`.
+- **No ship-to address, payment terms or salesperson**, and no dimensions on the entry (a store or project per invoice comes when a screen needs it).
+- **No exports**: a place of supply outside Canada has no tax rules (`TAX_RULE_NOT_FOUND`) until zero-rated exports are seeded.
+- **No discount percentages, no tax-included prices** (§19.1).
+- **The company's GST/QST registration numbers** aren't stored yet; printing needs them.
+- **Posting a large invoice holds two gapless counters** (the invoice's and the entry's) until commit: posting is serialised per company. Fine at this size.
