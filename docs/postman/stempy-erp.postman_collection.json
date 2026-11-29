@@ -220,6 +220,56 @@
       "key": "selfUserId",
       "value": "1",
       "description": "Your own user id (GET /auth/me), for the lockout request"
+    },
+    {
+      "key": "salesReceivablesAccountId",
+      "value": "",
+      "description": "Set by Sales > Create account 1200"
+    },
+    {
+      "key": "salesRevenueAccountId",
+      "value": "",
+      "description": "Set by Sales > Create account 4000"
+    },
+    {
+      "key": "gstAccountId",
+      "value": "",
+      "description": "Set by Sales > Create account 2310"
+    },
+    {
+      "key": "qstAccountId",
+      "value": "",
+      "description": "Set by Sales > Create account 2320"
+    },
+    {
+      "key": "salesSetupId",
+      "value": "",
+      "description": "Set by Create sales setup"
+    },
+    {
+      "key": "salesSetupVersion",
+      "value": "",
+      "description": "Set by Create / Get sales setup"
+    },
+    {
+      "key": "invoiceDate",
+      "value": "2026-01-15",
+      "description": "Date of the sample invoice (in an open period, with tax rates)"
+    },
+    {
+      "key": "invoiceId",
+      "value": "",
+      "description": "Set by Create draft invoice"
+    },
+    {
+      "key": "invoiceVersion",
+      "value": "",
+      "description": "Set by Create / Get / Update / Post invoice"
+    },
+    {
+      "key": "invoiceLineId",
+      "value": "",
+      "description": "Set by Create / Update draft invoice"
     }
   ],
   "item": [
@@ -4770,6 +4820,841 @@
               ]
             },
             "description": "One posting account's lines with a running balance (at most 5,000)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Sales",
+      "description": "Sales invoices (docs/API_GUIDE.md §13). Run Customers, Products and General ledger (fiscal year) first: the invoice uses their customerId, productId and categoryId.",
+      "item": [
+        {
+          "name": "Create account 1200 Accounts receivable (stores salesReceivablesAccountId)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/gl/accounts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "gl",
+                "accounts"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountNo\": \"1200\",\n  \"name\": \"Accounts receivable\",\n  \"accountType\": \"ASSET\",\n  \"manualPosting\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300 && pm.response.text()) {",
+                  "  const row = pm.response.json();",
+                  "  pm.collectionVariables.set(\"salesReceivablesAccountId\", row.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create account 4000 Sales (stores salesRevenueAccountId)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/gl/accounts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "gl",
+                "accounts"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountNo\": \"4000\",\n  \"name\": \"Sales\",\n  \"accountType\": \"REVENUE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300 && pm.response.text()) {",
+                  "  const row = pm.response.json();",
+                  "  pm.collectionVariables.set(\"salesRevenueAccountId\", row.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create account 2310 GST payable (stores gstAccountId)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/gl/accounts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "gl",
+                "accounts"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountNo\": \"2310\",\n  \"name\": \"GST payable\",\n  \"accountType\": \"LIABILITY\",\n  \"manualPosting\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300 && pm.response.text()) {",
+                  "  const row = pm.response.json();",
+                  "  pm.collectionVariables.set(\"gstAccountId\", row.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create account 2320 QST payable (stores qstAccountId)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/gl/accounts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "gl",
+                "accounts"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountNo\": \"2320\",\n  \"name\": \"QST payable\",\n  \"accountType\": \"LIABILITY\",\n  \"manualPosting\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300 && pm.response.text()) {",
+                  "  const row = pm.response.json();",
+                  "  pm.collectionVariables.set(\"qstAccountId\", row.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Check a setup before saving (warnings, saves nothing)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/setup/calculate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "setup",
+                "calculate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"receivablesAccountId\": {{salesReceivablesAccountId}},\n  \"revenueAccountId\": {{gstAccountId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "A revenue account that isn't REVENUE is a warning (WRONG_ACCOUNT_TYPE), never a refusal; so are receivables open to manual entries (NOT_A_CONTROL_ACCOUNT)."
+          }
+        },
+        {
+          "name": "Create sales setup (stores id, version)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/setup",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "setup"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"receivablesAccountId\": {{salesReceivablesAccountId}},\n  \"revenueAccountId\": {{salesRevenueAccountId}},\n  \"gstAccountId\": {{gstAccountId}},\n  \"qstAccountId\": {{qstAccountId}},\n  \"categoryAccounts\": [\n    { \"productCategoryId\": {{categoryId}}, \"revenueAccountId\": {{salesRevenueAccountId}} }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "One per company (a second is 409 SALES_SETUP_EXISTS). Accounts may stay empty while the books are set up: posting names what an invoice needs. Each line gives a product category its own revenue account."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300 && pm.response.text()) {",
+                  "  const row = pm.response.json();",
+                  "  pm.collectionVariables.set(\"salesSetupId\", row.id);",
+                  "  pm.collectionVariables.set(\"salesSetupVersion\", row.version);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Query the sales setup (one row, or none)",
+          "request": {
+            "method": "QUERY",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/setup",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "setup"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get sales setup (stores version)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/setup/{{salesSetupId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "setup",
+                "{{salesSetupId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300 && pm.response.text()) {",
+                  "  const row = pm.response.json();",
+                  "  pm.collectionVariables.set(\"salesSetupVersion\", row.version);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "New invoice form (today, saves nothing)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/invoices/new",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "invoices",
+                "new"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Calculate a draft (amounts, taxes, warnings; saves nothing)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/invoices/calculate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "invoices",
+                "calculate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": {{customerId}},\n  \"invoiceDate\": \"{{invoiceDate}}\",\n  \"lines\": [\n    { \"productId\": {{productId}}, \"quantity\": \"10\" },\n    { \"description\": \"Labour\", \"quantity\": \"3\", \"unitPrice\": \"65\" }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Left out, the currency and place of supply come from the customer, the due date is 30 days on, and a line's description, unit, price and tax category come from its product. Tax gaps (no place of supply, no rule on the date) are warnings on a draft."
+          }
+        },
+        {
+          "name": "Create draft invoice (stores id, version, first line)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/invoices",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "invoices"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": {{customerId}},\n  \"invoiceDate\": \"{{invoiceDate}}\",\n  \"customerReference\": \"PO-4471\",\n  \"lines\": [\n    { \"productId\": {{productId}}, \"quantity\": \"10\" },\n    { \"description\": \"Labour\", \"quantity\": \"3\", \"unitPrice\": \"65\" }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "A DRAFT: no number, nothing in the books, editable and deletable."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300 && pm.response.text()) {",
+                  "  const row = pm.response.json();",
+                  "  pm.collectionVariables.set(\"invoiceId\", row.id);",
+                  "  pm.collectionVariables.set(\"invoiceVersion\", row.version);",
+                  "  pm.collectionVariables.set(\"invoiceLineId\", row.lines[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Query invoices (newest first)",
+          "request": {
+            "method": "QUERY",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/invoices",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "invoices"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"where\": { \"field\": \"status\", \"op\": \"equals\", \"value\": \"DRAFT\" }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get invoice (stores version)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/invoices/{{invoiceId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "invoices",
+                "{{invoiceId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300 && pm.response.text()) {",
+                  "  const row = pm.response.json();",
+                  "  pm.collectionVariables.set(\"invoiceVersion\", row.version);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update draft: change a line, add one (uses the last version read)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/invoices/{{invoiceId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "invoices",
+                "{{invoiceId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": {{invoiceVersion}},\n  \"lines\": [\n    { \"id\": {{invoiceLineId}}, \"quantity\": \"12\" },\n    { \"description\": \"Delivery\", \"quantity\": \"1\", \"unitPrice\": \"40\" }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Lines with an id change, lines without one are added, lines left out are deleted. Everything is recalculated."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300 && pm.response.text()) {",
+                  "  const row = pm.response.json();",
+                  "  pm.collectionVariables.set(\"invoiceVersion\", row.version);",
+                  "  pm.collectionVariables.set(\"invoiceLineId\", row.lines[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Post invoice (uses the last version read; stores its journal entry)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/invoices/{{invoiceId}}/post",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "invoices",
+                "{{invoiceId}}",
+                "post"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": {{invoiceVersion}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Takes the gapless number (INV-000001), freezes taxes, rate and bill-to address, posts the base-currency entry. Refusals roll everything back: SALES_SETUP_INCOMPLETE, EXCHANGE_RATE_NOT_FOUND, PERIOD_CLOSED, TAX_RULE_NOT_FOUND, TOTAL_NOT_POSITIVE. Needs sales.invoice.post."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300 && pm.response.text()) {",
+                  "  const row = pm.response.json();",
+                  "  pm.collectionVariables.set(\"invoiceVersion\", row.version);",
+                  "  pm.collectionVariables.set(\"journalEntryId\", row.journalEntryId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "The invoice's journal entry",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/gl/journal-entries/{{journalEntryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "gl",
+                "journal-entries",
+                "{{journalEntryId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Invoice history (created, changed, posted)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/invoices/{{invoiceId}}/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "invoices",
+                "{{invoiceId}}",
+                "history"
+              ]
+            }
+          }
+        },
+        {
+          "name": "409: post it again",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/invoices/{{invoiceId}}/post",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "invoices",
+                "{{invoiceId}}",
+                "post"
+              ]
+            },
+            "description": "ALREADY_POSTED"
+          }
+        },
+        {
+          "name": "409: delete a posted invoice",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/invoices/{{invoiceId}}?version={{invoiceVersion}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "invoices",
+                "{{invoiceId}}"
+              ],
+              "query": [
+                {
+                  "key": "version",
+                  "value": "{{invoiceVersion}}"
+                }
+              ]
+            },
+            "description": "RECORD_LOCKED: a posted invoice is corrected by a credit note (to come)."
+          }
+        },
+        {
+          "name": "409: delete the invoice's customer",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/masterdata/customers/{{customerId}}?version={{customerVersion}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "masterdata",
+                "customers",
+                "{{customerId}}"
+              ],
+              "query": [
+                {
+                  "key": "version",
+                  "value": "{{customerVersion}}"
+                }
+              ]
+            },
+            "description": "RECORD_LOCKED while an invoice points at it: disable the customer instead."
           }
         }
       ]

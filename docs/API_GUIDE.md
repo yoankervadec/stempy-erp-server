@@ -885,7 +885,83 @@ Changes made through these routes apply on the user's next request. Changes made
 
 ---
 
-## 13. Optional: a second user and company, to test permissions
+## 13. Sales invoices
+
+A company's invoices (docs/ARCHITECTURE.md §28): saved as **drafts**, then **posted**, which numbers them, freezes them and records them in the general ledger. The Postman folder **Sales** walks through it; run Customers, Products and General ledger (a fiscal year) first.
+
+### The posting setup
+
+Which GL accounts invoices post to. One per company, a document like an invoice (one save, one version, one history): its lines give a product category its own revenue account.
+
+| Method | Path | Body | Permission |
+| --- | --- | --- | --- |
+| `QUERY` | `/sales/setup` | a search (§6) | `sales.setup.read` (one row, or none) |
+| `GET` | `/sales/setup/{id}`, `/sales/setup/new` | – | `sales.setup.read`, `.create` |
+| `POST` | `/sales/setup` | the fields below + `categoryAccounts` | `sales.setup.create` |
+| `PATCH` | `/sales/setup/{id}` | `version` + what changes | `sales.setup.update` |
+| `POST` | `/sales/setup/calculate`, `/sales/setup/{id}/calculate` | a draft | `.create` / `.update`: warnings and errors, saves nothing |
+| `DELETE` | `/sales/setup/{id}?version=` | – | `sales.setup.delete`: posting stops until a new setup exists |
+
+| Field | Rules |
+| --- | --- |
+| `receivablesAccountId`, `revenueAccountId` | an account of the company that takes postings (not a heading, enabled); may stay empty |
+| `gstAccountId`, `hstAccountId`, `qstAccountId`, `pstAccountId` | the same; only the kinds your invoices charge are needed |
+| `categoryAccounts[]` | `{productCategoryId, revenueAccountId}`, each category once (`DUPLICATE_CATEGORY`) |
+
+A second setup is `409 SALES_SETUP_EXISTS`. Warnings, never refusals: an account of an unexpected type (`WRONG_ACCOUNT_TYPE`: receivables `ASSET`, revenue `REVENUE`, taxes `LIABILITY`), receivables open to manual entries (`NOT_A_CONTROL_ACCOUNT`).
+
+### Drafts
+
+| Method | Path | Body | Permission |
+| --- | --- | --- | --- |
+| `QUERY` | `/sales/invoices` | a search (§6) | `sales.invoice.read` |
+| `GET` | `/sales/invoices/new` | – | `sales.invoice.create`: today's date, `DRAFT` |
+| `GET` | `/sales/invoices/{id}`, `.../history` | – | `sales.invoice.read` (+ `audit.history.read`) |
+| `POST` | `/sales/invoices` | the header + `lines` | `sales.invoice.create` |
+| `PATCH` | `/sales/invoices/{id}` | `version` + what changes; `lines` replaces the lines (with an `id`: changed; without: added; left out: deleted) | `sales.invoice.update` |
+| `POST` | `/sales/invoices/calculate`, `/sales/invoices/{id}/calculate` | a draft, any part missing | `.create` / `.update`: the draft computed, `warnings`, `errors`; saves nothing |
+| `DELETE` | `/sales/invoices/{id}?version=` | – | `sales.invoice.delete` (drafts only) |
+
+```json
+POST /sales/invoices
+{ "customerId": 4, "invoiceDate": "2026-01-15", "customerReference": "PO-4471",
+  "lines": [ { "productId": 9, "quantity": "10" },
+             { "description": "Labour", "quantity": "3", "unitPrice": "65" } ] }
+```
+
+**Left out, filled for you** (leave a field out to get it; sending null is `READ_ONLY`): `currencyId` and `placeOfSupply` from the customer (the place only for a Canadian address: `CA-QC`), `dueDate` 30 days after the invoice date, and per line the product's `description`, `unitOfMeasureId`, `unitPrice` (only when the product is priced in the invoice's currency, otherwise the warning `PRICE_IN_OTHER_CURRENCY`) and `taxCategoryCode` (`STANDARD` for a line with no product).
+
+**Computed** (read-only): each line's `lineNo`, `lineAmount` (quantity x price, rounded to the currency) and `taxAmount`; the header's `subtotal`, `gstAmount`, `hstAmount`, `qstAmount`, `pstAmount`, `taxTotal`, `total`. Every amount is in the invoice's currency; `/meta` says so (`currencyField`: `currencyId`, `invoice.currencyId` on the lines; `rounded`, §11). A discount is a negative line.
+
+**Warnings, not errors, on a draft**: taxes that can't be computed yet (`PLACE_OF_SUPPLY_REQUIRED`, `TAX_RULE_NOT_FOUND` for a date before the seeded rates, an unknown jurisdiction), a disabled product (`PRODUCT_DISABLED`). The draft saves with no tax; posting refuses it.
+
+**Errors**: `NO_LINES`, `DUE_BEFORE_INVOICE`, `CUSTOMER_DISABLED`, `UNKNOWN_TAX_CATEGORY` (on the line), `placeOfSupply` not like `CA-QC` (`INVALID_FORMAT`), and the field checks.
+
+### Posting
+
+`POST /sales/invoices/{id}/post`, body optional `{"version": n}` (refuses a stale view), permission `sales.invoice.post`. `_meta.actions` offers `post` on a draft to those who hold it, with its confirmation (the total in the invoice's currency). The answer is the posted invoice as `GET` shows it:
+
+- `status` `POSTED`, `invoiceNo` from the company's gapless series (`INV-000001`; edit it under `/numbering`, document type `sales.invoice`), `exchangeRate` (1 in the base currency), the `billTo*` copy of the customer's address, `postedAt`, `postedBy`, `journalEntryId`;
+- the taxes and totals recalculated on the posting date's rates, frozen with each line's taxes per rate;
+- the entry, in the base currency: receivables debited with the total, each revenue account (the category's, else the default) and each tax account credited. A foreign invoice is converted at the rate of its date and still balances to the cent;
+- locked whole from then on: `PATCH` and `DELETE` are `409 RECORD_LOCKED`. Corrections will be credit notes.
+
+| Refusal | Why |
+| --- | --- |
+| `422` `NO_LINES`, `PLACE_OF_SUPPLY_REQUIRED`, `CUSTOMER_DISABLED` | what a draft may lack and an invoice may not |
+| `409 TAX_RULE_NOT_FOUND` | no tax rule for the place, category and date |
+| `409 TOTAL_NOT_POSITIVE` | a zero or negative total: a credit note's job |
+| `409 SALES_SETUP_INCOMPLETE` | the setup lacks an account this invoice needs (named in `detail`) |
+| `409 EXCHANGE_RATE_NOT_FOUND` | no rate of the invoice's currency on or before its date (§10) |
+| `409 PERIOD_CLOSED` / `PERIOD_NOT_FOUND` | the invoice date's period |
+| `409 JOURNAL_ENTRY_REFUSED` | the GL refused the entry (an account of the setup disabled since) |
+| `409 ALREADY_POSTED`, `VERSION_CONFLICT` | posted already, or changed since you read it |
+
+Any refusal changes nothing: the invoice stays a draft and its number isn't used. A customer with invoices (drafts included) can't be deleted (`409 RECORD_LOCKED`): disable it.
+
+---
+
+## 14. Optional: a second user and company, to test permissions
 
 Companies have no route yet, so the second company is SQL:
 
@@ -914,7 +990,7 @@ PUT  /access/members/{U1's id}   { "overrides": { "masterdata.product.delete": "
 
 ---
 
-## 14. Things worth trying
+## 15. Things worth trying
 
 **Authentication**
 - [ ] Login with a wrong password, then an unknown user: same `401 INVALID_CREDENTIALS`, same message.
@@ -926,7 +1002,7 @@ PUT  /access/members/{U1's id}   { "overrides": { "masterdata.product.delete": "
 - [ ] Log in twice as U1, then `POST /auth/me/password` with the first token: the first stays valid, the second is `401`. The old password no longer logs in.
 - [ ] `POST /auth/me/password` with a wrong `currentPassword` five times: the sixth try is `429`, but `GET /auth/me` still works.
 
-**Companies and permissions** (after §13)
+**Companies and permissions** (after §14)
 - [ ] U1 with two companies: `GET /auth/me` without `X-Company-Id` uses the default; with `X-Company-Id: <DEMO id>` you see DEMO.
 - [ ] `X-Company-Id: 999` → `403 COMPANY_ACCESS_DENIED`; `X-Company-Id: abc` → `400 INVALID_COMPANY_ID`.
 - [ ] Data created in LCS is invisible (`404` / not listed) with `X-Company-Id: <DEMO id>`.

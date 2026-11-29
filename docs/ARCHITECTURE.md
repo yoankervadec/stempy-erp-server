@@ -835,7 +835,7 @@ Decide these early; they are painful to retrofit.
 3.  `platform/events` (sync bus ), `platform/audit` (done 2026-11-24, §20),  `platform/numbering`, `platform/settings`.
 4.  `modules/masterdata/items` ; `masterdata/currencies` and `masterdata/units` (done 2026-11-27, §24) ; `modules/company` settings and exchange rates (done 2026-11-27, §25) ; `masterdata/customers` (done 2026-11-27, §26) ; `shared.Money` (done 2026-11-24, §6) ; `modules/tax` calculation (done 2026-11-24, §19) ;  `modules/company`, `masterdata/vendors`.
 5.  `modules/gl` (accounts, periods, journal posting, trial balance): done 2026-11-25, §22.
-6.  First transactional module: sales invoices, posting to the GL through `GeneralLedgerApi` and publishing `SalesInvoicePosted` (planned 2026-11-29, §28), as the reference implementation for all later modules.
+6.  First transactional module: sales invoices, posting to the GL through `GeneralLedgerApi` and publishing `SalesInvoicePosted` (done 2026-11-29, §28; credit notes and printing next), as the reference implementation for all later modules.
 7.  `platform/scheduler` (done 2026-11-23, §17) + outbox dispatcher (done 2026-11-24, its own loop, §18).
 8.  Remaining modules (inventory, purchasing, bank, fixed assets, approvals).
 9.  ArchUnit rules (§11).
@@ -2463,7 +2463,7 @@ In `modules/users` (§4.4): `PreferencesController`, `PreferencesService`, `Pref
 
 ## 28. Sales invoices
 
-_Status: planned 2026-11-29, for review. The first transactional module (§14 step 6): the reference every later module (purchasing, AP, inventory) copies. Decided with the user 2026-11-29: drafts then posting, invoices in the customer's currency, GL accounts from a per-company setup with per-category revenue overrides._
+_Status: steps 1 to 6 built 2026-11-29 (migrations V20 to V22): the setup, drafts and posting. How to call it: docs/API_GUIDE.md §13. Credit notes and printing next (§28.10 step 7). The first transactional module (§14 step 6): the reference every later module (purchasing, AP, inventory) copies. Decided with the user 2026-11-29: drafts then posting, invoices in the customer's currency, GL accounts from a per-company setup with per-category revenue overrides._
 
 ```
 modules/sales/
@@ -2619,7 +2619,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 3. **Setup** (V21): entities, document routes, account checks, tests. Done 2026-11-29 (§28.6).
 4. **Drafts** (V22): done 2026-11-29 (§28.4, as built). header, lines, `SalesInvoiceService` (defaults, tax calculation, warnings), labels, layout (general, amounts, lines with sums, history), tests: Quebec and Ontario taxes, a USD draft, negative lines, tax gaps as warnings, deleting a draft.
 5. **Posting**: done 2026-11-29 (§28.5, as built). `SalesPostingService`, the journal entry builder (pure, tested on its own with random rates: always balanced), snapshots, event, tests: posted and locked, the entry's lines, a USD invoice converted, no rate / closed period / incomplete setup roll back with no number used, concurrent posts post once.
-6. **Customers can't be deleted with invoices**; Postman requests; API guide section.
+6. **Customers can't be deleted with invoices**; Postman requests; API guide section. Done 2026-11-29: `CustomersApi.addUsageCheck` (§26.4), Postman folder **Sales**, docs/API_GUIDE.md §13.
 7. **Credit notes** (§28.7), then printing (`GET .../pdf`, §23.11), each on its own.
 
 ### 28.11 Known gaps and limits (planned)
