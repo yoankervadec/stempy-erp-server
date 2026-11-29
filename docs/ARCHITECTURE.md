@@ -2424,7 +2424,7 @@ After `company` in `AllModules` (it uses `CompanyApi`), which comes after `maste
 ### 26.4 Known gaps and limits
 
 - **No ship-to addresses, contacts or payment terms** yet; they come with the sales and AR modules.
-- **Nothing blocks deleting a customer** that documents will point at. Once sales or AR exist, `canDelete` must refuse a customer with documents or entries.
+- **A customer a document points at can't be deleted** (since 2026-11-29): later modules register a check with `CustomersApi.addUsageCheck` at startup (sales: any live invoice, draft or posted), and `CustomerService.canDelete` asks them, so the delete is `409 RECORD_LOCKED` and `_meta.can.delete` false. Disable the customer instead. The generic code says the record is locked, not why: a `HAS_DOCUMENTS` reason would need `canDelete` to give one.
 - **No credit check, tax exemption or AR account** on the customer: each comes with the module that uses it.
 
 ---
@@ -2610,7 +2610,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 
 ### 28.9 Permissions
 
-`sales.invoice.read`, `.create`, `.update`, `.delete` (drafts only), `.post`; `sales.setup.read`, `.create`, `.update`, `.delete`. `ADMINISTRATOR` has them all. Customers gain the rule §26.4 asked for: `canDelete` refuses a customer with invoices (`HAS_DOCUMENTS`).
+`sales.invoice.read`, `.create`, `.update`, `.delete` (drafts only), `.post`; `sales.setup.read`, `.create`, `.update`, `.delete`. `ADMINISTRATOR` has them all. Customers gain the rule §26.4 asked for: a customer with a live invoice can't be deleted (built in step 6 as a usage check sales registers with `CustomersApi`; the refusal is the generic `409 RECORD_LOCKED`).
 
 ### 28.10 Implementation order
 

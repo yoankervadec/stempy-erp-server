@@ -20,10 +20,19 @@ public class CustomerService implements RecordRules {
 
   private final CompanyApi company;
   private final TakeCustomerNumberOperation takeNumber;
+  private final CustomerUsage usage;
 
-  public CustomerService(CompanyApi company, TakeCustomerNumberOperation takeNumber) {
+  CustomerService(CompanyApi company, TakeCustomerNumberOperation takeNumber, CustomerUsage usage) {
     this.company = company;
     this.takeNumber = takeNumber;
+    this.usage = usage;
+  }
+
+  /** Not while a document points at the customer (CustomersApi.addUsageCheck): disable it instead. */
+  @Override
+  public boolean canDelete(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
+    return !(row.get(Customer.DEF.id().name()) instanceof Number id)
+        || !usage.isUsed(uow, rc.companyId(), id.longValue());
   }
 
   @Override

@@ -16,6 +16,20 @@ public interface CustomersApi {
   Optional<CustomerInfo> customer(UnitOfWork uow, long companyId, long customerId);
 
   /**
+   * For a later module whose documents point at customers (sales invoices):
+   * a customer such a check finds in use can't be deleted (409
+   * RECORD_LOCKED, and {@code _meta.can.delete} false). Call it while the
+   * server starts (registerServices), never per request.
+   */
+  void addUsageCheck(UsageCheck check);
+
+  /** Whether something of the registering module points at the customer, in the caller's transaction. */
+  @FunctionalInterface
+  interface UsageCheck {
+    boolean isUsed(UnitOfWork uow, long companyId, long customerId);
+  }
+
+  /**
    * @param provinceCode ISO 3166-2 without its country ("QC"), null outside Canada when none was typed
    * @param language     "fr", "en", or null for the company's default
    */

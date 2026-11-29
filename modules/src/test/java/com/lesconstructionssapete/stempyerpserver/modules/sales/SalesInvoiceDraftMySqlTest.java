@@ -308,6 +308,26 @@ class SalesInvoiceDraftMySqlTest {
     assertEquals(409, send("DELETE", INVOICES + "/" + id + "?version=0", null, admin).statusCode());
   }
 
+  @Test
+  void aCustomerWithInvoicesCantBeDeletedOnlyDisabled() throws Exception {
+    long used = customer("Busy client", CAD, "CA", "QC", "H2X 1Y4", "");
+    long unused = customer("Idle client", CAD, "CA", "QC", "H2X 1Y4", "");
+    long invoice = id(create("""
+        {"customerId": %d, "invoiceDate": "%s", "lines": [{"productId": %d, "quantity": "1"}]}"""
+        .formatted(used, DATE, bolts)));
+
+    HttpResponse<String> refused = send("DELETE", "/masterdata/customers/" + used + "?version=0", null, admin);
+    JsonNode meta = ok(200, send("GET", "/masterdata/customers/" + used, null, admin)).get("_meta");
+
+    assertEquals(409, refused.statusCode(), refused.body());
+    assertEquals("RECORD_LOCKED", MySqlTestStack.json(refused).get("code").asText());
+    assertTrue(!meta.get("can").get("delete").asBoolean());
+    assertEquals(204, send("DELETE", "/masterdata/customers/" + unused + "?version=0", null, admin).statusCode());
+    // a deleted draft no longer holds its customer
+    assertEquals(204, send("DELETE", INVOICES + "/" + invoice + "?version=0", null, admin).statusCode());
+    assertEquals(204, send("DELETE", "/masterdata/customers/" + used + "?version=0", null, admin).statusCode());
+  }
+
   // ---- screens and permissions ----
 
   @Test

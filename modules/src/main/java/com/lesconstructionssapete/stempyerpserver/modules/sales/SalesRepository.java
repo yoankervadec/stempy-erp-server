@@ -20,6 +20,13 @@ public class SalesRepository {
         rs -> rs.getLong(1), companyId);
   }
 
+  /** Whether a live invoice of the company, draft or posted, is the customer's. */
+  public boolean customerHasInvoices(UnitOfWork uow, long companyId, long customerId) {
+    return Jdbc.queryFirst(uow, """
+        SELECT 1 FROM sales_invoices WHERE company_id = ? AND customer_id = ? AND deleted_at IS NULL LIMIT 1""",
+        rs -> true, companyId, customerId).isPresent();
+  }
+
   // ---- posting (docs/ARCHITECTURE.md §28.5) ----
 
   /** An invoice as posting reads it. */

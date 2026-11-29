@@ -1,5 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers;
 
+import java.util.Objects;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.operations.FindCustomerOperation;
@@ -9,9 +10,16 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 public class CustomersApiService implements CustomersApi {
 
   private final FindCustomerOperation findCustomer;
+  private final CustomerUsage usage;
 
-  public CustomersApiService(FindCustomerOperation findCustomer) {
+  CustomersApiService(FindCustomerOperation findCustomer, CustomerUsage usage) {
     this.findCustomer = findCustomer;
+    this.usage = usage;
+  }
+
+  @Override
+  public void addUsageCheck(UsageCheck check) {
+    usage.add(Objects.requireNonNull(check, "check"));
   }
 
   @Override

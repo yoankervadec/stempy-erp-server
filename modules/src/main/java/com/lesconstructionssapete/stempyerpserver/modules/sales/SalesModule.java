@@ -6,6 +6,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CheckCustomerInvoicesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindSetupIdOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadInvoiceForPostingOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadPostingSetupOperation;
@@ -68,6 +69,14 @@ public class SalesModule implements ERPModule {
     permissions.declareEntity(INVOICE, "sales invoices (drafts: posted ones are never changed or deleted)");
     permissions.declare(SalesPostingService.POST_PERMISSION,
         "Post sales invoices: number them and record them in the general ledger");
+  }
+
+  /** A customer with invoices can't be deleted (§28.9): disabled, it keeps its history. */
+  @Override
+  public void registerServices(ServiceRegistry serviceRegistry) {
+    var hasInvoices = new CheckCustomerInvoicesOperation(repository);
+    serviceRegistry.get(CustomersApi.class).addUsageCheck((uow, companyId, customerId) ->
+        hasInvoices.execute(uow, new CheckCustomerInvoicesOperation.Input(companyId, customerId)));
   }
 
   @Override
