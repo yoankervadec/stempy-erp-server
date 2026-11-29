@@ -7,23 +7,49 @@ import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindBaseCurrencyIdOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindBaseCurrencyOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindCurrencyCodeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindExchangeRateOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.CurrencyResolver;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
 import com.lesconstructionssapete.stempyerpserver.shared.Money;
 
-/** Implements CompanyApi (orchestrator): runs in the caller's transaction. */
-public class CompanyApiService implements CompanyApi {
+/**
+ * Implements CompanyApi and the platform's CurrencyResolver (money fields,
+ * docs/ARCHITECTURE.md §5.4) (orchestrator): runs in the caller's transaction.
+ */
+public class CompanyApiService implements CompanyApi, CurrencyResolver {
 
   private final FindBaseCurrencyOperation findBaseCurrency;
   private final FindBaseCurrencyIdOperation findBaseCurrencyId;
   private final FindExchangeRateOperation findRate;
+  private final FindCurrencyCodeOperation findCurrencyCode;
 
   public CompanyApiService(FindBaseCurrencyOperation findBaseCurrency, FindBaseCurrencyIdOperation findBaseCurrencyId,
-      FindExchangeRateOperation findRate) {
+      FindExchangeRateOperation findRate, FindCurrencyCodeOperation findCurrencyCode) {
     this.findBaseCurrency = findBaseCurrency;
     this.findBaseCurrencyId = findBaseCurrencyId;
     this.findRate = findRate;
+    this.findCurrencyCode = findCurrencyCode;
+  }
+
+  /** CurrencyResolver: a live currencies row's ISO currency (V16 keeps its code ISO 4217). */
+  @Override
+  public Optional<Currency> currency(UnitOfWork uow, long currencyId) {
+    return findCurrencyCode.execute(uow, currencyId).map(code -> {
+      try {
+        return Money.currency(code);
+      } catch (IllegalArgumentException e) {
+        throw new IllegalStateException("Currency " + currencyId + " has code " + code
+            + ", which isn't an ISO 4217 code", e);
+      }
+    });
+  }
+
+  /** CurrencyResolver: the same as baseCurrency. */
+  @Override
+  public Currency companyBase(UnitOfWork uow, long companyId) {
+    return baseCurrency(uow, companyId);
   }
 
   @Override

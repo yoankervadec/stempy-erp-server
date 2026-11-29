@@ -409,12 +409,53 @@ public class EntityDefinition<E> {
       throw new IllegalStateException("Entity " + name + " has no id field");
     }
     for (Field<E, ?> f : fields.values()) {
-      Field<E, Long> currency = f.currencyField();
-      if (currency != null && fields.get(currency.name()) != currency) {
-        throw new IllegalStateException(name + "." + f.name() + ": currency field " + currency.name()
-            + " is not a field of " + name);
+      CurrencySource source = f.currency();
+      if (source == null) {
+        continue;
+      }
+      String at = name + "." + f.name() + ": ";
+      if (source.isCompany()) {
+        if (f.isRounded() && companyColumn == null) {
+          throw new IllegalStateException(at + "an amount in the company's currency needs a company column");
+        }
+      } else if (!source.isParent()) {
+        if (fields.get(source.field().name()) != source.field()) {
+          throw new IllegalStateException(at + "currency field " + source.field().name()
+              + " is not a field of " + name);
+        }
+      } else {
+        Relation<?, ?> parent = source.parent();
+        if (!relations.containsValue(parent) || parent.kind() != Relation.Kind.MANY_TO_ONE) {
+          throw new IllegalStateException(at + "currency relation " + parent.name()
+              + " is not a many-to-one relation of " + name);
+        }
+        if (parent.target().field(source.field().name()).orElse(null) != source.field()) {
+          throw new IllegalStateException(at + "currency field " + source.field().name() + " is not a field of "
+              + parent.target().name());
+        }
+        if (currencyKey(f).isEmpty()) {
+          throw new IllegalStateException(at + "the foreign key " + parent.foreignKey() + " of " + parent.name()
+              + " is not a field of " + name);
+        }
       }
     }
+  }
+
+  /**
+   * The field of this entity that decides a money field's currency: its own
+   * currency field, or the foreign key of the parent relation holding it.
+   * Empty for an amount in the company's currency, or a field that isn't money.
+   */
+  public Optional<Field<E, ?>> currencyKey(Field<E, ?> money) {
+    CurrencySource source = money.currency();
+    if (source == null || source.isCompany()) {
+      return Optional.empty();
+    }
+    if (!source.isParent()) {
+      return Optional.ofNullable(fields.get(source.field().name()));
+    }
+    String foreignKey = source.parent().foreignKey();
+    return fields.values().stream().filter(f -> f.column().equals(foreignKey)).findFirst();
   }
 
   private static String apiName(String s) {

@@ -5,6 +5,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.company.operations.Fin
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindBaseCurrencyOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindCurrencyCodeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindExchangeRateOperation;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.CurrencyResolver;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
@@ -61,9 +62,11 @@ public class CompanyModule implements ERPModule {
 
   @Override
   public void registerServices(ServiceRegistry serviceRegistry) {
-    serviceRegistry.register(CompanyApi.class,
-        new CompanyApiService(findBaseCurrency, new FindBaseCurrencyIdOperation(repository),
-            new FindExchangeRateOperation(repository)));
+    var service = new CompanyApiService(findBaseCurrency, new FindBaseCurrencyIdOperation(repository),
+        new FindExchangeRateOperation(repository), new FindCurrencyCodeOperation(repository));
+    serviceRegistry.register(CompanyApi.class, service);
+    // money fields' currencies (docs/ARCHITECTURE.md §5.4): currencies by id, the company's base currency
+    serviceRegistry.register(CurrencyResolver.class, service);
   }
 
   @Override

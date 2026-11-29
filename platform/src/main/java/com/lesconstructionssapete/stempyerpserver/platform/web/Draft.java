@@ -8,7 +8,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import com.lesconstructionssapete.stempyerpserver.platform.entity.CurrencySource;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.error.FieldError;
+import com.lesconstructionssapete.stempyerpserver.platform.write.MoneyCurrencies;
+import com.lesconstructionssapete.stempyerpserver.shared.Money;
 
 /**
  * A document as it would be saved (docs/ARCHITECTURE.md §23.8): the stored
@@ -19,18 +24,35 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.FieldError;
  * Lines are indexed in the order of the request's array (so a problem on
  * index 2 is reported on "lines[2]..."), or the stored order when the
  * request leaves the collection out.
+ *
+ * Money fields (docs/ARCHITECTURE.md §5.4) read as Money with money(...), in
+ * the currency their declaration names (the company's, the row's, or the
+ * header's for a line), and are set from Money with set(..., Money).
  */
 public final class Draft {
 
+  /** Resolves currencies for one draft (one transaction, one company). */
+  interface Currencies {
+    /** The currency of a currencies id; empty for null or an id that points at nothing. */
+    Optional<java.util.Currency> byId(Long currencyId);
+
+    java.util.Currency companyBase();
+  }
+
   private final Long id;
+  private final Document document;
+  private final Currencies currencies;
   private final Map<String, Object> header;
   private final Map<String, List<Map<String, Object>>> collections;
   private final Map<String, Object> computedHeader = new LinkedHashMap<>();
   private final Map<String, List<Map<String, Object>>> computedLines = new LinkedHashMap<>();
   private final List<FieldError> warnings = new ArrayList<>();
 
-  Draft(Long id, Map<String, Object> header, Map<String, List<Map<String, Object>>> collections) {
+  Draft(Long id, Map<String, Object> header, Map<String, List<Map<String, Object>>> collections,
+      Document document, Currencies currencies) {
     this.id = id;
+    this.document = document;
+    this.currencies = currencies;
     this.header = header;
     this.collections = collections;
     collections.forEach((name, lines) -> {
@@ -79,6 +101,92 @@ public final class Draft {
   public void set(String collection, int index, String field, Object value) {
     lines(collection).get(index).put(field, value);
     computedLines.get(collection).get(index).put(field, value);
+  }
+
+  // ---- money ----
+
+  /** A money header value in its field's currency; null when the amount or the currency is missing. */
+  public Money money(String field) {
+    BigDecimal amount = decimal(field);
+    return amount == null ? null : currency(field).map(c -> Money.of(amount, c)).orElse(null);
+  }
+
+  /** A line's money value in its field's currency; null when the amount or the currency is missing. */
+  public Money money(String collection, int index, String field) {
+    BigDecimal amount = decimal(collection, index, field);
+    return amount == null ? null : currency(collection, index, field).map(c -> Money.of(amount, c)).orElse(null);
+  }
+
+  /** The currency of a money header field; empty while the draft doesn't say (no currency, an unknown one). */
+  public Optional<java.util.Currency> currency(String field) {
+    return currencyOf(document.header(), field, header);
+  }
+
+  /** The currency of a line's money field; empty while the draft doesn't say. */
+  public Optional<java.util.Currency> currency(String collection, int index, String field) {
+    return currencyOf(child(collection), field, lines(collection).get(index));
+  }
+
+  /**
+   * Sets a money header value the server computes. IllegalArgumentException
+   * (a bug in the rules) when its currency isn't the field's, or when a
+   * rounded() field gets more decimals than the currency has: round first.
+   */
+  public void set(String field, Money value) {
+    set(field, (Object) amountFor(document.header(), field, currency(field), value));
+  }
+
+  /** Sets a line's money value the server computes (see set(field, Money)). */
+  public void set(String collection, int index, String field, Money value) {
+    set(collection, index, field,
+        (Object) amountFor(child(collection), field, currency(collection, index, field), value));
+  }
+
+  private static BigDecimal amountFor(EntityDefinition<?> def, String name, Optional<java.util.Currency> currency,
+      Money value) {
+    Field<?, ?> f = moneyField(def, name);
+    if (value == null) {
+      return null;
+    }
+    if (currency.isPresent() && !currency.get().equals(value.currency())) {
+      throw new IllegalArgumentException(def.name() + "." + name + " is in " + currency.get().getCurrencyCode()
+          + ", not " + value.currency().getCurrencyCode());
+    }
+    if (f.isRounded() && MoneyCurrencies.tooPrecise(value.amount(), value.currency())) {
+      throw new IllegalArgumentException(def.name() + "." + name + " takes a rounded amount, not "
+          + value.amount().toPlainString() + ": call rounded()");
+    }
+    return value.amount();
+  }
+
+  private Optional<java.util.Currency> currencyOf(EntityDefinition<?> def, String name, Map<String, Object> row) {
+    CurrencySource source = moneyField(def, name).currency();
+    if (source.isCompany()) {
+      return Optional.of(currencies.companyBase());
+    }
+    if (!source.isParent()) {
+      return currencies.byId(row.get(source.field().name()) instanceof Long l ? l : null);
+    }
+    if (source.parent().target() != document.header()) {
+      throw new IllegalStateException(def.name() + "." + name + ": a draft knows the currency of its header only, not "
+          + source.parent().target().name() + "'s");
+    }
+    return currencies.byId(header.get(source.field().name()) instanceof Long l ? l : null);
+  }
+
+  private static Field<?, ?> moneyField(EntityDefinition<?> def, String name) {
+    Field<?, ?> f = def.field(name)
+        .orElseThrow(() -> new IllegalArgumentException(def.name() + " has no field " + name));
+    if (f.currency() == null) {
+      throw new IllegalArgumentException(def.name() + "." + name + " is not a money field");
+    }
+    return f;
+  }
+
+  private EntityDefinition<?> child(String collection) {
+    return document.collections().stream().filter(c -> c.name().equals(collection)).findFirst()
+        .map(Document.Collection::child)
+        .orElseThrow(() -> new IllegalArgumentException("No collection " + collection));
   }
 
   /** A non-blocking remark, translated like an error ("error.{code}" with params). */

@@ -26,6 +26,13 @@ public final class TestOrderLine extends StandardEntity {
   public static final Field<TestOrderLine, BigDecimal> LINE_AMOUNT = DEF.decimal("lineAmount", "line_amount",
       l -> l.lineAmount, (l, v) -> l.lineAmount = v).readOnly().scale(2);
 
+  static {
+    // in the order's currency: a unit price as given, the line amount rounded
+    UNIT_PRICE.money(ORDER_REL, TestOrder.CURRENCY_ID);
+    LINE_AMOUNT.money(ORDER_REL, TestOrder.CURRENCY_ID).rounded();
+    DEF.listColumns(DESCRIPTION, QUANTITY, UNIT_PRICE, LINE_AMOUNT);
+  }
+
   public Long orderId;
   public String description;
   public BigDecimal quantity;

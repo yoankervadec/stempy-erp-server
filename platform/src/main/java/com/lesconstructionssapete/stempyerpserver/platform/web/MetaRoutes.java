@@ -53,7 +53,8 @@ import io.javalin.http.Context;
  *     "actions": [{ "name", "label", "scope": "record" | "resource", "method", "path", "confirm",
  *                   "params": [like fields] }],
  *     "fields": [{ "name", "label", "type", "ref"?, "values"? [{ "value", "label" }], "required", "unique", "maxLength"?, "min"?, "max"?,
- *                  "scale"? (decimals), "format"?, "currencyField"?,
+ *                  "scale"? (decimals), "format"?, "currencyField"? ("currencyId", "order.currencyId"),
+ *                  "rounded"? (money with at most its currency's decimals),
  *                  "filterable", "sortable", "operators"?, "writable": { "create", "update" } }] }] }
  * </pre>
  *
@@ -534,8 +535,11 @@ public final class MetaRoutes {
     if (f.format() != null) {
       out.put("format", f.format().name().toLowerCase(Locale.ROOT));
     }
-    if (f.currencyField() != null && access.canRead(f.currencyField())) {
-      out.put("currencyField", f.currencyField().name());
+    if (f.currency() != null && !f.currency().isCompany() && access.canRead(f.currency().field())) {
+      out.put("currencyField", f.currency().path());
+    }
+    if (f.isRounded()) {
+      out.put("rounded", true);
     }
     out.put("filterable", f.isFilterable());
     out.put("sortable", f.isSortable());

@@ -113,7 +113,7 @@ public class Customer extends StandardEntity {
 
   /** UI hints (docs/ARCHITECTURE.md §23.4). credit_limit is DECIMAL(19, 4), entered in cents. */
   static {
-    CREDIT_LIMIT.scale(2).money();
+    CREDIT_LIMIT.scale(2).money().rounded();
     NOTES.multiline();
     COUNTRY_CODE.defaultValue("CA");
     IS_ENABLED.defaultValue(true); // a new customer's currency: the company's (CustomerService)

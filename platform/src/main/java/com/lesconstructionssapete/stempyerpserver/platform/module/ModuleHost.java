@@ -15,7 +15,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditTrail;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.CurrencyResolver;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
 import com.lesconstructionssapete.stempyerpserver.platform.events.outbox.Outbox;
 import com.lesconstructionssapete.stempyerpserver.platform.events.outbox.OutboxSettings;
@@ -153,7 +155,8 @@ public final class ModuleHost {
     registry.register(ResourceCatalog.class, catalog);
     registry.register(Messages.class, messages);
     var entityEndpoints = new EntityEndpoints(uowFactory, QueryLimits.defaults(), checker,
-        eventBus, clock, auditLog, () -> registry.find(UserDirectory.class), catalog, messages);
+        eventBus, clock, auditLog, () -> registry.find(UserDirectory.class), catalog, messages,
+        () -> registry.find(CurrencyResolver.class));
     registry.register(EntityEndpoints.class, entityEndpoints);
     registry.register(DocumentEndpoints.class, new DocumentEndpoints(uowFactory, QueryLimits.defaults(), checker,
         eventBus, clock, catalog, messages, entityEndpoints));
@@ -166,6 +169,7 @@ public final class ModuleHost {
         new SeriesRepository(), new CounterRepository()));
     modules.forEach(m -> m.registerServices(registry));
     registry.freeze();
+    requireCurrencyResolver(registry);
 
     // The audit trail first: every generic write is recorded in its own transaction.
     eventBus.subscribe(EntityChanged.class, new AuditTrail(auditLog, entities));
@@ -183,6 +187,17 @@ public final class ModuleHost {
 
     services = registry;
     return registry;
+  }
+
+  /** Rounded money fields are checked against their currency on every write: someone must resolve it (§5.4). */
+  private void requireCurrencyResolver(ServiceRegistry registry) {
+    if (registry.find(CurrencyResolver.class).isPresent()) {
+      return;
+    }
+    entities.all().stream().flatMap(d -> d.fields().stream().filter(Field::isRounded).map(f -> d.name() + "."
+        + f.name())).findFirst().ifPresent(field -> {
+          throw new IllegalStateException(field + " is rounded money, but no module registers a CurrencyResolver");
+        });
   }
 
   public synchronized ServiceRegistry services() {

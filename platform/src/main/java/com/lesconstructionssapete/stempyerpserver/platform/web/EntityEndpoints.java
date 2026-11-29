@@ -26,6 +26,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditRecord;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.CurrencyResolver;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldType;
@@ -52,6 +53,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.FieldChanges;
 import com.lesconstructionssapete.stempyerpserver.platform.write.SQLWrite;
 import com.lesconstructionssapete.stempyerpserver.platform.write.WriteBuilder;
 import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
+import com.lesconstructionssapete.stempyerpserver.platform.write.MoneyCurrencies;
 import com.lesconstructionssapete.stempyerpserver.platform.write.WriteExecutor;
 
 import io.javalin.http.Context;
@@ -123,7 +125,8 @@ public final class EntityEndpoints {
   private final QueryTranslator translator;
   private final QueryExecutor queries = new QueryExecutor();
   private final WriteBuilder writes = new WriteBuilder();
-  private final WriteExecutor writer = new WriteExecutor();
+  private final MoneyCurrencies currencies;
+  private final WriteExecutor writer;
   private final PermissionChecker permissions;
   private final EventBus eventBus;
   private final Clock clock;
@@ -147,6 +150,20 @@ public final class EntityEndpoints {
   public EntityEndpoints(UnitOfWorkFactory uowFactory, QueryLimits limits, PermissionChecker permissions,
       EventBus eventBus, Clock clock, AuditLog audit, Supplier<Optional<UserDirectory>> userDirectory,
       ResourceCatalog catalog, Messages messages) {
+    this(uowFactory, limits, permissions, eventBus, clock, audit, userDirectory, catalog, messages,
+        Optional::empty);
+  }
+
+  /**
+   * As above, with the CurrencyResolver rounded money fields need
+   * (docs/ARCHITECTURE.md §5.4), looked up when first used (a module
+   * publishes it after this is built).
+   */
+  public EntityEndpoints(UnitOfWorkFactory uowFactory, QueryLimits limits, PermissionChecker permissions,
+      EventBus eventBus, Clock clock, AuditLog audit, Supplier<Optional<UserDirectory>> userDirectory,
+      ResourceCatalog catalog, Messages messages, Supplier<Optional<CurrencyResolver>> currencyResolver) {
+    this.currencies = new MoneyCurrencies(Objects.requireNonNull(currencyResolver, "currencyResolver"));
+    this.writer = new WriteExecutor(currencies);
     this.uowFactory = Objects.requireNonNull(uowFactory, "uowFactory");
     this.permissions = Objects.requireNonNull(permissions, "permissions");
     this.eventBus = Objects.requireNonNull(eventBus, "eventBus");
@@ -160,6 +177,11 @@ public final class EntityEndpoints {
     this.recordMeta = new RecordMeta(permissions, messages);
     this.parser = new QuerySpecParser(limits);
     this.translator = new QueryTranslator(limits);
+  }
+
+  /** The money fields' currencies, shared with DocumentEndpoints. */
+  MoneyCurrencies currencies() {
+    return currencies;
   }
 
   /**

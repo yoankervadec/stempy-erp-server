@@ -2,7 +2,7 @@
 
 A reference for the project layout, layer rules, and conventions: both **what exists today** and **the target shape** new code should grow into.
 
-_Last synced with the code: 2026-11-26 (audit fixes, §15)._
+_Last synced with the code: 2026-11-29 (money fields, §5.4)._
 
 **Stack (as declared in the root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11 (`flyway-mysql`), slf4j + logback, JUnit 6.
 
@@ -112,6 +112,8 @@ platform/
 │   ├── Operator.java               equals, notEquals, gt/gte/lt/lte, in, contains, startsWith, isNull.
 │   ├── Relation.java               MANY_TO_ONE / ONE_TO_MANY, lazy target (no init cycles).
 │   ├── FieldAccess.java            Per-request "may read / may write this field".
+│   ├── CurrencySource.java         Where a money field's currency is: company, own field, parent's (§5.4).
+│   ├── CurrencyResolver.java       Currencies id / company -> java.util.Currency; a module implements it.
 │   ├── EntityRegistry.java         All entity DEFs; freeze() validates every DEF and relation target.
 │   └── EntityDefinitionScanner.java  TEST-ONLY: finds classes with a DEF constant (no startup scanning).
 │
@@ -505,7 +507,7 @@ Conventions:
 - The constant **must** be `public static final EntityDefinition<...> DEF`; `EntityRegistry.registerAll(Product.class, ...)` reads it.
 - API names are camelCase, columns are snake_case; both are validated.
 - Standard columns on business tables: `id`, `company_id`, `version`, `created_at`, `created_by`, `updated_at`, `updated_by`, `deleted_at`. They come from `StandardEntity`; don't redeclare them.
-- Field options: `required`, `filterable`, `sortable`, `readOnly`, `internal`, `maxLength`, `min/max`, `pattern`, read/write permissions. `Field.validate` reports through `platform.error.Validation`, so entity checks and hand-written checks use the same codes.
+- Field options: `required`, `filterable`, `sortable`, `readOnly`, `internal`, `maxLength`, `min/max`, `pattern`, read/write permissions; `money(...)` and `rounded()` for amounts (§5.4). `Field.validate` reports through `platform.error.Validation`, so entity checks and hand-written checks use the same codes.
 
 ### 5.2 Querying
 
@@ -536,13 +538,38 @@ Permissions are `{prefix}.read/.create/.update/.delete`, declared with `Permissi
 How a write runs (`platform.write`):
 
 1. `WriteBuilder` (pure, before any connection): accepts only declared, non-internal fields the caller may read and write, and that the operation allows; coerces and validates each (`Field` options); reports every problem at once (422). Adds `company_id`, `created_at/by`, `updated_at/by` from the request and the server clock (`WriteContext`), never from the body. Updates and deletes are `... WHERE id = ? AND company_id = ? AND deleted_at IS NULL AND version = ?` with `version = version + 1`.
-2. `WriteExecutor` (in the transaction): `unique()` fields are free in the company (soft-deleted rows count, like the database index) -> 422 `ALREADY_EXISTS`; a value written to a many-to-one relation's foreign key points at a live row of the SAME company -> 422 `INVALID_REFERENCE` (a client can't link to another company's data). 0 rows updated -> 404 `NOT_FOUND` or 409 `VERSION_CONFLICT`.
+2. `WriteExecutor` (in the transaction): `unique()` fields are free in the company (soft-deleted rows count, like the database index) -> 422 `ALREADY_EXISTS`; a value written to a many-to-one relation's foreign key points at a live row of the SAME company -> 422 `INVALID_REFERENCE` (a client can't link to another company's data). A `rounded()` money amount has at most its currency's decimals -> 422 `TOO_MANY_DECIMALS` (§5.4). 0 rows updated -> 404 `NOT_FOUND` or 409 `VERSION_CONFLICT`.
 3. `EntityChanged.Created/Updated/Deleted` is published in the same transaction (entity, id, company, user, time, and `changes`: field -> old and new value). An update first locks the row and reads the current values of the fields it changes (`SELECT ... FOR UPDATE`, one extra query); only fields whose value really changed are listed (`19.9900` equals `19.99`), and a PATCH that changes nothing carries no changes. Subscribe to `EntityChanged` for all of them (the audit trail, §20). Every route set registered with READ also gets `GET {path}/{id}/history`, the record's audit entries (§20.4).
 4. The response is the row re-read as the caller sees it.
 
 Field options for writes: `required()` (on create), `readOnly()` (server-set: audit columns, totals), `immutable()` (settable on create only), `unique()` (per company), plus `maxLength / min / max / pattern / writePermission`. `StandardEntity`'s audit and soft-delete fields are `readOnly()`.
 
 Database constraint violations the checks can't see (a concurrent insert; a foreign key to a table without an entity) still become clean errors: `ErrorTranslator` maps MySQL 1062 -> 409 `DUPLICATE_VALUE` and 1452 -> 422 `INVALID_REFERENCE`.
+
+
+### 5.4 Money fields
+
+_Built 2026-11-29._ An amount stays a flat `DECIMAL` field: one column, a plain decimal in JSON (`"unitAmount": "19.9900"`), filtered and sorted like any number. What makes it money is its declaration: where its currency comes from, and whether it is a real amount or a price.
+
+| Declaration | Currency | Example |
+| --- | --- | --- |
+| `money()` | the company's base currency | `Customer.CREDIT_LIMIT`, `JournalEntry.TOTAL` |
+| `money(CURRENCY_ID)` | the currencies id in a field of the same row | `Product.UNIT_AMOUNT` |
+| `money(ORDER_REL, Order.CURRENCY_ID)` | the currencies id on the row a many-to-one relation points at | a document's lines, in their header's currency |
+| `.rounded()` after any of them | the same, and the amount has **at most the currency's decimals** (2 for CAD, 0 for JPY) | totals, taxes, balances, limits; not unit prices |
+
+- **`rounded()` is enforced on every generic write**, in the transaction (`WriteExecutor`, after the unique and reference checks): the amount (written, else stored) against the currency (written, else stored, else the parent's). Changing only the currency re-checks the stored amount. Too many decimals is `422 TOO_MANY_DECIMALS` with `params: {scale, currency}`. A declared `scale(n)` stays the column's limit and is checked first, without a database. A missing amount or an unknown currency is left to `required` and `INVALID_REFERENCE`.
+- **Documents check the whole draft** (`DocumentEndpoints`, before `validate`): header and every line, sent or stored. So `POST .../calculate` reports it too, and a header whose currency changes re-checks lines it didn't resend (a payment of 0.50 on an order moved to yen).
+- **Rules read and write `Money`**: `draft.money("lines", i, "unitPrice")`, `draft.currency("total")`, `draft.set("lines", i, "lineAmount", amount.rounded())`. `money(...)` is null while the amount or the currency is missing. `set(..., Money)` throws `IllegalArgumentException` (a bug in the rules) for another currency, or an unrounded amount on a `rounded()` field. A draft resolves each currency once. It knows its header's currency, not that of another parent.
+- **Currencies are resolved by a `CurrencyResolver`** (`platform.entity`: a currencies id to `java.util.Currency`, and a company's base currency), registered in the `ServiceRegistry` by the company module (`CompanyApiService`). `EntityEndpoints` looks it up when first needed. `ModuleHost` refuses to start if an entity declares a `rounded()` field and no module registers one.
+- **Startup checks** (`EntityDefinition.validateDefinition`): the currency field belongs to the entity, or to the parent; the parent relation is a many-to-one of the entity, with its foreign key mapped as a field (`currencyKey`); a `rounded()` amount in the company's currency needs a company column.
+- **`/meta`** per field: `"format": "money"`, `"currencyField": "currencyId"` or `"order.currencyId"` (the path, when the caller can read that field; absent for the company's currency) and `"rounded": true`.
+- Tested in `EntityHintsTest` (declarations) and `DocumentRoutesMySqlTest` (a yen order, a currency change re-checking stored payments, a plain record `/test/prices` checked written or stored, `/meta`).
+
+Known limits:
+- A **currency stored as a code** (`companies.base_currency_code`, `gl_journal_entries.currency_code`) can't be a field's currency source yet. `JournalEntry.TOTAL` says `money()`, which is right while entries are in the base currency.
+- **A generic write of the parent doesn't re-check its children.** Only `DocumentEndpoints` does, through the draft. A header changed outside its document routes leaves its lines unchecked.
+- Rounding is never automatic: the server refuses, the rules round (`Money.rounded()`, §6).
 
 ---
 
@@ -564,7 +591,7 @@ shared/
 - **`allocate(weights)` / `allocate(n)`** splits a rounded amount so the parts add up to it exactly (largest remainder; ties to the earlier part; negative amounts mirror positive ones). For instalments, cost spreading.
 - **`roundKeepingTotal(exactParts)`** rounds several exact amounts so they add up to their rounded total, each within one cent of its exact value, whatever the signs, and symmetrically (a credit note mirrors its invoice line by line). The tax engine uses it for document-level rounding: line taxes that add up to the tax on the subtotal.
 - **JSON:** `{"amount": "10.00", "currency": "CAD"}`, written by a serializer in `JsonMapperFactory` (`MoneyJsonTest`).
-- **Database:** an `_amount DECIMAL(19,4)` column paired with a currency column (V1 conventions). No `Money` field type in the entity framework yet: entities still expose `BigDecimal`.
+- **Database:** an `_amount DECIMAL(19,4)` column paired with a currency column (V1 conventions). Entities expose `BigDecimal`. The field's declaration says which currency it is in and whether it must be rounded, and document rules read and write it as `Money` (§5.4).
 
 Keep this package tiny. If a class has business meaning, it belongs in a module.
 
@@ -773,7 +800,7 @@ Only consider JPMS (`module-info.java`) if you have a strong reason; it adds fri
 Decide these early; they are painful to retrofit.
 
 - [x] **Multi-company:** every business table has `company_id`; `RequestContext` carries it; `QueryTranslator`/`WriteBuilder` always filter on it, and `WriteExecutor` rejects references to another company's rows. Hand-written repositories must do the same.
-- [ ] **Money:** `BigDecimal` + currency code everywhere; rounding rules defined once in `shared.Money` (done, §6), JSON done. Still to do: a `Money` field type in the entity framework, and the tax engine on top of it.
+- [x] **Money:** `BigDecimal` + currency everywhere; rounding rules defined once in `shared.Money` (§6); money fields with their currency source and `rounded()` in the entity framework (§5.4); the tax engine on top (§19).
 - [x] **Soft deletes** on master data (`deleted_at`, honored by the entity framework).
 - [x] **Audit trail** in `audit_log`, in the writing transaction: generic writes through `EntityChanged` (old and new values), roles, memberships, passwords and schedules explicitly; per-record history with field masking (§20).
 - [x] **RBAC** through `PermissionChecker` only: roles + per-user GRANT/DENY overrides, per company (§16).
@@ -1959,7 +1986,7 @@ All optional, all with a default:
 | `DEF.presentation(MODAL / PAGE)` | `MODAL`, `PAGE` when the layout has collections | Where a record opens |
 | `Field.references(() -> T.DEF)` | the target of a `manyToOne` whose foreign key is the field's column | Reference pickers, `_refs` (§23.10) |
 | `Field.scale(n)` | 2 for decimals, display only | Input step and display; when declared, also a rule (`TOO_MANY_DECIMALS`) |
-| `Field.money()`, `money(currencyField)`, `percent()`, `multiline()` | from the type | Editors and display |
+| `Field.money()`, `money(currencyField)`, `money(parent, currencyField)`, `rounded()`, `percent()`, `multiline()` | from the type | Editors and display; `rounded()` is also a rule (§5.4) |
 
 - Enum values come from the enum class itself (`FieldType.javaType().getEnumConstants()`); nothing is declared.
 - A reference is only shown as a picker if the caller can read the target resource; otherwise it is a read-only id.
@@ -1969,7 +1996,7 @@ All optional, all with a default:
 - Types in `platform/entity`: `Format` (`MONEY`, `PERCENT`, `MULTILINE`), `Presentation` (`MODAL`, `PAGE`), `SortKey` (`asc(f)`, `desc(f)`). Entities declare their hints in a `static { ... }` block after their fields, since a hint names fields declared after it (`UNIT_AMOUNT.scale(4).money(CURRENCY_ID)`).
 - Mistakes fail at startup: a hint naming another entity's field or an internal one, a sort key that isn't `sortable()`, a format or scale on the wrong type (`scale`, `money`, `percent` need decimals; `multiline` a string; `references` an integer), a currency field of another entity, a `references(...)` target that isn't registered.
 - **A declared scale is enforced**: a value with more decimals is refused (`TOO_MANY_DECIMALS`, trailing zeros don't count) instead of being rounded by the database. Declare it to match the column (`products.unit_amount` is `DECIMAL(19, 4)`: `scale(4)`). Without a declaration, clients show 2 decimals and nothing is checked.
-- `GET /meta` adds per resource `title`, `subtitle` (or `null`), `listColumns`, `defaultSort` (`[{field, dir}]`), `presentation` (`modal` / `page`), and per field `scale` (decimals), `format`, `currencyField`. A hint naming a field the caller can't read is dropped: the title falls back to the id, an empty order to id descending, empty declared columns to the defaults.
+- `GET /meta` adds per resource `title`, `subtitle` (or `null`), `listColumns`, `defaultSort` (`[{field, dir}]`), `presentation` (`modal` / `page`), and per field `scale` (decimals), `format`, `currencyField` (a path, §5.4), `rounded`. A hint naming a field the caller can't read is dropped: the title falls back to the id, an empty order to id descending, empty declared columns to the defaults.
 - `presentation` is `MODAL` unless declared; the "PAGE when the layout has collections" default arrives with layouts (step 7).
 - Declared so far: products (title `productNo`, subtitle `name`, five columns, by number, `unitAmount` money in the row's `currencyId` with 4 decimals), product categories, GL accounts (by number, `description` multiline), dimensions, dimension values (title `code`, since it is unique per dimension only), currencies and units of measure (by code).
 
@@ -2147,7 +2174,7 @@ A module with a hand-written orchestrator (`JournalPostingService`) keeps its ow
 
 **As built (step 8):**
 - `platform/web/Document` (`of(HeaderDEF).collection(oneToManyRelation)...rules(documentRules)`) registered with `DocumentEndpoints.register(routes, path, document, permissionPrefix)` (in the ServiceRegistry): `QUERY`, `GET /new`, `GET /{id}`, `POST`, `PATCH /{id}`, `POST /calculate`, `POST /{id}/calculate`, `DELETE /{id}` (header soft delete), `GET /{id}/history`, and the resource in the catalog. A collection's child needs soft delete and a filterable field for the foreign key (the server fills it).
-- `DocumentRules extends RecordRules` with `calculate(uow, rc, Draft)` and `validate(uow, rc, Draft, Validation)`. `Draft` is the whole document as it would be saved: the stored header and lines with the request laid over them, values typed; `get` / `decimal` / `size`, `set(...)` for computed values (written whatever the field's access: declare them `readOnly()`), `warn(...)` for non-blocking warnings (translated like errors).
+- `DocumentRules extends RecordRules` with `calculate(uow, rc, Draft)` and `validate(uow, rc, Draft, Validation)`. `Draft` is the whole document as it would be saved: the stored header and lines with the request laid over them, values typed; `get` / `decimal` / `size`, `set(...)` for computed values (written whatever the field's access: declare them `readOnly()`), `money(...)` / `currency(...)` / `set(..., Money)` for money fields (§5.4), `warn(...)` for non-blocking warnings (translated like errors).
 - The save pipeline, in the write transaction: load the stored document, merge the request, `calculate`, the field checks (`WriteBuilder`, now with server values and `touch`) and `validate`, every problem on its path; then the header first (guarded by its version; a save of lines only is a `touch`), then the lines (removed: soft delete; changed: only what differs, their own version read in the same transaction; added). One `EntityChanged` on the header, the lines' changes under the collection's name (`{"added": [...], "changed": {"lineId": {field: {old, new}}}, "removed": [ids]}`), so the audit trail and the history show a save as one entry.
 - Reads embed the lines (each with `_refs`), at most `MAX_LINES` (1,000) per collection, the same limit writes enforce. A `409 VERSION_CONFLICT` carries the whole document as `current`.
 - `RecordRules` are now **enforced** on writes, generic records and documents alike: `canUpdate` / `canDelete` false is `409 RECORD_LOCKED`, a changed field in `locked` (or `"*"`) is `422 LOCKED`. The rules shown in `_meta` and the rules applied are the same.

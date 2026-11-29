@@ -45,7 +45,8 @@ public final class Field<E, V> {
   private String writePermission;
   private Integer scale;
   private Format format;
-  private Field<E, Long> currencyField;
+  private CurrencySource currency;
+  private boolean rounded;
   private Supplier<? extends EntityDefinition<?>> references;
   private V defaultValue;
 
@@ -165,17 +166,48 @@ public final class Field<E, V> {
     return this;
   }
 
-  /** An amount in the company's currency. */
+  /**
+   * An amount in the company's base currency (docs/ARCHITECTURE.md §5.4). A
+   * hint for clients, and the currency Draft.money(...) and rounded() use.
+   */
   public Field<E, V> money() {
+    return money(CurrencySource.COMPANY);
+  }
+
+  /** An amount in the currency this row's {@code currencyField} (a currencies id) names. */
+  public Field<E, V> money(Field<E, Long> currencyField) {
+    return money(new CurrencySource(null, Objects.requireNonNull(currencyField, "currencyField")));
+  }
+
+  /**
+   * An amount in the currency of the row {@code parent} (a many-to-one
+   * relation of this entity) points at, held in that row's
+   * {@code currencyField}: a document's lines in their header's currency.
+   */
+  public <P> Field<E, V> money(Relation<E, P> parent, Field<P, Long> currencyField) {
+    return money(new CurrencySource(Objects.requireNonNull(parent, "parent"),
+        Objects.requireNonNull(currencyField, "currencyField")));
+  }
+
+  private Field<E, V> money(CurrencySource source) {
     requireType(FieldType.DECIMAL, "money");
     this.format = Format.MONEY;
+    this.currency = source;
     return this;
   }
 
-  /** An amount in the currency this row's {@code currencyField} names. */
-  public Field<E, V> money(Field<E, Long> currencyField) {
-    money();
-    this.currencyField = Objects.requireNonNull(currencyField, "currencyField");
+  /**
+   * A real amount (a total, a tax, a balance, a limit), not a unit price: it
+   * has at most the decimals of its currency (2 for CAD, 0 for JPY). Checked
+   * on every generic write, in the transaction, since the currency may be on
+   * the stored row or its parent (422 TOO_MANY_DECIMALS, with the currency).
+   * Declare money(...) first.
+   */
+  public Field<E, V> rounded() {
+    if (format != Format.MONEY) {
+      throw new IllegalStateException(name + ": rounded() needs money(...) first");
+    }
+    this.rounded = true;
     return this;
   }
 
@@ -321,9 +353,14 @@ public final class Field<E, V> {
     return format;
   }
 
-  /** For MONEY in a per-row currency; null otherwise. */
-  public Field<E, Long> currencyField() {
-    return currencyField;
+  /** Where a money field's currency comes from; null for a field that isn't money. */
+  public CurrencySource currency() {
+    return currency;
+  }
+
+  /** A money amount with at most its currency's decimals (rounded()). */
+  public boolean isRounded() {
+    return rounded;
   }
 
   /** The entity this field's value points at, when declared with references(). */

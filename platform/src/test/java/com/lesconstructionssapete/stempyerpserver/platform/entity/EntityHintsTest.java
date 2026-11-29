@@ -23,6 +23,7 @@ class EntityHintsTest {
     String label;
     BigDecimal amount;
     Long currencyId;
+    Long parentId;
   }
 
   private static EntityDefinition<Row> def(String name) {
@@ -93,6 +94,85 @@ class EntityHintsTest {
     def.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money(foreign);
 
     assertThrows(IllegalStateException.class, () -> new EntityRegistry().register(def).freeze());
+  }
+
+  // ---- money (docs/ARCHITECTURE.md §5.4) ----
+
+  @Test
+  void roundedNeedsMoneyFirst() {
+    var def = def("priced");
+    var amount = def.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v);
+
+    assertThrows(IllegalStateException.class, amount::rounded);
+    assertTrue(amount.money().rounded().isRounded());
+    assertTrue(amount.currency().isCompany());
+  }
+
+  @Test
+  void anAmountInTheCompanysCurrencyNeedsACompany() {
+    var def = def("priced").globalTable();
+    def.id("id", r -> r.id, (r, v) -> r.id = v);
+    var amount = def.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money();
+    new EntityRegistry().register(def).freeze(); // a hint alone is fine
+
+    var rounded = def("rounded").globalTable();
+    rounded.id("id", r -> r.id, (r, v) -> r.id = v);
+    rounded.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money().rounded();
+    assertRefused("company column", () -> new EntityRegistry().register(rounded).freeze());
+    assertTrue(amount.currency().isCompany());
+  }
+
+  @Test
+  void aLineMayBeInItsParentsCurrency() {
+    var header = def("header");
+    header.id("id", r -> r.id, (r, v) -> r.id = v);
+    var currency = header.integer("currencyId", "currency_id", r -> r.currencyId, (r, v) -> r.currencyId = v);
+    var line = def("line");
+    line.id("id", r -> r.id, (r, v) -> r.id = v);
+    var parentId = line.integer("parentId", "parent_id", r -> r.parentId, (r, v) -> r.parentId = v);
+    var parent = line.manyToOne("parent", () -> header, "parent_id");
+    var amount = line.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money(parent, currency)
+        .rounded();
+
+    new EntityRegistry().register(header).register(line).freeze();
+    assertEquals("parent.currencyId", amount.currency().path());
+    assertEquals(parentId, line.currencyKey(amount).orElseThrow());
+  }
+
+  @Test
+  void aParentsCurrencyMustBeAFieldOfTheParentReachedByAManyToOne() {
+    var header = def("header");
+    header.id("id", r -> r.id, (r, v) -> r.id = v);
+    var currency = header.integer("currencyId", "currency_id", r -> r.currencyId, (r, v) -> r.currencyId = v);
+    var stranger = def("stranger");
+    var foreign = stranger.integer("currencyId", "currency_id", r -> r.currencyId, (r, v) -> r.currencyId = v);
+
+    var wrongField = def("wrongfield");
+    wrongField.id("id", r -> r.id, (r, v) -> r.id = v);
+    wrongField.integer("parentId", "parent_id", r -> r.parentId, (r, v) -> r.parentId = v);
+    var toHeader = wrongField.manyToOne("parent", () -> header, "parent_id");
+    wrongField.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money(toHeader, foreign);
+    assertRefused("currency field currencyId is not a field of header", () -> new EntityRegistry().register(header).register(wrongField)
+        .freeze());
+
+    var oneToMany = def("onetomany");
+    oneToMany.id("id", r -> r.id, (r, v) -> r.id = v);
+    var children = oneToMany.oneToMany("children", () -> header, "parent_id");
+    oneToMany.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money(children, currency);
+    assertRefused("many-to-one", () -> new EntityRegistry().register(header).register(oneToMany)
+        .freeze());
+
+    var noKey = def("nokey"); // the relation's foreign key isn't a field: nothing says which parent
+    noKey.id("id", r -> r.id, (r, v) -> r.id = v);
+    var unmapped = noKey.manyToOne("parent", () -> header, "parent_id");
+    noKey.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money(unmapped, currency);
+    assertRefused("foreign key parent_id", () -> new EntityRegistry().register(header).register(noKey)
+        .freeze());
+  }
+
+  private static void assertRefused(String expected, Runnable startup) {
+    IllegalStateException e = assertThrows(IllegalStateException.class, startup::run);
+    assertTrue(e.getMessage().contains(expected), e.getMessage());
   }
 
   @Test

@@ -1,8 +1,9 @@
 package com.lesconstructionssapete.stempyerpserver.documents;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
+import java.util.Currency;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -11,26 +12,33 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentRules;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Draft;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordRules;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
+import com.lesconstructionssapete.stempyerpserver.shared.Money;
 
 /**
- * The test order's rules: line amount = quantity x unit price, total = the
- * lines' sum; a warning above 100 units; at least one line; payments up to
- * the total; a posted order is locked.
+ * The test order's rules, in the order's currency: line amount = quantity x
+ * unit price (rounded to the currency), total = the lines' sum; a warning
+ * above 100 units; at least one line; payments up to the total; a posted
+ * order is locked.
  */
 public final class TestOrderService implements DocumentRules {
 
   @Override
   public void calculate(UnitOfWork uow, RequestContext rc, Draft draft) {
-    BigDecimal total = BigDecimal.ZERO.setScale(2);
+    // amounts in the order's currency (docs/ARCHITECTURE.md §5.4); none yet: nothing to compute
+    Optional<Currency> currency = draft.currency("total");
+    if (currency.isEmpty()) {
+      return;
+    }
+    Money total = Money.zero(currency.get());
     for (int i = 0; i < draft.size("lines"); i++) {
       BigDecimal quantity = draft.decimal("lines", i, "quantity");
-      BigDecimal price = draft.decimal("lines", i, "unitPrice");
+      Money price = draft.money("lines", i, "unitPrice");
       if (quantity == null || price == null) {
         continue;
       }
-      BigDecimal amount = quantity.multiply(price).setScale(2, RoundingMode.HALF_UP);
+      Money amount = price.times(quantity).rounded();
       draft.set("lines", i, "lineAmount", amount);
-      total = total.add(amount);
+      total = total.plus(amount);
       if (quantity.compareTo(new BigDecimal("100")) > 0) {
         draft.warn("lines[" + i + "].quantity", "LARGE_QUANTITY", "more than 100 units",
             Map.of("quantity", quantity));

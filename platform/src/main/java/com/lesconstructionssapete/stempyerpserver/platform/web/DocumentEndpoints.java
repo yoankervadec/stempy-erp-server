@@ -5,6 +5,8 @@ import java.net.URI;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -41,6 +43,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.FieldChanges;
 import com.lesconstructionssapete.stempyerpserver.platform.write.SQLWrite;
 import com.lesconstructionssapete.stempyerpserver.platform.write.WriteBuilder;
 import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
+import com.lesconstructionssapete.stempyerpserver.platform.write.MoneyCurrencies;
 import com.lesconstructionssapete.stempyerpserver.platform.write.WriteExecutor;
 
 import io.javalin.http.Context;
@@ -96,7 +99,7 @@ public final class DocumentEndpoints {
   private final QueryTranslator translator;
   private final QueryExecutor queries = new QueryExecutor();
   private final WriteBuilder writes = new WriteBuilder();
-  private final WriteExecutor writer = new WriteExecutor();
+  private final WriteExecutor writer;
 
   public DocumentEndpoints(UnitOfWorkFactory uowFactory, QueryLimits limits, PermissionChecker permissions,
       EventBus eventBus, Clock clock, ResourceCatalog catalog, Messages messages, EntityEndpoints entities) {
@@ -106,6 +109,7 @@ public final class DocumentEndpoints {
     this.clock = Objects.requireNonNull(clock, "clock");
     this.catalog = Objects.requireNonNull(catalog, "catalog");
     this.entities = Objects.requireNonNull(entities, "entities");
+    this.writer = new WriteExecutor(entities.currencies());
     this.localizer = new ErrorLocalizer(Objects.requireNonNull(messages, "messages"));
     // lines are read whole: one more than a document may have
     this.translator = new QueryTranslator(new QueryLimits(limits.maxDepth(), limits.maxConditions(),
@@ -345,7 +349,7 @@ public final class DocumentEndpoints {
       plans.put(c.name(), plan);
     }
 
-    Draft draft = new Draft(id, merged, lines);
+    Draft draft = new Draft(id, merged, lines, document, draftCurrencies(uow, rc));
     DocumentRules rules = document.rules();
     if (rules != null) {
       rules.calculate(uow, rc, draft);
@@ -358,10 +362,64 @@ public final class DocumentEndpoints {
         lineWrite(c, line, draft, id == null ? 0L : id, wc, rc, errors);
       }
     }
+    checkRounded(document, draft, errors);
     if (rules != null) {
       rules.validate(uow, rc, draft, Validation.into(errors));
     }
     return new Prepared(parsed, draft, storedHeader, plans, removed, errors);
+  }
+
+  /**
+   * Rounded money (docs/ARCHITECTURE.md §5.4) on the whole draft, header and
+   * every line, sent or stored: so a calculation reports it too, and a header
+   * whose currency changes re-checks the lines it didn't resend. A path that
+   * already has an error (a declared scale) gets no second one.
+   */
+  private static void checkRounded(Document document, Draft draft, List<FieldError> errors) {
+    Set<String> reported = new HashSet<>();
+    errors.forEach(e -> reported.add(e.field()));
+    for (Field<?, ?> f : document.header().fields()) {
+      if (f.isRounded() && !reported.contains(f.name()) && draft.decimal(f.name()) instanceof BigDecimal amount) {
+        draft.currency(f.name()).filter(c -> MoneyCurrencies.tooPrecise(amount, c))
+            .ifPresent(c -> errors.add(MoneyCurrencies.tooManyDecimals(f.name(), c)));
+      }
+    }
+    for (Document.Collection c : document.collections()) {
+      for (Field<?, ?> f : c.child().fields()) {
+        if (!f.isRounded()) {
+          continue;
+        }
+        for (int i = 0; i < draft.size(c.name()); i++) {
+          String path = c.name() + "[" + i + "]." + f.name();
+          if (!reported.contains(path) && draft.decimal(c.name(), i, f.name()) instanceof BigDecimal amount) {
+            draft.currency(c.name(), i, f.name()).filter(cur -> MoneyCurrencies.tooPrecise(amount, cur))
+                .ifPresent(cur -> errors.add(MoneyCurrencies.tooManyDecimals(path, cur)));
+          }
+        }
+      }
+    }
+  }
+
+  /** The draft's currencies, each looked up once (the rules may ask for every line). */
+  private Draft.Currencies draftCurrencies(UnitOfWork uow, RequestContext rc) {
+    MoneyCurrencies currencies = entities.currencies();
+    Map<Long, Optional<java.util.Currency>> byId = new HashMap<>();
+    java.util.Currency[] base = new java.util.Currency[1];
+    return new Draft.Currencies() {
+      @Override
+      public Optional<java.util.Currency> byId(Long currencyId) {
+        return currencyId == null ? Optional.empty()
+            : byId.computeIfAbsent(currencyId, cid -> currencies.resolver().currency(uow, cid));
+      }
+
+      @Override
+      public java.util.Currency companyBase() {
+        if (base[0] == null) {
+          base[0] = currencies.resolver().companyBase(uow, rc.companyId());
+        }
+        return base[0];
+      }
+    };
   }
 
   private Parsed parse(Document document, Map<String, Object> body, boolean updating, boolean saving,
