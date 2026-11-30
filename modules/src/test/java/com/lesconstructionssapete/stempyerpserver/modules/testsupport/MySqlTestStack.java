@@ -49,7 +49,8 @@ import io.github.cdimascio.dotenv.Dotenv;
  * Connection settings come from the repository's .env (DATABASE_HOST, _PORT,
  * _USER, _PASSWORD) and pool / URL settings from db.properties, like Main. The database
  * is TEST_DATABASE_NAME (default stempy_erp_test), never DATABASE_NAME: every
- * start WIPES it. As a guard, the name must end in "_test". One-time setup, as
+ * start WIPES it. As a guard, the name must end in "_test". The Docker MySQL
+ * ({@code ./dev deps up}) creates it; on a MySQL of your own, one-time setup as
  * a MySQL admin:
  *
  * <pre>

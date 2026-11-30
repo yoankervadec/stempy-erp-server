@@ -49,3 +49,6 @@ replay_pid*
 # Dev script runtime files and logs
 .run/
 logs/
+
+# Database dumps from ./deploy.sh backup
+backups/

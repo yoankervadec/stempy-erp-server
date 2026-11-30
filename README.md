@@ -75,7 +75,7 @@ Inside a business module, work goes through three layers: **Orchestrator -> Oper
 ### Prerequisites
 
 - JDK 25
-- MySQL 8 running locally
+- Docker, for MySQL 8.4 (the same image the server runs). A local MySQL 8.4 works too.
 
 ### Configuration
 
@@ -89,6 +89,26 @@ It holds `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USER`, `DA
 
 Other settings (server port, session lifetimes, login lockout) live in [app/src/main/resources/application.properties](app/src/main/resources/application.properties).
 
+### MySQL in Docker
+
+```bash
+./dev deps up       # MySQL 8.4 on 127.0.0.1:3306, with DATABASE_NAME and TEST_DATABASE_NAME
+./dev deps down     # stop it (the data stays, in the mysql-dev-data volume)
+./dev deps reset    # delete both databases and start fresh
+```
+
+It is defined in [compose.dev.yaml](compose.dev.yaml) and shares its server settings ([deploy/mysql/my.cnf](deploy/mysql/my.cnf)) with the deployment, so dev and the server run the same MySQL. The database and user come from `.env` and are created when the volume is first made. Your user must be in the `docker` group (`sudo usermod -aG docker $USER`, then log out and back in).
+
+**Moving from a MySQL installed on the machine:** dump the dev database, free port 3306, start the container, and load the dump:
+
+```bash
+mysqldump -h 127.0.0.1 -u <DATABASE_USER> -p --single-transaction --no-tablespaces <DATABASE_NAME> > ~/stempy-dev.sql
+sudo systemctl disable --now mysql
+./dev deps up
+./dev db < ~/stempy-dev.sql
+./dev verify        # the tests' database is created empty; the tests fill it
+```
+
 ### Build and run
 
 ```bash
@@ -97,6 +117,10 @@ java -jar app/target/stempy-erp-server.jar      # http://localhost:8080
 ```
 
 Migrations run automatically on startup.
+
+### Deployment
+
+The staging server runs the app, MySQL and Caddy (HTTPS) with Docker Compose on one AWS VM; `./deploy.sh push` builds and ships a new version. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ### Development script
 
@@ -110,6 +134,7 @@ Migrations run automatically on startup.
 ./dev verify                           # full build + tests, MySQL required
 ./dev logs | warn                      # follow the main log or the WARN/ERROR log
 ./dev errors [days] | grep <re> [days] | req <requestId>   # search current and archived logs
+./dev deps up | down | reset            # MySQL 8.4 in Docker (see above)
 ./dev db                               # mysql shell on the dev database from .env
 ```
 
@@ -169,6 +194,7 @@ The MySQL end-to-end tests use the database named by `TEST_DATABASE_NAME` and ar
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): layout, layer rules, entity framework, permissions model, roadmap
 - [docs/API_GUIDE.md](docs/API_GUIDE.md): how to call the API by hand
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): the AWS staging server, from an empty account to deploying a new version
 
 ---
 

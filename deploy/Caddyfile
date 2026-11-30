@@ -1,0 +1,12 @@
+# The reverse proxy: HTTPS for the API host, certificates from Let's Encrypt, obtained and
+# renewed by Caddy (the host's DNS A record must point at this server, ports 80 and 443 open).
+# Plain HTTP requests are redirected to HTTPS.
+#
+# Caddy replaces any X-Forwarded-For a client sends with the real client address, which is
+# what makes server.behindProxy=true safe (deploy/compose.yaml).
+
+{$API_HOST:stempy.api.lesconstructionssapete.com} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy app:8080
+}
