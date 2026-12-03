@@ -103,6 +103,32 @@ class QueryTranslatorTest {
   }
 
   @Test
+  void likeTurnsStarsAndQuestionMarksIntoWildcardsAndKeepsTheRestLiteral() {
+    QuerySpec spec = parser.parse(Map.of(
+        "where", Map.of("field", "name", "op", "like", "value", "w*o?d%_!\\*\\?\\\\")));
+
+    SQLQuery<TestWidget> q = translator.translate(TestWidget.DEF, spec, 42L, FieldAccess.ALLOW_ALL);
+
+    assertTrue(q.sql().contains("t0.name LIKE ? ESCAPE '!'"), q.sql());
+    assertEquals("w%o_d!%!_!!*?\\", q.binds().get(1).value());
+  }
+
+  @Test
+  void likeRefusesANonStringATrailingBackslashAndNonTextFields() {
+    for (Object value : List.of(5, "", "ab\\")) {
+      ValidationFailedException e = assertThrows(ValidationFailedException.class,
+          () -> parser.parse(Map.of("where", Map.of("field", "name", "op", "like", "value", value))));
+      assertEquals("INVALID_VALUE", e.fieldErrors().get(0).code(), String.valueOf(value));
+    }
+
+    QuerySpec onNumber = parser.parse(Map.of(
+        "where", Map.of("field", "id", "op", "like", "value", "1*")));
+    ValidationFailedException e = assertThrows(ValidationFailedException.class,
+        () -> translator.translate(TestWidget.DEF, onNumber, 42L, FieldAccess.ALLOW_ALL));
+    assertEquals("operator_not_allowed", e.fieldErrors().get(0).code());
+  }
+
+  @Test
   void notEqualsIsNullSafeInMySql() {
     QuerySpec spec = parser.parse(Map.of(
         "where", Map.of("field", "name", "op", "notEquals", "value", "abc")));

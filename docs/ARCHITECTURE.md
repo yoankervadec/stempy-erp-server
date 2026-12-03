@@ -2093,7 +2093,7 @@ Authenticated, no extra permission. It answers for the caller, the request's com
     "fields": [
       { "name": "productNo", "label": "No de produit", "type": "string", "required": true, "unique": true,
         "maxLength": 50, "filterable": true, "sortable": true,
-        "operators": ["equals", "notEquals", "in", "isNull", "contains", "startsWith"],
+        "operators": ["equals", "notEquals", "in", "isNull", "contains", "startsWith", "like"],
         "writable": { "create": true, "update": true } },
       { "name": "productCategoryId", "label": "Catégorie", "type": "reference", "ref": "productCategory",
         "required": true, "filterable": true, "writable": { "create": true, "update": true } },
@@ -2268,7 +2268,7 @@ The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on. T
 
 **A. Small, the client already reads them**
 
-1. **`like` operator on strings.** `LIKE("like")` in `Operator`, offered on `STRING` in `FieldType` (so `/meta` lists it in `operators`). Value: a pattern where `*` is any run of characters, `?` exactly one, and `\` takes the next character literally (`\*`, `\?`, `\\`); everything else is literal, `%` and `_` included. `QueryTranslator` turns it into `LIKE ? ESCAPE '!'`: escape `!`, `%`, `_` as `escapeLike` does, then `*` -> `%`, `?` -> `_`; case-insensitive like `contains`. `INVALID_VALUE` for a non-string or a trailing lone `\`. Until then the client sends `*x*` / `x*` as `contains` / `startsWith` and refuses other patterns.
+1. **`like` operator on strings.** Done 2026-12-03 (`Operator.LIKE`, `QueryTranslator.likePattern`, API_GUIDE §Operators). `LIKE("like")` in `Operator`, offered on `STRING` in `FieldType` (so `/meta` lists it in `operators`). Value: a pattern where `*` is any run of characters, `?` exactly one, and `\` takes the next character literally (`\*`, `\?`, `\\`); everything else is literal, `%` and `_` included. `QueryTranslator` turns it into `LIKE ? ESCAPE '!'`: escape `!`, `%`, `_` as `escapeLike` does, then `*` -> `%`, `?` -> `_`; case-insensitive like `contains`. `INVALID_VALUE` for a non-string or a trailing lone `\`. Until then the client sends `*x*` / `x*` as `contains` / `startsWith` and refuses other patterns.
 2. **`quickEntry` field hint.** `Field.quickEntry(boolean)` (and on a layout collection's column), sent in `/meta` only when declared. `false`: Enter skips the field; `true`: a multi-line text is a stop. First uses: a sales invoice's credited invoice, a customer's address line 2.
 3. **`currencyField` on report columns and figures.** `Report.column(..., Format.MONEY).currency("currency")` (a path in the answer); the GL reports name the `currency` they already answer.
 4. **Report parameter lookups.** A string parameter that names a record by a field says so: `ActionParam.string("accountNo").lookup(Account.DEF, "accountNo")`, sent as `lookup: {resource, field}`, so the form offers a picker. For `glAccountLedger`'s `accountNo` and the dimension filters.

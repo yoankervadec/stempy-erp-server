@@ -385,6 +385,7 @@ All parts optional; an empty body means "first 50 rows, by id".
 | `greaterThan`, `greaterThanOrEquals`, `lessThan`, `lessThanOrEquals` | scalar | numbers, decimals, dates/times, ids |
 | `in` | array, 1 to 100 values | all but booleans |
 | `contains`, `startsWith` | string, case-insensitive; `%` and `_` are literal | strings |
+| `like` | pattern, case-insensitive: `*` any run of characters, `?` exactly one, `\` takes the next character literally (`\*`, `\?`, `\\`); everything else literal, `%` and `_` included. Empty, not a string, or ending with a lone `\`: `INVALID_VALUE` | strings |
 | `isNull` | `true` / `false` | all types |
 
 **What you may filter / sort on**
@@ -770,7 +771,7 @@ If-None-Match: "<etag>"    (optional: 304 when nothing changed)
     "defaultSort": [{ "field": "productNo", "dir": "asc" }], "presentation": "modal",
     "fields": [
       { "name": "productNo", "label": "No de produit", "type": "string", "required": true, "unique": true, "maxLength": 50,
-        "filterable": true, "sortable": true, "operators": ["equals", "notEquals", "in", "isNull", "contains", "startsWith"],
+        "filterable": true, "sortable": true, "operators": ["equals", "notEquals", "in", "isNull", "contains", "startsWith", "like"],
         "writable": { "create": true, "update": true } },
       { "name": "productCategoryId", "type": "reference", "ref": "productCategory", "required": true, "unique": false,
         "filterable": true, "sortable": false, "operators": ["equals", "..."], "writable": { "create": true, "update": true } },
@@ -1054,5 +1055,6 @@ PUT  /access/members/{U1's id}   { "overrides": { "masterdata.product.delete": "
 
 **Searching**
 - [ ] `contains` with `"%"` or `"_"`: matched literally.
+- [ ] `like` with `"w*d"`, `"wo?d"`, `"*\\*"` (a literal star): wildcards only where unescaped; `"ab\\"` is `422 INVALID_VALUE`.
 - [ ] Filter on `currencyId` → `422 NOT_FILTERABLE`; sort on `productCategoryId` → `NOT_SORTABLE`.
 - [ ] Sort by `category.code`, then page with `limit: 1` and growing `offset`.
