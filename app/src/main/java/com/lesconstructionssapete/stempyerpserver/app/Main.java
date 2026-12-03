@@ -63,7 +63,8 @@ public class Main {
     }
 
     WebServer webServer = host.startWebServer(WebServerConfig.ofPort(settings.getInt("server.port"))
-        .withCorsOrigins(settings.get("server.cors.origins", "")));
+        .withCorsOrigins(settings.get("server.cors.origins", ""))
+        .withBehindProxy(Boolean.parseBoolean(settings.get("server.behindProxy", "false"))));
     host.configureAudit(AuditSettings.from(settings));
     Scheduler scheduler = host.startScheduler(SchedulerSettings.from(settings));
     Outbox outbox = host.startOutbox(OutboxSettings.from(settings));

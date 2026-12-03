@@ -1,0 +1,87 @@
+# The server deployment: Caddy (HTTPS) -> app -> MySQL, on one private network.
+# Only Caddy publishes ports; the app and MySQL are reachable from inside it alone.
+#
+# Lives on the server as ~/stempy/compose.yaml (./deploy push copies this directory), next to
+# ~/stempy/.env, which holds the values below (template: deploy/.env.example).
+name: stempy
+
+# Container logs are capped: Docker keeps them forever otherwise. The app also writes its own
+# rolled files to the app-logs volume (logback.xml).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      API_HOST: ${API_HOST:?set API_HOST in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data # certificates: keep, or Let's Encrypt rate limits may bite
+      - caddy-config:/config
+    depends_on:
+      - app
+    restart: unless-stopped
+    logging: *logging
+
+  app:
+    build: .
+    image: stempy-erp-server:latest
+    environment:
+      DATABASE_HOST: mysql
+      DATABASE_PORT: "3306"
+      DATABASE_NAME: ${DATABASE_NAME:?set DATABASE_NAME in .env}
+      DATABASE_USER: ${DATABASE_USER:?set DATABASE_USER in .env}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD in .env}
+      # Reached only through Caddy, so its X-Forwarded-* headers can be trusted.
+      server.behindProxy: "true"
+      server.cors.origins: ${CORS_ORIGINS:-app://stempy}
+      JAVA_OPTS: ${JAVA_OPTS:--Xmx512m -XX:+ExitOnOutOfMemoryError}
+    volumes:
+      - app-logs:/app/logs
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8080/health/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
+    # The scheduler and outbox get up to 30s to finish on shutdown (application.properties).
+    stop_grace_period: 45s
+    restart: unless-stopped
+    logging: *logging
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${DATABASE_NAME}
+      MYSQL_USER: ${DATABASE_USER}
+      MYSQL_PASSWORD: ${DATABASE_PASSWORD}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./mysql/my.cnf:/etc/mysql/conf.d/stempy.cnf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    stop_grace_period: 30s
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  mysql-data:
+  app-logs:
+  caddy-data:
+  caddy-config:

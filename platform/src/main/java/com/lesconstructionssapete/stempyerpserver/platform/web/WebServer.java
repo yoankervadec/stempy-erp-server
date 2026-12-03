@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.platform.web;
 import java.util.Objects;
 import java.util.function.Consumer;
 
+import org.eclipse.jetty.server.ForwardedRequestCustomizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -16,6 +17,8 @@ import io.javalin.json.JavalinJackson;
  * This is the only class that knows how Javalin is assembled. **Everything
  * cross-cutting is installed here, in this order:
  *
+ * 0. behind a reverse proxy only: Jetty's ForwardedRequestCustomizer, so
+ *    ctx.ip() and ctx.scheme() are the client's, not the proxy's
  * 1. JSON mapper (JsonMapperFactory)
  * 2. RequestIdFilter (before every request, MDC cleanup after)
  * 3. CorsFilter, if origins are configured (answers preflights itself)
@@ -60,6 +63,9 @@ public final class WebServer {
     Javalin created = Javalin.create(config -> {
       config.jetty.host = settings.host();
       config.jetty.port = settings.port();
+      if (settings.behindProxy()) {
+        config.jetty.modifyHttpConfiguration(http -> http.addCustomizer(new ForwardedRequestCustomizer()));
+      }
 
       config.jsonMapper(new JavalinJackson().updateMapper(JsonMapperFactory::configure));
 
@@ -78,7 +84,8 @@ public final class WebServer {
 
     created.start();
     app = created; // only remembered once start() succeeded, so a failed start can be retried
-    log.info("Web server listening on {}:{}", settings.host(), created.port());
+    log.info("Web server listening on {}:{}{}", settings.host(), created.port(),
+        settings.behindProxy() ? " (behind a reverse proxy: trusting X-Forwarded-* headers)" : "");
   }
 
   /**

@@ -66,8 +66,13 @@ Logs  (in ${LOG_DIR#"$ROOT"/})
   req <requestId>          Every line of one request (the id from the X-Request-Id header)
 
 Database
-  db [mysql args]          Open a mysql shell on the dev database (from .env)
-  testdb [mysql args]      Same, on TEST_DATABASE_NAME
+  deps [up|down|reset|ps|logs]
+                           Dev dependencies in Docker (compose.dev.yaml: MySQL 8.4, as on the server).
+                             up (default) starts them and waits until healthy; down stops them;
+                             reset DELETES the dev and test databases and starts fresh
+  db [mysql args]          Open a mysql shell on the dev database (from .env); in the Docker
+                           MySQL when it runs (./dev deps up), else with the local mysql client
+  testdb [mysql args]      Same, on TEST_DATABASE_NAME (default stempy_erp_test)
 
 Environment: JAVA_OPTS (extra JVM flags), LOG_DIR, STOP_TIMEOUT, START_TIMEOUT.
 EOF
@@ -184,6 +189,32 @@ follow() {
   tail -F "$@" "$file"
 }
 
+# Docker Compose on the dev dependencies (compose.dev.yaml).
+deps_compose() { docker compose -f "$ROOT/compose.dev.yaml" "$@"; }
+
+deps() {
+  local sub="${1:-up}"
+  case "$sub" in
+    up)
+      info "Starting dev dependencies (MySQL 8.4 in Docker)"
+      deps_compose up -d --wait
+      info "Ready  ${c_dim}[./dev db for a shell, ./dev deps down to stop]${c_off}"
+      ;;
+    down)  deps_compose down; info "Stopped (data kept in the mysql-dev-data volume)" ;;
+    reset)
+      warn "This DELETES the Docker dev and test databases (volume mysql-dev-data)."
+      local answer
+      read -r -p "Type 'reset' to continue: " answer
+      [[ "$answer" == reset ]] || die "cancelled"
+      deps_compose down -v
+      deps up
+      ;;
+    ps)    deps_compose ps ;;
+    logs)  deps_compose logs -f --tail 100 mysql ;;
+    *)     die "usage: ./dev deps [up|down|reset|ps|logs]" ;;
+  esac
+}
+
 mysql_shell() {
   local db_var="$1"; shift
   [[ -f .env ]] || die ".env not found (cp .env.example .env)"
@@ -196,7 +227,18 @@ mysql_shell() {
     esac
   done < <(grep -E '^[A-Z_]+=' .env)
   local name="${!db_var:-}"
+  [[ "$db_var" == TEST_DATABASE_NAME ]] && name="${name:-stempy_erp_test}"
   [[ -n "$name" ]] || die "$db_var is not set in .env"
+
+  # The Docker MySQL, when it runs: its client, logged in with the container's own
+  # MYSQL_USER / MYSQL_PASSWORD (the same values, from .env), so no password on a command line.
+  if command -v docker >/dev/null && [[ -n "$(deps_compose ps -q --status running mysql 2>/dev/null)" ]]; then
+    local tty=()
+    [[ -t 0 ]] || tty=(-T) # piped input (./dev db < dump.sql): no terminal
+    exec docker compose -f "$ROOT/compose.dev.yaml" exec "${tty[@]}" mysql \
+      sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -u"$MYSQL_USER" "$@"' sh "$name" "$@"
+  fi
+  command -v mysql >/dev/null || die "no Docker MySQL running (./dev deps up) and no local mysql client"
   MYSQL_PWD="${DATABASE_PASSWORD:-}" exec mysql -h "${DATABASE_HOST:-localhost}" -P "${DATABASE_PORT:-3306}" \
     -u "${DATABASE_USER:-root}" "$name" "$@"
 }
@@ -252,6 +294,7 @@ case "$cmd" in
     search_logs stempy-erp 30 -F -- "[$1]"
     ;;
 
+  deps)    deps "$@" ;;
   db)      mysql_shell DATABASE_NAME "$@" ;;
   testdb)  mysql_shell TEST_DATABASE_NAME "$@" ;;
 

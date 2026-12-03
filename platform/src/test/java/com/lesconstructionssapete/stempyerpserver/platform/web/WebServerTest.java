@@ -132,6 +132,36 @@ class WebServerTest {
     assertEquals("DEV_AUTH_INVALID", json(r).get("code").asText());
   }
 
+  // ---- reverse proxy (server.behindProxy) ----
+
+  private void startEchoingClient(boolean behindProxy) {
+    server = new WebServer(new WebServerConfig("127.0.0.1", 0).withBehindProxy(behindProxy),
+        new ExceptionMapper(new ErrorTranslator()));
+    server.start(routes -> routes.get("/client", ctx -> ctx.json(Map.of("ip", ctx.ip(), "scheme", ctx.scheme()))));
+  }
+
+  @Test
+  void behindAProxyTheClientIpAndSchemeComeFromTheForwardedHeaders() throws Exception {
+    startEchoingClient(true);
+
+    JsonNode body = json(send("GET", "/client", null,
+        "X-Forwarded-For", "203.0.113.7", "X-Forwarded-Proto", "https"));
+
+    assertEquals("203.0.113.7", body.get("ip").asText());
+    assertEquals("https", body.get("scheme").asText());
+  }
+
+  @Test
+  void notBehindAProxyForwardedHeadersAreIgnored() throws Exception {
+    startEchoingClient(false);
+
+    JsonNode body = json(send("GET", "/client", null,
+        "X-Forwarded-For", "203.0.113.7", "X-Forwarded-Proto", "https"));
+
+    assertEquals("127.0.0.1", body.get("ip").asText());
+    assertEquals("http", body.get("scheme").asText());
+  }
+
   // ---- CORS (docs/ARCHITECTURE.md §23.10) ----
 
   private static final String CLIENT = "app://stempy";
