@@ -2281,6 +2281,8 @@ The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on. T
 8. **Bulk actions** (§23.9, §23.10): scope `bulk`, `{ids: [...]}`, one result per id (each in its own transaction, so one refusal doesn't undo the rest). First use: posting sales invoices.
 9. **Printing**: `GET {path}/{id}/pdf`, translated, the first being the sales invoice; `/meta` says which resources print (`can.print`). Needs the company's GST/QST registration numbers first (§28.11). Email comes after.
 
+**Infinite scroll** (asked 2026-12-03): works today with no server change. The client asks for the next page while `page.hasMore`, at `offset + limit` (the history tab already does). Two limits: rows added or removed while scrolling shift later pages (a row seen twice or missed; the client drops repeated ids, and the change feed, item 7, tells it to reload), and a deep `offset` gets slower, since MySQL reads and discards every skipped row (and nothing bounds `offset`, §15). If big lists show it, add keyset paging: `page.after` (an opaque cursor of the last row's sort values and id) answered with `page.next`, the sort made unique by appending the id.
+
 **C. Navigation between records and reports**
 
 10. **Report drill-down**: per report column (or row), the report or list to open and the params to pass from the row, e.g. `glTrialBalance` row -> `glAccountLedger` with `accountNo`, `from`, `to`.
