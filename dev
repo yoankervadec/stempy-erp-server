@@ -239,7 +239,7 @@ mysql_shell() {
       sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -u"$MYSQL_USER" "$@"' sh "$name" "$@"
   fi
   command -v mysql >/dev/null || die "no Docker MySQL running (./dev deps up) and no local mysql client"
-  MYSQL_PWD="${DATABASE_PASSWORD:-}" exec mysql -h "${DATABASE_HOST:-localhost}" -P "${DATABASE_PORT:-3306}" \
+  MYSQL_PWD="${DATABASE_PASSWORD:-}" exec mysql --protocol=TCP -h "${DATABASE_HOST:-localhost}" -P "${DATABASE_PORT:-3306}" \
     -u "${DATABASE_USER:-root}" "$name" "$@"
 }
 
