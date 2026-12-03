@@ -153,6 +153,7 @@ public final class Report {
     if (permission == null || rows == null || columns.isEmpty()) {
       throw new IllegalStateException("Report " + key + " needs a permission, rows and at least one column");
     }
+    params.forEach(p -> p.checkLookup("Report " + key, params));
   }
 
   public String key() {

@@ -115,6 +115,7 @@ public final class ResourceAction {
     if (permission == null) {
       throw new IllegalStateException("Action " + name + " has no permission");
     }
+    params.forEach(p -> p.checkLookup("Action " + name, params));
   }
 
   public String name() {

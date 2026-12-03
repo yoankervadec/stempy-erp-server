@@ -507,7 +507,36 @@ public final class MetaRoutes {
     if (p.type() == FieldType.DECIMAL) {
       out.put("scale", DEFAULT_SCALE);
     }
+    lookup(rc, p).ifPresent(lookup -> out.put("lookup", lookup));
     return out;
+  }
+
+  /**
+   * A lookup(...) parameter's picker: only when the caller can read the
+   * target resource and the looked-up field; otherwise the
+   * parameter stays a text box.
+   */
+  private Optional<Map<String, Object>> lookup(RequestContext rc, ActionParam p) {
+    Optional<Resource> target = p.lookupEntity().flatMap(catalog::forEntity)
+        .filter(r -> can(rc, r, Action.READ));
+    if (target.isEmpty()) {
+      return Optional.empty();
+    }
+    FieldAccess access = FieldAccess.forPermissions(rc::hasPermission);
+    EntityDefinition<?> entity = target.get().entity();
+    if (!entity.field(p.lookupField()).map(access::canRead).orElse(false)) {
+      return Optional.empty();
+    }
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("resource", target.get().key());
+    out.put("field", p.lookupField());
+    List<Map<String, Object>> where = new ArrayList<>();
+    for (ActionParam.LookupCondition c : p.lookupWhere()) {
+      where.add(c.param() != null ? pair("field", c.field(), "param", c.param())
+          : pair("field", c.field(), "value", c.value()));
+    }
+    out.put("where", where);
+    return Optional.of(out);
   }
 
   /**

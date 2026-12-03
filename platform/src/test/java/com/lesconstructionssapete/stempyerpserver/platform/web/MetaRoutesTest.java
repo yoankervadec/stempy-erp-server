@@ -98,6 +98,9 @@ class MetaRoutesTest {
           .texts("counter", "quantity")
           .values("state", "OPEN", "DONE"));
       endpoints.report(Report.of("stockValue", "/inventory/reports/value").permission("inv.stock.read")
+          .param(ActionParam.string("partName"))
+          .param(ActionParam.string("partCode").lookup(() -> TestPart.DEF, "code")
+              .lookupWhere("name", "partName").lookupWhereValue("code", "A"))
           .figure("total", FieldType.DECIMAL, Format.MONEY)
           .figure("lines", FieldType.LONG, null)
           .rows("rows")
@@ -458,6 +461,31 @@ class MetaRoutesTest {
     assertFalse(report.get("columns").get(0).has("currencyField"));
     assertEquals("currency", report.get("columns").get(1).get("currencyField").asText());
     assertThrows(IllegalArgumentException.class, () -> Report.of("x", "/x").currency("not a path"));
+  }
+
+  @Test
+  void aLookupParameterOffersAPickerOnlyToACallerWhoCanReadTheTarget() throws Exception {
+    start();
+
+    JsonNode param = meta("inv.stock.read, inv.part.read").get("reports").get(0).get("params").get(1);
+    assertEquals("string", param.get("type").asText());
+    assertEquals("{\"resource\":\"part\",\"field\":\"code\",\"where\":[{\"field\":\"name\",\"param\":\"partName\"},"
+        + "{\"field\":\"code\",\"value\":\"A\"}]}", param.get("lookup").toString());
+    assertFalse(meta("inv.stock.read").get("reports").get(0).get("params").get(1).has("lookup"));
+  }
+
+  @Test
+  void aLookupIsCheckedWhenItsReportIsDeclared() {
+    assertThrows(IllegalArgumentException.class, () -> ActionParam.integer("n").lookup(() -> TestPart.DEF, "code"));
+    assertThrows(IllegalStateException.class, () -> ActionParam.string("n").lookupWhere("code", "x"));
+    for (ActionParam bad : List.of(
+        ActionParam.string("n").lookup(() -> TestPart.DEF, "nope"),
+        ActionParam.string("n").lookup(() -> TestPart.DEF, "note"),
+        ActionParam.string("n").lookup(() -> TestPart.DEF, "code").lookupWhere("code", "missing"),
+        ActionParam.string("n").lookup(() -> TestPart.DEF, "code").lookupWhereValue("stock.id", 1))) {
+      Report report = Report.of("r", "/r").permission("p").rows("rows").column("a", FieldType.STRING).param(bad);
+      assertThrows(IllegalStateException.class, report::check);
+    }
   }
 
   @Test
