@@ -4,7 +4,6 @@ import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.Account;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
-import com.lesconstructionssapete.stempyerpserver.platform.entity.Presentation;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity;
 
@@ -48,10 +47,6 @@ public final class SalesSetup extends StandardEntity {
   /** Revenue accounts per product category. */
   public static final Relation<SalesSetup, SalesCategoryAccount> CATEGORY_ACCOUNTS_REL = DEF.oneToMany(
       "categoryAccounts", () -> SalesCategoryAccount.DEF, "setup_id");
-
-  static {
-    DEF.presentation(Presentation.PAGE);
-  }
 
   private Long receivablesAccountId;
   private Long revenueAccountId;

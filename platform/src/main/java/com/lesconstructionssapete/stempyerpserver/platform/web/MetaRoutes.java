@@ -20,7 +20,6 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldType;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Format;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
-import com.lesconstructionssapete.stempyerpserver.platform.entity.Presentation;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.SortKey;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.LabelKeys;
@@ -50,7 +49,7 @@ import io.javalin.http.Context;
  *   "resources": [{ "key": "product", "label", "labelOne", "module": "masterdata.items", "path": "/masterdata/products",
  *     "can": { "read", "create", "update", "delete", "history" }, "idField": "id", "versionField": "version",
  *     "title": "productNo", "subtitle": "name", "listColumns": [...], "defaultSort": [{ "field", "dir" }],
- *     "presentation": "modal" | "page", "searchable": true (QUERY's "search" works),
+ *     "searchable": true (QUERY's "search" works),
  *     "layout": { "derived", "sections", "collections", "summary", "tabs" } (§23.7),
  *     "actions": [{ "name", "label", "scope": "record" | "resource", "method", "path", "confirm",
  *                   "params": [like fields] }],
@@ -303,9 +302,6 @@ public final class MetaRoutes {
     out.put("defaultSort", defaultSort(entity, readable));
     RecordLayout layout = r.layout() != null ? r.layout() : derivedLayout(entity);
     Map<String, Object> described = layout(rc, r, layout, access, create, update, (Boolean) can.get("history"));
-    boolean tables = !((List<?>) described.get("collections")).isEmpty();
-    out.put("presentation", entity.declaredPresentation().orElse(tables ? Presentation.PAGE : Presentation.MODAL)
-        .name().toLowerCase(Locale.ROOT));
     out.put("searchable", !QueryTranslator.searchFields(entity, access).isEmpty());
     out.put("fields", fields);
     out.put("layout", described);

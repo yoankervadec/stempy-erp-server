@@ -292,7 +292,6 @@ class MetaRoutesTest {
     // filterable or sortable, readable, not the id
     assertEquals("[\"name\"]", widget.get("listColumns").toString());
     assertEquals("[{\"field\":\"id\",\"dir\":\"desc\"}]", widget.get("defaultSort").toString());
-    assertEquals("modal", widget.get("presentation").asText());
   }
 
   @Test
@@ -305,7 +304,6 @@ class MetaRoutesTest {
     assertEquals("name", part.get("subtitle").asText());
     assertEquals("[\"code\",\"name\"]", part.get("listColumns").toString());
     assertEquals("[{\"field\":\"code\",\"dir\":\"asc\"}]", part.get("defaultSort").toString());
-    assertEquals("page", part.get("presentation").asText());
     assertEquals("multiline", field(part, "note").get("format").asText());
     assertFalse(field(part, "name").has("format"));
     assertTrue(field(part, "note").get("quickEntry").asBoolean());
@@ -427,13 +425,11 @@ class MetaRoutesTest {
   }
 
   @Test
-  void aLayoutWithTablesOpensOnAPageUnlessDeclared() throws Exception {
+  void whereARecordOpensIsTheClientsChoice() throws Exception {
     start();
 
-    // TestPart declares PAGE; stock has no table: modal; widgets: no table, modal
-    assertEquals("page", resource(meta("inv.part.read"), "part").get("presentation").asText());
-    assertEquals("modal", resource(meta("inv.stock.read"), "stock").get("presentation").asText());
-    assertEquals("modal", resource(meta("widget.widget.read"), "widget").get("presentation").asText());
+    // every record opens in a modal (§23.15 A5): no "presentation" any more
+    assertFalse(resource(meta("inv.part.read"), "part").has("presentation"));
   }
 
   // ---- secret parameters, custom tabs, screens (§23.12) ----

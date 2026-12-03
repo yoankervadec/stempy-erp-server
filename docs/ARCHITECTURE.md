@@ -1987,7 +1987,6 @@ All optional, all with a default:
 | `DEF.titleField(f)`, `subtitleField(f)` | first `unique()` string field, else `id`; no subtitle | Pickers, reference cells, modal titles, breadcrumbs |
 | `DEF.listColumns(...)` | readable fields that are filterable or sortable, except the id and version | Columns shown by default |
 | `DEF.defaultSort(...)` | `id` descending | First load of a list |
-| `DEF.presentation(MODAL / PAGE)` | `MODAL`, `PAGE` when the layout has collections | Where a record opens |
 | `Field.references(() -> T.DEF)` | the target of a `manyToOne` whose foreign key is the field's column | Reference pickers, `_refs` (§23.10) |
 | `Field.scale(n)` | 2 for decimals, display only | Input step and display; when declared, also a rule (`TOO_MANY_DECIMALS`) |
 | `Field.money()`, `money(currencyField)`, `money(parent, currencyField)`, `rounded()`, `percent()`, `multiline()` | from the type | Editors and display; `rounded()` is also a rule (§5.4) |
@@ -1997,11 +1996,11 @@ All optional, all with a default:
 - Gaps found while planning: `Product.unitOfMeasureId` and `currencyId` were plain integers with no relation. Since §24 they are `manyToOne` relations (`unitOfMeasure`, `currency`) to their resources.
 
 **As built (step 3):**
-- Types in `platform/entity`: `Format` (`MONEY`, `PERCENT`, `MULTILINE`), `Presentation` (`MODAL`, `PAGE`), `SortKey` (`asc(f)`, `desc(f)`). Entities declare their hints in a `static { ... }` block after their fields, since a hint names fields declared after it (`UNIT_AMOUNT.scale(4).money(CURRENCY_ID)`).
+- Types in `platform/entity`: `Format` (`MONEY`, `PERCENT`, `MULTILINE`), `SortKey` (`asc(f)`, `desc(f)`). Entities declare their hints in a `static { ... }` block after their fields, since a hint names fields declared after it (`UNIT_AMOUNT.scale(4).money(CURRENCY_ID)`).
 - Mistakes fail at startup: a hint naming another entity's field or an internal one, a sort key that isn't `sortable()`, a format or scale on the wrong type (`scale`, `money`, `percent` need decimals; `multiline` a string; `references` an integer), a currency field of another entity, a `references(...)` target that isn't registered.
 - **A declared scale is enforced**: a value with more decimals is refused (`TOO_MANY_DECIMALS`, trailing zeros don't count) instead of being rounded by the database. Declare it to match the column (`products.unit_amount` is `DECIMAL(19, 4)`: `scale(4)`). Without a declaration, clients show 2 decimals and nothing is checked.
-- `GET /meta` adds per resource `title`, `subtitle` (or `null`), `listColumns`, `defaultSort` (`[{field, dir}]`), `presentation` (`modal` / `page`), and per field `scale` (decimals), `format`, `currencyField` (a path, §5.4), `rounded`. A hint naming a field the caller can't read is dropped: the title falls back to the id, an empty order to id descending, empty declared columns to the defaults.
-- `presentation` is `MODAL` unless declared; the "PAGE when the layout has collections" default arrives with layouts (step 7).
+- `GET /meta` adds per resource `title`, `subtitle` (or `null`), `listColumns`, `defaultSort` (`[{field, dir}]`), and per field `scale` (decimals), `format`, `currencyField` (a path, §5.4), `rounded`. A hint naming a field the caller can't read is dropped: the title falls back to the id, an empty order to id descending, empty declared columns to the defaults.
+- `presentation` (`modal` / `page`, declared or derived from the layout) was removed on 2026-12-03 (§23.15 A5): the client opens every record in a modal.
 - Declared so far: products (title `productNo`, subtitle `name`, five columns, by number, `unitAmount` money in the row's `currencyId` with 4 decimals), product categories, GL accounts (by number, `description` multiline), dimensions, dimension values (title `code`, since it is unique per dimension only), currencies and units of measure (by code).
 
 ### 23.5 Translation
@@ -2085,7 +2084,7 @@ Authenticated, no extra permission. It answers for the caller, the request's com
   ],
   "resources": [{
     "key": "product", "module": "masterdata.items", "path": "/masterdata/products", "ui": "generic",
-    "label": "Produits", "labelOne": "Produit", "presentation": "modal",
+    "label": "Produits", "labelOne": "Produit",
     "can": { "read": true, "create": true, "update": false, "delete": false, "history": true },
     "idField": "id", "versionField": "version", "title": "productNo", "subtitle": "name",
     "listColumns": ["productNo", "name", "unitAmount", "isEnabled"],
@@ -2126,7 +2125,6 @@ How a record is laid out: sections of header fields, then tables of child rows, 
 
 ```java
 layouts.define(SalesOrder.DEF)
-    .presentation(PAGE)
     .section("general", 2, NUMBER, CUSTOMER_ID, ORDER_DATE, STATUS)        // 2 columns
     .section("delivery", 2, SHIP_TO, DELIVERY_DATE)
     .collection("lines", SalesOrderLine.DEF, c -> c
@@ -2149,7 +2147,6 @@ layouts.define(SalesOrder.DEF)
 - `platform/web/RecordLayout` (`of(DEF).section(name, columns, fields...)`, `.collection(oneToManyRelation, c -> c.columns(...).footerSum(...).editable().fixedRows())`, `.summary(...)`, `.tab(RecordLayout.HISTORY)`), registered with `EntityEndpoints.layout(entity, layout)` (no separate registry). Declaring it in the module's route registration keeps `platform/web` out of the entity classes.
 - In `/meta`, `resource.layout`: `derived`, `sections` (`name`, `label`, `columns`, `fields` by name; a section left empty by permissions is dropped), `collections` (`name`, `label`, `entity`, `source`, `editable`, `fixedRows`, `columns` described like fields with the child entity's labels, `footerSums`), `summary`, `tabs` (`name`, `label`; history only with `audit.history.read`). A collection whose child is a resource the caller can't read is left out.
 - **Where a collection's rows come from**: a child that is itself a resource has `source: {resource, field}`; the client lists it with `QUERY {that path}` where `field` equals the record's id (products of a category, sub-accounts, a dimension's values). A child that isn't a resource has `source: null`: its rows come in the record itself, which arrives with documents (step 8).
-- `presentation`: declared on the entity, else `page` when the layout (as the caller sees it) has a table, else `modal`.
 - Derived layout (`MetaRoutes.derivedLayout`): `general` (the entity's own fields in declaration order), `record` (the created / updated at and by columns), one read-only table per one-to-many relation (the target's list columns), the history tab.
 - Labels: `<resource>.section.<name>` else the shared `section.general` / `section.record`; `<resource>.collection.<name>` else the child's plural; `tab.history`. Declared layouts' labels are part of the startup check (`ResourceCatalog.missingLabels`).
 - Relations added for it (they also allow filters such as `products.productNo`): `ProductCategory.products`, `Account.children`, `Dimension.values`. Declared: products (`general`, `pricing`), categories (`general` + products), accounts (`general`, `posting` + sub-accounts). Dimensions and their values use the derived layout.
@@ -2272,7 +2269,7 @@ The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on. T
 2. **`quickEntry` field hint.** Done 2026-12-03 (`Field.quickEntry(boolean)`; declared on sales invoices' `creditedInvoiceId` and `billToAddressLine2`, customers' `addressLine2`). `Field.quickEntry(boolean)` (and on a layout collection's column), sent in `/meta` only when declared. `false`: Enter skips the field; `true`: a multi-line text is a stop. First uses: a sales invoice's credited invoice, a customer's address line 2.
 3. **`currencyField` on report columns and figures.** Done 2026-12-03 (`Report.currency(path)`, sent on each money column and figure; a code at the answer's root, not an id on the row; both GL reports). `Report.column(..., Format.MONEY).currency("currency")` (a path in the answer); the GL reports name the `currency` they already answer.
 4. **Report parameter lookups.** Done 2026-12-03 (`ActionParam.lookup(target, field)`, `lookupWhere(path, param)`, `lookupWhereValue(path, value)`, checked when the report or action is declared; GL: `accountNo` (headings left out), `dimension`, `value` within its dimension). Works on action parameters too. A string parameter that names a record by a field says so: `ActionParam.string("accountNo").lookup(Account.DEF, "accountNo")`, sent as `lookup: {resource, field}`, so the form offers a picker. For `glAccountLedger`'s `accountNo` and the dimension filters.
-5. **Drop `presentation`.** Every record now opens in a modal. Stop sending it in `/meta` (clients ignore unknown and missing keys, `apiVersion` stays 1) and remove `DEF.presentation(...)` and the derived default (§23.4, §23.7).
+5. **Drop `presentation`.** Done 2026-12-03 (the `Presentation` enum, `DEF.presentation(...)` and the `/meta` key are gone). Every record now opens in a modal. Stop sending it in `/meta` (clients ignore unknown and missing keys, `apiVersion` stays 1) and remove `DEF.presentation(...)` and the derived default (§23.4, §23.7).
 
 **B. The NAV ergonomics already planned (step 10 of §23.13)**
 

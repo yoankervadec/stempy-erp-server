@@ -41,7 +41,6 @@ class EntityHintsTest {
 
     assertEquals("label", def.titleField().name());
     assertEquals(List.of(SortKey.desc(def.id())), def.defaultSort());
-    assertEquals(Presentation.MODAL, def.presentation());
   }
 
   @Test

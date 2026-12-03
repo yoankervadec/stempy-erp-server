@@ -507,6 +507,5 @@ class GlRoutesMySqlTest {
     JsonNode children = layout.get("collections").get(0);
     assertEquals("Sous-comptes", children.get("label").asText());
     assertEquals("{\"resource\":\"glAccount\",\"field\":\"parentId\"}", children.get("source").toString());
-    assertEquals("page", metaAccounts(accountant).get("presentation").asText());
   }
 }

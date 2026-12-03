@@ -622,7 +622,6 @@ class GlJournalMySqlTest {
     JsonNode journal = metaResource(accountant, "glJournalEntry");
 
     assertFalse(journal.get("can").get("create").asBoolean()); // the manual entry form is custom (accountNo)
-    assertEquals("page", journal.get("presentation").asText());
     JsonNode lines = journal.get("layout").get("collections").get(0);
     assertEquals("lines", lines.get("name").asText());
     assertTrue(lines.get("source").isNull()); // embedded in GET /gl/journal-entries/{id}
