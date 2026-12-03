@@ -839,7 +839,7 @@ Decide these early; they are painful to retrofit.
 7.  `platform/scheduler` (done 2026-11-23, §17) + outbox dispatcher (done 2026-11-24, its own loop, §18).
 8.  Remaining modules (inventory, purchasing, bank, fixed assets, approvals).
 9.  ArchUnit rules (§11).
-10. Server-driven UI: catalog, `/meta`, translation, record layouts and documents for the desktop client (planned 2026-11-25, §23).
+10. Server-driven UI: catalog, `/meta`, translation, record layouts and documents for the desktop client (done 2026-11-26, §23.13 steps 1 to 9). Next: the client's asks, in the order of §23.15 (quick hints first, then export, change feed, bulk actions and printing).
 
 ---
 
@@ -2216,7 +2216,7 @@ A module with a hand-written orchestrator (`JournalPostingService`) keeps its ow
   - CORS by `platform/web/CorsFilter` (before authentication), origins from `server.cors.origins` (`WebServerConfig.corsOrigins`; `*` and trailing slashes refused at startup). No `Allow-Credentials`: the token travels in `Authorization`. The recommended desktop setup needs none of it: serve the renderer from a custom protocol (`app://stempy`) and list that origin, or call from the main process.
 - Later (step 10):
   - **Export**: `QUERY {path}/export?format=csv` (xlsx later) with the list's own body, translated headers and values, streamed, capped by `QueryLimits`.
-  - **Saved views**: table `ui_saved_views` (user, company, resource, name, query JSON, columns, shared), served by `EntityEndpoints` as resource `ui.savedView`.
+  - ~~**Saved views**~~: dropped 2026-12-03, the client keeps them in the user's preferences (`views.<resource>@<companyId>`, §27). A shared view (one user's view offered to a role) would bring the table back.
   - **Bulk actions**: actions with scope `bulk` take `{ "ids": [...] }` and answer one result per id.
   - **Change feed**: `GET /events/stream` (Server-Sent Events). After commit, it relays `EntityChanged` (resource, id, kind) to connected clients of the same company that can read the resource. The client invalidates the matching queries, so open lists and records refresh by themselves.
 
@@ -2258,9 +2258,46 @@ All three are additions to the `/meta` body, so `apiVersion` stays 1.
    - Actions: `reverse` (date + description, confirmed, only on an entry neither reversed nor a reversal), `close` / `reopen` (confirmed, by status). Layout: the entry page (general, source, the lines with debit / credit sums, history). Fiscal years: `declareWrite(CREATE)` (the body is `{startDate}`, the generic form), `GET /new` and `GET /{id}` from the generic handlers, the derived page lists their periods.
    - `QUERY` now applies the entity's **declared** default order when the body has no `sort` (undeclared entities keep id order).
    - Not generic yet: the manual journal entry form (its body names accounts by `accountNo`, lines by `debit` / `credit` with dimensions as a map), so `can.create` is false for journal entries and the client uses an override; the hand-written lists (`GET /gl/journal-entries?from=...`, `GET /gl/fiscal-years`) stay for existing callers.
-10. **Later**: export, saved views, bulk actions, change feed, printing, attachments and notes, each in its own commit.
+10. **Later**: the desktop client's asks, ordered in §23.15, each in its own commit. Saved views are no longer on the list: the client keeps them in the user's preferences (§27).
 
 The client starts once step 6 is done: products and accounts are then fully usable through the generic screens.
+
+### 23.15 Client asks (from the desktop roadmap, 2026-12-03)
+
+The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on. The client is built ahead where it can, so several of these only switch on something it already reads. Ordered by what unblocks the most for the least server work; write each one's full spec here when it is picked up.
+
+**A. Small, the client already reads them**
+
+1. **`like` operator on strings.** `LIKE("like")` in `Operator`, offered on `STRING` in `FieldType` (so `/meta` lists it in `operators`). Value: a pattern where `*` is any run of characters, `?` exactly one, and `\` takes the next character literally (`\*`, `\?`, `\\`); everything else is literal, `%` and `_` included. `QueryTranslator` turns it into `LIKE ? ESCAPE '!'`: escape `!`, `%`, `_` as `escapeLike` does, then `*` -> `%`, `?` -> `_`; case-insensitive like `contains`. `INVALID_VALUE` for a non-string or a trailing lone `\`. Until then the client sends `*x*` / `x*` as `contains` / `startsWith` and refuses other patterns.
+2. **`quickEntry` field hint.** `Field.quickEntry(boolean)` (and on a layout collection's column), sent in `/meta` only when declared. `false`: Enter skips the field; `true`: a multi-line text is a stop. First uses: a sales invoice's credited invoice, a customer's address line 2.
+3. **`currencyField` on report columns and figures.** `Report.column(..., Format.MONEY).currency("currency")` (a path in the answer); the GL reports name the `currency` they already answer.
+4. **Report parameter lookups.** A string parameter that names a record by a field says so: `ActionParam.string("accountNo").lookup(Account.DEF, "accountNo")`, sent as `lookup: {resource, field}`, so the form offers a picker. For `glAccountLedger`'s `accountNo` and the dimension filters.
+5. **Drop `presentation`.** Every record now opens in a modal. Stop sending it in `/meta` (clients ignore unknown and missing keys, `apiVersion` stays 1) and remove `DEF.presentation(...)` and the derived default (§23.4, §23.7).
+
+**B. The NAV ergonomics already planned (step 10 of §23.13)**
+
+6. **Export** (§23.10): `QUERY {path}/export?format=csv`, xlsx after.
+7. **Change feed** (§23.10): `GET /events/stream`, SSE relaying `EntityChanged` after commit. Needs a company-scoped, permission-filtered fan-out; with one instance (§15) an in-memory hub is enough.
+8. **Bulk actions** (§23.9, §23.10): scope `bulk`, `{ids: [...]}`, one result per id (each in its own transaction, so one refusal doesn't undo the rest). First use: posting sales invoices.
+9. **Printing**: `GET {path}/{id}/pdf`, translated, the first being the sales invoice; `/meta` says which resources print (`can.print`). Needs the company's GST/QST registration numbers first (§28.11). Email comes after.
+
+**C. Navigation between records and reports**
+
+10. **Report drill-down**: per report column (or row), the report or list to open and the params to pass from the row, e.g. `glTrialBalance` row -> `glAccountLedger` with `accountNo`, `from`, `to`.
+11. **Field drill-down**: per field in `/meta`, `drillDown: {resource, filter}`, the filter built from the row (an amount -> the ledger lines behind it).
+12. **Navigate**: `GET {path}/{id}/entries`, the ledger entries a posted document created, grouped by resource. Sales invoices first (their journal entry), then each posting module.
+13. **Work date**: a per-session work date (`PATCH /auth/me` or a preference) used by `GET /new` as the posting-date default. Also fixes the evening-in-UTC date (§28.11) if it brings a company time zone.
+
+**D. Larger, after the above**
+
+14. **Field importance**: `importance: promoted | standard | additional` per field in a layout section (default `standard`).
+15. **Role Center**: `/meta.home` per role: cues (label, resource, `QUERY` filter; counted by a `POST {path}/count` taking the same body, since lists have no total), KPIs (a figure and its format), shortcuts.
+16. **FactBoxes**: `factbox` entries in a layout, naming a figure route or a related list.
+17. **Attachments and notes**: the `ATTACHMENTS` / `NOTES` tabs of §23.7, with a file store and upload route (none exists yet).
+
+**E. POS** (after inventory and payments, §14 step 8): stores and registers; register sessions (open with float, drop, count, close, X / Z); tenders; a POS sale endpoint taking an `Idempotency-Key` (fix the canonical-body hash first, §15); barcode lookup; PIN sign-in per register; manager override (one action, a supervisor's PIN, audited). The client plans a throwaway prototype during its Phase 2 to settle this design: write the stores / registers / sessions / tenders model here before inventory is built, so the prototype has something to call.
+
+**Client-only, nothing to build here:** saved views (preferences), multi-window, deep links, copy, focus, offline (never: always online). The GL manual journal entry stays a client override until its body moves to the generic document form (§23.13 step 9).
 
 ### 23.14 Known gaps and limits (planned)
 
