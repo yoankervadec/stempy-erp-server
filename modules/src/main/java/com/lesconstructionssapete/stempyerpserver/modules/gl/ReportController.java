@@ -43,7 +43,8 @@ public class ReportController {
       .column("amounts.debits", FieldType.DECIMAL, Format.MONEY).summedAs("debits")
       .column("amounts.credits", FieldType.DECIMAL, Format.MONEY).summedAs("credits")
       .column("amounts.closing", FieldType.DECIMAL, Format.MONEY).summedAs("closing")
-      .totals("totals");
+      .totals("totals")
+      .currency("currency");
 
   /** One account's lines with a running balance (§22.6). */
   static final Report ACCOUNT_LEDGER = Report.of("glAccountLedger", "/gl/reports/account-ledger")
@@ -63,7 +64,8 @@ public class ReportController {
       .column("description", FieldType.STRING)
       .column("debit", FieldType.DECIMAL, Format.MONEY)
       .column("credit", FieldType.DECIMAL, Format.MONEY)
-      .column("balance", FieldType.DECIMAL, Format.MONEY);
+      .column("balance", FieldType.DECIMAL, Format.MONEY)
+      .currency("currency");
 
   private final EntityEndpoints entities;
 

@@ -53,6 +53,7 @@ public final class Report {
   private String level;
   private String emphasis;
   private String totals;
+  private String currency;
 
   private Report(String key, String path) {
     if (key == null || !key.matches("[a-z][A-Za-z0-9]*")) {
@@ -130,6 +131,17 @@ public final class Report {
     return this;
   }
 
+  /**
+   * Where the currency of the money columns and figures is: a path from the
+   * answer's root to an ISO 4217 code ("currency": "CAD"), the same for every
+   * row. Sent as each money column's and figure's "currencyField". Without it,
+   * clients show the amounts in the company's currency.
+   */
+  public Report currency(String currencyPath) {
+    this.currency = requirePath(currencyPath);
+    return this;
+  }
+
   /** The response's totals object (same column paths). */
   public Report totals(String totalsPath) {
     this.totals = requirePath(totalsPath);
@@ -182,6 +194,11 @@ public final class Report {
   }
 
   /** Null when the report has no totals. */
+  /** The path of the answer's currency code (currency(...)); null when undeclared. */
+  public String currency() {
+    return currency;
+  }
+
   public String totals() {
     return totals;
   }

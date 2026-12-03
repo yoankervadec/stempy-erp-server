@@ -22,6 +22,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldType;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Format;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
 import com.lesconstructionssapete.stempyerpserver.platform.query.QueryLimits;
@@ -95,6 +97,13 @@ class MetaRoutesTest {
           .capability("manage", "inv.stock.manage")
           .texts("counter", "quantity")
           .values("state", "OPEN", "DONE"));
+      endpoints.report(Report.of("stockValue", "/inventory/reports/value").permission("inv.stock.read")
+          .figure("total", FieldType.DECIMAL, Format.MONEY)
+          .figure("lines", FieldType.LONG, null)
+          .rows("rows")
+          .column("quantity", FieldType.DECIMAL)
+          .column("value", FieldType.DECIMAL, Format.MONEY)
+          .currency("currency"));
       catalog.freeze();
       new MetaRoutes(catalog, checker, messages).register(routes);
     });
@@ -435,6 +444,20 @@ class MetaRoutesTest {
     assertTrue(params.get(0).get("secret").asBoolean());
     assertFalse(params.get(1).get("secret").asBoolean());
     assertThrows(IllegalArgumentException.class, () -> ActionParam.integer("pin").secret());
+  }
+
+  @Test
+  void aReportsMoneyColumnsAndFiguresNameTheAnswersCurrency() throws Exception {
+    start();
+
+    JsonNode report = meta("inv.stock.read").get("reports").get(0);
+
+    assertEquals("stockValue", report.get("key").asText());
+    assertEquals("currency", report.get("figures").get(0).get("currencyField").asText());
+    assertFalse(report.get("figures").get(1).has("currencyField"));
+    assertFalse(report.get("columns").get(0).has("currencyField"));
+    assertEquals("currency", report.get("columns").get(1).get("currencyField").asText());
+    assertThrows(IllegalArgumentException.class, () -> Report.of("x", "/x").currency("not a path"));
   }
 
   @Test

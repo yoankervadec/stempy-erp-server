@@ -18,6 +18,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefiniti
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldType;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Format;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Presentation;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
@@ -44,7 +45,8 @@ import io.javalin.http.Context;
  *   "screens": [{ "key", "label", "module", "path", "can": { name: true|false },
  *                 "texts": { name: label }, "values": { list: [{ "value", "label" }] } }],
  *   "reports": [{ "key", "label", "module", "method", "path", "params", "figures", "rows", "level", "emphasis",
- *                 "columns": [{ "path", "label", "type", "scale"?, "format"?, "values"?, "total" }], "totals" }],
+ *                 "columns": [{ "path", "label", "type", "scale"?, "format"?, "currencyField"?, "values"?, "total" }],
+ *                 "totals" }] (a report's "currencyField" is a path from the answer's root to a currency code),
  *   "resources": [{ "key": "product", "label", "labelOne", "module": "masterdata.items", "path": "/masterdata/products",
  *     "can": { "read", "create", "update", "delete", "history" }, "idField": "id", "versionField": "version",
  *     "title": "productNo", "subtitle": "name", "listColumns": [...], "defaultSort": [{ "field", "dir" }],
@@ -222,6 +224,9 @@ public final class MetaRoutes {
       if (f.format() != null) {
         figure.put("format", f.format().name().toLowerCase(Locale.ROOT));
       }
+      if (f.format() == Format.MONEY) {
+        putIfSet(figure, "currencyField", r.currency());
+      }
       figures.add(figure);
     }
     out.put("figures", figures);
@@ -239,6 +244,9 @@ public final class MetaRoutes {
       }
       if (c.format() != null) {
         column.put("format", c.format().name().toLowerCase(Locale.ROOT));
+      }
+      if (c.format() == Format.MONEY) {
+        putIfSet(column, "currencyField", r.currency());
       }
       Object[] constants = c.type().javaType().getEnumConstants();
       if (constants != null) {
