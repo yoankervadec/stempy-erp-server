@@ -296,6 +296,8 @@ class MetaRoutesTest {
     assertEquals("page", part.get("presentation").asText());
     assertEquals("multiline", field(part, "note").get("format").asText());
     assertFalse(field(part, "name").has("format"));
+    assertTrue(field(part, "note").get("quickEntry").asBoolean());
+    assertFalse(field(part, "name").has("quickEntry"));
   }
 
   @Test

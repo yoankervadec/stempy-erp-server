@@ -115,6 +115,7 @@ public class Customer extends StandardEntity {
   static {
     CREDIT_LIMIT.scale(2).money().rounded();
     NOTES.multiline();
+    ADDRESS_LINE2.quickEntry(false);
     COUNTRY_CODE.defaultValue("CA");
     IS_ENABLED.defaultValue(true); // a new customer's currency: the company's (CustomerService)
     DEF.subtitleField(NAME)

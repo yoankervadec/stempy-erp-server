@@ -55,6 +55,7 @@ import io.javalin.http.Context;
  *     "fields": [{ "name", "label", "type", "ref"?, "values"? [{ "value", "label" }], "required", "unique", "maxLength"?, "min"?, "max"?,
  *                  "scale"? (decimals), "format"?, "currencyField"? ("currencyId", "order.currencyId"),
  *                  "rounded"? (money with at most its currency's decimals),
+ *                  "quickEntry"? (false: Enter skips it; true: a multi-line text Enter stops on),
  *                  "filterable", "sortable", "operators"?, "writable": { "create", "update" } }] }] }
  * </pre>
  *
@@ -541,6 +542,7 @@ public final class MetaRoutes {
     if (f.isRounded()) {
       out.put("rounded", true);
     }
+    putIfSet(out, "quickEntry", f.quickEntry());
     out.put("filterable", f.isFilterable());
     out.put("sortable", f.isSortable());
     if (f.isFilterable()) {

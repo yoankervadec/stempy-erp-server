@@ -113,6 +113,8 @@ public final class SalesInvoice extends StandardEntity {
     STATUS.defaultValue(InvoiceStatus.DRAFT);
     KIND.defaultValue(InvoiceKind.INVOICE);
     NOTES.multiline();
+    CREDITED_INVOICE_ID.quickEntry(false); // only on a credit note
+    BILL_TO_ADDRESS_LINE2.quickEntry(false);
     POSTED_BY.references(() -> User.DEF);
     JOURNAL_ENTRY_ID.references(() -> JournalEntry.DEF);
     DEF.subtitleField(CUSTOMER_REFERENCE)

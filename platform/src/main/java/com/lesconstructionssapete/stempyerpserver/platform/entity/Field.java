@@ -47,6 +47,7 @@ public final class Field<E, V> {
   private Format format;
   private CurrencySource currency;
   private boolean rounded;
+  private Boolean quickEntry;
   private Supplier<? extends EntityDefinition<?>> references;
   private V defaultValue;
 
@@ -218,6 +219,18 @@ public final class Field<E, V> {
     return this;
   }
 
+  /**
+   * Whether Enter stops on this field when walking a form or a line quickly
+   * (§23.15). Undeclared, clients stop on every editable field except
+   * multi-line texts: {@code false} skips a field rarely filled (an address's
+   * second line), {@code true} makes a multi-line text a stop. Tab still
+   * reaches every field. A hint only.
+   */
+  public Field<E, V> quickEntry(boolean stop) {
+    this.quickEntry = stop;
+    return this;
+  }
+
   /** Text edited in a text area. */
   public Field<E, V> multiline() {
     requireType(FieldType.STRING, "multiline");
@@ -361,6 +374,11 @@ public final class Field<E, V> {
   /** A money amount with at most its currency's decimals (rounded()). */
   public boolean isRounded() {
     return rounded;
+  }
+
+  /** Whether Enter stops on this field (quickEntry(...)); null when undeclared. */
+  public Boolean quickEntry() {
+    return quickEntry;
   }
 
   /** The entity this field's value points at, when declared with references(). */

@@ -17,7 +17,7 @@ public final class TestPart extends StandardEntity {
   public static final Field<TestPart, String> NAME = DEF.string("name", "name", p -> p.name, (p, v) -> p.name = v)
       .required().filterable();
   public static final Field<TestPart, String> NOTE = DEF.string("note", "note", p -> p.note, (p, v) -> p.note = v)
-      .writePermission("part.note.write").multiline();
+      .writePermission("part.note.write").multiline().quickEntry(true);
 
   /** The part's stock rows (a layout collection in the tests). */
   public static final Relation<TestPart, TestStock> STOCK_REL = DEF.oneToMany("stock", () -> TestStock.DEF, "part_id");
