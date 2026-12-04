@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.platform.web;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,7 +46,8 @@ import io.javalin.http.Context;
  *                 "texts": { name: label }, "values": { list: [{ "value", "label" }] } }],
  *   "reports": [{ "key", "label", "module", "method", "path", "params", "figures", "rows", "level", "emphasis",
  *                 "columns": [{ "path", "label", "type", "scale"?, "format"?, "currencyField"?, "values"?, "total" }],
- *                 "totals" }] (a report's "currencyField" is a path from the answer's root to a currency code),
+ *                 "totals", "export": ["csv", "xlsx"] }] (a report's "currencyField" is a path from the
+ *                 answer's root to a currency code; "export": the formats of GET {path}/export),
  *   "resources": [{ "key": "product", "label", "labelOne", "module": "masterdata.items", "path": "/masterdata/products",
  *     "can": { "read", "create", "update", "delete", "history" }, "idField": "id", "versionField": "version",
  *     "title": "productNo", "subtitle": "name", "listColumns": [...], "defaultSort": [{ "field", "dir" }],
@@ -262,6 +264,7 @@ public final class MetaRoutes {
     }
     out.put("columns", columns);
     out.put("totals", r.totals());
+    out.put("export", Arrays.stream(ExportFormat.values()).map(f -> f.extension).toList());
     return out;
   }
 

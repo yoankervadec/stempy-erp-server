@@ -152,7 +152,13 @@ error.TOO_MANY_ROWS:
 error.TOO_MANY_COLUMNS:
   fr: doit compter au plus {max} colonnes
 
-# Exporting a list (QUERY {path}/export): a boolean in a CSV file
+# Exporting a list or a report: a boolean in a CSV file, a report's totals row and its currency
+export.total:
+  en: Total
+  fr: Total
+export.currency:
+  en: Currency
+  fr: Devise
 value.true:
   en: "Yes"
   fr: Oui

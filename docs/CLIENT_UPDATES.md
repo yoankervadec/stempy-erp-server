@@ -6,6 +6,27 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
+## 2026-12-03 (later): report export
+
+Branch `feat/pdf`. Every report can now be downloaded as xlsx or csv, the first step towards report PDFs.
+
+```
+GET {report.path}/export?format=xlsx&from=2026-01-01&to=2026-03-31   (the report's own parameters)
+```
+
+- `/meta` lists the formats on each report: `"export": ["csv", "xlsx"]`. Add `export: Array<'csv' | 'xlsx'>`
+  to `MetaReport` and offer them on the report page (pdf joins the list when it lands).
+- Send the parameters the report page would send. A bad one is refused exactly as the report refuses it
+  (`400 INVALID_PARAMETER`, `422 REQUIRED`...); `format` missing or unknown: `422 INVALID_VALUE` on `format`.
+- The answer is the file, named in `Content-Disposition` as for list exports (`Balance de vérification
+  2026-12-03.xlsx`); the same saving code works.
+- `xlsx` (offer it for Excel): the report's title, the parameters given, the currency and the figures above
+  the table; rows indented by level, headings in bold, a totals row; amounts are numbers at the currency's
+  decimals. `csv`: the table and a `Total` row only (no figures).
+- Nothing else changed: the report routes answer the same JSON as before.
+
+---
+
 ## 2026-12-03: the quick asks, list export, and what was dropped
 
 Branch `feat/client-asks`. `apiVersion` is still 1: everything below adds keys or routes, except

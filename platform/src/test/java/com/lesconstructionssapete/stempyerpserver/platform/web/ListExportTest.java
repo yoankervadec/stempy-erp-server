@@ -71,14 +71,14 @@ class ListExportTest {
     return row;
   }
 
-  private ListExport.File export(Language language, ListExport.Kind kind, List<Map<String, Object>> rows) {
+  private ExportFile export(Language language, ExportFormat kind, List<Map<String, Object>> rows) {
     return new ListExport(messages, language, "part", List.of(CODE, AMOUNT, QUANTITY, ENABLED, DAY, AT, STATUS,
         PART_ID)).write(kind, rows, LocalDate.of(2026, 12, 3));
   }
 
   @Test
   void aCsvHasLabelledHeadersAndValuesAsTheListShowsThem() {
-    ListExport.File file = export(Language.FR, ListExport.Kind.CSV, List.of(
+    ExportFile file = export(Language.FR, ExportFormat.CSV, List.of(
         row("A-1", "1234.5", true),
         row("=SUM(A1)", null, false),
         row("Say \"hi\", then go", "-3", null)));
@@ -101,13 +101,13 @@ class ListExportTest {
   void aReferenceWithoutATitleIsItsId() {
     Map<String, Object> row = row("A-1", "1", true);
     row.remove("_refs");
-    String text = new String(export(Language.EN, ListExport.Kind.CSV, List.of(row)).bytes(), StandardCharsets.UTF_8);
+    String text = new String(export(Language.EN, ExportFormat.CSV, List.of(row)).bytes(), StandardCharsets.UTF_8);
     assertTrue(text.split("\r\n")[1].endsWith(",Available,7"), text);
   }
 
   @Test
   void anXlsxIsAZipNamedForItsResource() {
-    ListExport.File file = export(Language.EN, ListExport.Kind.XLSX, List.of(row("A-1", "1", true)));
+    ExportFile file = export(Language.EN, ExportFormat.XLSX, List.of(row("A-1", "1", true)));
 
     assertEquals('P', file.bytes()[0]);
     assertEquals('K', file.bytes()[1]);
@@ -116,18 +116,18 @@ class ListExportTest {
 
   @Test
   void theFileNameSurvivesInTheHeaderAndTheSheetNameFollowsExcelsRules() {
-    ListExport.File file = new ListExport.File("Pièces 2026-12-03.csv", "text/csv", new byte[0]);
+    ExportFile file = new ExportFile("Pièces 2026-12-03.csv", "text/csv", new byte[0]);
     assertEquals("attachment; filename=\"Pi_ces 2026-12-03.csv\"; filename*=UTF-8''Pi%C3%A8ces%202026-12-03.csv",
         file.contentDisposition());
-    assertEquals("A b c", ListExport.sheetName("A/b?c"));
-    assertEquals(31, ListExport.sheetName("x".repeat(40)).length());
-    assertEquals("Export", ListExport.sheetName("[]"));
+    assertEquals("A b c", TableWriter.sheetName("A/b?c"));
+    assertEquals(31, TableWriter.sheetName("x".repeat(40)).length());
+    assertEquals("Export", TableWriter.sheetName("[]"));
   }
 
   @Test
   void onlyKnownFormatsAreAccepted() {
-    assertEquals(ListExport.Kind.XLSX, ListExport.Kind.parse(" XLSX "));
-    assertNull(ListExport.Kind.parse("pdf"));
-    assertNull(ListExport.Kind.parse(null));
+    assertEquals(ExportFormat.XLSX, ExportFormat.parse(" XLSX "));
+    assertNull(ExportFormat.parse("pdf"));
+    assertNull(ExportFormat.parse(null));
   }
 }

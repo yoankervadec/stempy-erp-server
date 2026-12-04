@@ -24,6 +24,8 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditHistory;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditRecord;
@@ -292,12 +294,33 @@ public final class EntityEndpoints {
     catalog.screen(screen);
   }
 
-  /** Describes a report for GET /meta (docs/ARCHITECTURE.md §23.11); the module serves its route. */
-  public void report(Report report) {
+  /**
+   * A report (docs/ARCHITECTURE.md §23.11, §29.2): described for GET /meta,
+   * and served from its data(...): GET {path}?param=... answers it as JSON,
+   * GET {path}/export?format=csv|xlsx&param=... as a file. Both need the
+   * report's permission and read the parameters the same way (ReportParams).
+   */
+  public void report(Routes routes, Report report) {
     report.check();
     permissions.requireDeclared(report.permission());
     catalog.report(report);
+    routes.get(report.path(), ctx -> {
+      RequestContext rc = authorize(ctx, report.permission());
+      ctx.json(report.source().answer(rc, ReportParams.from(ctx, report)));
+    });
+    routes.get(report.path() + "/export", ctx -> {
+      RequestContext rc = authorize(ctx, report.permission());
+      ExportFormat format = ExportFormat.require(ctx.queryParam("format"));
+      ReportParams params = ReportParams.from(ctx, report);
+      JsonNode answer = REPORT_JSON.valueToTree(report.source().answer(rc, params));
+      new ReportExport(messages, rc.language(), report).write(format, params, answer, today()).send(ctx);
+      LOG.info("export {} of report {} for user {} in company {}", format.extension, report.key(), rc.userId(),
+          rc.companyId());
+    });
   }
+
+  /** Turns a report's answer into the JSON the route sends, for its export. */
+  private static final ObjectMapper REPORT_JSON = JsonMapperFactory.newObjectMapper();
 
   /**
    * How a record of an entity registered here is laid out (sections, child
@@ -358,24 +381,22 @@ public final class EntityEndpoints {
     permissions.requireDeclared(permission);
     return ctx -> {
       RequestContext rc = authorize(ctx, permission);
-      ListExport.Kind kind = ListExport.Kind.parse(ctx.queryParam("format"));
-      if (kind == null) {
-        throw ValidationFailedException.field("format", "INVALID_VALUE", "must be csv or xlsx");
-      }
+      ExportFormat format = ExportFormat.require(ctx.queryParam("format"));
       Map<String, Object> body = ctx.body().isBlank() ? Map.of() : JsonBodies.read(ctx, BODY_TYPE.getType());
       QuerySpec spec = parser.parse(body);
       FieldAccess access = access(rc);
       List<Field<E, ?>> columns = exportColumns(entity, body.get("columns"), access);
       List<Map<String, Object>> rows = uowFactory.executeReadOnly(uow -> exportRows(uow, entity, spec, rc, access));
       Resource resource = catalog.forEntity(entity).orElseThrow(() -> notFound(entity));
-      ListExport.File file = new ListExport(messages, rc.language(), resource.key(), columns)
-          .write(kind, rows, LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC));
-      LOG.info("export {} {} rows of {} for user {} in company {}", kind.extension, rows.size(), resource.key(),
+      new ListExport(messages, rc.language(), resource.key(), columns)
+          .write(format, rows, today()).send(ctx);
+      LOG.info("export {} {} rows of {} for user {} in company {}", format.extension, rows.size(), resource.key(),
           rc.userId(), rc.companyId());
-      ctx.header("Content-Disposition", file.contentDisposition());
-      ctx.contentType(file.contentType());
-      ctx.result(file.bytes());
     };
+  }
+
+  private LocalDate today() {
+    return LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
   }
 
   private <E> List<Map<String, Object>> exportRows(UnitOfWork uow, EntityDefinition<E> entity, QuerySpec spec,

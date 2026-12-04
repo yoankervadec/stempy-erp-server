@@ -2227,7 +2227,7 @@ A module with a hand-written orchestrator (`JournalPostingService`) keeps its ow
 
 The client gets one generic report page with export. The trial balance and account ledger (§22.6) are described first. Printing documents (`GET {path}/{id}/pdf`, server-rendered, translated) comes later.
 
-**As built (step 9):** `platform/web/Report` (`of(key, path).permission(...).param(ActionParam...).figure(path, type, format).rows(path).level(path).emphasis(path).column(path, type, format).summedAs(totalPath).totals(path)`), declared with `EntityEndpoints.report(report)` in the module's route registration; the module serves `GET {path}?...` itself. `/meta` has a top-level `reports` list (those the caller holds the permission for) and each menu group a `reports` list. Labels `report.<key>`, `.param.<name>` (else `field.<name>`), `.column.<path>`, `.figure.<path>`, part of the startup check. GL declares `glTrialBalance` (rows by chart level, headings in bold, four money columns with their totals) and `glAccountLedger` (opening / debits / credits / closing as figures, the lines with their running balance).
+**As built (step 9):** `platform/web/Report` (`of(key, path).permission(...).param(ActionParam...).figure(path, type, format).rows(path).level(path).emphasis(path).column(path, type, format).summedAs(totalPath).totals(path)`), declared with `EntityEndpoints.report(routes, report)` in the module's route registration. Since 2026-12-03 (§29.2) the report carries its `data((rc, params) -> answer)` and the platform serves `GET {path}?...` (the JSON) and `GET {path}/export?format=csv|xlsx` (the same answer as a file); `/meta` lists the formats in each report's `export`. `/meta` has a top-level `reports` list (those the caller holds the permission for) and each menu group a `reports` list. Labels `report.<key>`, `.param.<name>` (else `field.<name>`), `.column.<path>`, `.figure.<path>`, part of the startup check. GL declares `glTrialBalance` (rows by chart level, headings in bold, four money columns with their totals) and `glAccountLedger` (opening / debits / credits / closing as figures, the lines with their running balance).
 
 ### 23.12 Screens, custom tabs and secret parameters (built 2026-11-28)
 
@@ -2723,7 +2723,9 @@ Report.of("glTrialBalance", "/gl/reports/trial-balance")
     .data((rc, params) -> service.trialBalance(rc, params.date("from"), params.date("to"), ...));
 ```
 
-`EntityEndpoints.report(report)` then registers both `GET {path}` (the JSON, as today) and `GET {path}/export?format=pdf|xlsx|csv` (the same answer through the writers). `params` reads the declared parameters with their types and refuses bad values the same way for both. GL's two reports move to it; their JSON doesn't change. Reports also get **xlsx and csv export** (the client's report page wanted it), from the same `ListExport` writers.
+`EntityEndpoints.report(routes, report)` then registers both `GET {path}` (the JSON, as before) and `GET {path}/export?format=csv|xlsx` (pdf with step 4: the same answer through the writers).
+
+**As built (2026-12-03):** `Report.data(Source)` is required; `ReportParams` parses each declared parameter by its type (blank is absent; a bad value `400 INVALID_PARAMETER` with the message the GL controller used to give), and the report's own service still checks the permission and required values. The export turns the answer into JSON with the server's mapper, so it reads exactly what the route sends (decimals as strings, parsed back to BigDecimal), by the descriptor's paths. The writers are shared with the list export: `ExportFormat`, `ExportFile`, `ExportTable` (a format-free table: title, "label: value" lines, columns, rows with level and bold, totals) and `TableWriter` (csv, xlsx). A list's table has no title, so its files are unchanged. A report's money uses its currency's decimals (`Currency.getDefaultFractionDigits`). GL's two reports moved, their JSON unchanged (GlReportsMySqlTest untouched). `params` reads the declared parameters with their types and refuses bad values the same way for both. GL's two reports move to it; their JSON doesn't change. Reports also get **xlsx and csv export** (the client's report page wanted it), from the same `ListExport` writers.
 
 ### 29.3 The generic report and list PDF
 
@@ -2748,7 +2750,7 @@ Report.of("glTrialBalance", "/gl/reports/trial-balance")
 ### 29.6 Implementation order
 
 1. **Spike**: done 2026-12-03 (§29.7). Gotenberg is in `compose.dev.yaml`.
-2. **Reports own their data** (§29.2) and get csv / xlsx export; GL moves. Useful before any PDF.
+2. **Reports own their data** (§29.2) and get csv / xlsx export; GL moves. Done 2026-12-03.
 3. **`platform/pdf`**: `PdfRenderer`, `GotenbergRenderer`, the shared page frame (fonts, header, footer, formats), settings, `503 PDF_UNAVAILABLE`; Gotenberg in both compose files.
 4. **Report PDF** (§29.3).
 5. **List PDF** (`format=pdf` on the list export).

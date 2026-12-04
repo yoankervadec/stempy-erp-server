@@ -13,6 +13,7 @@ import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.junit.jupiter.api.AfterEach;
@@ -97,7 +98,7 @@ class MetaRoutesTest {
           .capability("manage", "inv.stock.manage")
           .texts("counter", "quantity")
           .values("state", "OPEN", "DONE"));
-      endpoints.report(Report.of("stockValue", "/inventory/reports/value").permission("inv.stock.read")
+      endpoints.report(routes, Report.of("stockValue", "/inventory/reports/value").permission("inv.stock.read")
           .param(ActionParam.string("partName"))
           .param(ActionParam.string("partCode").lookup(() -> TestPart.DEF, "code")
               .lookupWhere("name", "partName").lookupWhereValue("code", "A"))
@@ -106,7 +107,8 @@ class MetaRoutesTest {
           .rows("rows")
           .column("quantity", FieldType.DECIMAL)
           .column("value", FieldType.DECIMAL, Format.MONEY)
-          .currency("currency"));
+          .currency("currency")
+          .data((rc, p) -> Map.of("currency", "CAD", "rows", List.of())));
       catalog.freeze();
       new MetaRoutes(catalog, checker, messages).register(routes);
     });
@@ -479,7 +481,8 @@ class MetaRoutesTest {
         ActionParam.string("n").lookup(() -> TestPart.DEF, "note"),
         ActionParam.string("n").lookup(() -> TestPart.DEF, "code").lookupWhere("code", "missing"),
         ActionParam.string("n").lookup(() -> TestPart.DEF, "code").lookupWhereValue("stock.id", 1))) {
-      Report report = Report.of("r", "/r").permission("p").rows("rows").column("a", FieldType.STRING).param(bad);
+      Report report = Report.of("r", "/r").permission("p").rows("rows").column("a", FieldType.STRING).param(bad)
+          .data((rc, params) -> Map.of());
       assertThrows(IllegalStateException.class, report::check);
     }
   }

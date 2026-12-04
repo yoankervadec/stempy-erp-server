@@ -697,6 +697,11 @@ Idempotency-Key: 2f1c6a52-6d0e-4b8e-9a3c-0c5f0b7f4a11
 | --- | --- | --- | --- |
 | `GET` | `/gl/reports/trial-balance?from=&to=[&dimension=&value=][&includeZero=true]` | `gl.report.read` | `200` the trial balance |
 | `GET` | `/gl/reports/account-ledger?accountNo=&from=&to=[&dimension=&value=]` | `gl.report.read` | `200` the account's lines |
+| `GET` | `{either path}/export?format=csv\|xlsx&<the same parameters>` | `gl.report.read` | `200` the report as a file |
+
+**Export** (every report, `/meta` lists the formats in its `export`): the same parameters as the report, plus `format`. The answer is the file, named like `Balance de vérification 2026-12-03.xlsx` (`Content-Disposition`, as for lists, §6). A bad parameter is refused as the report refuses it (`400 INVALID_PARAMETER`, `422 REQUIRED`...); `format` missing or unknown is `422 INVALID_VALUE` on `format`.
+- `xlsx`: the report's title, the parameters given, the currency and the figures (an account's opening and closing) above the table; rows indented by their level, headings in bold, then the totals row; amounts are numbers at the currency's decimals.
+- `csv`: the table only (header, rows, then a `Total` row), as for lists: comma, UTF-8 with a BOM, numbers with a dot. The figures aren't in it; take the xlsx for them.
 
 - **`from` and `to` are required** (`to` on or after `from`). Both reports can be limited to one dimension value: `dimension=STORE&value=012` (both, or neither).
 - **Amounts are signed, debit-positive:** a debit balance is positive, a credit balance negative (sales show as `-1050.00`). `closing = opening + debits - credits`.
