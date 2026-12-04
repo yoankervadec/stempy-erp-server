@@ -33,8 +33,9 @@ public class ReportController {
       .param(ActionParam.date("from").required())
       .param(ActionParam.date("to").required())
       .param(ActionParam.bool("includeZero"))
-      .param(ActionParam.string("dimension"))
-      .param(ActionParam.string("value"))
+      .param(ActionParam.string("dimension").lookup(() -> Dimension.DEF, "code"))
+      .param(ActionParam.string("value").lookup(() -> DimensionValue.DEF, "code")
+          .lookupWhere("dimension.code", "dimension"))
       .rows("rows").level("level").emphasis("isHeading")
       .column("accountNo", FieldType.STRING)
       .column("name", FieldType.STRING)
@@ -43,16 +44,19 @@ public class ReportController {
       .column("amounts.debits", FieldType.DECIMAL, Format.MONEY).summedAs("debits")
       .column("amounts.credits", FieldType.DECIMAL, Format.MONEY).summedAs("credits")
       .column("amounts.closing", FieldType.DECIMAL, Format.MONEY).summedAs("closing")
-      .totals("totals");
+      .totals("totals")
+      .currency("currency");
 
   /** One account's lines with a running balance (§22.6). */
   static final Report ACCOUNT_LEDGER = Report.of("glAccountLedger", "/gl/reports/account-ledger")
       .permission(ReportService.READ)
-      .param(ActionParam.string("accountNo").required())
+      .param(ActionParam.string("accountNo").required().lookup(() -> Account.DEF, "accountNo")
+          .lookupWhereValue("isHeading", false)) // a heading has no lines (HEADING_ACCOUNT)
       .param(ActionParam.date("from").required())
       .param(ActionParam.date("to").required())
-      .param(ActionParam.string("dimension"))
-      .param(ActionParam.string("value"))
+      .param(ActionParam.string("dimension").lookup(() -> Dimension.DEF, "code"))
+      .param(ActionParam.string("value").lookup(() -> DimensionValue.DEF, "code")
+          .lookupWhere("dimension.code", "dimension"))
       .figure("opening", FieldType.DECIMAL, Format.MONEY)
       .figure("debits", FieldType.DECIMAL, Format.MONEY)
       .figure("credits", FieldType.DECIMAL, Format.MONEY)
@@ -63,7 +67,8 @@ public class ReportController {
       .column("description", FieldType.STRING)
       .column("debit", FieldType.DECIMAL, Format.MONEY)
       .column("credit", FieldType.DECIMAL, Format.MONEY)
-      .column("balance", FieldType.DECIMAL, Format.MONEY);
+      .column("balance", FieldType.DECIMAL, Format.MONEY)
+      .currency("currency");
 
   private final EntityEndpoints entities;
 

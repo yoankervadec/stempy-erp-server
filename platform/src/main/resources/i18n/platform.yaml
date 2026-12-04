@@ -147,6 +147,18 @@ error.PATH_TOO_DEEP:
   fr: Chemin de relation trop long
 error.PATH_NOT_SUPPORTED:
   fr: Ce chemin de relation n'est pas pris en charge
+error.TOO_MANY_ROWS:
+  fr: La liste compte plus de {max} lignes ; ajoutez un filtre pour l'exporter
+error.TOO_MANY_COLUMNS:
+  fr: doit compter au plus {max} colonnes
+
+# Exporting a list (QUERY {path}/export): a boolean in a CSV file
+value.true:
+  en: "Yes"
+  fr: Oui
+value.false:
+  en: "No"
+  fr: Non
 
 # Records and concurrency
 error.LOCKED:

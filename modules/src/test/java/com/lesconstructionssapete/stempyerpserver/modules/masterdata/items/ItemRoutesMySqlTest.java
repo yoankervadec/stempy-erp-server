@@ -2,12 +2,16 @@ package com.lesconstructionssapete.stempyerpserver.modules.masterdata.items;
 
 import java.io.IOException;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipFile;
 
 import org.junit.jupiter.api.AfterAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -251,5 +255,84 @@ class ItemRoutesMySqlTest {
     List<String> codes = new ArrayList<>();
     page.get("data").forEach(row -> codes.add(row.get("code").asText()));
     assertEquals(List.of("EL", "HW"), codes);
+  }
+
+  // ---- export (§23.15 B6) ----
+
+  private static final String EXPORT_BODY = """
+      {"where": {"field": "productNo", "op": "like", "value": "P-00*"},
+       "sort": [{"field": "productNo", "dir": "desc"}],
+       "page": {"limit": 1},
+       "columns": ["productNo", "name", "unitAmount", "productCategoryId"]}""";
+
+  @Test
+  void aCsvExportHasTheWholeFilteredListInTheColumnsAskedWithReferenceTitles() throws Exception {
+    HttpResponse<String> r = query("/masterdata/products/export?format=csv", EXPORT_BODY, 1);
+
+    assertEquals(200, r.statusCode(), r.body());
+    assertEquals("text/csv; charset=utf-8", r.headers().firstValue("Content-Type").orElseThrow());
+    String disposition = r.headers().firstValue("Content-Disposition").orElseThrow();
+    assertTrue(disposition.startsWith("attachment; filename=\"") && disposition.contains(".csv"), disposition);
+    assertTrue(r.body().startsWith("\uFEFF"), "UTF-8 BOM for Excel");
+    List<String> lines = List.of(r.body().substring(1).split("\r\n"));
+    // the page limit is ignored, the soft-deleted P-004 and company 2's product are left out
+    assertEquals(4, lines.size(), r.body());
+    assertEquals(4, lines.get(0).split(",").length, lines.get(0));
+    assertEquals("P-003,Wire 14 AWG,1.7500,EL", lines.get(1));
+    assertEquals("P-002,Wood screw 50% off,0.1000,HW", lines.get(2));
+    assertEquals("P-001,Hex Bolt M8,0.2500,HW", lines.get(3));
+  }
+
+  @Test
+  void anXlsxExportIsASpreadsheetWithTheSameRows() throws Exception {
+    HttpResponse<byte[]> r = stack.sendForBytes("QUERY", "/masterdata/products/export?format=xlsx", EXPORT_BODY,
+        tokens.get(1L));
+
+    assertEquals(200, r.statusCode(), new String(r.body(), StandardCharsets.UTF_8));
+    assertEquals("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        r.headers().firstValue("Content-Type").orElseThrow());
+    String sheet = "";
+    String strings = "";
+    // the entries' sizes are only in the central directory (streamed): read it as a file
+    Path file = Files.createTempFile("export", ".xlsx");
+    try {
+      Files.write(file, r.body());
+      try (ZipFile zip = new ZipFile(file.toFile())) {
+        sheet = new String(zip.getInputStream(zip.getEntry("xl/worksheets/sheet1.xml")).readAllBytes(),
+            StandardCharsets.UTF_8);
+        strings = new String(zip.getInputStream(zip.getEntry("xl/sharedStrings.xml")).readAllBytes(),
+            StandardCharsets.UTF_8);
+      }
+    } finally {
+      Files.delete(file);
+    }
+    assertTrue(strings.contains("Wire 14 AWG") && strings.contains("P-001"), strings);
+    assertFalse(strings.contains("Old bolt"), strings);
+    assertTrue(sheet.contains("<v>1.75</v>") || sheet.contains("<v>1.7500</v>"), sheet); // a number, not text
+    assertTrue(sheet.contains("autoFilter"), sheet);
+  }
+
+  @Test
+  void anExportWithoutColumnsHasTheListsColumnsAndOnlyTheCallersCompany() throws Exception {
+    HttpResponse<String> r = query("/masterdata/products/export?format=csv", "", 2);
+
+    assertEquals(200, r.statusCode(), r.body());
+    List<String> lines = List.of(r.body().substring(1).split("\r\n"));
+    assertEquals(2, lines.size(), r.body());
+    assertTrue(lines.get(1).startsWith("P-B01,Hex Bolt M8,"), lines.get(1));
+  }
+
+  @Test
+  void anExportNeedsAKnownFormatAndKnownColumns() throws Exception {
+    HttpResponse<String> noFormat = query("/masterdata/products/export", "", 1);
+    assertEquals(422, noFormat.statusCode(), noFormat.body());
+    assertEquals("format", MySqlTestStack.json(noFormat).get("errors").get(0).get("field").asText());
+
+    HttpResponse<String> unknown = query("/masterdata/products/export?format=csv",
+        "{\"columns\": [\"productNo\", \"nope\"]}", 1);
+    assertEquals(422, unknown.statusCode(), unknown.body());
+    JsonNode error = MySqlTestStack.json(unknown).get("errors").get(0);
+    assertEquals("columns[1]", error.get("field").asText());
+    assertEquals("UNKNOWN_FIELD", error.get("code").asText());
   }
 }

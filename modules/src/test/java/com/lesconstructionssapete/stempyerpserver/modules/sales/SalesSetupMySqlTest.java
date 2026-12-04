@@ -239,7 +239,6 @@ class SalesSetupMySqlTest {
       }
     }
 
-    assertEquals("page", setup.get("presentation").asText());
     JsonNode layout = setup.get("layout");
     assertEquals("Comptes", layout.get("sections").get(0).get("label").asText());
     assertEquals("[\"gstAccountId\",\"hstAccountId\",\"qstAccountId\",\"pstAccountId\"]",

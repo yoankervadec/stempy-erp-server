@@ -171,6 +171,16 @@ public class QuerySpecParser {
           }
         }
       }
+      case LIKE -> {
+        if (!(value instanceof String pattern) || pattern.isEmpty()) {
+          st.err(at + ".value", "INVALID_VALUE", "must be a non-empty pattern");
+          return null;
+        }
+        if (QueryTranslator.likePattern(pattern) == null) {
+          st.err(at + ".value", "INVALID_VALUE", "a pattern cannot end with a lone backslash");
+          return null;
+        }
+      }
       case IS_NULL -> {
         if (!(value instanceof Boolean)) {
           st.err(at + ".value", "INVALID_VALUE", "must be true or false");

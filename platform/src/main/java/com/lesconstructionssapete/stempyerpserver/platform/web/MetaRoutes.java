@@ -18,8 +18,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefiniti
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldType;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Format;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
-import com.lesconstructionssapete.stempyerpserver.platform.entity.Presentation;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.SortKey;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.LabelKeys;
@@ -44,17 +44,19 @@ import io.javalin.http.Context;
  *   "screens": [{ "key", "label", "module", "path", "can": { name: true|false },
  *                 "texts": { name: label }, "values": { list: [{ "value", "label" }] } }],
  *   "reports": [{ "key", "label", "module", "method", "path", "params", "figures", "rows", "level", "emphasis",
- *                 "columns": [{ "path", "label", "type", "scale"?, "format"?, "values"?, "total" }], "totals" }],
+ *                 "columns": [{ "path", "label", "type", "scale"?, "format"?, "currencyField"?, "values"?, "total" }],
+ *                 "totals" }] (a report's "currencyField" is a path from the answer's root to a currency code),
  *   "resources": [{ "key": "product", "label", "labelOne", "module": "masterdata.items", "path": "/masterdata/products",
  *     "can": { "read", "create", "update", "delete", "history" }, "idField": "id", "versionField": "version",
  *     "title": "productNo", "subtitle": "name", "listColumns": [...], "defaultSort": [{ "field", "dir" }],
- *     "presentation": "modal" | "page", "searchable": true (QUERY's "search" works),
+ *     "searchable": true (QUERY's "search" works),
  *     "layout": { "derived", "sections", "collections", "summary", "tabs" } (§23.7),
  *     "actions": [{ "name", "label", "scope": "record" | "resource", "method", "path", "confirm",
  *                   "params": [like fields] }],
  *     "fields": [{ "name", "label", "type", "ref"?, "values"? [{ "value", "label" }], "required", "unique", "maxLength"?, "min"?, "max"?,
  *                  "scale"? (decimals), "format"?, "currencyField"? ("currencyId", "order.currencyId"),
  *                  "rounded"? (money with at most its currency's decimals),
+ *                  "quickEntry"? (false: Enter skips it; true: a multi-line text Enter stops on),
  *                  "filterable", "sortable", "operators"?, "writable": { "create", "update" } }] }] }
  * </pre>
  *
@@ -221,6 +223,9 @@ public final class MetaRoutes {
       if (f.format() != null) {
         figure.put("format", f.format().name().toLowerCase(Locale.ROOT));
       }
+      if (f.format() == Format.MONEY) {
+        putIfSet(figure, "currencyField", r.currency());
+      }
       figures.add(figure);
     }
     out.put("figures", figures);
@@ -238,6 +243,9 @@ public final class MetaRoutes {
       }
       if (c.format() != null) {
         column.put("format", c.format().name().toLowerCase(Locale.ROOT));
+      }
+      if (c.format() == Format.MONEY) {
+        putIfSet(column, "currencyField", r.currency());
       }
       Object[] constants = c.type().javaType().getEnumConstants();
       if (constants != null) {
@@ -294,9 +302,6 @@ public final class MetaRoutes {
     out.put("defaultSort", defaultSort(entity, readable));
     RecordLayout layout = r.layout() != null ? r.layout() : derivedLayout(entity);
     Map<String, Object> described = layout(rc, r, layout, access, create, update, (Boolean) can.get("history"));
-    boolean tables = !((List<?>) described.get("collections")).isEmpty();
-    out.put("presentation", entity.declaredPresentation().orElse(tables ? Presentation.PAGE : Presentation.MODAL)
-        .name().toLowerCase(Locale.ROOT));
     out.put("searchable", !QueryTranslator.searchFields(entity, access).isEmpty());
     out.put("fields", fields);
     out.put("layout", described);
@@ -498,7 +503,36 @@ public final class MetaRoutes {
     if (p.type() == FieldType.DECIMAL) {
       out.put("scale", DEFAULT_SCALE);
     }
+    lookup(rc, p).ifPresent(lookup -> out.put("lookup", lookup));
     return out;
+  }
+
+  /**
+   * A lookup(...) parameter's picker: only when the caller can read the
+   * target resource and the looked-up field; otherwise the
+   * parameter stays a text box.
+   */
+  private Optional<Map<String, Object>> lookup(RequestContext rc, ActionParam p) {
+    Optional<Resource> target = p.lookupEntity().flatMap(catalog::forEntity)
+        .filter(r -> can(rc, r, Action.READ));
+    if (target.isEmpty()) {
+      return Optional.empty();
+    }
+    FieldAccess access = FieldAccess.forPermissions(rc::hasPermission);
+    EntityDefinition<?> entity = target.get().entity();
+    if (!entity.field(p.lookupField()).map(access::canRead).orElse(false)) {
+      return Optional.empty();
+    }
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("resource", target.get().key());
+    out.put("field", p.lookupField());
+    List<Map<String, Object>> where = new ArrayList<>();
+    for (ActionParam.LookupCondition c : p.lookupWhere()) {
+      where.add(c.param() != null ? pair("field", c.field(), "param", c.param())
+          : pair("field", c.field(), "value", c.value()));
+    }
+    out.put("where", where);
+    return Optional.of(out);
   }
 
   /**
@@ -541,6 +575,7 @@ public final class MetaRoutes {
     if (f.isRounded()) {
       out.put("rounded", true);
     }
+    putIfSet(out, "quickEntry", f.quickEntry());
     out.put("filterable", f.isFilterable());
     out.put("sortable", f.isSortable());
     if (f.isFilterable()) {
@@ -553,7 +588,8 @@ public final class MetaRoutes {
     return out;
   }
 
-  private static List<String> listColumns(EntityDefinition<?> entity, List<? extends Field<?, ?>> readable) {
+  /** The columns a list shows first (declared, else the derived default); also an export's default columns. */
+  static List<String> listColumns(EntityDefinition<?> entity, List<? extends Field<?, ?>> readable) {
     List<String> declared = entity.listColumns().stream().filter(readable::contains).map(Field::name).toList();
     if (!declared.isEmpty()) {
       return declared;

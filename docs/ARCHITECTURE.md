@@ -760,7 +760,7 @@ Two event tiers:
 | Pure unit                    | `platform/.../security`, `query`, `entity` | `PasswordHasherTest`, `SessionTokensTest`, `LoginThrottleTest` (manual clock), `QueryTranslatorTest`, `FieldValidationTest` |
 | Web plumbing                 | `platform/.../web/WebServerTest`, `AuthFilterTest` | Real Jetty on a random port; `DevAuthFilter` (test sources only) fakes identities; `FakeDataSource` fakes JDBC |
 | Wiring                       | `modules/.../ModuleEntitiesTest`           | Every module's entities register and freeze; scanner proves no DEF was forgotten         |
-| End-to-end against MySQL     | `AuthRoutesMySqlTest`, `ItemRoutesMySqlTest` | `MySqlTestStack`: full server started like Main (AllModules + ModuleHost), Flyway clean + migrate on `TEST_DATABASE_NAME` (must end in `_test`), seeded data, real logins. Skipped if the DB is unavailable, unless `-Dtests.requireDb=true` / `STEMPY_REQUIRE_DB=true` (then they fail) |
+| End-to-end against MySQL     | `AuthRoutesMySqlTest`, `ItemRoutesMySqlTest` | `MySqlTestStack`: full server started like Main (AllModules + ModuleHost), `TEST_DATABASE_NAME` (must end in `_test`) cleaned and migrated once per run, then reset to the migrated state before each class (`-Dtests.freshSchema=true`: clean + migrate per class), seeded data, real logins. Skipped if the DB is unavailable, unless `-Dtests.requireDb=true` / `STEMPY_REQUIRE_DB=true` (then they fail) |
 | Scheduler, pure              | `platform/.../scheduler`                   | `CronExpressionTest` (syntax, month ends, leap years, DST gap and overlap in America/Toronto), `ScheduleSpecTest`, `SchedulesTest`, `RetryPolicyTest`, `SchedulerRegistryTest` |
 | Scheduler against MySQL      | `modules/.../scheduler`, `system/scheduling` | `SchedulerStoreMySqlTest` (row locks, leases, duplicate-fire guard, SYSTEM user), `SchedulerEngineMySqlTest` (the running engine with test jobs: retries, timeouts, misfires, crash recovery, manual runs, two instances, shutdown), `BuiltInJobsMySqlTest`, `SchedulingRoutesMySqlTest` (admin API) |
 | Audit                        | `platform/.../audit`, `write`, `modules/.../audit` | `FieldChangesTest`, `AuditHistoryTest`, `AuditSettingsTest` (no DB); `AuditTrailMySqlTest`, `SecurityAuditMySqlTest`; schedules in `SchedulingRoutesMySqlTest`; `audit.prune` in `BuiltInJobsMySqlTest` (§20.7) |
@@ -839,7 +839,7 @@ Decide these early; they are painful to retrofit.
 7.  `platform/scheduler` (done 2026-11-23, §17) + outbox dispatcher (done 2026-11-24, its own loop, §18).
 8.  Remaining modules (inventory, purchasing, bank, fixed assets, approvals).
 9.  ArchUnit rules (§11).
-10. Server-driven UI: catalog, `/meta`, translation, record layouts and documents for the desktop client (planned 2026-11-25, §23).
+10. Server-driven UI: catalog, `/meta`, translation, record layouts and documents for the desktop client (done 2026-11-26, §23.13 steps 1 to 9). Next: the client's asks, in the order of §23.15 (quick hints and export done 2026-12-03; PDFs next, §29; then bulk actions).
 
 ---
 
@@ -1987,7 +1987,6 @@ All optional, all with a default:
 | `DEF.titleField(f)`, `subtitleField(f)` | first `unique()` string field, else `id`; no subtitle | Pickers, reference cells, modal titles, breadcrumbs |
 | `DEF.listColumns(...)` | readable fields that are filterable or sortable, except the id and version | Columns shown by default |
 | `DEF.defaultSort(...)` | `id` descending | First load of a list |
-| `DEF.presentation(MODAL / PAGE)` | `MODAL`, `PAGE` when the layout has collections | Where a record opens |
 | `Field.references(() -> T.DEF)` | the target of a `manyToOne` whose foreign key is the field's column | Reference pickers, `_refs` (§23.10) |
 | `Field.scale(n)` | 2 for decimals, display only | Input step and display; when declared, also a rule (`TOO_MANY_DECIMALS`) |
 | `Field.money()`, `money(currencyField)`, `money(parent, currencyField)`, `rounded()`, `percent()`, `multiline()` | from the type | Editors and display; `rounded()` is also a rule (§5.4) |
@@ -1997,11 +1996,11 @@ All optional, all with a default:
 - Gaps found while planning: `Product.unitOfMeasureId` and `currencyId` were plain integers with no relation. Since §24 they are `manyToOne` relations (`unitOfMeasure`, `currency`) to their resources.
 
 **As built (step 3):**
-- Types in `platform/entity`: `Format` (`MONEY`, `PERCENT`, `MULTILINE`), `Presentation` (`MODAL`, `PAGE`), `SortKey` (`asc(f)`, `desc(f)`). Entities declare their hints in a `static { ... }` block after their fields, since a hint names fields declared after it (`UNIT_AMOUNT.scale(4).money(CURRENCY_ID)`).
+- Types in `platform/entity`: `Format` (`MONEY`, `PERCENT`, `MULTILINE`), `SortKey` (`asc(f)`, `desc(f)`). Entities declare their hints in a `static { ... }` block after their fields, since a hint names fields declared after it (`UNIT_AMOUNT.scale(4).money(CURRENCY_ID)`).
 - Mistakes fail at startup: a hint naming another entity's field or an internal one, a sort key that isn't `sortable()`, a format or scale on the wrong type (`scale`, `money`, `percent` need decimals; `multiline` a string; `references` an integer), a currency field of another entity, a `references(...)` target that isn't registered.
 - **A declared scale is enforced**: a value with more decimals is refused (`TOO_MANY_DECIMALS`, trailing zeros don't count) instead of being rounded by the database. Declare it to match the column (`products.unit_amount` is `DECIMAL(19, 4)`: `scale(4)`). Without a declaration, clients show 2 decimals and nothing is checked.
-- `GET /meta` adds per resource `title`, `subtitle` (or `null`), `listColumns`, `defaultSort` (`[{field, dir}]`), `presentation` (`modal` / `page`), and per field `scale` (decimals), `format`, `currencyField` (a path, §5.4), `rounded`. A hint naming a field the caller can't read is dropped: the title falls back to the id, an empty order to id descending, empty declared columns to the defaults.
-- `presentation` is `MODAL` unless declared; the "PAGE when the layout has collections" default arrives with layouts (step 7).
+- `GET /meta` adds per resource `title`, `subtitle` (or `null`), `listColumns`, `defaultSort` (`[{field, dir}]`), and per field `scale` (decimals), `format`, `currencyField` (a path, §5.4), `rounded`. A hint naming a field the caller can't read is dropped: the title falls back to the id, an empty order to id descending, empty declared columns to the defaults.
+- `presentation` (`modal` / `page`, declared or derived from the layout) was removed on 2026-12-03 (§23.15 A5): the client opens every record in a modal.
 - Declared so far: products (title `productNo`, subtitle `name`, five columns, by number, `unitAmount` money in the row's `currencyId` with 4 decimals), product categories, GL accounts (by number, `description` multiline), dimensions, dimension values (title `code`, since it is unique per dimension only), currencies and units of measure (by code).
 
 ### 23.5 Translation
@@ -2085,7 +2084,7 @@ Authenticated, no extra permission. It answers for the caller, the request's com
   ],
   "resources": [{
     "key": "product", "module": "masterdata.items", "path": "/masterdata/products", "ui": "generic",
-    "label": "Produits", "labelOne": "Produit", "presentation": "modal",
+    "label": "Produits", "labelOne": "Produit",
     "can": { "read": true, "create": true, "update": false, "delete": false, "history": true },
     "idField": "id", "versionField": "version", "title": "productNo", "subtitle": "name",
     "listColumns": ["productNo", "name", "unitAmount", "isEnabled"],
@@ -2093,7 +2092,7 @@ Authenticated, no extra permission. It answers for the caller, the request's com
     "fields": [
       { "name": "productNo", "label": "No de produit", "type": "string", "required": true, "unique": true,
         "maxLength": 50, "filterable": true, "sortable": true,
-        "operators": ["equals", "notEquals", "in", "isNull", "contains", "startsWith"],
+        "operators": ["equals", "notEquals", "in", "isNull", "contains", "startsWith", "like"],
         "writable": { "create": true, "update": true } },
       { "name": "productCategoryId", "label": "Catégorie", "type": "reference", "ref": "productCategory",
         "required": true, "filterable": true, "writable": { "create": true, "update": true } },
@@ -2126,7 +2125,6 @@ How a record is laid out: sections of header fields, then tables of child rows, 
 
 ```java
 layouts.define(SalesOrder.DEF)
-    .presentation(PAGE)
     .section("general", 2, NUMBER, CUSTOMER_ID, ORDER_DATE, STATUS)        // 2 columns
     .section("delivery", 2, SHIP_TO, DELIVERY_DATE)
     .collection("lines", SalesOrderLine.DEF, c -> c
@@ -2149,7 +2147,6 @@ layouts.define(SalesOrder.DEF)
 - `platform/web/RecordLayout` (`of(DEF).section(name, columns, fields...)`, `.collection(oneToManyRelation, c -> c.columns(...).footerSum(...).editable().fixedRows())`, `.summary(...)`, `.tab(RecordLayout.HISTORY)`), registered with `EntityEndpoints.layout(entity, layout)` (no separate registry). Declaring it in the module's route registration keeps `platform/web` out of the entity classes.
 - In `/meta`, `resource.layout`: `derived`, `sections` (`name`, `label`, `columns`, `fields` by name; a section left empty by permissions is dropped), `collections` (`name`, `label`, `entity`, `source`, `editable`, `fixedRows`, `columns` described like fields with the child entity's labels, `footerSums`), `summary`, `tabs` (`name`, `label`; history only with `audit.history.read`). A collection whose child is a resource the caller can't read is left out.
 - **Where a collection's rows come from**: a child that is itself a resource has `source: {resource, field}`; the client lists it with `QUERY {that path}` where `field` equals the record's id (products of a category, sub-accounts, a dimension's values). A child that isn't a resource has `source: null`: its rows come in the record itself, which arrives with documents (step 8).
-- `presentation`: declared on the entity, else `page` when the layout (as the caller sees it) has a table, else `modal`.
 - Derived layout (`MetaRoutes.derivedLayout`): `general` (the entity's own fields in declaration order), `record` (the created / updated at and by columns), one read-only table per one-to-many relation (the target's list columns), the history tab.
 - Labels: `<resource>.section.<name>` else the shared `section.general` / `section.record`; `<resource>.collection.<name>` else the child's plural; `tab.history`. Declared layouts' labels are part of the startup check (`ResourceCatalog.missingLabels`).
 - Relations added for it (they also allow filters such as `products.productNo`): `ProductCategory.products`, `Account.children`, `Dimension.values`. Declared: products (`general`, `pricing`), categories (`general` + products), accounts (`general`, `posting` + sub-accounts). Dimensions and their values use the derived layout.
@@ -2215,8 +2212,8 @@ A module with a hand-written orchestrator (`JournalPostingService`) keeps its ow
   - `search`: in `QuerySpec`, applied by `QueryTranslator` as `(title LIKE 'text%' OR subtitle LIKE '%text%')` after `where`, on the fields `QueryTranslator.searchFields` allows: a string title / subtitle the caller can read and that is `filterable()`. None: `422 NOT_SEARCHABLE`. `/meta` says `searchable` per resource with the same rule.
   - CORS by `platform/web/CorsFilter` (before authentication), origins from `server.cors.origins` (`WebServerConfig.corsOrigins`; `*` and trailing slashes refused at startup). No `Allow-Credentials`: the token travels in `Authorization`. The recommended desktop setup needs none of it: serve the renderer from a custom protocol (`app://stempy`) and list that origin, or call from the main process.
 - Later (step 10):
-  - **Export**: `QUERY {path}/export?format=csv` (xlsx later) with the list's own body, translated headers and values, streamed, capped by `QueryLimits`.
-  - **Saved views**: table `ui_saved_views` (user, company, resource, name, query JSON, columns, shared), served by `EntityEndpoints` as resource `ui.savedView`.
+  - **Export** (built 2026-12-03, §23.15 B6): `QUERY {path}/export?format=csv|xlsx` with the list's own body plus `columns`, translated headers and values, at most 50,000 rows (`TOO_MANY_ROWS`). Registered next to every generic `QUERY` (`EntityEndpoints.register` / `registerQuery`, `DocumentEndpoints`); read in chunks of 1,000 in one read-only transaction (one snapshot), built in memory by `ListExport` (xlsx through fastexcel), then sent. Not streamed: at this cap a file is a few MB, and the connection goes back to the pool before the client reads.
+  - ~~**Saved views**~~: dropped 2026-12-03, the client keeps them in the user's preferences (`views.<resource>@<companyId>`, §27). A shared view (one user's view offered to a role) would bring the table back.
   - **Bulk actions**: actions with scope `bulk` take `{ "ids": [...] }` and answer one result per id.
   - **Change feed**: `GET /events/stream` (Server-Sent Events). After commit, it relays `EntityChanged` (resource, id, kind) to connected clients of the same company that can read the resource. The client invalidates the matching queries, so open lists and records refresh by themselves.
 
@@ -2258,9 +2255,48 @@ All three are additions to the `/meta` body, so `apiVersion` stays 1.
    - Actions: `reverse` (date + description, confirmed, only on an entry neither reversed nor a reversal), `close` / `reopen` (confirmed, by status). Layout: the entry page (general, source, the lines with debit / credit sums, history). Fiscal years: `declareWrite(CREATE)` (the body is `{startDate}`, the generic form), `GET /new` and `GET /{id}` from the generic handlers, the derived page lists their periods.
    - `QUERY` now applies the entity's **declared** default order when the body has no `sort` (undeclared entities keep id order).
    - Not generic yet: the manual journal entry form (its body names accounts by `accountNo`, lines by `debit` / `credit` with dimensions as a map), so `can.create` is false for journal entries and the client uses an override; the hand-written lists (`GET /gl/journal-entries?from=...`, `GET /gl/fiscal-years`) stay for existing callers.
-10. **Later**: export, saved views, bulk actions, change feed, printing, attachments and notes, each in its own commit.
+10. **Later**: the desktop client's asks, ordered in §23.15, each in its own commit. Saved views are no longer on the list: the client keeps them in the user's preferences (§27).
 
 The client starts once step 6 is done: products and accounts are then fully usable through the generic screens.
+
+### 23.15 Client asks (from the desktop roadmap, 2026-12-03)
+
+The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on. The client is built ahead where it can, so several of these only switch on something it already reads. Ordered by what unblocks the most for the least server work; write each one's full spec here when it is picked up.
+
+**A. Small, the client already reads them**
+
+1. **`like` operator on strings.** Done 2026-12-03 (`Operator.LIKE`, `QueryTranslator.likePattern`, API_GUIDE §Operators). `LIKE("like")` in `Operator`, offered on `STRING` in `FieldType` (so `/meta` lists it in `operators`). Value: a pattern where `*` is any run of characters, `?` exactly one, and `\` takes the next character literally (`\*`, `\?`, `\\`); everything else is literal, `%` and `_` included. `QueryTranslator` turns it into `LIKE ? ESCAPE '!'`: escape `!`, `%`, `_` as `escapeLike` does, then `*` -> `%`, `?` -> `_`; case-insensitive like `contains`. `INVALID_VALUE` for a non-string or a trailing lone `\`. Until then the client sends `*x*` / `x*` as `contains` / `startsWith` and refuses other patterns.
+2. **`quickEntry` field hint.** Done 2026-12-03 (`Field.quickEntry(boolean)`; declared on sales invoices' `creditedInvoiceId` and `billToAddressLine2`, customers' `addressLine2`). `Field.quickEntry(boolean)` (and on a layout collection's column), sent in `/meta` only when declared. `false`: Enter skips the field; `true`: a multi-line text is a stop. First uses: a sales invoice's credited invoice, a customer's address line 2.
+3. **`currencyField` on report columns and figures.** Done 2026-12-03 (`Report.currency(path)`, sent on each money column and figure; a code at the answer's root, not an id on the row; both GL reports). `Report.column(..., Format.MONEY).currency("currency")` (a path in the answer); the GL reports name the `currency` they already answer.
+4. **Report parameter lookups.** Done 2026-12-03 (`ActionParam.lookup(target, field)`, `lookupWhere(path, param)`, `lookupWhereValue(path, value)`, checked when the report or action is declared; GL: `accountNo` (headings left out), `dimension`, `value` within its dimension). Works on action parameters too. A string parameter that names a record by a field says so: `ActionParam.string("accountNo").lookup(Account.DEF, "accountNo")`, sent as `lookup: {resource, field}`, so the form offers a picker. For `glAccountLedger`'s `accountNo` and the dimension filters.
+5. **Drop `presentation`.** Done 2026-12-03 (the `Presentation` enum, `DEF.presentation(...)` and the `/meta` key are gone). Every record now opens in a modal. Stop sending it in `/meta` (clients ignore unknown and missing keys, `apiVersion` stays 1) and remove `DEF.presentation(...)` and the derived default (§23.4, §23.7).
+
+**B. The NAV ergonomics already planned (step 10 of §23.13)**
+
+6. **Export** (§23.10): done 2026-12-03, csv and xlsx (fastexcel). The client sends its list body and visible columns; xlsx is the one for Excel (a French Excel expects `;` and `,` in a CSV).
+7. ~~**Change feed**~~: dropped 2026-12-03 (not needed: lists refresh on demand). The design, if it comes back: `GET /events/stream`, SSE relaying `EntityChanged` after commit, company-scoped and permission-filtered; with one instance (§15) an in-memory hub is enough.
+8. **Bulk actions** (§23.9, §23.10): scope `bulk`, `{ids: [...]}`, one result per id (each in its own transaction, so one refusal doesn't undo the rest). First use: posting sales invoices.
+9. **PDFs and printing**: planned in §29 (2026-12-03): Chromium through Gotenberg; reports first, then lists and documents (the sales invoice). Receipts are thermal only (a receipt model the client prints).
+
+**Infinite scroll** (asked 2026-12-03): works today with no server change. The client asks for the next page while `page.hasMore`, at `offset + limit` (the history tab already does). Two limits: rows added or removed while scrolling shift later pages (a row seen twice or missed; the client drops repeated ids, and the change feed, item 7, tells it to reload), and a deep `offset` gets slower, since MySQL reads and discards every skipped row (and nothing bounds `offset`, §15). If big lists show it, add keyset paging: `page.after` (an opaque cursor of the last row's sort values and id) answered with `page.next`, the sort made unique by appending the id.
+
+**C. Navigation between records and reports**
+
+10. **Report drill-down**: per report column (or row), the report or list to open and the params to pass from the row, e.g. `glTrialBalance` row -> `glAccountLedger` with `accountNo`, `from`, `to`.
+11. **Field drill-down**: per field in `/meta`, `drillDown: {resource, filter}`, the filter built from the row (an amount -> the ledger lines behind it).
+12. **Navigate**: `GET {path}/{id}/entries`, the ledger entries a posted document created, grouped by resource. Sales invoices first (their journal entry), then each posting module.
+13. **Work date**: a per-session work date (`PATCH /auth/me` or a preference) used by `GET /new` as the posting-date default. Also fixes the evening-in-UTC date (§28.11) if it brings a company time zone.
+
+**D. Larger, after the above**
+
+14. **Field importance**: `importance: promoted | standard | additional` per field in a layout section (default `standard`).
+15. **Role Center**: `/meta.home` per role: cues (label, resource, `QUERY` filter; counted by a `POST {path}/count` taking the same body, since lists have no total), KPIs (a figure and its format), shortcuts.
+16. **FactBoxes**: `factbox` entries in a layout, naming a figure route or a related list.
+17. **Attachments and notes**: the `ATTACHMENTS` / `NOTES` tabs of §23.7, with a file store and upload route (none exists yet).
+
+**E. POS** (after inventory and payments, §14 step 8): stores and registers; register sessions (open with float, drop, count, close, X / Z); tenders; a POS sale endpoint taking an `Idempotency-Key` (fix the canonical-body hash first, §15); barcode lookup; PIN sign-in per register; manager override (one action, a supervisor's PIN, audited). The client plans a throwaway prototype during its Phase 2 to settle this design: write the stores / registers / sessions / tenders model here before inventory is built, so the prototype has something to call.
+
+**Client-only, nothing to build here:** saved views (preferences), multi-window, deep links, copy, focus, offline (never: always online). The GL manual journal entry stays a client override until its body moves to the generic document form (§23.13 step 9).
 
 ### 23.14 Known gaps and limits (planned)
 
@@ -2645,3 +2681,77 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 - **No exchange difference for a credit note of a foreign invoice**: it converts at the invoice's rate by design (§28.7). Realised gains and losses arrive with payments (AR).
 - **A database check that fails is a 500**: MySQL's 3819 (`CHECK` constraint) isn't mapped by `ErrorTranslator`. The rules catch everything the checks guard, so it only shows a bug, like this step's first draft of `chk_sales_invoices_credited` did.
 - **Posting a large invoice holds two gapless counters** (the invoice's and the entry's) until commit: posting is serialised per company. Fine at this size.
+
+---
+
+## 29. PDF documents and printing (planned)
+
+_Status: planned 2026-12-03, nothing built. Decided with the user 2026-12-03: Chromium in a container, PDFs in the user's language (overridable), a logo per company, receipts on thermal printers only, emailing documents (PDF or HTML) later._
+
+PDFs come from three places, through one renderer:
+
+| What | From | Route | Priority |
+| --- | --- | --- | --- |
+| **Report** | a `Report` descriptor (§23.11) and its answer | `GET {reportPath}/export?format=pdf&<params>` | First |
+| **List** | the list export (§23.15 B6): same body, same columns | `QUERY {path}/export?format=pdf` | Second, nearly free once reports print |
+| **Document** | one record and a template per document type | `GET {path}/{id}/pdf` | Sales invoices and credit notes |
+
+Reports and lists are generic, like the xlsx export: the server already knows their columns, labels, formats, levels, emphasis and totals, so one HTML builder serves all of them and a new report prints with no extra work. Documents need a designed page (the company's header and logo, the customer's address, lines, taxes, totals, notes), so a template each.
+
+### 29.1 Decisions
+
+- **Server-rendered.** The server owns texts, numbers and layout (§23.1), and the same PDF will later be emailed by the server or made by a scheduled job without a client. The client shows the PDF (Chromium's viewer in a preview window), prints it, saves it.
+- **Chromium, in its own container, through Gotenberg** (`gotenberg/gotenberg:9.12-chromium`: Chromium only, no LibreOffice; amd64 and arm64, so the t4g VM runs it). Gotenberg wraps headless Chromium in an HTTP API (`POST /forms/chromium/convert/html`, multipart: `index.html` plus its assets) and handles the browser's processes, restarts and timeouts, so the app only makes an HTTP call. Full CSS (flexbox, grid, `@page`), and documents render as the client would show them. Chosen over openhtmltopdf (in-JVM, CSS 2.1 only) for layout freedom; the cost is a second container and more RAM.
+- **The app builds HTML; Gotenberg only renders.** `platform/pdf`: `PdfRenderer` (interface) with `GotenbergRenderer` (`java.net.http`, no new dependency), so tests use a fake renderer and check the HTML, and another renderer could replace it. Every request sends the page and what it uses (fonts, the logo) as files: Chromium never fetches anything over the network (Gotenberg's URL deny-list stays on), so a value in a document can't make it load a URL.
+- **Fonts are embedded**: a free font with French accents (Noto Sans or Inter) shipped in the jar and sent with each page, so a PDF doesn't depend on the container's fonts.
+- **Values are formatted on the server**, in the PDF's language: `1 234,50 $` in French, `$1,234.50` in English (`NumberFormat` for fr-CA / en-CA), dates per template. Timestamps in UTC until the company has a time zone (§28.11). Every value is HTML-escaped by the builder or the template engine.
+- **Language: the user's, overridable.** A PDF is in the caller's language unless the request says `?language=fr|en` (e.g. an English invoice for an English customer, picked in the print dialog). Not the customer's language automatically.
+- **A logo per company**: a PNG or JPEG, at most 500 KB, stored in the database with the company's print settings (a `MEDIUMBLOB` beside the settings row, so backups and the staging copy carry it). Uploaded and removed through the company settings routes; sent to Gotenberg as a file with each document.
+- **Receipts are thermal only.** No PDF receipts. The server answers a structured receipt (`GET {path}/{id}/receipt`: lines, taxes, tenders, change, header and footer texts, formatted and translated) and the client's main process prints it as ESC/POS (its Phase 4).
+- **Email later**, as PDF attachments or HTML bodies, through the outbox (§18). The templates are HTML, so an HTML email reuses them.
+- **Inline or download:** `Content-Disposition: inline` by default (the preview opens it), `?download=true` for `attachment`; file names like the exports (`Facture INV-000123.pdf`, `Balance de vérification 2026-12-03.pdf`).
+- **Gotenberg down or slow:** `503 PDF_UNAVAILABLE` after a timeout (setting `pdf.timeout`, 30 s), logged; the rest of the server is unaffected. At most a few renders at once per instance (`pdf.maxConcurrent`), so a burst of prints doesn't stall Chromium.
+
+### 29.2 Reports own their data
+
+Today each module serves `GET {reportPath}` itself (GL's `ReportController`), so the platform can't get a report's answer to render it. The `Report` descriptor gets the function that makes the answer:
+
+```java
+Report.of("glTrialBalance", "/gl/reports/trial-balance")
+    .permission(ReportService.READ)
+    .param(...)...
+    .data((rc, params) -> service.trialBalance(rc, params.date("from"), params.date("to"), ...));
+```
+
+`EntityEndpoints.report(report)` then registers both `GET {path}` (the JSON, as today) and `GET {path}/export?format=pdf|xlsx|csv` (the same answer through the writers). `params` reads the declared parameters with their types and refuses bad values the same way for both. GL's two reports move to it; their JSON doesn't change. Reports also get **xlsx and csv export** (the client's report page wanted it), from the same `ListExport` writers.
+
+### 29.3 The generic report and list PDF
+
+- Page header: the company's logo and name, the report's title, its parameters as "label: value" (dates formatted, an account by its number); page footer: printed at, by whom, "page X of Y" (Gotenberg's `header.html` / `footer.html`, or CSS running elements: to settle in the spike).
+- The figures (`opening`, `closing`) as a block above the table; the rows with `level` as indentation and `emphasis` in bold; the totals as a last bold row; money in the report's currency (`currencyField`, §23.15 A3), right-aligned. The table header repeats on each page.
+- Portrait, or landscape when the columns don't fit (a width estimate per type).
+- A list PDF is the same table without figures or totals, capped lower than the xlsx (5,000 rows: a PDF is for reading and sending, not for data).
+
+### 29.4 Documents
+
+- A print declaration per document resource, next to its routes: `entities.print(SalesInvoice.DEF, "sales-invoice", model)` where `model` builds the template's view from the document (formatted, translated). `/meta` says `can.print` on the resource; a record's `_meta.actions` may offer `print`.
+- Templates: HTML files in the module's resources (`templates/sales-invoice.html`, with its CSS), filled by a logic-less engine (Mustache.java, a few hundred KB, to confirm in the spike), so a template holds no business logic and can change without touching Java. Per-company templates later, as data.
+- Prerequisite: the company's print settings: legal name, address, phone, email, GST and QST registration numbers (§28.11) and the logo. A migration on the company settings (§25), with the logo routes.
+- First documents: sales invoice and credit note (one template; title and signs differ).
+
+### 29.5 Deployment and tests
+
+- `deploy/compose.yaml`: a `gotenberg` service on the private network, never published, with a memory limit; the app reaches it at `http://gotenberg:3000` (`PDF_URL`). `compose.dev.yaml`: the same image on `127.0.0.1:3000`, so dev renders like staging (`./dev deps up` starts both).
+- The staging VM moves from t4g.small to **t4g.medium (4 GB)** before Gotenberg joins (DEPLOYMENT.md).
+- Tests: the HTML builders and templates are tested without Chromium (a fake `PdfRenderer` keeps the HTML). Rendering tests call the real Gotenberg like the MySQL tests use MySQL: skipped when it isn't reachable, failing with `-Dtests.requireDb=true` (or a separate `tests.requirePdf`), checking a `%PDF` answer, its page count and its text.
+
+### 29.6 Implementation order
+
+1. **Spike** (throwaway): Gotenberg in `compose.dev.yaml`; a 2,000-row table over many pages with the embedded font, a repeated table header, a header with a logo and a footer with "page X of Y", French text. Settle header and footer (Gotenberg's or CSS) and the template engine; measure time and memory per render.
+2. **Reports own their data** (§29.2) and get csv / xlsx export; GL moves. Useful before any PDF.
+3. **`platform/pdf`**: `PdfRenderer`, `GotenbergRenderer`, the shared page frame (fonts, header, footer, formats), settings, `503 PDF_UNAVAILABLE`; Gotenberg in both compose files.
+4. **Report PDF** (§29.3).
+5. **List PDF** (`format=pdf` on the list export).
+6. **Company print settings and logo** (migration, routes, settings screen fields).
+7. **Sales invoice and credit note PDF** (§29.4), `can.print`.
+8. Later: the receipt model for thermal printing (with POS, §23.15 E), emailing documents through the outbox (§18), bulk print with bulk actions (§23.15 B8).

@@ -415,6 +415,5 @@ class GlDimensionsMySqlTest {
     JsonNode values = layout.get("collections").get(0);
     assertEquals("Valeurs de dimension", values.get("label").asText());
     assertEquals("{\"resource\":\"glDimensionValue\",\"field\":\"dimensionId\"}", values.get("source").toString());
-    assertEquals("page", dimension.get("presentation").asText());
   }
 }

@@ -178,6 +178,32 @@ public final class QueryTranslator {
     return out.toString();
   }
 
+  /**
+   * A {@code like} pattern as a MySQL LIKE pattern (escape '!'): '*' is any run
+   * of characters, '?' exactly one, a backslash takes the next character
+   * literally; everything else, '%' and '_' included, is literal. Null when the
+   * pattern ends with a lone backslash.
+   */
+  static String likePattern(String pattern) {
+    StringBuilder out = new StringBuilder(pattern.length() + 8);
+    for (int i = 0; i < pattern.length(); i++) {
+      char ch = pattern.charAt(i);
+      if (ch == '\\') {
+        if (++i == pattern.length()) {
+          return null;
+        }
+        out.append(escapeLike(String.valueOf(pattern.charAt(i))));
+      } else if (ch == '*') {
+        out.append('%');
+      } else if (ch == '?') {
+        out.append('_');
+      } else {
+        out.append(escapeLike(String.valueOf(ch)));
+      }
+    }
+    return out.toString();
+  }
+
   private static String sqlOp(Operator op) {
     return switch (op) {
       case EQUALS -> "=";
@@ -345,6 +371,16 @@ public final class QueryTranslator {
       V v = coerce(f, c.value(), c.path());
       if (v == null) {
         return FALSE;
+      }
+      if (op == Operator.LIKE) {
+        String pattern = c.value() instanceof String s ? likePattern(s) : null;
+        if (pattern == null) {
+          err(c.path(), "INVALID_VALUE", "must be a pattern not ending with a lone backslash");
+          return FALSE;
+        }
+        whereBinds.add(new Bind(FieldType.STRING, pattern));
+        // Case-insensitive like contains, under the default *_ci collations.
+        return col + " LIKE ? ESCAPE '" + LIKE_ESCAPE + "'";
       }
       if (op == Operator.CONTAINS || op == Operator.STARTS_WITH) {
         String text = escapeLike(v.toString());

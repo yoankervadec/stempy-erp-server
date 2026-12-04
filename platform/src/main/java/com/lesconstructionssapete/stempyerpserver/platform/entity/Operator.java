@@ -17,6 +17,8 @@ public enum Operator {
   IN("in"),
   CONTAINS("contains"),
   STARTS_WITH("startsWith"),
+  /** A pattern: '*' is any run of characters, '?' exactly one, '\' takes the next character literally. */
+  LIKE("like"),
   IS_NULL("isNull");
 
   private final String wire;

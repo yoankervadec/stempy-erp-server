@@ -352,7 +352,6 @@ class SalesInvoiceDraftMySqlTest {
 
     assertEquals("DRAFT", blank.get("status").asText());
     assertTrue(blank.get("invoiceDate").asText().matches("\\d{4}-\\d{2}-\\d{2}"));
-    assertEquals("page", invoices.get("presentation").asText());
     JsonNode layout = invoices.get("layout");
     assertEquals("[\"subtotal\",\"gstAmount\",\"hstAmount\",\"qstAmount\",\"pstAmount\",\"taxTotal\",\"total\"]",
         layout.get("summary").toString());

@@ -545,11 +545,9 @@ class ItemWriteRoutesMySqlTest {
     assertEquals("Prix", sections.get(1).get("label").asText());
     assertEquals("[\"unitAmount\",\"currencyId\",\"unitOfMeasureId\",\"taxCategoryCode\"]",
         sections.get(1).get("fields").toString());
-    assertEquals("modal", product.get("presentation").asText());
     // a category's page lists its products: QUERY /masterdata/products where productCategoryId = its id
     JsonNode products = category.get("layout").get("collections").get(0);
     assertEquals("Produits", products.get("label").asText());
     assertEquals("{\"resource\":\"product\",\"field\":\"productCategoryId\"}", products.get("source").toString());
-    assertEquals("page", category.get("presentation").asText());
   }
 }

@@ -11,7 +11,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -46,7 +45,6 @@ public class EntityDefinition<E> {
   private Field<E, ?> subtitleField;
   private List<Field<E, ?>> listColumns = List.of();
   private List<SortKey> defaultSort = List.of();
-  private Presentation presentation;
 
   private EntityDefinition(String name, String table, Supplier<E> factory) {
     this.name = apiName(name);
@@ -210,12 +208,6 @@ public class EntityDefinition<E> {
     return this;
   }
 
-  /** Where one record opens. Default: PAGE when its layout has child tables, else MODAL. */
-  public EntityDefinition<E> presentation(Presentation presentation) {
-    this.presentation = Objects.requireNonNull(presentation, "presentation");
-    return this;
-  }
-
   private Field<E, ?> own(Field<E, ?> field, String hint) {
     if (field == null || fields.get(field.name()) != field) {
       throw new IllegalArgumentException(name + "." + hint + ": not a field of " + name);
@@ -255,16 +247,6 @@ public class EntityDefinition<E> {
   /** As declared, else id descending (what GET /meta suggests). */
   public List<SortKey> defaultSort() {
     return defaultSort.isEmpty() && idField != null ? List.of(SortKey.desc(idField)) : defaultSort;
-  }
-
-  /** As declared; MODAL when undeclared (GET /meta also looks at the layout: declaredPresentation()). */
-  public Presentation presentation() {
-    return presentation == null ? Presentation.MODAL : presentation;
-  }
-
-  /** Empty when the entity leaves it to its layout. */
-  public Optional<Presentation> declaredPresentation() {
-    return Optional.ofNullable(presentation);
   }
 
   // ---- relation declarations ----

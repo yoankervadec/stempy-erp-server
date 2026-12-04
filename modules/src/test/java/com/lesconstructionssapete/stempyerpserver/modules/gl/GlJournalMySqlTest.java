@@ -622,7 +622,6 @@ class GlJournalMySqlTest {
     JsonNode journal = metaResource(accountant, "glJournalEntry");
 
     assertFalse(journal.get("can").get("create").asBoolean()); // the manual entry form is custom (accountNo)
-    assertEquals("page", journal.get("presentation").asText());
     JsonNode lines = journal.get("layout").get("collections").get(0);
     assertEquals("lines", lines.get("name").asText());
     assertTrue(lines.get("source").isNull()); // embedded in GET /gl/journal-entries/{id}
@@ -684,6 +683,10 @@ class GlJournalMySqlTest {
     assertEquals("closing", closing.get("total").asText());
     assertEquals("money", closing.get("format").asText());
     assertEquals("opening", meta.get("reports").get(1).get("figures").get(0).get("path").asText());
+    assertEquals("currency", meta.get("reports").get(1).get("figures").get(0).get("currencyField").asText());
+    assertEquals("currency", trial.get("columns").get(3).get("currencyField").asText());
+    assertEquals("{\"resource\":\"glAccount\",\"field\":\"accountNo\",\"where\":[{\"field\":\"isHeading\",\"value\":false}]}",
+        meta.get("reports").get(1).get("params").get(0).get("lookup").toString());
     for (JsonNode group : meta.get("menu")) {
       if (group.get("module").asText().equals("gl")) {
         assertEquals("[\"glTrialBalance\",\"glAccountLedger\"]", group.get("reports").toString());

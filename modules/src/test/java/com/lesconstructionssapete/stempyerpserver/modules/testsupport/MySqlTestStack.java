@@ -7,12 +7,17 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 import org.flywaydb.core.Flyway;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -64,8 +69,11 @@ import io.github.cdimascio.dotenv.Dotenv;
  * STEMPY_REQUIRE_DB=true in the environment) fails instead. Run that before
  * merging to main, so a broken setup never passes as "all green".
  *
- * Test classes run one after another (Surefire's default), each wiping and
- * re-seeding the same database, so they never see each other's data.
+ * Test classes run one after another (Surefire's default), each starting from
+ * the database as the migrations leave it, then its own seed, so they never
+ * see each other's data. The schema is migrated once per run and reset between
+ * classes (resetDatabase); -Dtests.freshSchema=true drops and migrates it for
+ * every class, as before 2026-12-03.
  */
 public final class MySqlTestStack implements AutoCloseable {
 
@@ -110,18 +118,12 @@ public final class MySqlTestStack implements AutoCloseable {
       throws SQLException {
     DatabaseConfig db = config(testClass);
     assumeReachable(testClass, db);
-
-    Flyway.configure()
-        .dataSource(db.jdbcUrl(), db.user(), db.password())
-        .cleanDisabled(false)
-        .load()
-        .clean();
+    resetDatabase(db);
 
     // The same startup as Main, apart from the hasher and the auth settings.
     List<ERPModule> modules = new ArrayList<>(AllModules.create(authSettings(auth), FAST_HASHER));
     modules.addAll(extra);
     var host = new ModuleHost(modules);
-    DatabaseMigrator.migrate(db);
     HikariDataSource dataSource = DataSources.create(db);
     HikariDataSource autonomousDataSource = DataSources.createAutonomous(db);
     try {
@@ -203,6 +205,18 @@ public final class MySqlTestStack implements AutoCloseable {
     return HTTP.send(b.build(), HttpResponse.BodyHandlers.ofString());
   }
 
+  /** As send(...), keeping the answer's bytes (a file: an xlsx export). */
+  public HttpResponse<byte[]> sendForBytes(String method, String path, String body, String token)
+      throws IOException, InterruptedException {
+    HttpRequest.Builder b = HttpRequest.newBuilder(uri(path))
+        .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body))
+        .header("Content-Type", "application/json");
+    if (token != null) {
+      b.header(AuthFilter.HEADER, "Bearer " + token);
+    }
+    return HTTP.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
+  }
+
   public static JsonNode json(HttpResponse<String> r) throws IOException {
     return JSON.readTree(r.body());
   }
@@ -223,6 +237,117 @@ public final class MySqlTestStack implements AutoCloseable {
   }
 
   // ---- setup ----
+
+  /**
+   * The schema as the migrations left it, captured once per JVM: every table
+   * with its rows (the reference data the migrations insert) and its next
+   * AUTO_INCREMENT value.
+   */
+  private record Baseline(Map<String, TableRows> tables) {
+  }
+
+  private record TableRows(List<String> columns, List<Object[]> rows, Long autoIncrement) {
+  }
+
+  private static final String FLYWAY_HISTORY = "flyway_schema_history";
+
+  private static Baseline baseline;
+
+  /**
+   * Gives the calling class the database exactly as the migrations leave it.
+   * The first class in the JVM (or every class with -Dtests.freshSchema=true)
+   * drops and migrates the schema, then captures it; later ones empty every
+   * table, put the captured rows back, reset the AUTO_INCREMENT counters a test
+   * moved and drop the tables a test created. The same starting state for
+   * about 0.1 s instead of 8 s of DDL per class (2026-12-03).
+   */
+  private static synchronized void resetDatabase(DatabaseConfig db) throws SQLException {
+    if (baseline == null || Boolean.getBoolean("tests.freshSchema")) {
+      Flyway.configure()
+          .dataSource(db.jdbcUrl(), db.user(), db.password())
+          .cleanDisabled(false)
+          .load()
+          .clean();
+      DatabaseMigrator.migrate(db);
+      baseline = capture(db);
+      return;
+    }
+    try (Connection c = DriverManager.getConnection(db.jdbcUrl(), db.user(), db.password());
+        Statement st = c.createStatement()) {
+      st.execute("SET FOREIGN_KEY_CHECKS = 0");
+      Map<String, Long> current = autoIncrements(st);
+      for (String table : current.keySet()) {
+        if (!baseline.tables().containsKey(table) && !table.equals(FLYWAY_HISTORY)) {
+          st.execute("DROP TABLE `" + table + "`");
+        }
+      }
+      for (Map.Entry<String, TableRows> e : baseline.tables().entrySet()) {
+        String table = e.getKey();
+        TableRows t = e.getValue();
+        st.execute("DELETE FROM `" + table + "`");
+        if (!t.rows().isEmpty()) {
+          String sql = "INSERT INTO `" + table + "` (`" + String.join("`, `", t.columns()) + "`) VALUES ("
+              + String.join(", ", Collections.nCopies(t.columns().size(), "?")) + ")";
+          try (PreparedStatement ps = c.prepareStatement(sql)) {
+            for (Object[] row : t.rows()) {
+              for (int i = 0; i < row.length; i++) {
+                ps.setObject(i + 1, row[i]);
+              }
+              ps.addBatch();
+            }
+            ps.executeBatch();
+          }
+        }
+        // Lowering it to below the largest id sets it to that id + 1, as after the migrations.
+        if (t.autoIncrement() != null && !t.autoIncrement().equals(current.get(table))) {
+          st.execute("ALTER TABLE `" + table + "` AUTO_INCREMENT = " + t.autoIncrement());
+        }
+      }
+      st.execute("SET FOREIGN_KEY_CHECKS = 1");
+    }
+  }
+
+  private static Baseline capture(DatabaseConfig db) throws SQLException {
+    Map<String, TableRows> tables = new TreeMap<>();
+    try (Connection c = DriverManager.getConnection(db.jdbcUrl(), db.user(), db.password());
+        Statement st = c.createStatement()) {
+      for (Map.Entry<String, Long> e : autoIncrements(st).entrySet()) {
+        if (e.getKey().equals(FLYWAY_HISTORY)) {
+          continue;
+        }
+        List<String> columns = new ArrayList<>();
+        List<Object[]> rows = new ArrayList<>();
+        try (ResultSet rs = st.executeQuery("SELECT * FROM `" + e.getKey() + "`")) {
+          ResultSetMetaData md = rs.getMetaData();
+          for (int i = 1; i <= md.getColumnCount(); i++) {
+            columns.add(md.getColumnName(i));
+          }
+          while (rs.next()) {
+            Object[] row = new Object[columns.size()];
+            for (int i = 0; i < row.length; i++) {
+              row[i] = rs.getObject(i + 1);
+            }
+            rows.add(row);
+          }
+        }
+        tables.put(e.getKey(), new TableRows(List.copyOf(columns), List.copyOf(rows), e.getValue()));
+      }
+    }
+    return new Baseline(tables);
+  }
+
+  /** Every table of the schema, with its next AUTO_INCREMENT value (null without one), read fresh. */
+  private static Map<String, Long> autoIncrements(Statement st) throws SQLException {
+    st.execute("SET SESSION information_schema_stats_expiry = 0"); // else MySQL answers from a cache
+    Map<String, Long> out = new TreeMap<>();
+    try (ResultSet rs = st.executeQuery("SELECT table_name, auto_increment FROM information_schema.tables "
+        + "WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'")) {
+      while (rs.next()) {
+        out.put(rs.getString(1), rs.getObject(2) == null ? null : rs.getLong(2));
+      }
+    }
+    return out;
+  }
 
   private static void seed(HikariDataSource dataSource, Seeder seeder) throws SQLException {
     try (Connection c = dataSource.getConnection(); Statement st = c.createStatement()) {

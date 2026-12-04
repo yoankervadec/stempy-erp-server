@@ -22,6 +22,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldType;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Format;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
 import com.lesconstructionssapete.stempyerpserver.platform.query.QueryLimits;
@@ -95,6 +97,16 @@ class MetaRoutesTest {
           .capability("manage", "inv.stock.manage")
           .texts("counter", "quantity")
           .values("state", "OPEN", "DONE"));
+      endpoints.report(Report.of("stockValue", "/inventory/reports/value").permission("inv.stock.read")
+          .param(ActionParam.string("partName"))
+          .param(ActionParam.string("partCode").lookup(() -> TestPart.DEF, "code")
+              .lookupWhere("name", "partName").lookupWhereValue("code", "A"))
+          .figure("total", FieldType.DECIMAL, Format.MONEY)
+          .figure("lines", FieldType.LONG, null)
+          .rows("rows")
+          .column("quantity", FieldType.DECIMAL)
+          .column("value", FieldType.DECIMAL, Format.MONEY)
+          .currency("currency"));
       catalog.freeze();
       new MetaRoutes(catalog, checker, messages).register(routes);
     });
@@ -280,7 +292,6 @@ class MetaRoutesTest {
     // filterable or sortable, readable, not the id
     assertEquals("[\"name\"]", widget.get("listColumns").toString());
     assertEquals("[{\"field\":\"id\",\"dir\":\"desc\"}]", widget.get("defaultSort").toString());
-    assertEquals("modal", widget.get("presentation").asText());
   }
 
   @Test
@@ -293,9 +304,10 @@ class MetaRoutesTest {
     assertEquals("name", part.get("subtitle").asText());
     assertEquals("[\"code\",\"name\"]", part.get("listColumns").toString());
     assertEquals("[{\"field\":\"code\",\"dir\":\"asc\"}]", part.get("defaultSort").toString());
-    assertEquals("page", part.get("presentation").asText());
     assertEquals("multiline", field(part, "note").get("format").asText());
     assertFalse(field(part, "name").has("format"));
+    assertTrue(field(part, "note").get("quickEntry").asBoolean());
+    assertFalse(field(part, "name").has("quickEntry"));
   }
 
   @Test
@@ -413,13 +425,11 @@ class MetaRoutesTest {
   }
 
   @Test
-  void aLayoutWithTablesOpensOnAPageUnlessDeclared() throws Exception {
+  void whereARecordOpensIsTheClientsChoice() throws Exception {
     start();
 
-    // TestPart declares PAGE; stock has no table: modal; widgets: no table, modal
-    assertEquals("page", resource(meta("inv.part.read"), "part").get("presentation").asText());
-    assertEquals("modal", resource(meta("inv.stock.read"), "stock").get("presentation").asText());
-    assertEquals("modal", resource(meta("widget.widget.read"), "widget").get("presentation").asText());
+    // every record opens in a modal (§23.15 A5): no "presentation" any more
+    assertFalse(resource(meta("inv.part.read"), "part").has("presentation"));
   }
 
   // ---- secret parameters, custom tabs, screens (§23.12) ----
@@ -433,6 +443,45 @@ class MetaRoutesTest {
     assertTrue(params.get(0).get("secret").asBoolean());
     assertFalse(params.get(1).get("secret").asBoolean());
     assertThrows(IllegalArgumentException.class, () -> ActionParam.integer("pin").secret());
+  }
+
+  @Test
+  void aReportsMoneyColumnsAndFiguresNameTheAnswersCurrency() throws Exception {
+    start();
+
+    JsonNode report = meta("inv.stock.read").get("reports").get(0);
+
+    assertEquals("stockValue", report.get("key").asText());
+    assertEquals("currency", report.get("figures").get(0).get("currencyField").asText());
+    assertFalse(report.get("figures").get(1).has("currencyField"));
+    assertFalse(report.get("columns").get(0).has("currencyField"));
+    assertEquals("currency", report.get("columns").get(1).get("currencyField").asText());
+    assertThrows(IllegalArgumentException.class, () -> Report.of("x", "/x").currency("not a path"));
+  }
+
+  @Test
+  void aLookupParameterOffersAPickerOnlyToACallerWhoCanReadTheTarget() throws Exception {
+    start();
+
+    JsonNode param = meta("inv.stock.read, inv.part.read").get("reports").get(0).get("params").get(1);
+    assertEquals("string", param.get("type").asText());
+    assertEquals("{\"resource\":\"part\",\"field\":\"code\",\"where\":[{\"field\":\"name\",\"param\":\"partName\"},"
+        + "{\"field\":\"code\",\"value\":\"A\"}]}", param.get("lookup").toString());
+    assertFalse(meta("inv.stock.read").get("reports").get(0).get("params").get(1).has("lookup"));
+  }
+
+  @Test
+  void aLookupIsCheckedWhenItsReportIsDeclared() {
+    assertThrows(IllegalArgumentException.class, () -> ActionParam.integer("n").lookup(() -> TestPart.DEF, "code"));
+    assertThrows(IllegalStateException.class, () -> ActionParam.string("n").lookupWhere("code", "x"));
+    for (ActionParam bad : List.of(
+        ActionParam.string("n").lookup(() -> TestPart.DEF, "nope"),
+        ActionParam.string("n").lookup(() -> TestPart.DEF, "note"),
+        ActionParam.string("n").lookup(() -> TestPart.DEF, "code").lookupWhere("code", "missing"),
+        ActionParam.string("n").lookup(() -> TestPart.DEF, "code").lookupWhereValue("stock.id", 1))) {
+      Report report = Report.of("r", "/r").permission("p").rows("rows").column("a", FieldType.STRING).param(bad);
+      assertThrows(IllegalStateException.class, report::check);
+    }
   }
 
   @Test
