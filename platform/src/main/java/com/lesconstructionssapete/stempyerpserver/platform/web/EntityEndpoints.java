@@ -331,6 +331,34 @@ public final class EntityEndpoints {
   private volatile PdfExport.Support pdf;
 
   /**
+   * GET {path}/{id}/pdf (docs/ARCHITECTURE.md §29.4): the record printed by
+   * {@code print}, with the read {@code permission}. In the caller's language
+   * unless ?language=fr|en asks for another (an English customer's invoice);
+   * inline (a preview opens it) unless ?download=true. /meta says can.print
+   * on the resource.
+   */
+  public void print(Routes routes, String path, EntityDefinition<?> entity, String permission, DocumentPrint print) {
+    permissions.requireDeclared(permission);
+    catalog.printable(entity);
+    routes.get(path + "/{id}/pdf", ctx -> {
+      RequestContext rc = authorize(ctx, permission);
+      long id = idParam(ctx, entity);
+      Language language = rc.language();
+      String asked = ctx.queryParam("language");
+      if (asked != null && !asked.isBlank()) {
+        language = Language.fromCode(asked.strip()).orElseThrow(() -> ValidationFailedException.field("language",
+            "INVALID_VALUE", "must be one of fr, en"));
+      }
+      PdfExport export = pdfExport();
+      DocumentPrint.Printed printed = print.print(rc, id, export.context(rc, language, clock.instant()));
+      byte[] pdf = export.render(printed.page());
+      new ExportFile(printed.fileTitle().replaceAll("[\\\\/:*?\"<>|]", " ").strip() + ".pdf",
+          ExportFormat.PDF.contentType, pdf).send(ctx, "true".equalsIgnoreCase(ctx.queryParam("download")));
+      LOG.info("print {} {} for user {} in company {}", entity.name(), id, rc.userId(), rc.companyId());
+    });
+  }
+
+  /**
    * What PDF exports need (the renderer, the shared page, company headers,
    * user names); ModuleHost calls it at start. Without it, a PDF is 503
    * PDF_UNAVAILABLE.

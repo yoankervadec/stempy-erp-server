@@ -49,7 +49,7 @@ import io.javalin.http.Context;
  *                 "totals", "export": ["csv", "xlsx", "pdf"] }] (a report's "currencyField" is a path from the
  *                 answer's root to a currency code; "export": the formats of GET {path}/export),
  *   "resources": [{ "key": "product", "label", "labelOne", "module": "masterdata.items", "path": "/masterdata/products",
- *     "can": { "read", "create", "update", "delete", "history" }, "idField": "id", "versionField": "version",
+ *     "can": { "read", "create", "update", "delete", "history", "print" (GET {path}/{id}/pdf) }, "idField": "id", "versionField": "version",
  *     "title": "productNo", "subtitle": "name", "listColumns": [...], "defaultSort": [{ "field", "dir" }],
  *     "searchable": true (QUERY's "search" works),
  *     "layout": { "derived", "sections", "collections", "summary", "tabs" } (§23.7),
@@ -282,6 +282,7 @@ public final class MetaRoutes {
     can.put("update", update);
     can.put("delete", can(rc, r, Action.DELETE));
     can.put("history", permissions.has(rc, AuditLog.READ_PERMISSION));
+    can.put("print", catalog.isPrintable(r));
 
     EntityDefinition<?> entity = r.entity();
     List<? extends Field<?, ?>> readable = entity.readableFields(access);

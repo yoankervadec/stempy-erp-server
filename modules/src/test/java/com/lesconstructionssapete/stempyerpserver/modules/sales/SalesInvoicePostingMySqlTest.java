@@ -8,8 +8,10 @@ import java.math.BigDecimal;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -23,6 +25,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.events.SalesInvoicePosted;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
@@ -30,7 +33,16 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
+import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
+import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.CompanyHeaders;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfFormats;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfPages;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
+import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
+import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentPrint;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 
 /**
  * Posting a sales invoice (docs/ARCHITECTURE.md §28.5) against MySQL: the
@@ -372,5 +384,98 @@ class SalesInvoicePostingMySqlTest {
     assertEquals("[]", forClerk.toString());
     refused(403, "PERMISSION_DENIED", post(id, null, clerk));
     assertEquals("DRAFT", ok(200, send("GET", INVOICES + "/" + id, null, admin)).get("status").asText());
+  }
+
+  // ---- printing (docs/ARCHITECTURE.md §29.4) ----
+
+  /** The page an invoice prints, built directly (Chromium compresses a PDF's text, so a test reads the HTML). */
+  private static DocumentPrint.Printed printPage(long invoice, Language language) {
+    var print = new SalesInvoicePrintService(stack.services().get(DocumentEndpoints.class),
+        Document.of(SalesInvoice.DEF).collection(SalesInvoice.LINES_REL), stack.services().get(CustomersApi.class),
+        uow);
+    var rc = new RequestContext("print-test", 1, 1, Set.of("sales.invoice.read", "masterdata.customer.read",
+        "masterdata.currency.read", "masterdata.unitOfMeasure.read"), language);
+    var company = new CompanyHeaders.Header("Acme inc.", null, List.of("10 rue du Port", "Montréal QC H2Y 1A1"),
+        "514 555-0100", null, "123456789 RT0001", "1234567890 TQ0001");
+    return print.print(rc, invoice, new DocumentPrint.Context(language, new PdfFormats(language),
+        stack.services().get(Messages.class), stack.services().get(PdfPages.class), company, "Admin",
+        Instant.parse("2026-11-20T15:00:00Z")));
+  }
+
+  @Test
+  void aPostedInvoicePrintsWhatItFrozeAtPosting() throws Exception {
+    long id = quebecDraft();
+    String number = ok(200, post(id, "{}", admin)).get("invoiceNo").asText();
+
+    DocumentPrint.Printed printed = printPage(id, Language.FR);
+    PdfPages.Page page = printed.page();
+    assertEquals("Facture " + number, printed.fileTitle());
+    assertEquals("Facture " + number, page.title());
+    assertEquals(null, page.watermark());
+    assertEquals(List.of("10 rue du Port", "Montréal QC H2Y 1A1", "514 555-0100",
+        "No de TPS/TVH 123456789 RT0001 · No de TVQ 1234567890 TQ0001"), page.companyLines());
+    String details = page.details().toString();
+    assertTrue(details.contains("Date de facture, value=15 novembre 2026") && details.contains("value=CAD"), details);
+    String body = page.bodyHtml();
+    // the bill-to copied at posting, the lines, each tax, the total in the invoice's currency
+    for (String s : List.of("Quebec client", "1 rue Principale", "Montreal QC H2X 1Y4", "Bolts", "Labour hour",
+        "100,00", "TPS", "TVQ", "402,41\u00a0$")) {
+      assertTrue(body.contains(s), s + " in " + body);
+    }
+    assertFalse(body.contains("TVH"), "no HST in Quebec");
+
+    PdfPages.Page english = printPage(id, Language.EN).page();
+    assertEquals("Invoice " + number, english.title());
+    assertTrue(english.bodyHtml().contains("$402.41"), english.bodyHtml());
+  }
+
+  @Test
+  void aDraftPrintsTheCustomersAddressUnderBrouillon() throws Exception {
+    long id = quebecDraft();
+
+    PdfPages.Page page = printPage(id, Language.FR).page();
+    assertEquals("Facture (brouillon)", page.title());
+    assertEquals("BROUILLON", page.watermark());
+    assertTrue(page.bodyHtml().contains("1 rue Principale"), page.bodyHtml()); // the customer's, as it is now
+  }
+
+  @Test
+  void anInvoicePrintsThroughItsRoute() throws Exception {
+    long id = quebecDraft();
+    String number = ok(200, post(id, "{}", admin)).get("invoiceNo").asText();
+    JsonNode meta = ok(200, send("GET", "/meta", null, admin)).get("resources");
+    for (JsonNode r : meta) {
+      String key = r.get("key").asText();
+      if (key.equals("salesInvoice") || key.equals("customer")) {
+        assertEquals(key.equals("salesInvoice"), r.get("can").get("print").asBoolean(), key);
+      }
+    }
+    assertEquals(422, send("GET", INVOICES + "/" + id + "/pdf?language=de", null, admin).statusCode());
+    assertEquals(404, send("GET", INVOICES + "/999999/pdf", null, admin).statusCode());
+
+    String url = System.getenv().getOrDefault("PDF_URL", "http://127.0.0.1:3000");
+    boolean up;
+    try {
+      up = java.net.http.HttpClient.newHttpClient().send(java.net.http.HttpRequest.newBuilder(
+          java.net.URI.create(url + "/health")).timeout(java.time.Duration.ofSeconds(3)).build(),
+          HttpResponse.BodyHandlers.discarding()).statusCode() == 200;
+    } catch (java.io.IOException | InterruptedException e) {
+      up = false;
+    }
+    if (!up && Boolean.getBoolean("tests.requirePdf")) {
+      throw new IllegalStateException("Gotenberg is required (tests.requirePdf) but not reachable at " + url);
+    }
+    org.junit.jupiter.api.Assumptions.assumeTrue(up, "Gotenberg not reachable at " + url);
+
+    HttpResponse<byte[]> pdf = stack.sendForBytes("GET", INVOICES + "/" + id + "/pdf", null, clerk);
+    assertEquals(200, pdf.statusCode(), new String(pdf.body()));
+    assertEquals("application/pdf", pdf.headers().firstValue("Content-Type").orElseThrow());
+    String disposition = pdf.headers().firstValue("Content-Disposition").orElseThrow();
+    assertTrue(disposition.startsWith("inline; filename=\"Facture " + number + ".pdf\""), disposition);
+    assertTrue(new String(pdf.body(), 0, 5, java.nio.charset.StandardCharsets.ISO_8859_1).equals("%PDF-"));
+
+    String english = stack.sendForBytes("GET", INVOICES + "/" + id + "/pdf?language=en&download=true", null, admin)
+        .headers().firstValue("Content-Disposition").orElseThrow();
+    assertTrue(english.startsWith("attachment; filename=\"Invoice " + number + ".pdf\""), english);
   }
 }

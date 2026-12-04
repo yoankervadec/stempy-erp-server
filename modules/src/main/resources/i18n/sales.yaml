@@ -166,6 +166,10 @@ salesInvoice.action.post:
 salesInvoice.action.post.confirm:
   en: "Post this document of {total}? Its number is taken and it can no longer be changed."
   fr: "Comptabiliser ce document de {total} ? Il reçoit son numéro et ne pourra plus être modifié."
+# printing (GET /sales/invoices/{id}/pdf): a document without lines
+salesInvoice.print.noLines:
+  en: No lines.
+  fr: Aucune ligne.
 salesInvoice.collection.lines:
   en: Lines
   fr: Lignes

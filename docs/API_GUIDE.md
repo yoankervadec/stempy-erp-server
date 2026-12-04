@@ -994,6 +994,13 @@ POST /sales/invoices
 
 A credit note naming no invoice (a goodwill credit) is computed and posted like an invoice, on its own date and rate.
 
+### Printing
+
+`GET /sales/invoices/{id}/pdf` (`sales.invoice.read`; `/meta` says `can.print` on `salesInvoice`): the invoice or credit note as a PDF, `Content-Disposition: inline` with its name (`Facture INV-000123.pdf`, `Note de crédit CN-000004.pdf`); `?download=true` for `attachment`. In your language; `?language=fr|en` prints in the other one (an English customer's invoice), anything else is `422 INVALID_VALUE` on `language`.
+- The page: the company's logo, legal name, address, phone, email and GST/QST numbers (its print settings, §10); the dates, customer, its reference, the credited invoice and the currency; who is billed; the lines; the subtotal, each tax that isn't zero and the total; the notes.
+- Who is billed is what the invoice froze at posting (`billTo*`). A draft has none yet, so it shows the customer's current name and address, and `BROUILLON` across every page; a cancelled invoice prints `ANNULÉE`. Neither can pass for an issued invoice.
+- `503 PDF_UNAVAILABLE` when the PDF service is down.
+
 ---
 
 ## 14. Optional: a second user and company, to test permissions

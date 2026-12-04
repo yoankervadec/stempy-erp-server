@@ -63,6 +63,29 @@ final class PdfExport {
     this.uowFactory = uowFactory;
   }
 
+  /** What a document's page is printed with (DocumentPrint): the language, formats, company, who and when. */
+  DocumentPrint.Context context(RequestContext rc, Language language, Instant now) {
+    Who who = who(rc);
+    return new DocumentPrint.Context(language, new PdfFormats(language), messages, support.pages(), who.company(),
+        who.user(), now);
+  }
+
+  /** Renders a document's page. */
+  byte[] render(PdfPages.Page page) {
+    return support.renderer().render(support.pages().document(page));
+  }
+
+  private record Who(CompanyHeaders.Header company, String user) {
+  }
+
+  /** The company's header and the caller's name, in a read-only transaction. */
+  private Who who(RequestContext rc) {
+    return uowFactory.executeReadOnly(uow -> new Who(
+        support.companies().get().flatMap(c -> c.find(uow, rc.companyId())).orElse(null),
+        support.users().get().map(d -> d.find(uow, List.of(rc.userId())).get(rc.userId()))
+            .map(UserDirectory.UserSummary::name).orElse(null)));
+  }
+
   ExportFile write(RequestContext rc, ExportTable table, LocalDate today, Instant now) {
     if (table.rows().size() > MAX_ROWS) {
       throw ValidationFailedException.field("format", "TOO_MANY_ROWS",
@@ -71,12 +94,7 @@ final class PdfExport {
     Language language = rc.language();
     PdfFormats formats = new PdfFormats(language);
 
-    record Who(CompanyHeaders.Header company, String user) {
-    }
-    Who who = uowFactory.executeReadOnly(uow -> new Who(
-        support.companies().get().flatMap(c -> c.find(uow, rc.companyId())).orElse(null),
-        support.users().get().map(d -> d.find(uow, List.of(rc.userId())).get(rc.userId()))
-            .map(UserDirectory.UserSummary::name).orElse(null)));
+    Who who = who(rc);
     String company = who.company() == null ? null : who.company().name();
 
     List<PdfPages.Detail> details = new ArrayList<>();

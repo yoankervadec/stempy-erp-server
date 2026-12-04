@@ -22,7 +22,13 @@ record ExportFile(String fileName, String contentType, byte[] bytes) {
   }
 
   void send(Context ctx) {
-    ctx.header("Content-Disposition", contentDisposition());
+    send(ctx, true);
+  }
+
+  /** {@code attachment}: saved as a file; else inline: shown (a PDF in a preview). */
+  void send(Context ctx, boolean attachment) {
+    String disposition = contentDisposition();
+    ctx.header("Content-Disposition", attachment ? disposition : "inline" + disposition.substring("attachment".length()));
     ctx.contentType(contentType);
     ctx.result(bytes);
   }

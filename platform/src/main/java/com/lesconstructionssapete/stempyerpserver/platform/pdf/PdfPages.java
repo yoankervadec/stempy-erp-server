@@ -51,15 +51,25 @@ public final class PdfPages {
    * @param runningTop    every page's top right (a report's title and period)
    * @param runningBottom every page's bottom left (company, printed at, by whom)
    * @param bodyHtml      already escaped HTML, after the first page's head
+   * @param companyLines  under the company's name on the first page: its address and contacts (documents)
+   * @param watermark     across every page, faint ("BROUILLON", "ANNULÉE"); null for none
    */
   public record Page(Language language, String title, String company, List<Detail> details, String runningTop,
-      String runningBottom, boolean landscape, String bodyHtml, Logo logo) {
+      String runningBottom, boolean landscape, String bodyHtml, Logo logo, List<String> companyLines,
+      String watermark) {
 
     public Page {
       Objects.requireNonNull(language, "language");
       Objects.requireNonNull(title, "title");
       details = List.copyOf(details);
       Objects.requireNonNull(bodyHtml, "bodyHtml");
+      companyLines = companyLines == null ? List.of() : List.copyOf(companyLines);
+    }
+
+    /** A page without company lines or watermark (reports, lists). */
+    public Page(Language language, String title, String company, List<Detail> details, String runningTop,
+        String runningBottom, boolean landscape, String bodyHtml, Logo logo) {
+      this(language, title, company, details, runningTop, runningBottom, landscape, bodyHtml, logo, List.of(), null);
     }
   }
 
@@ -84,6 +94,8 @@ public final class PdfPages {
     model.put("lang", page.language().code());
     model.put("title", page.title());
     model.put("company", page.company() == null ? false : page.company());
+    model.put("companyLines", page.companyLines());
+    model.put("watermark", page.watermark() == null ? false : page.watermark());
     model.put("hasDetails", !page.details().isEmpty());
     model.put("details", page.details());
     model.put("logo", page.logo() == null ? false : page.logo().fileName());

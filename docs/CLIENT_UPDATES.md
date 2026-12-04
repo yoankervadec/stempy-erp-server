@@ -6,6 +6,22 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
+## 2026-12-04 (later): printing invoices and credit notes
+
+Branch `feat/pdf`.
+
+- `/meta` resources now have `can.print`: true on `salesInvoice`, false elsewhere for now. Show **Print**
+  (and **Save as PDF**) on a record whose resource says so.
+- `GET {path}/{id}/pdf` answers the PDF `inline` (open it in the preview window), with its name
+  (`Facture INV-000123.pdf`) in `Content-Disposition`; `?download=true` makes it an `attachment` for Save.
+- `?language=en` (or `fr`) prints in the other language, e.g. for an English customer: offer the choice in
+  the print dialog, defaulting to the user's language. Anything else is `422 INVALID_VALUE` on `language`.
+- A draft prints with `BROUILLON` across the page and the customer's current address; a cancelled invoice
+  with `ANNULÉE`. Nothing to do on the client.
+- `503 PDF_UNAVAILABLE`: the server's PDF service is down; say so, nothing else is affected.
+
+---
+
 ## 2026-12-04: the company's print settings and logo
 
 Branch `feat/pdf`. What PDFs say about the company is now set on the company's own record, and every PDF

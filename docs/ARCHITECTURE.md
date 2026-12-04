@@ -2668,7 +2668,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 4. **Drafts** (V22): done 2026-11-29 (§28.4, as built). header, lines, `SalesInvoiceService` (defaults, tax calculation, warnings), labels, layout (general, amounts, lines with sums, history), tests: Quebec and Ontario taxes, a USD draft, negative lines, tax gaps as warnings, deleting a draft.
 5. **Posting**: done 2026-11-29 (§28.5, as built). `SalesPostingService`, the journal entry builder (pure, tested on its own with random rates: always balanced), snapshots, event, tests: posted and locked, the entry's lines, a USD invoice converted, no rate / closed period / incomplete setup roll back with no number used, concurrent posts post once.
 6. **Customers can't be deleted with invoices**; Postman requests; API guide section. Done 2026-11-29: `CustomersApi.addUsageCheck` (§26.4), Postman folder **Sales**, docs/API_GUIDE.md §13.
-7. **Credit notes** (§28.7): done 2026-11-29 (V23). Then printing (`GET .../pdf`, §23.11), on its own.
+7. **Credit notes** (§28.7): done 2026-11-29 (V23). Then printing (`GET .../pdf`), done 2026-12-04 (§29.4, step 7).
 
 ### 28.11 Known gaps and limits (planned)
 
@@ -2758,7 +2758,10 @@ Report.of("glTrialBalance", "/gl/reports/trial-balance")
 4. **Report PDF** (§29.3). Done 2026-12-03: `format=pdf` on every report export. `PdfExport` turns the same `ExportTable` as the xlsx into `pdf/table.html` inside the shared page; `CompanyHeaders` (a platform interface, implemented by the company module: `companies.description`, else `code`) names the company, `UserDirectory` the user; amounts in cells without their sign (the details give the currency, figures carry it); landscape when the columns' widest texts exceed about 120 characters; at most 5,000 rows (`TOO_MANY_ROWS` on `format`). `ExportFormat.REPORT` / `LIST` say which formats each takes; `/meta` lists csv, xlsx, pdf on reports.
 5. **List PDF** (`format=pdf` on the list export). Done 2026-12-03: the same `PdfExport`, the table titled with the resource's name, details the search, "filtered" and the row count (the filter itself isn't written out yet: a readable form of nested and / or conditions is its own piece of work); read with the PDF's 5,000-row cap from the start. A number column is right-aligned only when its rows hold numbers, so a reference shown by its title reads as text.
 6. **Company print settings and logo** (migration, routes, settings screen fields). Done 2026-12-04 (V24, §25.2): every PDF now prints the legal name and the logo.
-7. **Sales invoice and credit note PDF** (§29.4), `can.print`.
+7. **Sales invoice and credit note PDF** (§29.4), `can.print`. Done 2026-12-04:
+   - Platform: `DocumentPrint` (a module builds the page of one record from a `Context`: language, formats, messages, `PdfPages`, the company's header, who prints, when) and `EntityEndpoints.print(routes, path, entity, permission, print)`, which serves `GET {path}/{id}/pdf` (the read permission, `?language=fr|en`, inline unless `?download=true`) and makes `/meta` say `can.print` (`ResourceCatalog.printable`). The shared page gained `companyLines` (address, contacts, tax numbers under the name) and a `watermark` (fixed, faint, behind the content: on every page).
+   - Sales: `SalesInvoicePrintService` with `pdf/sales-invoice.html` (module resources): the document as `GET` shows it (`DocumentEndpoints.read`), the bill-to frozen at posting or, on a draft, the customer's current one (`CustomersApi`); taxes printed only when not zero; `BROUILLON` / `ANNULÉE` watermarks. Labels are the fields' own (`salesInvoice.field.*`, enum labels for the title).
+   - Tests: `SalesInvoicePostingMySqlTest` builds the page of a posted invoice and of a draft (title, details, company lines, watermark, the body's bill-to, lines, taxes and total, in French and English) and renders one through the route (inline and download names, `?language`, 404, 422, `can.print`).
 8. Later: the receipt model for thermal printing (with POS, §23.15 E), emailing documents through the outbox (§18), bulk print with bulk actions (§23.15 B8).
 
 ### 29.6.1 As built: step 3 (2026-12-03)

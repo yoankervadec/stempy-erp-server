@@ -23,6 +23,10 @@ h2 { font-size: 11pt; margin: 14px 0 6px; font-weight: 700; }
 .page-head { display: flex; align-items: center; gap: 16px; margin-bottom: 10px; }
 .page-head img { max-height: 48px; max-width: 180px; }
 .page-head .company { color: #333; }
+.page-head .company-line { color: #555; font-size: 8pt; }
+/* Repeated on every page (position: fixed), behind the content. */
+.watermark { position: fixed; top: 42%; left: 0; right: 0; text-align: center; transform: rotate(-30deg);
+  font-size: 72pt; font-weight: 700; color: rgba(160, 0, 0, 0.12); z-index: -1; letter-spacing: 6px; }
 .details { display: grid; grid-template-columns: max-content 1fr; column-gap: 10px; row-gap: 1px; margin-bottom: 10px; color: #333; }
 .details dt { font-weight: 600; }
 .details dd { margin: 0; }
@@ -40,11 +44,13 @@ tr.total td { font-weight: 700; border-top: 1.5px solid #333; border-bottom: non
 </style>
 </head>
 <body>
+{{#watermark}}<div class="watermark">{{.}}</div>{{/watermark}}
 <div class="page-head">
   {{#logo}}<img src="{{.}}" alt="">{{/logo}}
   <div>
     <h1>{{title}}</h1>
     {{#company}}<div class="company">{{.}}</div>{{/company}}
+    {{#companyLines}}<div class="company-line">{{.}}</div>{{/companyLines}}
   </div>
 </div>
 {{#hasDetails}}
