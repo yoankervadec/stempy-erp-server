@@ -1,0 +1,156 @@
+# Server updates for the desktop client
+
+What changed on the server that `stempy-erp-desktop` can use, newest first. Each entry maps to a row of the
+client's `docs/ROADMAP.md` "Server asks" table. The full contracts are in [API_GUIDE.md](API_GUIDE.md); the
+design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
+
+---
+
+## 2026-12-03: the quick asks, list export, and what was dropped
+
+Branch `feat/client-asks`. `apiVersion` is still 1: everything below adds keys or routes, except
+`presentation`, which is removed.
+
+### Summary for the "Server asks" table
+
+| Ask | Status | Client work |
+|---|---|---|
+| Filter patterns (`like`) | Done | Drop the "refused" fallback; send `like` when `operators` lists it (it now does on every string field). |
+| Quick entry | Done | None: `MetaField.quickEntry` is now sent where declared. |
+| Report money | Done | Read `currencyField` on report columns and figures. **Not the same meaning as on fields**, see below. |
+| Report lookups | Done | New `lookup` on parameters: build a picker. |
+| Presentation | Removed | Delete `presentation` from `MetaResource` in `api/types.ts` (it is required there today). |
+| Export | Done (csv, xlsx) | New route; save the file. |
+| Infinite scroll | No server change needed | Use `page.hasMore` and `offset`; see the notes. |
+| Saved views | Not planned server-side | Keep them in preferences (`views.<resource>@<companyId>`), as today. |
+| Live refresh | **Dropped** | Remove it from the asks and from Phase 2; lists refresh on demand (F5 / Refresh). |
+| Bulk actions, Printing | Not yet | Printing is being planned (PDFs for reports first, then documents and receipts). |
+
+### Filter patterns: the `like` operator
+
+Every string field's `operators` in `/meta` now includes `"like"`.
+
+```json
+{ "where": { "field": "name", "op": "like", "value": "w*od" } }
+```
+
+- `*` is any run of characters, `?` exactly one, `\` takes the next character literally (`\*`, `\?`, `\\`).
+  Everything else is literal, `%` and `_` included. Case-insensitive, like `contains`.
+- `422 INVALID_VALUE` for an empty pattern, a value that isn't a string, or a pattern ending with a lone `\`.
+- The client's NAV filter syntax maps one to one: `w*od`, `*ood`, `wo?d`. The current fallback (`*x*` as
+  `contains`, `x*` as `startsWith`, anything else refused) can go; `contains` / `startsWith` still work.
+
+### Quick entry
+
+`quickEntry` appears on a field (header fields and line columns alike) only when the server declares it:
+`false` means Enter skips the field (Tab still reaches it), `true` makes a multi-line text an Enter stop.
+Declared so far: sales invoices' `creditedInvoiceId` and `billToAddressLine2`, customers' `addressLine2`.
+Nothing to change: `RecordView` and `CollectionGrid` already read it.
+
+### Report money: `currencyField` on columns and figures
+
+Money columns and figures of a report now carry `currencyField`. Both GL reports send `"currency"`.
+
+**It means something else than on a field:**
+
+| Where | `currencyField` points at | Example |
+|---|---|---|
+| A resource's field (`MetaField`) | a currency **id**, on the row (or its parent) | `"currencyId"`, `"invoice.currencyId"` |
+| A report's column or figure (`ReportColumn`, `ReportFigure`) | a currency **code**, from the **root of the report's answer**, the same for every row | `"currency"` -> `"CAD"` |
+
+So for a report: `code = get(answer, column.currencyField)`, then format every money cell of that column with
+it. Without `currencyField`, use the company's currency, as before. Add `currencyField?: string` to
+`ReportColumn` and `ReportFigure`.
+
+### Report lookups: pickers on string parameters
+
+A string parameter that names a record by one of its fields now says so:
+
+```json
+{ "name": "accountNo", "type": "string", "required": true,
+  "lookup": { "resource": "glAccount", "field": "accountNo",
+              "where": [ { "field": "isHeading", "value": false } ] } }
+{ "name": "value", "type": "string",
+  "lookup": { "resource": "glDimensionValue", "field": "code",
+              "where": [ { "field": "dimension.code", "param": "dimension" } ] } }
+```
+
+- Show a picker over `resource` (the usual `QUERY {path}`, titles from `/meta` as for references) and put the
+  chosen row's `field` in the parameter. The parameter stays a string: typing a value by hand still works.
+- `where` narrows the picker, each entry an `equals` condition: `{field, value}` a fixed value,
+  `{field, param}` the current value of another parameter of the same form. Leave a `{field, param}` condition
+  out while that parameter is empty. When it changes, the dependent value is probably stale: clear it.
+- `field` paths may go through a relation (`dimension.code`); send them as they are in the `QUERY` filter.
+- No `lookup` (the caller can't read that resource): keep the text box.
+- Declared on both GL reports: `accountNo` (accounts that aren't headings, which the ledger refuses anyway),
+  `dimension` (dimensions by code), `value` (values of the chosen dimension). Action parameters can carry
+  `lookup` too; none does yet.
+
+Type sketch:
+
+```ts
+interface ParamLookup {
+  resource: string
+  field: string
+  where: Array<{ field: string; value: string | number | boolean } | { field: string; param: string }>
+}
+// MetaParam: lookup?: ParamLookup
+```
+
+### Presentation: removed
+
+`/meta` no longer sends `presentation` on resources. The client already opens every record in a modal and
+ignores it; only the type is left: remove `presentation: 'modal' | 'page'` from `MetaResource`.
+
+### Export: any list as csv or xlsx
+
+```
+QUERY {path}/export?format=xlsx        (or format=csv)
+Content-Type: application/json
+{ "where": ..., "sort": ..., "search": "...", "columns": ["productNo", "name", "unitAmount"] }
+```
+
+- Available on every resource the list screen can list (it is registered next to each generic `QUERY`,
+  documents included), with the same permission as the list.
+- The body is the list's own: send what the list sends, without worrying about `page` (ignored: the file has
+  every matching row). `columns` is the visible columns in their current order (field names, at most 100).
+  Without it, the resource's `listColumns`.
+- The answer is the file. Its name is in `Content-Disposition` (exposed by CORS):
+  `attachment; filename="Produits 2026-12-03.xlsx"; filename*=UTF-8''Produits%202026-12-03.xlsx`.
+  Prefer `filename*` (UTF-8, accents) and fall back to `filename`.
+- Values are as the list shows them, in the user's language: references by their title, enum values by their
+  label, labelled headers. Timestamps are UTC, and their header says so.
+- **Offer xlsx for Excel.** Its numbers, dates and booleans are real cells, so it opens right in any Excel.
+  A CSV opened by double-click in a French Excel lands in one column (Excel expects `;` there); the CSV is for
+  other tools: comma, `.` decimals, UTF-8 with a BOM, `Oui` / `Non`.
+- Errors (422, the usual body): `TOO_MANY_ROWS` on `where` with `params.max` (50,000: ask the user to filter),
+  `INVALID_VALUE` on `format`, `UNKNOWN_FIELD` on `columns[i]`.
+
+A sketch, from the main process (the token stays there):
+
+```ts
+const res = await fetch(`${base}${resource.path}/export?format=xlsx`, {
+  method: 'QUERY',
+  headers: { Authorization: `Bearer ${token}`, 'X-Company-Id': companyId, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ ...listBody, page: undefined, columns: visibleColumns })
+})
+if (!res.ok) throw await apiError(res) // same error shape as every other route
+const name = fileNameFrom(res.headers.get('Content-Disposition')) // filename* first
+const { filePath } = await dialog.showSaveDialog(win, { defaultPath: name })
+if (filePath) await fs.promises.writeFile(filePath, Buffer.from(await res.arrayBuffer()))
+// "Open in Excel": write to the temp folder, then shell.openPath(filePath)
+```
+
+### Infinite scroll: nothing new on the server
+
+Paging already gives what it needs: ask for the next page at `offset + limit` while `page.hasMore` is true
+(`limit` up to 200), as `HistoryTab` does with `useInfiniteQuery`.
+
+- Rows added or removed while the user scrolls shift the later pages: a row can come twice or be skipped.
+  Drop rows whose `id` is already loaded; a refresh starts again from offset 0.
+- Very deep offsets get slower (MySQL reads the rows it skips). Fine for these lists today; the server would
+  add cursor paging (`page.after` / `page.next`) if a big list needs it. Tell us if one does.
+
+### Not changed
+
+Everything else in `/meta`, the list and record routes, the documents and the reports is as it was.
