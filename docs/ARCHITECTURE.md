@@ -2686,7 +2686,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 
 ## 29. PDF documents and printing (planned)
 
-_Status: planned 2026-12-03, nothing built. Decided with the user 2026-12-03: Chromium in a container, PDFs in the user's language (overridable), a logo per company, receipts on thermal printers only, emailing documents (PDF or HTML) later._
+_Status: planned 2026-12-03; the spike (step 1) done the same day, results in §29.7. Decided with the user 2026-12-03: Chromium in a container, PDFs in the user's language (overridable), a logo per company, receipts on thermal printers only, emailing documents (PDF or HTML) later._
 
 PDFs come from three places, through one renderer:
 
@@ -2703,7 +2703,7 @@ Reports and lists are generic, like the xlsx export: the server already knows th
 - **Server-rendered.** The server owns texts, numbers and layout (§23.1), and the same PDF will later be emailed by the server or made by a scheduled job without a client. The client shows the PDF (Chromium's viewer in a preview window), prints it, saves it.
 - **Chromium, in its own container, through Gotenberg** (`gotenberg/gotenberg:9.12-chromium`: Chromium only, no LibreOffice; amd64 and arm64, so the t4g VM runs it). Gotenberg wraps headless Chromium in an HTTP API (`POST /forms/chromium/convert/html`, multipart: `index.html` plus its assets) and handles the browser's processes, restarts and timeouts, so the app only makes an HTTP call. Full CSS (flexbox, grid, `@page`), and documents render as the client would show them. Chosen over openhtmltopdf (in-JVM, CSS 2.1 only) for layout freedom; the cost is a second container and more RAM.
 - **The app builds HTML; Gotenberg only renders.** `platform/pdf`: `PdfRenderer` (interface) with `GotenbergRenderer` (`java.net.http`, no new dependency), so tests use a fake renderer and check the HTML, and another renderer could replace it. Every request sends the page and what it uses (fonts, the logo) as files: Chromium never fetches anything over the network (Gotenberg's URL deny-list stays on), so a value in a document can't make it load a URL.
-- **Fonts are embedded**: a free font with French accents (Noto Sans or Inter) shipped in the jar and sent with each page, so a PDF doesn't depend on the container's fonts.
+- **Fonts are embedded**: Noto Sans Regular and Bold, **static** TTF files (SIL Open Font License, about 620 KB each), shipped in the jar and sent with each page, so a PDF doesn't depend on the container's fonts. Not the variable font: Chromium embeds it as Type 3 glyphs (§29.7).
 - **Values are formatted on the server**, in the PDF's language: `1 234,50 $` in French, `$1,234.50` in English (`NumberFormat` for fr-CA / en-CA), dates per template. Timestamps in UTC until the company has a time zone (§28.11). Every value is HTML-escaped by the builder or the template engine.
 - **Language: the user's, overridable.** A PDF is in the caller's language unless the request says `?language=fr|en` (e.g. an English invoice for an English customer, picked in the print dialog). Not the customer's language automatically.
 - **A logo per company**: a PNG or JPEG, at most 500 KB, stored in the database with the company's print settings (a `MEDIUMBLOB` beside the settings row, so backups and the staging copy carry it). Uploaded and removed through the company settings routes; sent to Gotenberg as a file with each document.
@@ -2727,15 +2727,15 @@ Report.of("glTrialBalance", "/gl/reports/trial-balance")
 
 ### 29.3 The generic report and list PDF
 
-- Page header: the company's logo and name, the report's title, its parameters as "label: value" (dates formatted, an account by its number); page footer: printed at, by whom, "page X of Y" (Gotenberg's `header.html` / `footer.html`, or CSS running elements: to settle in the spike).
-- The figures (`opening`, `closing`) as a block above the table; the rows with `level` as indentation and `emphasis` in bold; the totals as a last bold row; money in the report's currency (`currencyField`, §23.15 A3), right-aligned. The table header repeats on each page.
+- First page: the company's logo and name, the report's title, its parameters as "label: value" (dates formatted, an account by its number). Every page: the title and period at the top right; the company, printed at and by whom, and "Page X de Y" at the bottom, as CSS `@page` margin boxes (`@top-right`, `@bottom-left`, `@bottom-right` with `counter(page)` / `counter(pages)`). Margin boxes hold text only, so the logo is on the first page.
+- The figures (`opening`, `closing`) as a block above the table; the rows with `level` as indentation and `emphasis` in bold; the totals as the last bold row **of the body** (a `<tfoot>` is repeated at the bottom of every page by Chromium); money in the report's currency (`currencyField`, §23.15 A3), right-aligned. The table header repeats on each page.
 - Portrait, or landscape when the columns don't fit (a width estimate per type).
 - A list PDF is the same table without figures or totals, capped lower than the xlsx (5,000 rows: a PDF is for reading and sending, not for data).
 
 ### 29.4 Documents
 
 - A print declaration per document resource, next to its routes: `entities.print(SalesInvoice.DEF, "sales-invoice", model)` where `model` builds the template's view from the document (formatted, translated). `/meta` says `can.print` on the resource; a record's `_meta.actions` may offer `print`.
-- Templates: HTML files in the module's resources (`templates/sales-invoice.html`, with its CSS), filled by a logic-less engine (Mustache.java, a few hundred KB, to confirm in the spike), so a template holds no business logic and can change without touching Java. Per-company templates later, as data.
+- Templates: HTML files in the module's resources (`templates/sales-invoice.html`, with its CSS), filled by **JMustache** (`com.samskivert:jmustache`, 85 KB, no dependencies, BSD-2), so a template holds no business logic and can change without touching Java. It escapes every value by default, fails on a missing key instead of printing nothing, and shares the page frame (fonts, styles, margin boxes) through a partial. The generic report and list pages use the same frame. Per-company templates later, as data.
 - Prerequisite: the company's print settings: legal name, address, phone, email, GST and QST registration numbers (§28.11) and the logo. A migration on the company settings (§25), with the logo routes.
 - First documents: sales invoice and credit note (one template; title and signs differ).
 
@@ -2747,7 +2747,7 @@ Report.of("glTrialBalance", "/gl/reports/trial-balance")
 
 ### 29.6 Implementation order
 
-1. **Spike** (throwaway): Gotenberg in `compose.dev.yaml`; a 2,000-row table over many pages with the embedded font, a repeated table header, a header with a logo and a footer with "page X of Y", French text. Settle header and footer (Gotenberg's or CSS) and the template engine; measure time and memory per render.
+1. **Spike**: done 2026-12-03 (§29.7). Gotenberg is in `compose.dev.yaml`.
 2. **Reports own their data** (§29.2) and get csv / xlsx export; GL moves. Useful before any PDF.
 3. **`platform/pdf`**: `PdfRenderer`, `GotenbergRenderer`, the shared page frame (fonts, header, footer, formats), settings, `503 PDF_UNAVAILABLE`; Gotenberg in both compose files.
 4. **Report PDF** (§29.3).
@@ -2755,3 +2755,22 @@ Report.of("glTrialBalance", "/gl/reports/trial-balance")
 6. **Company print settings and logo** (migration, routes, settings screen fields).
 7. **Sales invoice and credit note PDF** (§29.4), `can.print`.
 8. Later: the receipt model for thermal printing (with POS, §23.15 E), emailing documents through the outbox (§18), bulk print with bulk actions (§23.15 B8).
+
+### 29.7 Spike results (2026-12-03)
+
+Gotenberg `9.12-chromium` (Chromium 156) in `compose.dev.yaml`, a French trial balance of 2,000 rows (headings, levels, four money columns, totals), Letter, an embedded font and a logo. The pages and scripts stayed in a scratch folder.
+
+| Render | Pages | Time (warm) | Size |
+| --- | --- | --- | --- |
+| 2,000 rows | 51 | 1.7 s | 365 KB |
+| 15 rows (an invoice's size) | 1 | 0.33 s | 32 KB |
+
+- **Header and footer: CSS margin boxes.** `@page { @top-right {...} @bottom-right { content: "Page " counter(page) " de " counter(pages) } }` works, in the page's own font, from the one HTML file. Gotenberg's `header.html` / `footer.html` work too, but they are separate documents: they can't use the page's fonts or files (they fell back to a system font) and take their margins as form fields. Margin boxes it is.
+- **Tables:** `<thead>` repeats on every page; so does `<tfoot>`, so totals go in the body's last row. `break-inside: avoid` keeps a row whole.
+- **Fonts:** the variable Noto Sans was embedded as Type 3 glyphs (larger, worse on some printers); static Regular and Bold come out as embedded TrueType subsets, and the text stays searchable (`pdftotext` reads accents, « », the narrow no-break spaces of `1 234,50 $`).
+- **Memory:** about 150 MB idle; about 460 MB at the peak of the 51-page render. With `--chromium-max-concurrency=2`, give the container a 1 GB limit on staging (t4g.medium).
+- **Locked down:** Chromium may load only the request's own files (`--chromium-deny-list=^(?!file:///tmp/).*`), JavaScript is off, and `downloadFrom`, webhooks and the PDF-manipulation routes are disabled; at most 2 renders at once and 20 queued.
+- **Request size:** the two fonts (1.25 MB) travel with every request. Fine on the private network; Gotenberg has no asset cache. Subsetting the fonts to Latin would cut it to about 100 KB if it ever matters.
+- **Template engine:** JMustache 1.17 (released 2026-12-03). Mustache.java's last release is from July 2024; JTE and Pebble put logic in templates and JTE needs a compile step.
+- Not tried: landscape (`@page { size: Letter landscape }`, standard CSS) and the invoice layout, both in their own steps.
+
