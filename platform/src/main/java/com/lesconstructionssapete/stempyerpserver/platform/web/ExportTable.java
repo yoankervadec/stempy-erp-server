@@ -16,9 +16,11 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.Format;
  * @param title    null: the table starts on the first line (a list)
  * @param yes      a true boolean in a CSV ("Oui")
  * @param no       a false one ("Non")
+ * @param currency the money's currency code when it is one for the whole
+ *                 table (a report's), else null
  */
 record ExportTable(String title, List<Entry> preamble, List<Column> columns, List<Line> rows, Line totals,
-    String yes, String no) {
+    String yes, String no, String currency) {
 
   /** A labelled value above the table. */
   record Entry(String label, Object value, Column kind) {

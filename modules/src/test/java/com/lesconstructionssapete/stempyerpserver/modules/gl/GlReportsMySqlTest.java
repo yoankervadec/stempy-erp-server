@@ -413,6 +413,41 @@ class GlReportsMySqlTest {
   @Test
   void metaListsAReportsExportFormats() throws Exception {
     JsonNode reports = ok(200, call("GET", "/meta", null, reporter)).get("reports");
-    assertEquals("[\"csv\",\"xlsx\"]", reports.get(0).get("export").toString());
+    assertEquals("[\"csv\",\"xlsx\",\"pdf\"]", reports.get(0).get("export").toString());
+  }
+
+  @Test
+  void aTrialBalancePdfComesFromTheSameReport() throws Exception {
+    assumeGotenberg();
+    HttpResponse<byte[]> r = stack.sendForBytes("GET", TB + "/export?format=pdf&" + Q1, null, reporter);
+
+    String head = new String(r.body(), 0, Math.min(r.body().length, 400), StandardCharsets.ISO_8859_1);
+    assertEquals(200, r.statusCode(), head);
+    assertEquals("application/pdf", r.headers().firstValue("Content-Type").orElseThrow());
+    assertTrue(r.headers().firstValue("Content-Disposition").orElseThrow().contains(".pdf"));
+    assertTrue(head.startsWith("%PDF-"), head);
+    String all = new String(r.body(), StandardCharsets.ISO_8859_1);
+    assertTrue(all.contains("NotoSans-Regular"), "the page's embedded font");
+
+    // a format reports don't have
+    assertEquals(List.of("format:INVALID_VALUE"), errors(call("GET", TB + "/export?format=docx&" + Q1, null,
+        reporter)));
+  }
+
+  /** The PDF tests need the dev Gotenberg (./dev deps up); skipped without it unless -Dtests.requirePdf=true. */
+  private static void assumeGotenberg() {
+    String url = System.getenv().getOrDefault("PDF_URL", "http://127.0.0.1:3000");
+    boolean up;
+    try {
+      up = java.net.http.HttpClient.newHttpClient().send(java.net.http.HttpRequest.newBuilder(
+          java.net.URI.create(url + "/health")).timeout(java.time.Duration.ofSeconds(3)).build(),
+          HttpResponse.BodyHandlers.discarding()).statusCode() == 200;
+    } catch (java.io.IOException | InterruptedException e) {
+      up = false;
+    }
+    if (!up && Boolean.getBoolean("tests.requirePdf")) {
+      throw new IllegalStateException("Gotenberg is required (tests.requirePdf) but not reachable at " + url);
+    }
+    org.junit.jupiter.api.Assumptions.assumeTrue(up, "Gotenberg not reachable at " + url);
   }
 }

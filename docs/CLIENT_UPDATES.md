@@ -6,16 +6,21 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-03 (later): report export
+## 2026-12-03 (later): report export and report PDFs
 
-Branch `feat/pdf`. Every report can now be downloaded as xlsx or csv, the first step towards report PDFs.
+Branch `feat/pdf`. Every report can now be downloaded as xlsx, csv or pdf.
 
 ```
 GET {report.path}/export?format=xlsx&from=2026-01-01&to=2026-03-31   (the report's own parameters)
 ```
 
-- `/meta` lists the formats on each report: `"export": ["csv", "xlsx"]`. Add `export: Array<'csv' | 'xlsx'>`
-  to `MetaReport` and offer them on the report page (pdf joins the list when it lands).
+- `/meta` lists the formats on each report: `"export": ["csv", "xlsx", "pdf"]`. Add
+  `export: Array<'csv' | 'xlsx' | 'pdf'>` to `MetaReport` and offer them on the report page.
+- **pdf** (added the same day): the page to preview, print or send, in the user's language (company name,
+  title, parameters, figures, then the table; "Page X de Y" on every page). Show it in a preview window
+  (Chromium's PDF viewer) with Print and Save. At most 5,000 rows (`422 TOO_MANY_ROWS` on `format`: offer the
+  xlsx). `503 PDF_UNAVAILABLE` when the server's PDF service is down (staging until it's turned on): say so
+  and offer the xlsx.
 - Send the parameters the report page would send. A bad one is refused exactly as the report refuses it
   (`400 INVALID_PARAMETER`, `422 REQUIRED`...); `format` missing or unknown: `422 INVALID_VALUE` on `format`.
 - The answer is the file, named in `Content-Disposition` as for list exports (`Balance de vérification

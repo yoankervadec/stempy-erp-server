@@ -159,6 +159,16 @@ pdf.page:
 pdf.of:
   en: of
   fr: de
+# "Sapete inc. · imprimé le 2026-12-03 14:05 UTC par Yoan"
+pdf.printed:
+  en: printed
+  fr: imprimé le
+pdf.by:
+  en: by
+  fr: par
+pdf.noRows:
+  en: No rows.
+  fr: Aucune ligne.
 
 # Exporting a list or a report: a boolean in a CSV file, a report's totals row and its currency
 export.total:

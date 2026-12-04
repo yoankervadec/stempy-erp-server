@@ -38,12 +38,16 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldType;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
 import com.lesconstructionssapete.stempyerpserver.platform.error.BadRequestException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ServiceUnavailableException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.LabelKeys;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.CompanyHeaders;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfPages;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfRenderer;
 import com.lesconstructionssapete.stempyerpserver.platform.query.FilterNode;
 import com.lesconstructionssapete.stempyerpserver.platform.query.QueryExecutor;
 import com.lesconstructionssapete.stempyerpserver.platform.query.QueryLimits;
@@ -297,7 +301,7 @@ public final class EntityEndpoints {
   /**
    * A report (docs/ARCHITECTURE.md §23.11, §29.2): described for GET /meta,
    * and served from its data(...): GET {path}?param=... answers it as JSON,
-   * GET {path}/export?format=csv|xlsx&param=... as a file. Both need the
+   * GET {path}/export?format=csv|xlsx|pdf&param=... as a file. Both need the
    * report's permission and read the parameters the same way (ReportParams).
    */
   public void report(Routes routes, Report report) {
@@ -310,13 +314,37 @@ public final class EntityEndpoints {
     });
     routes.get(report.path() + "/export", ctx -> {
       RequestContext rc = authorize(ctx, report.permission());
-      ExportFormat format = ExportFormat.require(ctx.queryParam("format"));
+      ExportFormat format = ExportFormat.require(ctx.queryParam("format"), ExportFormat.REPORT);
       ReportParams params = ReportParams.from(ctx, report);
       JsonNode answer = REPORT_JSON.valueToTree(report.source().answer(rc, params));
-      new ReportExport(messages, rc.language(), report).write(format, params, answer, today()).send(ctx);
+      ReportExport export = new ReportExport(messages, rc.language(), report);
+      if (format == ExportFormat.PDF) {
+        pdfExport().write(rc, export.table(params, answer), today(), clock.instant()).send(ctx);
+      } else {
+        export.write(format, params, answer, today()).send(ctx);
+      }
       LOG.info("export {} of report {} for user {} in company {}", format.extension, report.key(), rc.userId(),
           rc.companyId());
     });
+  }
+
+  private volatile PdfExport.Support pdf;
+
+  /**
+   * What PDF exports need (the renderer, the shared page, company headers,
+   * user names); ModuleHost calls it at start. Without it, a PDF is 503
+   * PDF_UNAVAILABLE.
+   */
+  public void usePdf(PdfRenderer renderer, PdfPages pages, Supplier<Optional<CompanyHeaders>> companies) {
+    this.pdf = new PdfExport.Support(renderer, pages, companies, userDirectory);
+  }
+
+  private PdfExport pdfExport() {
+    PdfExport.Support support = pdf;
+    if (support == null) {
+      throw new ServiceUnavailableException(PdfRenderer.UNAVAILABLE, "No PDF renderer is configured on this server");
+    }
+    return new PdfExport(support, messages, uowFactory);
   }
 
   /** Turns a report's answer into the JSON the route sends, for its export. */
@@ -381,7 +409,7 @@ public final class EntityEndpoints {
     permissions.requireDeclared(permission);
     return ctx -> {
       RequestContext rc = authorize(ctx, permission);
-      ExportFormat format = ExportFormat.require(ctx.queryParam("format"));
+      ExportFormat format = ExportFormat.require(ctx.queryParam("format"), ExportFormat.LIST);
       Map<String, Object> body = ctx.body().isBlank() ? Map.of() : JsonBodies.read(ctx, BODY_TYPE.getType());
       QuerySpec spec = parser.parse(body);
       FieldAccess access = access(rc);

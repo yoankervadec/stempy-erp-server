@@ -5,11 +5,13 @@ import com.lesconstructionssapete.stempyerpserver.modules.company.operations.Fin
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindBaseCurrencyOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindCurrencyCodeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindExchangeRateOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindPrintNameOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.CurrencyResolver;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.CompanyHeaders;
 import com.lesconstructionssapete.stempyerpserver.platform.security.CachedCompanyAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.security.CompanyAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
@@ -67,6 +69,8 @@ public class CompanyModule implements ERPModule {
     serviceRegistry.register(CompanyApi.class, service);
     // money fields' currencies (docs/ARCHITECTURE.md §5.4): currencies by id, the company's base currency
     serviceRegistry.register(CurrencyResolver.class, service);
+    // printed pages' company name (docs/ARCHITECTURE.md §29)
+    serviceRegistry.register(CompanyHeaders.class, new CompanyHeaderService(new FindPrintNameOperation(repository)));
   }
 
   @Override

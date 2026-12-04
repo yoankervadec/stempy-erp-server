@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditPruneJob;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditSettings;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.CompanyHeaders;
 import com.lesconstructionssapete.stempyerpserver.platform.pdf.GotenbergRenderer;
 import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfPages;
 import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfRenderer;
@@ -166,6 +167,7 @@ public final class ModuleHost {
         eventBus, clock, auditLog, () -> registry.find(UserDirectory.class), catalog, messages,
         () -> registry.find(CurrencyResolver.class));
     registry.register(EntityEndpoints.class, entityEndpoints);
+    entityEndpoints.usePdf(pdfRenderer, registry.get(PdfPages.class), () -> registry.find(CompanyHeaders.class));
     registry.register(DocumentEndpoints.class, new DocumentEndpoints(uowFactory, QueryLimits.defaults(), checker,
         eventBus, clock, catalog, messages, entityEndpoints));
     registry.register(Scheduler.class, scheduler);

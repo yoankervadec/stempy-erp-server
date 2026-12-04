@@ -37,7 +37,15 @@ final class ReportExport {
     this.report = report;
   }
 
+  /** As csv or xlsx (TableWriter); pdf goes through PdfExport with table(...). */
   ExportFile write(ExportFormat format, ReportParams params, JsonNode answer, LocalDate today) {
+    ExportTable table = table(params, answer);
+    return new ExportFile(ExportFile.name(table.title(), today, format), format.contentType,
+        TableWriter.write(format, table, table.title()));
+  }
+
+  /** The report's answer as a table: title, parameters, currency and figures, columns, rows, totals. */
+  ExportTable table(ReportParams params, JsonNode answer) {
     String title = messages.label(language, report.key(), LabelKeys.report(report.key()));
     String currency = report.currency() == null ? null : text(at(answer, report.currency()));
     int moneyScale = moneyScale(currency);
@@ -99,10 +107,8 @@ final class ReportExport {
       totals = new ExportTable.Line(values, 0, true);
     }
 
-    ExportTable table = new ExportTable(title, preamble, columns, rows, totals,
-        ListExport.yes(messages, language), ListExport.no(messages, language));
-    return new ExportFile(ExportFile.name(title, today, format), format.contentType,
-        TableWriter.write(format, table, title));
+    return new ExportTable(title, preamble, columns, rows, totals,
+        ListExport.yes(messages, language), ListExport.no(messages, language), currency);
   }
 
   private static ExportTable.Column column(String label, FieldType<?> type, Format format, int moneyScale) {

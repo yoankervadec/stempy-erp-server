@@ -2752,7 +2752,7 @@ Report.of("glTrialBalance", "/gl/reports/trial-balance")
 1. **Spike**: done 2026-12-03 (§29.7). Gotenberg is in `compose.dev.yaml`.
 2. **Reports own their data** (§29.2) and get csv / xlsx export; GL moves. Done 2026-12-03.
 3. **`platform/pdf`**: `PdfRenderer`, `GotenbergRenderer`, the shared page frame (fonts, header, footer, formats), settings, `503 PDF_UNAVAILABLE`; Gotenberg in both compose files. Done 2026-12-03, see "As built" below.
-4. **Report PDF** (§29.3).
+4. **Report PDF** (§29.3). Done 2026-12-03: `format=pdf` on every report export. `PdfExport` turns the same `ExportTable` as the xlsx into `pdf/table.html` inside the shared page; `CompanyHeaders` (a platform interface, implemented by the company module: `companies.description`, else `code`) names the company, `UserDirectory` the user; amounts in cells without their sign (the details give the currency, figures carry it); landscape when the columns' widest texts exceed about 120 characters; at most 5,000 rows (`TOO_MANY_ROWS` on `format`). `ExportFormat.REPORT` / `LIST` say which formats each takes; `/meta` lists csv, xlsx, pdf on reports.
 5. **List PDF** (`format=pdf` on the list export).
 6. **Company print settings and logo** (migration, routes, settings screen fields).
 7. **Sales invoice and credit note PDF** (§29.4), `can.print`.

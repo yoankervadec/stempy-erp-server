@@ -16,6 +16,12 @@ public class CompanyRepository {
         rs -> rs.getString(1), companyId);
   }
 
+  /** The name a printed page gives the company: its description, else its code. */
+  public Optional<String> findPrintName(UnitOfWork uow, long companyId) {
+    return Jdbc.queryFirst(uow, "SELECT COALESCE(NULLIF(TRIM(description), ''), code) FROM companies WHERE id = ?",
+        rs -> rs.getString(1), companyId);
+  }
+
   /** The live currencies row of the company's base currency. */
   public Optional<Long> findBaseCurrencyId(UnitOfWork uow, long companyId) {
     return Jdbc.queryFirst(uow, """

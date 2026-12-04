@@ -46,7 +46,7 @@ import io.javalin.http.Context;
  *                 "texts": { name: label }, "values": { list: [{ "value", "label" }] } }],
  *   "reports": [{ "key", "label", "module", "method", "path", "params", "figures", "rows", "level", "emphasis",
  *                 "columns": [{ "path", "label", "type", "scale"?, "format"?, "currencyField"?, "values"?, "total" }],
- *                 "totals", "export": ["csv", "xlsx"] }] (a report's "currencyField" is a path from the
+ *                 "totals", "export": ["csv", "xlsx", "pdf"] }] (a report's "currencyField" is a path from the
  *                 answer's root to a currency code; "export": the formats of GET {path}/export),
  *   "resources": [{ "key": "product", "label", "labelOne", "module": "masterdata.items", "path": "/masterdata/products",
  *     "can": { "read", "create", "update", "delete", "history" }, "idField": "id", "versionField": "version",
@@ -264,7 +264,8 @@ public final class MetaRoutes {
     }
     out.put("columns", columns);
     out.put("totals", r.totals());
-    out.put("export", Arrays.stream(ExportFormat.values()).map(f -> f.extension).toList());
+    out.put("export", Arrays.stream(ExportFormat.values()).filter(ExportFormat.REPORT::contains)
+        .map(f -> f.extension).toList());
     return out;
   }
 

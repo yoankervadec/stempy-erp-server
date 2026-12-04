@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.platform.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
@@ -127,7 +128,12 @@ class ListExportTest {
   @Test
   void onlyKnownFormatsAreAccepted() {
     assertEquals(ExportFormat.XLSX, ExportFormat.parse(" XLSX "));
-    assertNull(ExportFormat.parse("pdf"));
+    assertNull(ExportFormat.parse("docx"));
     assertNull(ExportFormat.parse(null));
+    // a list takes csv and xlsx (a list PDF is §29.6 step 5); a report takes pdf too
+    var e = assertThrows(com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException.class,
+        () -> ExportFormat.require("pdf", ExportFormat.LIST));
+    assertEquals("must be one of csv, xlsx", e.fieldErrors().get(0).message());
+    assertEquals(ExportFormat.PDF, ExportFormat.require("pdf", ExportFormat.REPORT));
   }
 }

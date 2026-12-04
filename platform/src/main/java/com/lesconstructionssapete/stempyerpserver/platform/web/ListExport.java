@@ -50,7 +50,7 @@ final class ListExport {
       lines.add(ExportTable.Line.plain(values));
     }
     ExportTable table = new ExportTable(null, List.of(), cols, lines, null, yes(messages, language),
-        no(messages, language));
+        no(messages, language), null);
     return new ExportFile(ExportFile.name(title, today, format), format.contentType,
         TableWriter.write(format, table, title));
   }
