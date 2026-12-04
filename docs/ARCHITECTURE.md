@@ -2751,12 +2751,21 @@ Report.of("glTrialBalance", "/gl/reports/trial-balance")
 
 1. **Spike**: done 2026-12-03 (§29.7). Gotenberg is in `compose.dev.yaml`.
 2. **Reports own their data** (§29.2) and get csv / xlsx export; GL moves. Done 2026-12-03.
-3. **`platform/pdf`**: `PdfRenderer`, `GotenbergRenderer`, the shared page frame (fonts, header, footer, formats), settings, `503 PDF_UNAVAILABLE`; Gotenberg in both compose files.
+3. **`platform/pdf`**: `PdfRenderer`, `GotenbergRenderer`, the shared page frame (fonts, header, footer, formats), settings, `503 PDF_UNAVAILABLE`; Gotenberg in both compose files. Done 2026-12-03, see "As built" below.
 4. **Report PDF** (§29.3).
 5. **List PDF** (`format=pdf` on the list export).
 6. **Company print settings and logo** (migration, routes, settings screen fields).
 7. **Sales invoice and credit note PDF** (§29.4), `can.print`.
 8. Later: the receipt model for thermal printing (with POS, §23.15 E), emailing documents through the outbox (§18), bulk print with bulk actions (§23.15 B8).
+
+### 29.6.1 As built: step 3 (2026-12-03)
+
+- **`platform/pdf`** (no new dependency but JMustache): `PdfRenderer` (`render(PdfDocument) -> byte[]`), `PdfDocument` (the page's HTML and its files by name; names checked, no `index.html`), `GotenbergRenderer` (the JDK's `HttpClient`, a multipart POST to `/forms/chromium/convert/html` with `preferCssPageSize`; at most `pdf.maxConcurrent` in flight, a fair semaphore waited on within `pdf.timeout`), `PdfSettings` (`PDF_URL`, `pdf.timeout` PT30S, `pdf.maxConcurrent` 2), `PdfPages` (the shared frame: `pdf/page.html`, fonts in `pdf/fonts/` with their OFL licence; `template(resource)` compiles and caches the callers' templates, partials resolved in `pdf/`), `PdfFormats` (money, numbers, long and short dates, UTC timestamps, per language).
+- **Errors:** a new `ErrorCategory.UNAVAILABLE` (503) and `ServiceUnavailableException`; anything that goes wrong talking to Gotenberg (down, busy past the timeout, a refusal, an answer that isn't a PDF) is `503 PDF_UNAVAILABLE`, logged with Gotenberg's status and the start of its answer, never the page.
+- **Wiring:** `ModuleHost.configurePdf(PdfSettings)` before `start()`; Main calls it, the MySQL test stack too (PDF_URL from `.env`). `PdfRenderer` and `PdfPages` are platform services. Without `configurePdf` (CLI commands), `PdfRenderer.unconfigured()` answers 503.
+- **Safe running texts:** the margin boxes' texts are CSS strings built by `PdfPages.cssString` (quotes and backslashes escaped; `< > & ; { }` and controls as CSS escapes), so a report title can't close the style element. Every other value goes through JMustache, which escapes HTML and fails on a missing key.
+- **Staging:** `deploy/compose.yaml` has the `gotenberg` service behind the `pdf` profile (same flags as dev, `mem_limit: 1g`) and gives the app `PDF_URL`; `COMPOSE_PROFILES=pdf` in the server's `.env` turns it on, after the move to t4g.medium (DEPLOYMENT.md section 9).
+- **Tests:** `PdfPagesTest` (the frame's HTML, escaping, fonts, logo, landscape, strict templates, formats), `GotenbergRendererTest` against a fake Gotenberg (what is sent, refusals, a non-PDF answer, the timeout, at most 2 in flight, unreachable) and against the dev container (a multi-page page with the fonts embedded as TrueType), skipped when it isn't running unless `-Dtests.requirePdf=true`. Before merging: `./mvnw verify -Dtests.requireDb=true -Dtests.requirePdf=true`.
 
 ### 29.7 Spike results (2026-12-03)
 

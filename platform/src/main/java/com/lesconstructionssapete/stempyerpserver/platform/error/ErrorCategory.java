@@ -29,5 +29,10 @@ public enum ErrorCategory {
   /** The caller is not (validly) logged in. */
   UNAUTHENTICATED,
   /** Too many attempts in a short time (e.g. failed logins); retry later. */
-  RATE_LIMITED
+  RATE_LIMITED,
+  /**
+   * Something the request needs is down or busy (the PDF renderer); nothing
+   * was changed, retry later.
+   */
+  UNAVAILABLE
 }

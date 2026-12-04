@@ -183,10 +183,10 @@ Then log in with `POST /auth/login`. See [docs/API_GUIDE.md](docs/API_GUIDE.md) 
 ./mvnw test
 ```
 
-The MySQL end-to-end tests use the database named by `TEST_DATABASE_NAME` and are skipped if it is unavailable. Before merging to main, require it, so an unreachable database fails the build instead of skipping every MySQL test:
+The MySQL end-to-end tests use the database named by `TEST_DATABASE_NAME` and are skipped if it is unavailable; the PDF rendering test uses Gotenberg (`PDF_URL`, default the dev container) and is skipped likewise. Before merging to main, require both (`./dev deps up`), so an unreachable dependency fails the build instead of skipping its tests:
 
 ```bash
-./mvnw verify -Dtests.requireDb=true
+./mvnw verify -Dtests.requireDb=true -Dtests.requirePdf=true
 ```
 
 ---

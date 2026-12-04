@@ -38,6 +38,7 @@
         <hikaricp.version>7.1.0</hikaricp.version>
         <dotenv.version>3.2.0</dotenv.version>
         <fastexcel.version>0.20.3</fastexcel.version>
+        <jmustache.version>1.17</jmustache.version>
         <jackson.version>2.17.2</jackson.version>
         <slf4j.version>2.0.20</slf4j.version>
         <logback.version>1.5.18</logback.version>
@@ -98,6 +99,12 @@
                 <groupId>org.dhatim</groupId>
                 <artifactId>fastexcel</artifactId>
                 <version>${fastexcel.version}</version>
+            </dependency>
+            <!-- PDF page templates (platform.pdf, docs/ARCHITECTURE.md §29) -->
+            <dependency>
+                <groupId>com.samskivert</groupId>
+                <artifactId>jmustache</artifactId>
+                <version>${jmustache.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.slf4j</groupId>

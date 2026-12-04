@@ -15,6 +15,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistr
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.events.outbox.Outbox;
 import com.lesconstructionssapete.stempyerpserver.platform.events.outbox.OutboxSettings;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.Scheduler;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.SchedulerSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PasswordHasher;
@@ -47,6 +48,7 @@ public class Main {
 
     Settings settings = AppSettings.load();
     var host = new ModuleHost(AllModules.create(settings, new PasswordHasher()));
+    host.configurePdf(PdfSettings.from(settings));
 
     DatabaseConfig db = DatabaseConfig.from(settings);
     DatabaseMigrator.migrate(db);

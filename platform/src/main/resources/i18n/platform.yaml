@@ -152,6 +152,14 @@ error.TOO_MANY_ROWS:
 error.TOO_MANY_COLUMNS:
   fr: doit compter au plus {max} colonnes
 
+# PDF pages (platform.pdf): "Page 2 de 5" at the bottom of every page
+pdf.page:
+  en: Page
+  fr: Page
+pdf.of:
+  en: of
+  fr: de
+
 # Exporting a list or a report: a boolean in a CSV file, a report's totals row and its currency
 export.total:
   en: Total
@@ -211,6 +219,8 @@ error.NUMBER_SERIES_NOT_FOUND:
   fr: Aucune série de numérotation ne s'applique
 
 # Server and framework
+error.PDF_UNAVAILABLE:
+  fr: Le service de PDF ne répond pas ; réessayez dans un moment
 error.INTERNAL_ERROR:
   fr: Une erreur inattendue est survenue.
 error.DATABASE_BUSY:

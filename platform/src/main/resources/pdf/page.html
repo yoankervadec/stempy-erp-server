@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<title>{{title}}</title>
+<style>
+@font-face { font-family: 'Noto Sans'; src: url('NotoSans-Regular.ttf'); font-weight: 400; font-style: normal; }
+@font-face { font-family: 'Noto Sans'; src: url('NotoSans-Bold.ttf'); font-weight: 600 800; font-style: normal; }
+
+@page {
+  size: {{{pageSize}}};
+  margin: 18mm 12mm 16mm 12mm;
+  @top-right { content: {{{runningTop}}}; font-family: 'Noto Sans', sans-serif; font-size: 7.5pt; color: #555; }
+  @bottom-left { content: {{{runningBottom}}}; font-family: 'Noto Sans', sans-serif; font-size: 7.5pt; color: #555; }
+  @bottom-right { content: {{{pageCounter}}}; font-family: 'Noto Sans', sans-serif; font-size: 7.5pt; color: #555; }
+}
+
+html { font-family: 'Noto Sans', sans-serif; font-size: 9pt; color: #111; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; }
+h1 { font-size: 15pt; margin: 0; font-weight: 700; }
+h2 { font-size: 11pt; margin: 14px 0 6px; font-weight: 700; }
+
+.page-head { display: flex; align-items: center; gap: 16px; margin-bottom: 10px; }
+.page-head img { max-height: 48px; max-width: 180px; }
+.page-head .company { color: #333; }
+.details { display: grid; grid-template-columns: max-content 1fr; column-gap: 10px; row-gap: 1px; margin-bottom: 10px; color: #333; }
+.details dt { font-weight: 600; }
+.details dd { margin: 0; }
+
+/* Tables: the header repeats on every page; totals are the body's last row (a tfoot would repeat too). */
+table { width: 100%; border-collapse: collapse; }
+thead { display: table-header-group; }
+th { text-align: left; border-bottom: 1px solid #333; padding: 3px 4px; font-weight: 600; vertical-align: bottom; }
+td { padding: 2px 4px; border-bottom: 1px solid #e4e4e4; vertical-align: top; }
+tr { break-inside: avoid; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.strong td { font-weight: 700; }
+tr.total td { font-weight: 700; border-top: 1.5px solid #333; border-bottom: none; }
+.muted { color: #666; }
+</style>
+</head>
+<body>
+<div class="page-head">
+  {{#logo}}<img src="{{.}}" alt="">{{/logo}}
+  <div>
+    <h1>{{title}}</h1>
+    {{#company}}<div class="company">{{.}}</div>{{/company}}
+  </div>
+</div>
+{{#hasDetails}}
+<dl class="details">
+  {{#details}}<dt>{{label}}</dt><dd>{{value}}</dd>{{/details}}
+</dl>
+{{/hasDetails}}
+{{{body}}}
+</body>
+</html>
