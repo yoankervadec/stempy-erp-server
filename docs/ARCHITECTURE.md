@@ -835,11 +835,39 @@ Decide these early; they are painful to retrofit.
 3.  `platform/events` (sync bus ), `platform/audit` (done 2026-11-24, §20),  `platform/numbering`, `platform/settings`.
 4.  `modules/masterdata/items` ; `masterdata/currencies` and `masterdata/units` (done 2026-11-27, §24) ; `modules/company` settings and exchange rates (done 2026-11-27, §25) ; `masterdata/customers` (done 2026-11-27, §26) ; `shared.Money` (done 2026-11-24, §6) ; `modules/tax` calculation (done 2026-11-24, §19) ;  `modules/company`, `masterdata/vendors`.
 5.  `modules/gl` (accounts, periods, journal posting, trial balance): done 2026-11-25, §22.
-6.  First transactional module: sales invoices, posting to the GL through `GeneralLedgerApi` and publishing `SalesInvoicePosted` (done 2026-11-29, §28, with credit notes; printing next), as the reference implementation for all later modules.
+6.  First transactional module: sales invoices, posting to the GL through `GeneralLedgerApi` and publishing `SalesInvoicePosted` (done 2026-11-29, §28, with credit notes; printed as PDFs since 2026-12-04, §29), as the reference implementation for all later modules.
 7.  `platform/scheduler` (done 2026-11-23, §17) + outbox dispatcher (done 2026-11-24, its own loop, §18).
 8.  Remaining modules (inventory, purchasing, bank, fixed assets, approvals).
 9.  ArchUnit rules (§11).
-10. Server-driven UI: catalog, `/meta`, translation, record layouts and documents for the desktop client (done 2026-11-26, §23.13 steps 1 to 9). Next: the client's asks, in the order of §23.15 (quick hints and export done 2026-12-03; PDFs next, §29; then bulk actions).
+10. Server-driven UI: catalog, `/meta`, translation, record layouts and documents for the desktop client (done 2026-11-26, §23.13 steps 1 to 9). The client's asks (§23.15): the quick hints, list and report export, and PDFs (§29) done 2026-12-03/04; the rest below.
+
+### 14.1 Where we left off (2026-12-04)
+
+Everything above is merged into `main` and pushed. What remains, roughly in the order to take it; each line points at its design.
+
+**Operations (no code)**
+- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24.
+- **Turn PDFs on in staging:** move the VM to t4g.medium, set `COMPOSE_PROFILES=pdf` in the server's `.env`, push (DEPLOYMENT.md section 9). Until then every PDF is `503 PDF_UNAVAILABLE`.
+- **Desktop client:** `docs/CLIENT_UPDATES.md` lists what it has to pick up (the `like` operator, report `currencyField` and `lookup`, removing `presentation`, list and report exports, PDF previews, `can.print`, the company's print fields and logo tab).
+
+**Client asks still open (§23.15)**
+- **B8 Bulk actions:** scope `bulk`, `{ids}`, one result per id, each in its own transaction; first use: posting sales invoices; then bulk print (§29.6 step 8).
+- **C10 Report drill-down**, **C11 field drill-down**, **C12 Navigate** (the ledger entries a posted document made), **C13 work date** (with a company time zone, which also fixes the UTC dates below).
+- **D14 field importance**, **D15 Role Center** (with `POST {path}/count`), **D16 FactBoxes**, **D17 attachments and notes** (needs a file store; the logo's `MEDIUMBLOB` approach doesn't scale to documents).
+- **E POS:** write the stores / registers / sessions / tenders model before inventory, so the client's prototype has something to call; fix the idempotency key's canonical hash first (§15).
+- Dropped: **B7 change feed** (lists refresh on demand). Not needed yet: **keyset paging** for infinite scroll (§23.15, "Infinite scroll"), only if big lists get slow.
+
+**PDFs (§29), after step 7**
+- **Step 8:** the receipt model for thermal printing (with POS; no PDF receipts), emailing documents as PDF or HTML through the outbox (§18), bulk print (with B8).
+- **A list PDF doesn't write out its filter** ("Filtrée : Oui" only): a readable form of nested and / or conditions, in the user's language.
+- **Timestamps print in UTC** ("imprimé le ... UTC") until the company has a time zone (C13).
+- Later, as data: per-company document templates. If request size matters: subset the fonts to Latin (§29.7).
+
+**Modules (step 8 above)**
+- Sales loose ends (§28.11): payments and receivables (AR), ship-to, payment terms, discounts, tax-included prices, a "credit this invoice" form, zero-rated exports.
+- Then purchasing, inventory, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7).
+
+**Known gaps** stay listed in §15 and in each section's "Known gaps".
 
 ---
 
@@ -2276,7 +2304,7 @@ The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on. T
 6. **Export** (§23.10): done 2026-12-03, csv and xlsx (fastexcel). The client sends its list body and visible columns; xlsx is the one for Excel (a French Excel expects `;` and `,` in a CSV).
 7. ~~**Change feed**~~: dropped 2026-12-03 (not needed: lists refresh on demand). The design, if it comes back: `GET /events/stream`, SSE relaying `EntityChanged` after commit, company-scoped and permission-filtered; with one instance (§15) an in-memory hub is enough.
 8. **Bulk actions** (§23.9, §23.10): scope `bulk`, `{ids: [...]}`, one result per id (each in its own transaction, so one refusal doesn't undo the rest). First use: posting sales invoices.
-9. **PDFs and printing**: planned in §29 (2026-12-03): Chromium through Gotenberg; reports first, then lists and documents (the sales invoice). Receipts are thermal only (a receipt model the client prints).
+9. **PDFs and printing**: done 2026-12-03/04 (§29 steps 1 to 7): Chromium through Gotenberg; reports, lists, sales invoices and credit notes. Receipts are thermal only (a receipt model the client prints, with POS). Open: §14.1.
 
 **Infinite scroll** (asked 2026-12-03): works today with no server change. The client asks for the next page while `page.hasMore`, at `offset + limit` (the history tab already does). Two limits: rows added or removed while scrolling shift later pages (a row seen twice or missed; the client drops repeated ids, and the change feed, item 7, tells it to reload), and a deep `offset` gets slower, since MySQL reads and discards every skipped row (and nothing bounds `offset`, §15). If big lists show it, add keyset paging: `page.after` (an opaque cursor of the last row's sort values and id) answered with `page.next`, the sort made unique by appending the id.
 
@@ -2689,7 +2717,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 
 ## 29. PDF documents and printing (planned)
 
-_Status: planned 2026-12-03; the spike (step 1) done the same day, results in §29.7. Decided with the user 2026-12-03: Chromium in a container, PDFs in the user's language (overridable), a logo per company, receipts on thermal printers only, emailing documents (PDF or HTML) later._
+_Status: steps 1 to 7 built 2026-12-03/04 (spike, report data and export, `platform/pdf`, report PDF, list PDF, company print settings and logo, invoice and credit note PDF); step 8 and the loose ends are open (§14.1). Decided with the user 2026-12-03: Chromium in a container, PDFs in the user's language (overridable), a logo per company, receipts on thermal printers only, emailing documents (PDF or HTML) later._
 
 PDFs come from three places, through one renderer:
 
@@ -2762,7 +2790,7 @@ Report.of("glTrialBalance", "/gl/reports/trial-balance")
    - Platform: `DocumentPrint` (a module builds the page of one record from a `Context`: language, formats, messages, `PdfPages`, the company's header, who prints, when) and `EntityEndpoints.print(routes, path, entity, permission, print)`, which serves `GET {path}/{id}/pdf` (the read permission, `?language=fr|en`, inline unless `?download=true`) and makes `/meta` say `can.print` (`ResourceCatalog.printable`). The shared page gained `companyLines` (address, contacts, tax numbers under the name) and a `watermark` (fixed, faint, behind the content: on every page).
    - Sales: `SalesInvoicePrintService` with `pdf/sales-invoice.html` (module resources): the document as `GET` shows it (`DocumentEndpoints.read`), the bill-to frozen at posting or, on a draft, the customer's current one (`CustomersApi`); taxes printed only when not zero; `BROUILLON` / `ANNULÉE` watermarks. Labels are the fields' own (`salesInvoice.field.*`, enum labels for the title).
    - Tests: `SalesInvoicePostingMySqlTest` builds the page of a posted invoice and of a draft (title, details, company lines, watermark, the body's bill-to, lines, taxes and total, in French and English) and renders one through the route (inline and download names, `?language`, 404, 422, `can.print`).
-8. Later: the receipt model for thermal printing (with POS, §23.15 E), emailing documents through the outbox (§18), bulk print with bulk actions (§23.15 B8).
+8. Later (open, §14.1): the receipt model for thermal printing (with POS, §23.15 E), emailing documents as PDF or HTML through the outbox (§18), bulk print with bulk actions (§23.15 B8). Also open: writing a list PDF's filter out, timestamps in the company's time zone.
 
 ### 29.6.1 As built: step 3 (2026-12-03)
 
