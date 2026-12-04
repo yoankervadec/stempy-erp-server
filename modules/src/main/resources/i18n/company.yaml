@@ -17,6 +17,65 @@ company.field.baseCurrencyCode:
 company.field.defaultLanguage:
   en: Default language
   fr: Langue par défaut
+company.field.legalName:
+  en: Legal name
+  fr: Raison sociale
+company.field.email:
+  en: Email
+  fr: Courriel
+company.field.phone:
+  en: Phone
+  fr: Téléphone
+company.field.addressLine1:
+  en: Address
+  fr: Adresse
+company.field.addressLine2:
+  en: Address (line 2)
+  fr: Adresse (ligne 2)
+company.field.city:
+  en: City
+  fr: Ville
+company.field.provinceCode:
+  en: Province / state
+  fr: Province / État
+company.field.postalCode:
+  en: Postal code
+  fr: Code postal
+company.field.countryCode:
+  en: Country
+  fr: Pays
+company.field.gstNumber:
+  en: GST/HST number
+  fr: No de TPS/TVH
+company.field.qstNumber:
+  en: QST number
+  fr: No de TVQ
+# the logo, as the company's history names it
+company.field.logo:
+  en: Logo
+  fr: Logo
+company.section.print:
+  en: On printed documents
+  fr: Sur les documents imprimés
+company.section.address:
+  en: Address
+  fr: Adresse
+# the logo tab: the client builds it (GET / PUT / DELETE /company/companies/{id}/logo)
+company.tab.logo:
+  en: Logo
+  fr: Logo
+company.tab.logo.upload:
+  en: Choose an image
+  fr: Choisir une image
+company.tab.logo.remove:
+  en: Remove the logo
+  fr: Retirer le logo
+company.tab.logo.hint:
+  en: PNG or JPEG, at most 500 KB. Printed at the top of reports and documents.
+  fr: PNG ou JPEG, 500 Ko au plus. Imprimé en haut des rapports et des documents.
+company.tab.logo.none:
+  en: No logo
+  fr: Aucun logo
 
 exchangeRate:
   en: Exchange rates
@@ -40,3 +99,11 @@ error.RATE_EXISTS:
   fr: Un taux de {currency} commence déjà le {date}
 error.EXCHANGE_RATE_NOT_FOUND:
   fr: Aucun taux de change de {currency} au {date} ou avant
+error.LOGO_NOT_FOUND:
+  fr: L'entreprise n'a pas de logo
+error.IMAGE_TOO_LARGE:
+  fr: doit faire au plus {max} Ko
+error.UNSUPPORTED_IMAGE:
+  fr: doit être une image PNG ou JPEG, envoyée avec son type (image/png, image/jpeg)
+error.INVALID_IMAGE:
+  fr: "n'est pas une image lisible d'au plus {max} pixels de côté"

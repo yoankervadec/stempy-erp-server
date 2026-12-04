@@ -723,10 +723,17 @@ Both on the entity routes of §5 (`QUERY`, `GET`, `/new`, `/history`, `PATCH`; `
 | `QUERY` | `/company/companies` | `company.settings.read` |
 | `GET` | `/company/companies/{id}` | `company.settings.read` |
 | `PATCH` | `/company/companies/{id}` | `company.settings.update` |
+| `GET` | `/company/companies/{id}/logo` | `company.settings.read` |
+| `PUT` | `/company/companies/{id}/logo` | `company.settings.update` |
+| `DELETE` | `/company/companies/{id}/logo` | `company.settings.update` |
 
 You only ever see the company of the request (`X-Company-Id`, else your default): `QUERY` returns that one row, another company's id is `404`. Use the `companyId` from `GET /auth/me`.
 
-Fields: `code`, `description`, `baseCurrencyCode` (ISO 4217, e.g. `CAD`), `defaultLanguage` (`fr` or `en`), `isEnabled`, plus `id`, `version`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`. Only `description` and `defaultLanguage` can be changed; the others are `READ_ONLY` (they are set when the company is made). A new `defaultLanguage` applies from the next request, for users who haven't chosen their own.
+Fields: `code`, `description`, `baseCurrencyCode` (ISO 4217, e.g. `CAD`), `defaultLanguage` (`fr` or `en`), `isEnabled`, plus `id`, `version`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`. `code`, `baseCurrencyCode` and `isEnabled` are `READ_ONLY` (they are set when the company is made). A new `defaultLanguage` applies from the next request, for users who haven't chosen their own.
+
+**Print settings** (what PDFs say about the company), all optional and changed like `description`: `legalName` (printed name; else the description, else the code), `phone`, `email`, the address (`addressLine1`, `addressLine2`, `city`, `provinceCode`, `postalCode`, `countryCode`, default `CA`; a Canadian address is checked as a customer's: `UNKNOWN_PROVINCE`, postal code `A1A 1A1`), `gstNumber` (`123456789 RT0001`, the space optional) and `qstNumber` (`1234567890 TQ0001`), else `INVALID_FORMAT`. `/meta` lays them out in the `print` and `address` sections.
+
+**Logo**, printed at the top of every PDF: `PUT .../logo` with the image as the body (not JSON) and its `Content-Type`, `image/png` or `image/jpeg`; it replaces the one there was. At most 500 KB and 4,000 pixels a side. Answers `{ "contentType": "image/png", "width": 240, "height": 80, "bytes": 5321 }`. Refused (422 on `logo`): `REQUIRED` (empty body), `IMAGE_TOO_LARGE` (`params.max`, in KB), `UNSUPPORTED_IMAGE` (not a PNG or JPEG, or not the type it says), `INVALID_IMAGE` (doesn't decode, or too many pixels). `GET .../logo` answers the image with its own `Content-Type`, `DELETE` answers `204`; both are `404 LOGO_NOT_FOUND` without one. A change shows in the company's history as `logo`: `image/png 240 x 80`. `/meta` gives the company a custom `logo` tab (texts `upload`, `remove`, `hint`, `none`) for the client to build.
 
 ```http
 PATCH /company/companies/1

@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.company;
 
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.stream.Collectors;
 
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
@@ -14,12 +15,24 @@ import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
  * every read and write is scoped to the request's company: a caller sees
  * exactly one row, their own.
  *
- * Only the description and the default language change through the API. The
+ * The description, the default language and the print settings (legal name,
+ * address, phone, email, GST/QST numbers: what PDFs print, §29) change
+ * through the API; the logo has routes of its own (CompanyLogoController). The
  * code, the base currency and the enabled flag are set when the company is
  * made (SQL today): amounts already posted are in the base currency, and
  * disabling the company would lock out everyone in it.
  */
 public class Company {
+
+  /** ISO 3166-1 alpha-2 country codes, as customers take them. */
+  static final String COUNTRY_PATTERN = Arrays.stream(Locale.getISOCountries()).sorted()
+      .collect(Collectors.joining("|"));
+
+  /** A business number with its GST/HST program account, the space optional: 123456789 RT0001. */
+  static final String GST_PATTERN = "[0-9]{9} ?RT ?[0-9]{4}";
+
+  /** A Revenu Québec identification number with its QST file: 1234567890 TQ0001. */
+  static final String QST_PATTERN = "[0-9]{10} ?TQ ?[0-9]{4}";
 
   /** "fr|en": the languages the server writes in, as stored. */
   static final String LANGUAGE_PATTERN = Arrays.stream(Language.values()).map(Language::code)
@@ -51,6 +64,53 @@ public class Company {
       "defaultLanguage", "default_language", Company::defaultLanguage, Company::setDefaultLanguage)
       .required().pattern(LANGUAGE_PATTERN).filterable();
 
+  /** The name printed on documents ("Les Constructions Sapete inc."); null: the description. */
+  public static final Field<Company, String> LEGAL_NAME = DEF.string(
+      "legalName", "legal_name", Company::legalName, Company::setLegalName)
+      .maxLength(255);
+
+  public static final Field<Company, String> EMAIL = DEF.string(
+      "email", "email", Company::email, Company::setEmail)
+      .maxLength(254).pattern("[^@\\s]+@[^@\\s]+\\.[^@\\s]+");
+
+  public static final Field<Company, String> PHONE = DEF.string(
+      "phone", "phone", Company::phone, Company::setPhone)
+      .maxLength(30).pattern("[0-9+()\\-. ]*(x|ext\\.? ?)?[0-9]*");
+
+  public static final Field<Company, String> ADDRESS_LINE1 = DEF.string(
+      "addressLine1", "address_line1", Company::addressLine1, Company::setAddressLine1)
+      .maxLength(100);
+
+  public static final Field<Company, String> ADDRESS_LINE2 = DEF.string(
+      "addressLine2", "address_line2", Company::addressLine2, Company::setAddressLine2)
+      .maxLength(100);
+
+  public static final Field<Company, String> CITY = DEF.string(
+      "city", "city", Company::city, Company::setCity)
+      .maxLength(50);
+
+  public static final Field<Company, String> PROVINCE_CODE = DEF.string(
+      "provinceCode", "province_code", Company::provinceCode, Company::setProvinceCode)
+      .maxLength(3).pattern("[A-Z0-9]{1,3}");
+
+  public static final Field<Company, String> POSTAL_CODE = DEF.string(
+      "postalCode", "postal_code", Company::postalCode, Company::setPostalCode)
+      .maxLength(20);
+
+  public static final Field<Company, String> COUNTRY_CODE = DEF.string(
+      "countryCode", "country_code", Company::countryCode, Company::setCountryCode)
+      .required().maxLength(2).pattern(COUNTRY_PATTERN);
+
+  /** GST/HST registration number, printed on invoices: 123456789 RT0001. */
+  public static final Field<Company, String> GST_NUMBER = DEF.string(
+      "gstNumber", "gst_number", Company::gstNumber, Company::setGstNumber)
+      .maxLength(20).pattern(GST_PATTERN);
+
+  /** QST registration number, printed on invoices: 1234567890 TQ0001. */
+  public static final Field<Company, String> QST_NUMBER = DEF.string(
+      "qstNumber", "qst_number", Company::qstNumber, Company::setQstNumber)
+      .maxLength(20).pattern(QST_PATTERN);
+
   public static final Field<Company, Boolean> IS_ENABLED = DEF.bool(
       "isEnabled", "is_enabled", Company::isEnabled, Company::setEnabled)
       .readOnly();
@@ -71,6 +131,8 @@ public class Company {
   static {
     DEF.titleField(CODE).subtitleField(DESCRIPTION)
         .listColumns(CODE, DESCRIPTION, BASE_CURRENCY_CODE, DEFAULT_LANGUAGE);
+    COUNTRY_CODE.defaultValue("CA");
+    ADDRESS_LINE2.quickEntry(false);
   }
 
   private Long id;
@@ -80,6 +142,17 @@ public class Company {
   private String baseCurrencyCode;
   private String defaultLanguage;
   private boolean enabled;
+  private String legalName;
+  private String email;
+  private String phone;
+  private String addressLine1;
+  private String addressLine2;
+  private String city;
+  private String provinceCode;
+  private String postalCode;
+  private String countryCode;
+  private String gstNumber;
+  private String qstNumber;
   private Instant createdAt;
   private Long createdBy;
   private Instant updatedAt;
@@ -171,5 +244,93 @@ public class Company {
 
   public void setUpdatedBy(Long updatedBy) {
     this.updatedBy = updatedBy;
+  }
+
+  public String legalName() {
+    return legalName;
+  }
+
+  public void setLegalName(String legalName) {
+    this.legalName = legalName;
+  }
+
+  public String email() {
+    return email;
+  }
+
+  public void setEmail(String email) {
+    this.email = email;
+  }
+
+  public String phone() {
+    return phone;
+  }
+
+  public void setPhone(String phone) {
+    this.phone = phone;
+  }
+
+  public String addressLine1() {
+    return addressLine1;
+  }
+
+  public void setAddressLine1(String addressLine1) {
+    this.addressLine1 = addressLine1;
+  }
+
+  public String addressLine2() {
+    return addressLine2;
+  }
+
+  public void setAddressLine2(String addressLine2) {
+    this.addressLine2 = addressLine2;
+  }
+
+  public String city() {
+    return city;
+  }
+
+  public void setCity(String city) {
+    this.city = city;
+  }
+
+  public String provinceCode() {
+    return provinceCode;
+  }
+
+  public void setProvinceCode(String provinceCode) {
+    this.provinceCode = provinceCode;
+  }
+
+  public String postalCode() {
+    return postalCode;
+  }
+
+  public void setPostalCode(String postalCode) {
+    this.postalCode = postalCode;
+  }
+
+  public String countryCode() {
+    return countryCode;
+  }
+
+  public void setCountryCode(String countryCode) {
+    this.countryCode = countryCode;
+  }
+
+  public String gstNumber() {
+    return gstNumber;
+  }
+
+  public void setGstNumber(String gstNumber) {
+    this.gstNumber = gstNumber;
+  }
+
+  public String qstNumber() {
+    return qstNumber;
+  }
+
+  public void setQstNumber(String qstNumber) {
+    this.qstNumber = qstNumber;
   }
 }

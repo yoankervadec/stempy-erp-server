@@ -6,17 +6,17 @@ import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyRepository;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
-/** The company's name on printed pages (its description, else its code); empty for an unknown company. */
-public class FindPrintNameOperation implements Operation<Long, Optional<String>> {
+/** The company's logo; empty without one. */
+public class FindLogoOperation implements Operation<Long, Optional<CompanyRepository.StoredLogo>> {
 
   private final CompanyRepository companies;
 
-  public FindPrintNameOperation(CompanyRepository companies) {
+  public FindLogoOperation(CompanyRepository companies) {
     this.companies = companies;
   }
 
   @Override
-  public Optional<String> execute(UnitOfWork uow, Long companyId) {
-    return companies.findPrintName(uow, companyId);
+  public Optional<CompanyRepository.StoredLogo> execute(UnitOfWork uow, Long companyId) {
+    return companies.findLogo(uow, companyId);
   }
 }

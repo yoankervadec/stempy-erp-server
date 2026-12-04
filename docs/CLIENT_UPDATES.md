@@ -6,6 +6,30 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
+## 2026-12-04: the company's print settings and logo
+
+Branch `feat/pdf`. What PDFs say about the company is now set on the company's own record, and every PDF
+(reports and lists today, invoices next) prints the legal name and the logo.
+
+- **New fields on `company`** (the usual `PATCH /company/companies/{id}`): `legalName`, `phone`, `email`, the
+  address (`addressLine1`, `addressLine2`, `city`, `provinceCode`, `postalCode`, `countryCode`, default `CA`),
+  `gstNumber`, `qstNumber`. `/meta` lays them out in two new sections, `print` and `address`; the generic
+  record screen shows them with no change. Errors as for customers (`UNKNOWN_PROVINCE`, postal code
+  `A1A 1A1`) and `INVALID_FORMAT` for a GST/QST number that isn't `123456789 RT0001` / `1234567890 TQ0001`.
+- **A custom `logo` tab** on the company record (`"custom": true`, texts `upload`, `remove`, `hint`, `none`):
+  add an override for it.
+  - Show: `GET /company/companies/{id}/logo` (the image, its own Content-Type; `404 LOGO_NOT_FOUND`: show
+    `none`).
+  - Upload: `PUT` the same path with the file as the body (not JSON, not multipart) and its
+    `Content-Type` (`image/png`, `image/jpeg`). Check the size first (500 KB). Answers
+    `{contentType, width, height, bytes}`. Refusals are 422 on `logo`: `IMAGE_TOO_LARGE`, `UNSUPPORTED_IMAGE`,
+    `INVALID_IMAGE`, `REQUIRED`; put the message under the picker.
+  - Remove: `DELETE` the same path (204), after a confirmation.
+  - Hide upload and remove when `can.update` is false. The history tab shows logo changes as
+    `image/png 240 x 80`.
+
+---
+
 ## 2026-12-03 (later): list PDFs
 
 Branch `feat/pdf`. `QUERY {path}/export?format=pdf` now works on every list, with the same body as the xlsx

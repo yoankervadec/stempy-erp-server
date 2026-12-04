@@ -1,11 +1,18 @@
 package com.lesconstructionssapete.stempyerpserver.modules.company;
 
+import java.time.Clock;
+import java.time.Duration;
+
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.CheckRateDateTakenOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindBaseCurrencyIdOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindBaseCurrencyOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindCurrencyCodeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindExchangeRateOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindPrintNameOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindLogoOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindPrintSettingsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.company.operations.SaveLogoOperation;
+import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.CurrencyResolver;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
@@ -14,9 +21,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistr
 import com.lesconstructionssapete.stempyerpserver.platform.pdf.CompanyHeaders;
 import com.lesconstructionssapete.stempyerpserver.platform.security.CachedCompanyAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.security.CompanyAccess;
+import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
-import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints.Action;
+import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordLayout;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
@@ -27,6 +35,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
  *
  * <pre>
  * QUERY /company/companies        GET / PATCH /company/companies/{id}          company.settings.read / .update
+ * GET / PUT / DELETE /company/companies/{id}/logo   (CompanyLogoController)     company.settings.read / .update
  * QUERY /company/exchange-rates   GET / PATCH / DELETE .../{id}, POST         company.exchangeRate.*
  * </pre>
  *
@@ -69,8 +78,9 @@ public class CompanyModule implements ERPModule {
     serviceRegistry.register(CompanyApi.class, service);
     // money fields' currencies (docs/ARCHITECTURE.md §5.4): currencies by id, the company's base currency
     serviceRegistry.register(CurrencyResolver.class, service);
-    // printed pages' company name (docs/ARCHITECTURE.md §29)
-    serviceRegistry.register(CompanyHeaders.class, new CompanyHeaderService(new FindPrintNameOperation(repository)));
+    // what printed pages say about the company: name, logo, address, tax numbers (docs/ARCHITECTURE.md §29)
+    serviceRegistry.register(CompanyHeaders.class, new CompanyHeaderService(
+        new FindPrintSettingsOperation(repository), new FindLogoOperation(repository)));
   }
 
   @Override
@@ -90,10 +100,21 @@ public class CompanyModule implements ERPModule {
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
     EntityEndpoints crud = serviceRegistry.get(EntityEndpoints.class);
     crud.register(routes, "/company/companies", Company.DEF, SETTINGS, Action.READ, Action.UPDATE);
+    crud.rules(Company.DEF, new CompanySettingsRules());
     crud.layout(Company.DEF, RecordLayout.of(Company.DEF)
         .section("general", 2, Company.CODE, Company.DESCRIPTION, Company.BASE_CURRENCY_CODE,
             Company.DEFAULT_LANGUAGE)
+        .section("print", 2, Company.LEGAL_NAME, Company.PHONE, Company.EMAIL, Company.GST_NUMBER,
+            Company.QST_NUMBER)
+        .section("address", 2, Company.ADDRESS_LINE1, Company.ADDRESS_LINE2, Company.CITY, Company.PROVINCE_CODE,
+            Company.POSTAL_CODE, Company.COUNTRY_CODE)
+        // the logo: GET / PUT / DELETE /company/companies/{id}/logo, a screen the client builds
+        .customTab("logo", "upload", "remove", "hint", "none")
         .tab(RecordLayout.HISTORY));
+    Clock clock = Clock.tick(Clock.systemUTC(), Duration.ofSeconds(1));
+    new CompanyLogoController(new CompanyLogoService(serviceRegistry.get(UnitOfWorkFactory.class),
+        serviceRegistry.get(PermissionChecker.class), new FindLogoOperation(repository),
+        new SaveLogoOperation(repository, serviceRegistry.get(AuditLog.class)), clock)).register(routes);
 
     crud.register(routes, "/company/exchange-rates", ExchangeRate.DEF, RATES);
     crud.rules(ExchangeRate.DEF, new ExchangeRateService(findBaseCurrency,

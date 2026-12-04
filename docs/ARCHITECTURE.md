@@ -2383,6 +2383,9 @@ After `masterdata.currencies` in `AllModules` (rates point at currencies), befor
 | `code`, `baseCurrencyCode`, `isEnabled`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy` | read-only |
 | `description` | max 255 |
 | `defaultLanguage` | `fr` or `en`: what the server writes in for users who chose no language of their own |
+| `legalName`, `phone`, `email`, address (`addressLine1`, `addressLine2`, `city`, `provinceCode`, `postalCode`, `countryCode`), `gstNumber`, `qstNumber` | print settings (V24, §29.4): optional; a Canadian address checked as a customer's (`shared.CanadianAddress`, `CompanySettingsRules`); GST `[0-9]{9} ?RT ?[0-9]{4}`, QST `[0-9]{10} ?TQ ?[0-9]{4}` |
+
+**Logo** (V24, `company_logos`, one row per company, its own table so the settings' reads never load it): `GET` / `PUT` / `DELETE /company/companies/{id}/logo` (`CompanyLogoController`, `CompanyLogoService`). PNG or JPEG, at most 500 KB and 4,000 pixels a side; the declared type must match the file's signature, the size in pixels is read from the header before anything is decoded (a small file claiming a huge image is refused cheaply), then it must decode whole. Audited on the company as a change of `logo` (type and size, never the bytes). `CompanyHeaderService` (the platform's `CompanyHeaders`) gives PDFs the legal name, the logo, the address lines, contacts and tax numbers.
 
 No POST or DELETE: making or closing a company is install-level work, and no install-level permission exists yet.
 
@@ -2673,7 +2676,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 - **No ship-to address, payment terms or salesperson**, and no dimensions on the entry (a store or project per invoice comes when a screen needs it).
 - **No exports**: a place of supply outside Canada has no tax rules (`TAX_RULE_NOT_FOUND`) until zero-rated exports are seeded.
 - **No discount percentages, no tax-included prices** (§19.1).
-- **The company's GST/QST registration numbers** aren't stored yet; printing needs them.
+- ~~**The company's GST/QST registration numbers** aren't stored yet~~: stored since V24 (2026-12-04, §25.2), with the company's address and logo, for printing.
 - **`GET /new` dates an invoice today in UTC**: in the evening in Quebec that is already tomorrow. A company time zone setting would fix it.
 - **Changing a draft's customer keeps its currency and place of supply** (they are only filled when empty): the client clears them, or the user corrects them.
 - **A top-level error's params aren't in the error body** (only field errors carry theirs): `SALES_SETUP_INCOMPLETE` names the missing accounts in its message only. Exposing `params` on `ApiError` would let the client point at the setup's fields.
@@ -2754,7 +2757,7 @@ Report.of("glTrialBalance", "/gl/reports/trial-balance")
 3. **`platform/pdf`**: `PdfRenderer`, `GotenbergRenderer`, the shared page frame (fonts, header, footer, formats), settings, `503 PDF_UNAVAILABLE`; Gotenberg in both compose files. Done 2026-12-03, see "As built" below.
 4. **Report PDF** (§29.3). Done 2026-12-03: `format=pdf` on every report export. `PdfExport` turns the same `ExportTable` as the xlsx into `pdf/table.html` inside the shared page; `CompanyHeaders` (a platform interface, implemented by the company module: `companies.description`, else `code`) names the company, `UserDirectory` the user; amounts in cells without their sign (the details give the currency, figures carry it); landscape when the columns' widest texts exceed about 120 characters; at most 5,000 rows (`TOO_MANY_ROWS` on `format`). `ExportFormat.REPORT` / `LIST` say which formats each takes; `/meta` lists csv, xlsx, pdf on reports.
 5. **List PDF** (`format=pdf` on the list export). Done 2026-12-03: the same `PdfExport`, the table titled with the resource's name, details the search, "filtered" and the row count (the filter itself isn't written out yet: a readable form of nested and / or conditions is its own piece of work); read with the PDF's 5,000-row cap from the start. A number column is right-aligned only when its rows hold numbers, so a reference shown by its title reads as text.
-6. **Company print settings and logo** (migration, routes, settings screen fields).
+6. **Company print settings and logo** (migration, routes, settings screen fields). Done 2026-12-04 (V24, §25.2): every PDF now prints the legal name and the logo.
 7. **Sales invoice and credit note PDF** (§29.4), `can.print`.
 8. Later: the receipt model for thermal printing (with POS, §23.15 E), emailing documents through the outbox (§18), bulk print with bulk actions (§23.15 B8).
 
