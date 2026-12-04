@@ -205,6 +205,18 @@ public final class MySqlTestStack implements AutoCloseable {
     return HTTP.send(b.build(), HttpResponse.BodyHandlers.ofString());
   }
 
+  /** As send(...), keeping the answer's bytes (a file: an xlsx export). */
+  public HttpResponse<byte[]> sendForBytes(String method, String path, String body, String token)
+      throws IOException, InterruptedException {
+    HttpRequest.Builder b = HttpRequest.newBuilder(uri(path))
+        .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body))
+        .header("Content-Type", "application/json");
+    if (token != null) {
+      b.header(AuthFilter.HEADER, "Bearer " + token);
+    }
+    return HTTP.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
+  }
+
   public static JsonNode json(HttpResponse<String> r) throws IOException {
     return JSON.readTree(r.body());
   }

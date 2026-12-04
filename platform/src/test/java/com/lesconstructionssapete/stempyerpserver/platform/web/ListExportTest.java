@@ -1,0 +1,133 @@
+package com.lesconstructionssapete.stempyerpserver.platform.web;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+
+import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
+import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
+import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
+import com.lesconstructionssapete.stempyerpserver.platform.testsupport.TestStock;
+
+/** How a list export writes its values (docs/ARCHITECTURE.md §23.15 B6); the route is in ItemRoutesMySqlTest. */
+class ListExportTest {
+
+  static final class Row {
+    Long id;
+    String code;
+    BigDecimal amount;
+    BigDecimal quantity;
+    Boolean enabled;
+    LocalDate day;
+    Instant at;
+    TestStock.Status status;
+    Long partId;
+  }
+
+  private static final EntityDefinition<Row> DEF = EntityDefinition.of("part", "rows", Row::new);
+  private static final Field<Row, String> CODE = DEF.string("code", "code", r -> r.code, (r, v) -> r.code = v);
+  private static final Field<Row, BigDecimal> AMOUNT = DEF.decimal("amount", "amount", r -> r.amount,
+      (r, v) -> r.amount = v).money();
+  private static final Field<Row, BigDecimal> QUANTITY = DEF.decimal("quantity", "quantity", r -> r.quantity,
+      (r, v) -> r.quantity = v).scale(3);
+  private static final Field<Row, Boolean> ENABLED = DEF.bool("enabled", "enabled", r -> r.enabled,
+      (r, v) -> r.enabled = v);
+  private static final Field<Row, LocalDate> DAY = DEF.date("day", "day", r -> r.day, (r, v) -> r.day = v);
+  private static final Field<Row, Instant> AT = DEF.instant("at", "at", r -> r.at, (r, v) -> r.at = v);
+  private static final Field<Row, TestStock.Status> STATUS = DEF.enumeration("status", "status",
+      TestStock.Status.class, r -> r.status, (r, v) -> r.status = v);
+  private static final Field<Row, Long> PART_ID = DEF.integer("partId", "part_id", r -> r.partId,
+      (r, v) -> r.partId = v);
+
+  static {
+    DEF.id("id", r -> r.id, (r, v) -> r.id = v);
+  }
+
+  /** The platform's texts (yes / no, field.code); other labels fall back to their humanized names. */
+  private final Messages messages = Messages.load(ListExportTest.class.getClassLoader(), List.of("platform"));
+
+  private static Map<String, Object> row(String code, String amount, Boolean enabled) {
+    Map<String, Object> row = new HashMap<>();
+    row.put("code", code);
+    row.put("amount", amount == null ? null : new BigDecimal(amount));
+    row.put("quantity", new BigDecimal("2.5"));
+    row.put("enabled", enabled);
+    row.put("day", LocalDate.of(2026, 12, 3));
+    row.put("at", Instant.parse("2026-12-03T23:45:06Z"));
+    row.put("status", TestStock.Status.AVAILABLE);
+    row.put("partId", 7L);
+    row.put("_refs", Map.of("partId", Map.of("id", 7, "title", "P-7")));
+    return row;
+  }
+
+  private ListExport.File export(Language language, ListExport.Kind kind, List<Map<String, Object>> rows) {
+    return new ListExport(messages, language, "part", List.of(CODE, AMOUNT, QUANTITY, ENABLED, DAY, AT, STATUS,
+        PART_ID)).write(kind, rows, LocalDate.of(2026, 12, 3));
+  }
+
+  @Test
+  void aCsvHasLabelledHeadersAndValuesAsTheListShowsThem() {
+    ListExport.File file = export(Language.FR, ListExport.Kind.CSV, List.of(
+        row("A-1", "1234.5", true),
+        row("=SUM(A1)", null, false),
+        row("Say \"hi\", then go", "-3", null)));
+
+    String text = new String(file.bytes(), StandardCharsets.UTF_8);
+    assertTrue(text.startsWith("﻿"));
+    String[] lines = text.substring(1).split("\r\n");
+    assertEquals("Code,Amount,Quantity,Enabled,Day,At (UTC),Status,Part id", lines[0]);
+    assertEquals("A-1,1234.50,2.500,Oui,2026-12-03,2026-12-03 23:45:06,Available,P-7", lines[1]);
+    // a formula is defused; a missing amount is empty
+    assertEquals("'=SUM(A1),,2.500,Non,2026-12-03,2026-12-03 23:45:06,Available,P-7", lines[2]);
+    // quotes doubled inside a quoted cell; a negative number stays a number; no boolean is empty
+    assertEquals("\"Say \"\"hi\"\", then go\",-3.00,2.500,,2026-12-03,2026-12-03 23:45:06,Available,P-7",
+        lines[3]);
+    assertEquals("Part 2026-12-03.csv", file.fileName());
+    assertEquals("text/csv; charset=utf-8", file.contentType());
+  }
+
+  @Test
+  void aReferenceWithoutATitleIsItsId() {
+    Map<String, Object> row = row("A-1", "1", true);
+    row.remove("_refs");
+    String text = new String(export(Language.EN, ListExport.Kind.CSV, List.of(row)).bytes(), StandardCharsets.UTF_8);
+    assertTrue(text.split("\r\n")[1].endsWith(",Available,7"), text);
+  }
+
+  @Test
+  void anXlsxIsAZipNamedForItsResource() {
+    ListExport.File file = export(Language.EN, ListExport.Kind.XLSX, List.of(row("A-1", "1", true)));
+
+    assertEquals('P', file.bytes()[0]);
+    assertEquals('K', file.bytes()[1]);
+    assertEquals("Part 2026-12-03.xlsx", file.fileName());
+  }
+
+  @Test
+  void theFileNameSurvivesInTheHeaderAndTheSheetNameFollowsExcelsRules() {
+    ListExport.File file = new ListExport.File("Pièces 2026-12-03.csv", "text/csv", new byte[0]);
+    assertEquals("attachment; filename=\"Pi_ces 2026-12-03.csv\"; filename*=UTF-8''Pi%C3%A8ces%202026-12-03.csv",
+        file.contentDisposition());
+    assertEquals("A b c", ListExport.sheetName("A/b?c"));
+    assertEquals(31, ListExport.sheetName("x".repeat(40)).length());
+    assertEquals("Export", ListExport.sheetName("[]"));
+  }
+
+  @Test
+  void onlyKnownFormatsAreAccepted() {
+    assertEquals(ListExport.Kind.XLSX, ListExport.Kind.parse(" XLSX "));
+    assertNull(ListExport.Kind.parse("pdf"));
+    assertNull(ListExport.Kind.parse(null));
+  }
+}

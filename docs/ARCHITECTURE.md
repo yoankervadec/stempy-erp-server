@@ -2212,7 +2212,7 @@ A module with a hand-written orchestrator (`JournalPostingService`) keeps its ow
   - `search`: in `QuerySpec`, applied by `QueryTranslator` as `(title LIKE 'text%' OR subtitle LIKE '%text%')` after `where`, on the fields `QueryTranslator.searchFields` allows: a string title / subtitle the caller can read and that is `filterable()`. None: `422 NOT_SEARCHABLE`. `/meta` says `searchable` per resource with the same rule.
   - CORS by `platform/web/CorsFilter` (before authentication), origins from `server.cors.origins` (`WebServerConfig.corsOrigins`; `*` and trailing slashes refused at startup). No `Allow-Credentials`: the token travels in `Authorization`. The recommended desktop setup needs none of it: serve the renderer from a custom protocol (`app://stempy`) and list that origin, or call from the main process.
 - Later (step 10):
-  - **Export**: `QUERY {path}/export?format=csv` (xlsx later) with the list's own body, translated headers and values, streamed, capped by `QueryLimits`.
+  - **Export** (built 2026-12-03, §23.15 B6): `QUERY {path}/export?format=csv|xlsx` with the list's own body plus `columns`, translated headers and values, at most 50,000 rows (`TOO_MANY_ROWS`). Registered next to every generic `QUERY` (`EntityEndpoints.register` / `registerQuery`, `DocumentEndpoints`); read in chunks of 1,000 in one read-only transaction (one snapshot), built in memory by `ListExport` (xlsx through fastexcel), then sent. Not streamed: at this cap a file is a few MB, and the connection goes back to the pool before the client reads.
   - ~~**Saved views**~~: dropped 2026-12-03, the client keeps them in the user's preferences (`views.<resource>@<companyId>`, §27). A shared view (one user's view offered to a role) would bring the table back.
   - **Bulk actions**: actions with scope `bulk` take `{ "ids": [...] }` and answer one result per id.
   - **Change feed**: `GET /events/stream` (Server-Sent Events). After commit, it relays `EntityChanged` (resource, id, kind) to connected clients of the same company that can read the resource. The client invalidates the matching queries, so open lists and records refresh by themselves.
@@ -2273,7 +2273,7 @@ The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on. T
 
 **B. The NAV ergonomics already planned (step 10 of §23.13)**
 
-6. **Export** (§23.10): `QUERY {path}/export?format=csv`, xlsx after.
+6. **Export** (§23.10): done 2026-12-03, csv and xlsx (fastexcel). The client sends its list body and visible columns; xlsx is the one for Excel (a French Excel expects `;` and `,` in a CSV).
 7. **Change feed** (§23.10): `GET /events/stream`, SSE relaying `EntityChanged` after commit. Needs a company-scoped, permission-filtered fan-out; with one instance (§15) an in-memory hub is enough.
 8. **Bulk actions** (§23.9, §23.10): scope `bulk`, `{ids: [...]}`, one result per id (each in its own transaction, so one refusal doesn't undo the rest). First use: posting sales invoices.
 9. **Printing**: `GET {path}/{id}/pdf`, translated, the first being the sales invoice; `/meta` says which resources print (`can.print`). Needs the company's GST/QST registration numbers first (§28.11). Email comes after.

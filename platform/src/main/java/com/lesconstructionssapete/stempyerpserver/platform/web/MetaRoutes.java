@@ -588,7 +588,8 @@ public final class MetaRoutes {
     return out;
   }
 
-  private static List<String> listColumns(EntityDefinition<?> entity, List<? extends Field<?, ?>> readable) {
+  /** The columns a list shows first (declared, else the derived default); also an export's default columns. */
+  static List<String> listColumns(EntityDefinition<?> entity, List<? extends Field<?, ?>> readable) {
     List<String> declared = entity.listColumns().stream().filter(readable::contains).map(Field::name).toList();
     if (!declared.isEmpty()) {
       return declared;

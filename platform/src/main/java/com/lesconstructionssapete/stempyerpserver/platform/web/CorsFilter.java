@@ -28,7 +28,7 @@ final class CorsFilter {
   /** Request headers the API reads. */
   static final String ALLOW_HEADERS = "Authorization, Content-Type, X-Company-Id, Idempotency-Key, Accept-Language,"
       + " If-None-Match, X-Request-Id";
-  static final String EXPOSE_HEADERS = "ETag, Location, X-Request-Id, Idempotent-Replayed";
+  static final String EXPOSE_HEADERS = "ETag, Location, X-Request-Id, Idempotent-Replayed, Content-Disposition";
   /** Seconds a browser may reuse a preflight answer. */
   static final String MAX_AGE = "600";
 

@@ -7,8 +7,11 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.FieldError;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceCatalog.Resource;
 import java.net.URI;
 import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -57,6 +60,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.MoneyCurrencies
 import com.lesconstructionssapete.stempyerpserver.platform.write.WriteExecutor;
 
 import io.javalin.http.Context;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import io.javalin.http.Handler;
 
 /**
@@ -94,6 +99,8 @@ import io.javalin.http.Handler;
  */
 public final class EntityEndpoints {
 
+  private static final Logger LOG = LoggerFactory.getLogger(EntityEndpoints.class);
+
   /** What a route set allows; the permission is "{prefix}.{action}". */
   public enum Action {
     READ, CREATE, UPDATE, DELETE;
@@ -123,6 +130,8 @@ public final class EntityEndpoints {
   private final UnitOfWorkFactory uowFactory;
   private final QuerySpecParser parser;
   private final QueryTranslator translator;
+  /** The list's translator with bigger pages, for reading an export in chunks. */
+  private final QueryTranslator exportTranslator;
   private final QueryExecutor queries = new QueryExecutor();
   private final WriteBuilder writes = new WriteBuilder();
   private final MoneyCurrencies currencies;
@@ -177,6 +186,8 @@ public final class EntityEndpoints {
     this.recordMeta = new RecordMeta(permissions, messages, currencies);
     this.parser = new QuerySpecParser(limits);
     this.translator = new QueryTranslator(limits);
+    this.exportTranslator = new QueryTranslator(new QueryLimits(limits.maxDepth(), limits.maxConditions(),
+        limits.maxSorts(), EXPORT_CHUNK, EXPORT_CHUNK, limits.maxInList(), limits.maxRelationHops()));
   }
 
   /** The money fields' currencies, shared with DocumentEndpoints. */
@@ -196,6 +207,7 @@ public final class EntityEndpoints {
     String one = path + "/{id}";
     if (allowed.contains(Action.READ)) {
       routes.query(path, query(entity, Action.READ.permission(permissionPrefix)));
+      routes.query(path + "/export", export(entity, Action.READ.permission(permissionPrefix)));
       routes.get(path + "/new", newRecord(entity)); // before {id}, so "new" is never taken for an id
       routes.get(one, get(entity, Action.READ.permission(permissionPrefix)));
       routes.get(one + "/history", history(entity, Action.READ.permission(permissionPrefix)));
@@ -244,6 +256,7 @@ public final class EntityEndpoints {
    */
   public <E> void registerQuery(Routes routes, String path, EntityDefinition<E> entity, String permissionPrefix) {
     routes.query(path, query(entity, Action.READ.permission(permissionPrefix)));
+    routes.query(path + "/export", export(entity, Action.READ.permission(permissionPrefix)));
     catalog.add(path, entity, permissionPrefix, Set.of(Action.READ));
   }
 
@@ -325,6 +338,97 @@ public final class EntityEndpoints {
       });
       ctx.json(page);
     };
+  }
+
+  /** Rows an export reads per query, all in one read-only transaction (one consistent snapshot). */
+  private static final int EXPORT_CHUNK = 1_000;
+
+  /** Columns one export may ask for. */
+  private static final int MAX_EXPORT_COLUMNS = 100;
+
+  /**
+   * QUERY {path}/export?format=csv|xlsx (docs/ARCHITECTURE.md §23.15 B6): the
+   * whole list as a file, with the list's own body ("where", "sort", "search";
+   * "page" is ignored) and "columns", the field names to export in order
+   * (default: the list's columns). Headers and values in the caller's
+   * language, references by their titles. More than ListExport.MAX_ROWS rows
+   * is 422 TOO_MANY_ROWS: the user filters first.
+   */
+  public <E> Handler export(EntityDefinition<E> entity, String permission) {
+    permissions.requireDeclared(permission);
+    return ctx -> {
+      RequestContext rc = authorize(ctx, permission);
+      ListExport.Kind kind = ListExport.Kind.parse(ctx.queryParam("format"));
+      if (kind == null) {
+        throw ValidationFailedException.field("format", "INVALID_VALUE", "must be csv or xlsx");
+      }
+      Map<String, Object> body = ctx.body().isBlank() ? Map.of() : JsonBodies.read(ctx, BODY_TYPE.getType());
+      QuerySpec spec = parser.parse(body);
+      FieldAccess access = access(rc);
+      List<Field<E, ?>> columns = exportColumns(entity, body.get("columns"), access);
+      List<Map<String, Object>> rows = uowFactory.executeReadOnly(uow -> exportRows(uow, entity, spec, rc, access));
+      Resource resource = catalog.forEntity(entity).orElseThrow(() -> notFound(entity));
+      ListExport.File file = new ListExport(messages, rc.language(), resource.key(), columns)
+          .write(kind, rows, LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC));
+      LOG.info("export {} {} rows of {} for user {} in company {}", kind.extension, rows.size(), resource.key(),
+          rc.userId(), rc.companyId());
+      ctx.header("Content-Disposition", file.contentDisposition());
+      ctx.contentType(file.contentType());
+      ctx.result(file.bytes());
+    };
+  }
+
+  private <E> List<Map<String, Object>> exportRows(UnitOfWork uow, EntityDefinition<E> entity, QuerySpec spec,
+      RequestContext rc, FieldAccess access) {
+    List<Map<String, Object>> all = new ArrayList<>();
+    for (int offset = 0;; offset += EXPORT_CHUNK) {
+      QuerySpec chunk = new QuerySpec(spec.where(), spec.sort(), EXPORT_CHUNK, offset, spec.search());
+      List<Map<String, Object>> read = queries.listAsMaps(uow,
+          exportTranslator.translate(entity, chunk, rc.companyId(), access, true));
+      boolean more = read.size() > EXPORT_CHUNK;
+      List<Map<String, Object>> page = more ? read.subList(0, EXPORT_CHUNK) : read;
+      references.attach(uow, entity, page, rc);
+      all.addAll(page);
+      if (all.size() > ListExport.MAX_ROWS || (more && all.size() >= ListExport.MAX_ROWS)) {
+        throw ValidationFailedException.field("where", "TOO_MANY_ROWS",
+            "more than " + ListExport.MAX_ROWS + " rows; filter the list first", Map.of("max", ListExport.MAX_ROWS));
+      }
+      if (!more) {
+        return all;
+      }
+    }
+  }
+
+  /** The fields named in an export's "columns", in order; without any, the list's columns. */
+  private static <E> List<Field<E, ?>> exportColumns(EntityDefinition<E> entity, Object raw, FieldAccess access) {
+    List<Field<E, ?>> readable = entity.readableFields(access);
+    if (raw == null || (raw instanceof List<?> l && l.isEmpty())) {
+      List<String> names = MetaRoutes.listColumns(entity, readable);
+      return readable.stream().filter(f -> names.contains(f.name()))
+          .sorted(Comparator.comparingInt(f -> names.indexOf(f.name()))).toList();
+    }
+    if (!(raw instanceof List<?> names)) {
+      throw ValidationFailedException.field("columns", "INVALID_TYPE", "must be an array of field names");
+    }
+    if (names.size() > MAX_EXPORT_COLUMNS) {
+      throw ValidationFailedException.field("columns", "TOO_MANY_COLUMNS",
+          "at most " + MAX_EXPORT_COLUMNS + " columns", Map.of("max", MAX_EXPORT_COLUMNS));
+    }
+    List<FieldError> errors = new ArrayList<>();
+    List<Field<E, ?>> out = new ArrayList<>();
+    for (int i = 0; i < names.size(); i++) {
+      Object name = names.get(i);
+      Optional<Field<E, ?>> f = readable.stream().filter(r -> r.name().equals(name)).findFirst();
+      if (f.isEmpty()) {
+        errors.add(new FieldError("columns[" + i + "]", "UNKNOWN_FIELD", "unknown field '" + name + "'"));
+      } else if (!out.contains(f.get())) {
+        out.add(f.get());
+      }
+    }
+    if (!errors.isEmpty()) {
+      throw new ValidationFailedException("Validation failed", errors);
+    }
+    return out;
   }
 
   public <E> Handler get(EntityDefinition<E> entity, String permission) {
