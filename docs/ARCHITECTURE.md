@@ -2227,7 +2227,7 @@ A module with a hand-written orchestrator (`JournalPostingService`) keeps its ow
 
 The client gets one generic report page with export. The trial balance and account ledger (§22.6) are described first. Printing documents (`GET {path}/{id}/pdf`, server-rendered, translated) comes later.
 
-**As built (step 9):** `platform/web/Report` (`of(key, path).permission(...).param(ActionParam...).figure(path, type, format).rows(path).level(path).emphasis(path).column(path, type, format).summedAs(totalPath).totals(path)`), declared with `EntityEndpoints.report(report)` in the module's route registration; the module serves `GET {path}?...` itself. `/meta` has a top-level `reports` list (those the caller holds the permission for) and each menu group a `reports` list. Labels `report.<key>`, `.param.<name>` (else `field.<name>`), `.column.<path>`, `.figure.<path>`, part of the startup check. GL declares `glTrialBalance` (rows by chart level, headings in bold, four money columns with their totals) and `glAccountLedger` (opening / debits / credits / closing as figures, the lines with their running balance).
+**As built (step 9):** `platform/web/Report` (`of(key, path).permission(...).param(ActionParam...).figure(path, type, format).rows(path).level(path).emphasis(path).column(path, type, format).summedAs(totalPath).totals(path)`), declared with `EntityEndpoints.report(routes, report)` in the module's route registration. Since 2026-12-03 (§29.2) the report carries its `data((rc, params) -> answer)` and the platform serves `GET {path}?...` (the JSON) and `GET {path}/export?format=csv|xlsx` (the same answer as a file); `/meta` lists the formats in each report's `export`. `/meta` has a top-level `reports` list (those the caller holds the permission for) and each menu group a `reports` list. Labels `report.<key>`, `.param.<name>` (else `field.<name>`), `.column.<path>`, `.figure.<path>`, part of the startup check. GL declares `glTrialBalance` (rows by chart level, headings in bold, four money columns with their totals) and `glAccountLedger` (opening / debits / credits / closing as figures, the lines with their running balance).
 
 ### 23.12 Screens, custom tabs and secret parameters (built 2026-11-28)
 
@@ -2383,6 +2383,9 @@ After `masterdata.currencies` in `AllModules` (rates point at currencies), befor
 | `code`, `baseCurrencyCode`, `isEnabled`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy` | read-only |
 | `description` | max 255 |
 | `defaultLanguage` | `fr` or `en`: what the server writes in for users who chose no language of their own |
+| `legalName`, `phone`, `email`, address (`addressLine1`, `addressLine2`, `city`, `provinceCode`, `postalCode`, `countryCode`), `gstNumber`, `qstNumber` | print settings (V24, §29.4): optional; a Canadian address checked as a customer's (`shared.CanadianAddress`, `CompanySettingsRules`); GST `[0-9]{9} ?RT ?[0-9]{4}`, QST `[0-9]{10} ?TQ ?[0-9]{4}` |
+
+**Logo** (V24, `company_logos`, one row per company, its own table so the settings' reads never load it): `GET` / `PUT` / `DELETE /company/companies/{id}/logo` (`CompanyLogoController`, `CompanyLogoService`). PNG or JPEG, at most 500 KB and 4,000 pixels a side; the declared type must match the file's signature, the size in pixels is read from the header before anything is decoded (a small file claiming a huge image is refused cheaply), then it must decode whole. Audited on the company as a change of `logo` (type and size, never the bytes). `CompanyHeaderService` (the platform's `CompanyHeaders`) gives PDFs the legal name, the logo, the address lines, contacts and tax numbers.
 
 No POST or DELETE: making or closing a company is install-level work, and no install-level permission exists yet.
 
@@ -2665,7 +2668,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 4. **Drafts** (V22): done 2026-11-29 (§28.4, as built). header, lines, `SalesInvoiceService` (defaults, tax calculation, warnings), labels, layout (general, amounts, lines with sums, history), tests: Quebec and Ontario taxes, a USD draft, negative lines, tax gaps as warnings, deleting a draft.
 5. **Posting**: done 2026-11-29 (§28.5, as built). `SalesPostingService`, the journal entry builder (pure, tested on its own with random rates: always balanced), snapshots, event, tests: posted and locked, the entry's lines, a USD invoice converted, no rate / closed period / incomplete setup roll back with no number used, concurrent posts post once.
 6. **Customers can't be deleted with invoices**; Postman requests; API guide section. Done 2026-11-29: `CustomersApi.addUsageCheck` (§26.4), Postman folder **Sales**, docs/API_GUIDE.md §13.
-7. **Credit notes** (§28.7): done 2026-11-29 (V23). Then printing (`GET .../pdf`, §23.11), on its own.
+7. **Credit notes** (§28.7): done 2026-11-29 (V23). Then printing (`GET .../pdf`), done 2026-12-04 (§29.4, step 7).
 
 ### 28.11 Known gaps and limits (planned)
 
@@ -2673,7 +2676,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 - **No ship-to address, payment terms or salesperson**, and no dimensions on the entry (a store or project per invoice comes when a screen needs it).
 - **No exports**: a place of supply outside Canada has no tax rules (`TAX_RULE_NOT_FOUND`) until zero-rated exports are seeded.
 - **No discount percentages, no tax-included prices** (§19.1).
-- **The company's GST/QST registration numbers** aren't stored yet; printing needs them.
+- ~~**The company's GST/QST registration numbers** aren't stored yet~~: stored since V24 (2026-12-04, §25.2), with the company's address and logo, for printing.
 - **`GET /new` dates an invoice today in UTC**: in the evening in Quebec that is already tomorrow. A company time zone setting would fix it.
 - **Changing a draft's customer keeps its currency and place of supply** (they are only filled when empty): the client clears them, or the user corrects them.
 - **A top-level error's params aren't in the error body** (only field errors carry theirs): `SALES_SETUP_INCOMPLETE` names the missing accounts in its message only. Exposing `params` on `ApiError` would let the client point at the setup's fields.
@@ -2686,7 +2689,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 
 ## 29. PDF documents and printing (planned)
 
-_Status: planned 2026-12-03, nothing built. Decided with the user 2026-12-03: Chromium in a container, PDFs in the user's language (overridable), a logo per company, receipts on thermal printers only, emailing documents (PDF or HTML) later._
+_Status: planned 2026-12-03; the spike (step 1) done the same day, results in §29.7. Decided with the user 2026-12-03: Chromium in a container, PDFs in the user's language (overridable), a logo per company, receipts on thermal printers only, emailing documents (PDF or HTML) later._
 
 PDFs come from three places, through one renderer:
 
@@ -2703,7 +2706,7 @@ Reports and lists are generic, like the xlsx export: the server already knows th
 - **Server-rendered.** The server owns texts, numbers and layout (§23.1), and the same PDF will later be emailed by the server or made by a scheduled job without a client. The client shows the PDF (Chromium's viewer in a preview window), prints it, saves it.
 - **Chromium, in its own container, through Gotenberg** (`gotenberg/gotenberg:9.12-chromium`: Chromium only, no LibreOffice; amd64 and arm64, so the t4g VM runs it). Gotenberg wraps headless Chromium in an HTTP API (`POST /forms/chromium/convert/html`, multipart: `index.html` plus its assets) and handles the browser's processes, restarts and timeouts, so the app only makes an HTTP call. Full CSS (flexbox, grid, `@page`), and documents render as the client would show them. Chosen over openhtmltopdf (in-JVM, CSS 2.1 only) for layout freedom; the cost is a second container and more RAM.
 - **The app builds HTML; Gotenberg only renders.** `platform/pdf`: `PdfRenderer` (interface) with `GotenbergRenderer` (`java.net.http`, no new dependency), so tests use a fake renderer and check the HTML, and another renderer could replace it. Every request sends the page and what it uses (fonts, the logo) as files: Chromium never fetches anything over the network (Gotenberg's URL deny-list stays on), so a value in a document can't make it load a URL.
-- **Fonts are embedded**: a free font with French accents (Noto Sans or Inter) shipped in the jar and sent with each page, so a PDF doesn't depend on the container's fonts.
+- **Fonts are embedded**: Noto Sans Regular and Bold, **static** TTF files (SIL Open Font License, about 620 KB each), shipped in the jar and sent with each page, so a PDF doesn't depend on the container's fonts. Not the variable font: Chromium embeds it as Type 3 glyphs (§29.7).
 - **Values are formatted on the server**, in the PDF's language: `1 234,50 $` in French, `$1,234.50` in English (`NumberFormat` for fr-CA / en-CA), dates per template. Timestamps in UTC until the company has a time zone (§28.11). Every value is HTML-escaped by the builder or the template engine.
 - **Language: the user's, overridable.** A PDF is in the caller's language unless the request says `?language=fr|en` (e.g. an English invoice for an English customer, picked in the print dialog). Not the customer's language automatically.
 - **A logo per company**: a PNG or JPEG, at most 500 KB, stored in the database with the company's print settings (a `MEDIUMBLOB` beside the settings row, so backups and the staging copy carry it). Uploaded and removed through the company settings routes; sent to Gotenberg as a file with each document.
@@ -2723,19 +2726,21 @@ Report.of("glTrialBalance", "/gl/reports/trial-balance")
     .data((rc, params) -> service.trialBalance(rc, params.date("from"), params.date("to"), ...));
 ```
 
-`EntityEndpoints.report(report)` then registers both `GET {path}` (the JSON, as today) and `GET {path}/export?format=pdf|xlsx|csv` (the same answer through the writers). `params` reads the declared parameters with their types and refuses bad values the same way for both. GL's two reports move to it; their JSON doesn't change. Reports also get **xlsx and csv export** (the client's report page wanted it), from the same `ListExport` writers.
+`EntityEndpoints.report(routes, report)` then registers both `GET {path}` (the JSON, as before) and `GET {path}/export?format=csv|xlsx` (pdf with step 4: the same answer through the writers).
+
+**As built (2026-12-03):** `Report.data(Source)` is required; `ReportParams` parses each declared parameter by its type (blank is absent; a bad value `400 INVALID_PARAMETER` with the message the GL controller used to give), and the report's own service still checks the permission and required values. The export turns the answer into JSON with the server's mapper, so it reads exactly what the route sends (decimals as strings, parsed back to BigDecimal), by the descriptor's paths. The writers are shared with the list export: `ExportFormat`, `ExportFile`, `ExportTable` (a format-free table: title, "label: value" lines, columns, rows with level and bold, totals) and `TableWriter` (csv, xlsx). A list's table has no title, so its files are unchanged. A report's money uses its currency's decimals (`Currency.getDefaultFractionDigits`). GL's two reports moved, their JSON unchanged (GlReportsMySqlTest untouched). `params` reads the declared parameters with their types and refuses bad values the same way for both. GL's two reports move to it; their JSON doesn't change. Reports also get **xlsx and csv export** (the client's report page wanted it), from the same `ListExport` writers.
 
 ### 29.3 The generic report and list PDF
 
-- Page header: the company's logo and name, the report's title, its parameters as "label: value" (dates formatted, an account by its number); page footer: printed at, by whom, "page X of Y" (Gotenberg's `header.html` / `footer.html`, or CSS running elements: to settle in the spike).
-- The figures (`opening`, `closing`) as a block above the table; the rows with `level` as indentation and `emphasis` in bold; the totals as a last bold row; money in the report's currency (`currencyField`, §23.15 A3), right-aligned. The table header repeats on each page.
+- First page: the company's logo and name, the report's title, its parameters as "label: value" (dates formatted, an account by its number). Every page: the title and period at the top right; the company, printed at and by whom, and "Page X de Y" at the bottom, as CSS `@page` margin boxes (`@top-right`, `@bottom-left`, `@bottom-right` with `counter(page)` / `counter(pages)`). Margin boxes hold text only, so the logo is on the first page.
+- The figures (`opening`, `closing`) as a block above the table; the rows with `level` as indentation and `emphasis` in bold; the totals as the last bold row **of the body** (a `<tfoot>` is repeated at the bottom of every page by Chromium); money in the report's currency (`currencyField`, §23.15 A3), right-aligned. The table header repeats on each page.
 - Portrait, or landscape when the columns don't fit (a width estimate per type).
 - A list PDF is the same table without figures or totals, capped lower than the xlsx (5,000 rows: a PDF is for reading and sending, not for data).
 
 ### 29.4 Documents
 
 - A print declaration per document resource, next to its routes: `entities.print(SalesInvoice.DEF, "sales-invoice", model)` where `model` builds the template's view from the document (formatted, translated). `/meta` says `can.print` on the resource; a record's `_meta.actions` may offer `print`.
-- Templates: HTML files in the module's resources (`templates/sales-invoice.html`, with its CSS), filled by a logic-less engine (Mustache.java, a few hundred KB, to confirm in the spike), so a template holds no business logic and can change without touching Java. Per-company templates later, as data.
+- Templates: HTML files in the module's resources (`templates/sales-invoice.html`, with its CSS), filled by **JMustache** (`com.samskivert:jmustache`, 85 KB, no dependencies, BSD-2), so a template holds no business logic and can change without touching Java. It escapes every value by default, fails on a missing key instead of printing nothing, and shares the page frame (fonts, styles, margin boxes) through a partial. The generic report and list pages use the same frame. Per-company templates later, as data.
 - Prerequisite: the company's print settings: legal name, address, phone, email, GST and QST registration numbers (§28.11) and the logo. A migration on the company settings (§25), with the logo routes.
 - First documents: sales invoice and credit note (one template; title and signs differ).
 
@@ -2747,11 +2752,42 @@ Report.of("glTrialBalance", "/gl/reports/trial-balance")
 
 ### 29.6 Implementation order
 
-1. **Spike** (throwaway): Gotenberg in `compose.dev.yaml`; a 2,000-row table over many pages with the embedded font, a repeated table header, a header with a logo and a footer with "page X of Y", French text. Settle header and footer (Gotenberg's or CSS) and the template engine; measure time and memory per render.
-2. **Reports own their data** (§29.2) and get csv / xlsx export; GL moves. Useful before any PDF.
-3. **`platform/pdf`**: `PdfRenderer`, `GotenbergRenderer`, the shared page frame (fonts, header, footer, formats), settings, `503 PDF_UNAVAILABLE`; Gotenberg in both compose files.
-4. **Report PDF** (§29.3).
-5. **List PDF** (`format=pdf` on the list export).
-6. **Company print settings and logo** (migration, routes, settings screen fields).
-7. **Sales invoice and credit note PDF** (§29.4), `can.print`.
+1. **Spike**: done 2026-12-03 (§29.7). Gotenberg is in `compose.dev.yaml`.
+2. **Reports own their data** (§29.2) and get csv / xlsx export; GL moves. Done 2026-12-03.
+3. **`platform/pdf`**: `PdfRenderer`, `GotenbergRenderer`, the shared page frame (fonts, header, footer, formats), settings, `503 PDF_UNAVAILABLE`; Gotenberg in both compose files. Done 2026-12-03, see "As built" below.
+4. **Report PDF** (§29.3). Done 2026-12-03: `format=pdf` on every report export. `PdfExport` turns the same `ExportTable` as the xlsx into `pdf/table.html` inside the shared page; `CompanyHeaders` (a platform interface, implemented by the company module: `companies.description`, else `code`) names the company, `UserDirectory` the user; amounts in cells without their sign (the details give the currency, figures carry it); landscape when the columns' widest texts exceed about 120 characters; at most 5,000 rows (`TOO_MANY_ROWS` on `format`). `ExportFormat.REPORT` / `LIST` say which formats each takes; `/meta` lists csv, xlsx, pdf on reports.
+5. **List PDF** (`format=pdf` on the list export). Done 2026-12-03: the same `PdfExport`, the table titled with the resource's name, details the search, "filtered" and the row count (the filter itself isn't written out yet: a readable form of nested and / or conditions is its own piece of work); read with the PDF's 5,000-row cap from the start. A number column is right-aligned only when its rows hold numbers, so a reference shown by its title reads as text.
+6. **Company print settings and logo** (migration, routes, settings screen fields). Done 2026-12-04 (V24, §25.2): every PDF now prints the legal name and the logo.
+7. **Sales invoice and credit note PDF** (§29.4), `can.print`. Done 2026-12-04:
+   - Platform: `DocumentPrint` (a module builds the page of one record from a `Context`: language, formats, messages, `PdfPages`, the company's header, who prints, when) and `EntityEndpoints.print(routes, path, entity, permission, print)`, which serves `GET {path}/{id}/pdf` (the read permission, `?language=fr|en`, inline unless `?download=true`) and makes `/meta` say `can.print` (`ResourceCatalog.printable`). The shared page gained `companyLines` (address, contacts, tax numbers under the name) and a `watermark` (fixed, faint, behind the content: on every page).
+   - Sales: `SalesInvoicePrintService` with `pdf/sales-invoice.html` (module resources): the document as `GET` shows it (`DocumentEndpoints.read`), the bill-to frozen at posting or, on a draft, the customer's current one (`CustomersApi`); taxes printed only when not zero; `BROUILLON` / `ANNULÉE` watermarks. Labels are the fields' own (`salesInvoice.field.*`, enum labels for the title).
+   - Tests: `SalesInvoicePostingMySqlTest` builds the page of a posted invoice and of a draft (title, details, company lines, watermark, the body's bill-to, lines, taxes and total, in French and English) and renders one through the route (inline and download names, `?language`, 404, 422, `can.print`).
 8. Later: the receipt model for thermal printing (with POS, §23.15 E), emailing documents through the outbox (§18), bulk print with bulk actions (§23.15 B8).
+
+### 29.6.1 As built: step 3 (2026-12-03)
+
+- **`platform/pdf`** (no new dependency but JMustache): `PdfRenderer` (`render(PdfDocument) -> byte[]`), `PdfDocument` (the page's HTML and its files by name; names checked, no `index.html`), `GotenbergRenderer` (the JDK's `HttpClient`, a multipart POST to `/forms/chromium/convert/html` with `preferCssPageSize`; at most `pdf.maxConcurrent` in flight, a fair semaphore waited on within `pdf.timeout`), `PdfSettings` (`PDF_URL`, `pdf.timeout` PT30S, `pdf.maxConcurrent` 2), `PdfPages` (the shared frame: `pdf/page.html`, fonts in `pdf/fonts/` with their OFL licence; `template(resource)` compiles and caches the callers' templates, partials resolved in `pdf/`), `PdfFormats` (money, numbers, long and short dates, UTC timestamps, per language).
+- **Errors:** a new `ErrorCategory.UNAVAILABLE` (503) and `ServiceUnavailableException`; anything that goes wrong talking to Gotenberg (down, busy past the timeout, a refusal, an answer that isn't a PDF) is `503 PDF_UNAVAILABLE`, logged with Gotenberg's status and the start of its answer, never the page.
+- **Wiring:** `ModuleHost.configurePdf(PdfSettings)` before `start()`; Main calls it, the MySQL test stack too (PDF_URL from `.env`). `PdfRenderer` and `PdfPages` are platform services. Without `configurePdf` (CLI commands), `PdfRenderer.unconfigured()` answers 503.
+- **Safe running texts:** the margin boxes' texts are CSS strings built by `PdfPages.cssString` (quotes and backslashes escaped; `< > & ; { }` and controls as CSS escapes), so a report title can't close the style element. Every other value goes through JMustache, which escapes HTML and fails on a missing key.
+- **Staging:** `deploy/compose.yaml` has the `gotenberg` service behind the `pdf` profile (same flags as dev, `mem_limit: 1g`) and gives the app `PDF_URL`; `COMPOSE_PROFILES=pdf` in the server's `.env` turns it on, after the move to t4g.medium (DEPLOYMENT.md section 9).
+- **Tests:** `PdfPagesTest` (the frame's HTML, escaping, fonts, logo, landscape, strict templates, formats), `GotenbergRendererTest` against a fake Gotenberg (what is sent, refusals, a non-PDF answer, the timeout, at most 2 in flight, unreachable) and against the dev container (a multi-page page with the fonts embedded as TrueType), skipped when it isn't running unless `-Dtests.requirePdf=true`. Before merging: `./mvnw verify -Dtests.requireDb=true -Dtests.requirePdf=true`.
+
+### 29.7 Spike results (2026-12-03)
+
+Gotenberg `9.12-chromium` (Chromium 156) in `compose.dev.yaml`, a French trial balance of 2,000 rows (headings, levels, four money columns, totals), Letter, an embedded font and a logo. The pages and scripts stayed in a scratch folder.
+
+| Render | Pages | Time (warm) | Size |
+| --- | --- | --- | --- |
+| 2,000 rows | 51 | 1.7 s | 365 KB |
+| 15 rows (an invoice's size) | 1 | 0.33 s | 32 KB |
+
+- **Header and footer: CSS margin boxes.** `@page { @top-right {...} @bottom-right { content: "Page " counter(page) " de " counter(pages) } }` works, in the page's own font, from the one HTML file. Gotenberg's `header.html` / `footer.html` work too, but they are separate documents: they can't use the page's fonts or files (they fell back to a system font) and take their margins as form fields. Margin boxes it is.
+- **Tables:** `<thead>` repeats on every page; so does `<tfoot>`, so totals go in the body's last row. `break-inside: avoid` keeps a row whole.
+- **Fonts:** the variable Noto Sans was embedded as Type 3 glyphs (larger, worse on some printers); static Regular and Bold come out as embedded TrueType subsets, and the text stays searchable (`pdftotext` reads accents, « », the narrow no-break spaces of `1 234,50 $`).
+- **Memory:** about 150 MB idle; about 460 MB at the peak of the 51-page render. With `--chromium-max-concurrency=2`, give the container a 1 GB limit on staging (t4g.medium).
+- **Locked down:** Chromium may load only the request's own files (`--chromium-deny-list=^(?!file:///tmp/).*`), JavaScript is off, and `downloadFrom`, webhooks and the PDF-manipulation routes are disabled; at most 2 renders at once and 20 queued.
+- **Request size:** the two fonts (1.25 MB) travel with every request. Fine on the private network; Gotenberg has no asset cache. Subsetting the fonts to Latin would cut it to about 100 KB if it ever matters.
+- **Template engine:** JMustache 1.17 (released 2026-12-03). Mustache.java's last release is from July 2024; JTE and Pebble put logic in templates and JTE needs a compile step.
+- Not tried: landscape (`@page { size: Letter landscape }`, standard CSS) and the invoice layout, both in their own steps.
+

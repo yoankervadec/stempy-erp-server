@@ -40,7 +40,7 @@ DNS at domain.com:  A record  stempy.api  ->  the Elastic IP
 | Snapshots | about $1 |
 | **Total** | **about $20** |
 
-Move up to t4g.medium (4 GB) before Chromium (PDFs, ARCHITECTURE.md §29) joins.
+Move up to t4g.medium (4 GB, roughly twice the t4g.small) before turning PDFs on (section 9).
 
 ---
 
@@ -291,7 +291,10 @@ Two layers. Both are on for staging; make them stronger before real data (sectio
 
 ## 9. Later
 
-- **Chromium for PDFs** (decided 2026-12-03, ARCHITECTURE.md §29): a `gotenberg` (`gotenberg/gotenberg:9.12-chromium`) service in `compose.yaml` on the same private network, never published. Add the same service to `compose.dev.yaml` so dev renders identically. Upgrade to t4g.medium first.
+- **Turn PDFs on** (ARCHITECTURE.md §29): `compose.yaml` already has a `gotenberg` service (`gotenberg/gotenberg:9.12-chromium`, private network only, 1 GB limit) behind the `pdf` profile, and the app already points at it (`PDF_URL`). Until it runs, a PDF is `503 PDF_UNAVAILABLE` and the rest works. To turn it on:
+  1. Move the VM to **t4g.medium** (EC2: stop the instance, **Actions > Instance settings > Change instance type**, start it; the Elastic IP stays).
+  2. In the server's `.env`: `COMPOSE_PROFILES=pdf` (and raise `JAVA_OPTS` to `-Xmx1g` while at it), then `./deploy.sh env` and `./deploy.sh push`.
+  3. Check: `./deploy.sh logs gotenberg` shows it healthy; a report's `export?format=pdf` answers a PDF.
 - **Before real sawmill data**: accounting records must be kept 6+ years. Do one of these:
   - Move MySQL to **RDS** (managed backups, point-in-time restore, a standby if needed). The app only needs a new `DATABASE_HOST` and `DATABASE_USE_SSL=true`.
   - Keep MySQL here and send nightly dumps off the machine to **S3**, with a lifecycle rule for long retention.

@@ -9,8 +9,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.Format;
 
 /**
  * A report described for the generic report page (docs/ARCHITECTURE.md
- * §23.11): its parameter form, the rows' columns, the totals. The module
- * serves the route (GET {path}?param=...) itself; GET /meta lists the report
+ * §23.11): its parameter form, the rows' columns, the totals, and the
+ * function that makes its answer (data(...), §29.2). EntityEndpoints.report
+ * serves GET {path}?param=... (the answer as JSON) and GET {path}/export
+ * (?format=csv|xlsx, the same answer as a file); GET /meta lists the report
  * to callers holding its permission, in the module's menu group.
  *
  * <pre>
@@ -20,6 +22,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.Format;
  *     .column("accountNo", FieldType.STRING)
  *     .column("amounts.closing", FieldType.DECIMAL, Format.MONEY).summedAs("closing")
  *     .totals("totals")
+ *     .data((rc, params) -> service.trialBalance(rc, params.date("from"), params.date("to")))
  * </pre>
  *
  * A column is a path into a row ("amounts.closing"); its total, if any, is
@@ -43,6 +46,16 @@ public final class Report {
   public record Figure(String path, FieldType<?> type, Format format) {
   }
 
+  /**
+   * Makes the report's answer for the caller and the parameters: any object
+   * the JSON mapper writes (a view record). It checks what the report needs
+   * (permission, required parameters) and throws ErpExceptions like a route.
+   */
+  @FunctionalInterface
+  public interface Source {
+    Object answer(RequestContext rc, ReportParams params);
+  }
+
   private final String key;
   private final String path;
   private String permission;
@@ -54,6 +67,7 @@ public final class Report {
   private String emphasis;
   private String totals;
   private String currency;
+  private Source source;
 
   private Report(String key, String path) {
     if (key == null || !key.matches("[a-z][A-Za-z0-9]*")) {
@@ -142,6 +156,12 @@ public final class Report {
     return this;
   }
 
+  /** What makes the answer; required (EntityEndpoints.report serves it). */
+  public Report data(Source source) {
+    this.source = Objects.requireNonNull(source, "source");
+    return this;
+  }
+
   /** The response's totals object (same column paths). */
   public Report totals(String totalsPath) {
     this.totals = requirePath(totalsPath);
@@ -150,8 +170,8 @@ public final class Report {
 
   /** Fails on a report missing its permission, rows or columns. */
   void check() {
-    if (permission == null || rows == null || columns.isEmpty()) {
-      throw new IllegalStateException("Report " + key + " needs a permission, rows and at least one column");
+    if (permission == null || rows == null || columns.isEmpty() || source == null) {
+      throw new IllegalStateException("Report " + key + " needs a permission, rows, at least one column and data(...)");
     }
     params.forEach(p -> p.checkLookup("Report " + key, params));
   }
@@ -195,6 +215,10 @@ public final class Report {
   }
 
   /** Null when the report has no totals. */
+  public Source source() {
+    return source;
+  }
+
   /** The path of the answer's currency code (currency(...)); null when undeclared. */
   public String currency() {
     return currency;

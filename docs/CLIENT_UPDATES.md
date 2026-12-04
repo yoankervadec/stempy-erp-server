@@ -6,6 +6,85 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
+## 2026-12-04 (later): printing invoices and credit notes
+
+Branch `feat/pdf`.
+
+- `/meta` resources now have `can.print`: true on `salesInvoice`, false elsewhere for now. Show **Print**
+  (and **Save as PDF**) on a record whose resource says so.
+- `GET {path}/{id}/pdf` answers the PDF `inline` (open it in the preview window), with its name
+  (`Facture INV-000123.pdf`) in `Content-Disposition`; `?download=true` makes it an `attachment` for Save.
+- `?language=en` (or `fr`) prints in the other language, e.g. for an English customer: offer the choice in
+  the print dialog, defaulting to the user's language. Anything else is `422 INVALID_VALUE` on `language`.
+- A draft prints with `BROUILLON` across the page and the customer's current address; a cancelled invoice
+  with `ANNULÉE`. Nothing to do on the client.
+- `503 PDF_UNAVAILABLE`: the server's PDF service is down; say so, nothing else is affected.
+
+---
+
+## 2026-12-04: the company's print settings and logo
+
+Branch `feat/pdf`. What PDFs say about the company is now set on the company's own record, and every PDF
+(reports and lists today, invoices next) prints the legal name and the logo.
+
+- **New fields on `company`** (the usual `PATCH /company/companies/{id}`): `legalName`, `phone`, `email`, the
+  address (`addressLine1`, `addressLine2`, `city`, `provinceCode`, `postalCode`, `countryCode`, default `CA`),
+  `gstNumber`, `qstNumber`. `/meta` lays them out in two new sections, `print` and `address`; the generic
+  record screen shows them with no change. Errors as for customers (`UNKNOWN_PROVINCE`, postal code
+  `A1A 1A1`) and `INVALID_FORMAT` for a GST/QST number that isn't `123456789 RT0001` / `1234567890 TQ0001`.
+- **A custom `logo` tab** on the company record (`"custom": true`, texts `upload`, `remove`, `hint`, `none`):
+  add an override for it.
+  - Show: `GET /company/companies/{id}/logo` (the image, its own Content-Type; `404 LOGO_NOT_FOUND`: show
+    `none`).
+  - Upload: `PUT` the same path with the file as the body (not JSON, not multipart) and its
+    `Content-Type` (`image/png`, `image/jpeg`). Check the size first (500 KB). Answers
+    `{contentType, width, height, bytes}`. Refusals are 422 on `logo`: `IMAGE_TOO_LARGE`, `UNSUPPORTED_IMAGE`,
+    `INVALID_IMAGE`, `REQUIRED`; put the message under the picker.
+  - Remove: `DELETE` the same path (204), after a confirmation.
+  - Hide upload and remove when `can.update` is false. The history tab shows logo changes as
+    `image/png 240 x 80`.
+
+---
+
+## 2026-12-03 (later): list PDFs
+
+Branch `feat/pdf`. `QUERY {path}/export?format=pdf` now works on every list, with the same body as the xlsx
+(the list's filter, sort, search and visible `columns`).
+
+- The page: the company's name, the list's name, the search typed, "Filtrée : Oui" when a filter applies and
+  the row count, then the table. The filter's conditions aren't written out yet.
+- At most 5,000 rows (`422 TOO_MANY_ROWS` on `format`, `params.max`): offer the xlsx. `503 PDF_UNAVAILABLE`
+  when the PDF service is down.
+- Show it like a report PDF (preview window, Print, Save); the file name is in `Content-Disposition`.
+
+---
+
+## 2026-12-03 (later): report export and report PDFs
+
+Branch `feat/pdf`. Every report can now be downloaded as xlsx, csv or pdf.
+
+```
+GET {report.path}/export?format=xlsx&from=2026-01-01&to=2026-03-31   (the report's own parameters)
+```
+
+- `/meta` lists the formats on each report: `"export": ["csv", "xlsx", "pdf"]`. Add
+  `export: Array<'csv' | 'xlsx' | 'pdf'>` to `MetaReport` and offer them on the report page.
+- **pdf** (added the same day): the page to preview, print or send, in the user's language (company name,
+  title, parameters, figures, then the table; "Page X de Y" on every page). Show it in a preview window
+  (Chromium's PDF viewer) with Print and Save. At most 5,000 rows (`422 TOO_MANY_ROWS` on `format`: offer the
+  xlsx). `503 PDF_UNAVAILABLE` when the server's PDF service is down (staging until it's turned on): say so
+  and offer the xlsx.
+- Send the parameters the report page would send. A bad one is refused exactly as the report refuses it
+  (`400 INVALID_PARAMETER`, `422 REQUIRED`...); `format` missing or unknown: `422 INVALID_VALUE` on `format`.
+- The answer is the file, named in `Content-Disposition` as for list exports (`Balance de vérification
+  2026-12-03.xlsx`); the same saving code works.
+- `xlsx` (offer it for Excel): the report's title, the parameters given, the currency and the figures above
+  the table; rows indented by level, headings in bold, a totals row; amounts are numbers at the currency's
+  decimals. `csv`: the table and a `Total` row only (no figures).
+- Nothing else changed: the report routes answer the same JSON as before.
+
+---
+
 ## 2026-12-03: the quick asks, list export, and what was dropped
 
 Branch `feat/client-asks`. `apiVersion` is still 1: everything below adds keys or routes, except

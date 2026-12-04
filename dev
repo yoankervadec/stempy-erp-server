@@ -196,7 +196,7 @@ deps() {
   local sub="${1:-up}"
   case "$sub" in
     up)
-      info "Starting dev dependencies (MySQL 8.4 in Docker)"
+      info "Starting dev dependencies (MySQL 8.4 and Gotenberg in Docker)"
       deps_compose up -d --wait
       info "Ready  ${c_dim}[./dev db for a shell, ./dev deps down to stop]${c_off}"
       ;;

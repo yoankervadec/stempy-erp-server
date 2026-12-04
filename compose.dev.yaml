@@ -30,5 +30,31 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # PDFs (docs/ARCHITECTURE.md §29): headless Chromium behind Gotenberg's HTTP API. The app sends the
+  # page and its files; Chromium never fetches anything over the network.
+  gotenberg:
+    image: gotenberg/gotenberg:9.12-chromium
+    command:
+      - gotenberg
+      - --chromium-deny-list=^(?!file:///tmp/).*$$   # nothing but the request's own files (Gotenberg keeps them in /tmp)
+      - --chromium-disable-javascript=true          # templates are static HTML
+      - --chromium-auto-start=true
+      - --chromium-max-concurrency=2
+      - --chromium-max-queue-size=20
+      - --api-disable-download-from=true
+      - --webhook-disable=true
+      - --pdf-disable-routes=true                   # only HTML -> PDF is used
+      - --api-timeout=60s
+      - --log-level=warn
+    ports:
+      - "127.0.0.1:${PDF_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
 volumes:
   mysql-dev-data:

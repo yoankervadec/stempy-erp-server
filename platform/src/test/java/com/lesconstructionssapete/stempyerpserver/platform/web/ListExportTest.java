@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.platform.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
@@ -71,14 +72,14 @@ class ListExportTest {
     return row;
   }
 
-  private ListExport.File export(Language language, ListExport.Kind kind, List<Map<String, Object>> rows) {
+  private ExportFile export(Language language, ExportFormat kind, List<Map<String, Object>> rows) {
     return new ListExport(messages, language, "part", List.of(CODE, AMOUNT, QUANTITY, ENABLED, DAY, AT, STATUS,
         PART_ID)).write(kind, rows, LocalDate.of(2026, 12, 3));
   }
 
   @Test
   void aCsvHasLabelledHeadersAndValuesAsTheListShowsThem() {
-    ListExport.File file = export(Language.FR, ListExport.Kind.CSV, List.of(
+    ExportFile file = export(Language.FR, ExportFormat.CSV, List.of(
         row("A-1", "1234.5", true),
         row("=SUM(A1)", null, false),
         row("Say \"hi\", then go", "-3", null)));
@@ -101,13 +102,13 @@ class ListExportTest {
   void aReferenceWithoutATitleIsItsId() {
     Map<String, Object> row = row("A-1", "1", true);
     row.remove("_refs");
-    String text = new String(export(Language.EN, ListExport.Kind.CSV, List.of(row)).bytes(), StandardCharsets.UTF_8);
+    String text = new String(export(Language.EN, ExportFormat.CSV, List.of(row)).bytes(), StandardCharsets.UTF_8);
     assertTrue(text.split("\r\n")[1].endsWith(",Available,7"), text);
   }
 
   @Test
   void anXlsxIsAZipNamedForItsResource() {
-    ListExport.File file = export(Language.EN, ListExport.Kind.XLSX, List.of(row("A-1", "1", true)));
+    ExportFile file = export(Language.EN, ExportFormat.XLSX, List.of(row("A-1", "1", true)));
 
     assertEquals('P', file.bytes()[0]);
     assertEquals('K', file.bytes()[1]);
@@ -116,18 +117,38 @@ class ListExportTest {
 
   @Test
   void theFileNameSurvivesInTheHeaderAndTheSheetNameFollowsExcelsRules() {
-    ListExport.File file = new ListExport.File("Pièces 2026-12-03.csv", "text/csv", new byte[0]);
+    ExportFile file = new ExportFile("Pièces 2026-12-03.csv", "text/csv", new byte[0]);
     assertEquals("attachment; filename=\"Pi_ces 2026-12-03.csv\"; filename*=UTF-8''Pi%C3%A8ces%202026-12-03.csv",
         file.contentDisposition());
-    assertEquals("A b c", ListExport.sheetName("A/b?c"));
-    assertEquals(31, ListExport.sheetName("x".repeat(40)).length());
-    assertEquals("Export", ListExport.sheetName("[]"));
+    assertEquals("A b c", TableWriter.sheetName("A/b?c"));
+    assertEquals(31, TableWriter.sheetName("x".repeat(40)).length());
+    assertEquals("Export", TableWriter.sheetName("[]"));
   }
 
   @Test
   void onlyKnownFormatsAreAccepted() {
-    assertEquals(ListExport.Kind.XLSX, ListExport.Kind.parse(" XLSX "));
-    assertNull(ListExport.Kind.parse("pdf"));
-    assertNull(ListExport.Kind.parse(null));
+    assertEquals(ExportFormat.XLSX, ExportFormat.parse(" XLSX "));
+    assertNull(ExportFormat.parse("docx"));
+    assertNull(ExportFormat.parse(null));
+    // lists and reports both take csv, xlsx and pdf
+    var e = assertThrows(com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException.class,
+        () -> ExportFormat.require("docx", ExportFormat.LIST));
+    assertEquals("must be one of csv, xlsx, pdf", e.fieldErrors().get(0).message());
+    assertEquals(ExportFormat.PDF, ExportFormat.require("pdf", ExportFormat.LIST));
+    assertEquals(ExportFormat.PDF, ExportFormat.require("pdf", ExportFormat.REPORT));
+  }
+
+  @Test
+  void aListPdfsTableHasTheResourcesNameAndItsDetails() {
+    var details = List.of(new ExportTable.Entry("Recherche", "bolt", null));
+    ListExport export = new ListExport(messages, Language.FR, "part", List.of(CODE, AMOUNT));
+    ExportTable titled = export.table(List.of(row("A-1", "1", true)), true, details);
+    ExportTable plain = export.table(List.of(row("A-1", "1", true)), false, details);
+
+    assertEquals("Part", titled.title());
+    assertEquals(details, titled.preamble());
+    assertEquals(null, plain.title()); // csv and xlsx start with the header
+    assertEquals(List.of(), plain.preamble());
+    assertEquals(List.of("A-1", new java.math.BigDecimal("1")), titled.rows().get(0).values());
   }
 }

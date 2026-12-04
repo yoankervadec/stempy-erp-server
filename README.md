@@ -92,7 +92,8 @@ Other settings (server port, session lifetimes, login lockout) live in [app/src/
 ### MySQL in Docker
 
 ```bash
-./dev deps up       # MySQL 8.4 on 127.0.0.1:3306, with DATABASE_NAME and TEST_DATABASE_NAME
+./dev deps up       # MySQL 8.4 on 127.0.0.1:${DATABASE_PORT} (with DATABASE_NAME and TEST_DATABASE_NAME),
+                    # and Gotenberg (PDFs) on 127.0.0.1:${PDF_PORT:-3000}
 ./dev deps down     # stop it (the data stays, in the mysql-dev-data volume)
 ./dev deps reset    # delete both databases and start fresh
 ```
@@ -134,7 +135,7 @@ The staging server runs the app, MySQL and Caddy (HTTPS) with Docker Compose on 
 ./dev verify                           # full build + tests, MySQL required
 ./dev logs | warn                      # follow the main log or the WARN/ERROR log
 ./dev errors [days] | grep <re> [days] | req <requestId>   # search current and archived logs
-./dev deps up | down | reset            # MySQL 8.4 in Docker (see above)
+./dev deps up | down | reset            # MySQL 8.4 and Gotenberg in Docker (see above)
 ./dev db                               # mysql shell on the dev database from .env
 ```
 
@@ -182,10 +183,10 @@ Then log in with `POST /auth/login`. See [docs/API_GUIDE.md](docs/API_GUIDE.md) 
 ./mvnw test
 ```
 
-The MySQL end-to-end tests use the database named by `TEST_DATABASE_NAME` and are skipped if it is unavailable. Before merging to main, require it, so an unreachable database fails the build instead of skipping every MySQL test:
+The MySQL end-to-end tests use the database named by `TEST_DATABASE_NAME` and are skipped if it is unavailable; the PDF rendering test uses Gotenberg (`PDF_URL`, default the dev container) and is skipped likewise. Before merging to main, require both (`./dev deps up`), so an unreachable dependency fails the build instead of skipping its tests:
 
 ```bash
-./mvnw verify -Dtests.requireDb=true
+./mvnw verify -Dtests.requireDb=true -Dtests.requirePdf=true
 ```
 
 ---

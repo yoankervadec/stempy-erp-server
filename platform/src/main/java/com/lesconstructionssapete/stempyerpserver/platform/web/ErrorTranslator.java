@@ -79,6 +79,7 @@ public final class ErrorTranslator {
       case FORBIDDEN -> 403;
       case UNAUTHENTICATED -> 401;
       case RATE_LIMITED -> 429;
+      case UNAVAILABLE -> 503;
     };
   }
 

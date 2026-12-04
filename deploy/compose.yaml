@@ -43,6 +43,9 @@ services:
       # Reached only through Caddy, so its X-Forwarded-* headers can be trusted.
       server.behindProxy: "true"
       server.cors.origins: ${CORS_ORIGINS:-app://stempy}
+      # PDFs (ARCHITECTURE.md §29): the gotenberg service below, when its profile is on. Without it,
+      # a PDF is 503 PDF_UNAVAILABLE and everything else works.
+      PDF_URL: http://gotenberg:3000
       JAVA_OPTS: ${JAVA_OPTS:--Xmx512m -XX:+ExitOnOutOfMemoryError}
     volumes:
       - app-logs:/app/logs
@@ -77,6 +80,34 @@ services:
       retries: 30
       start_period: 30s
     stop_grace_period: 30s
+    restart: unless-stopped
+    logging: *logging
+
+  # PDFs: headless Chromium behind Gotenberg's HTTP API, reached by the app alone. Off until the
+  # server's .env says COMPOSE_PROFILES=pdf: it needs about 1 GB, so the VM must be a t4g.medium.
+  # The app sends each page with its files; Chromium loads nothing else (same flags as compose.dev.yaml).
+  gotenberg:
+    image: gotenberg/gotenberg:9.12-chromium
+    profiles: ["pdf"]
+    command:
+      - gotenberg
+      - --chromium-deny-list=^(?!file:///tmp/).*$$
+      - --chromium-disable-javascript=true
+      - --chromium-auto-start=true
+      - --chromium-max-concurrency=2
+      - --chromium-max-queue-size=20
+      - --api-disable-download-from=true
+      - --webhook-disable=true
+      - --pdf-disable-routes=true
+      - --api-timeout=60s
+      - --log-level=warn
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
     restart: unless-stopped
     logging: *logging
 

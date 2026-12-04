@@ -24,6 +24,8 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditHistory;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditRecord;
@@ -36,12 +38,16 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldType;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
 import com.lesconstructionssapete.stempyerpserver.platform.error.BadRequestException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ServiceUnavailableException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.LabelKeys;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.CompanyHeaders;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfPages;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfRenderer;
 import com.lesconstructionssapete.stempyerpserver.platform.query.FilterNode;
 import com.lesconstructionssapete.stempyerpserver.platform.query.QueryExecutor;
 import com.lesconstructionssapete.stempyerpserver.platform.query.QueryLimits;
@@ -292,12 +298,85 @@ public final class EntityEndpoints {
     catalog.screen(screen);
   }
 
-  /** Describes a report for GET /meta (docs/ARCHITECTURE.md §23.11); the module serves its route. */
-  public void report(Report report) {
+  /**
+   * A report (docs/ARCHITECTURE.md §23.11, §29.2): described for GET /meta,
+   * and served from its data(...): GET {path}?param=... answers it as JSON,
+   * GET {path}/export?format=csv|xlsx|pdf&param=... as a file. Both need the
+   * report's permission and read the parameters the same way (ReportParams).
+   */
+  public void report(Routes routes, Report report) {
     report.check();
     permissions.requireDeclared(report.permission());
     catalog.report(report);
+    routes.get(report.path(), ctx -> {
+      RequestContext rc = authorize(ctx, report.permission());
+      ctx.json(report.source().answer(rc, ReportParams.from(ctx, report)));
+    });
+    routes.get(report.path() + "/export", ctx -> {
+      RequestContext rc = authorize(ctx, report.permission());
+      ExportFormat format = ExportFormat.require(ctx.queryParam("format"), ExportFormat.REPORT);
+      ReportParams params = ReportParams.from(ctx, report);
+      JsonNode answer = REPORT_JSON.valueToTree(report.source().answer(rc, params));
+      ReportExport export = new ReportExport(messages, rc.language(), report);
+      if (format == ExportFormat.PDF) {
+        pdfExport().write(rc, export.table(params, answer), today(), clock.instant()).send(ctx);
+      } else {
+        export.write(format, params, answer, today()).send(ctx);
+      }
+      LOG.info("export {} of report {} for user {} in company {}", format.extension, report.key(), rc.userId(),
+          rc.companyId());
+    });
   }
+
+  private volatile PdfExport.Support pdf;
+
+  /**
+   * GET {path}/{id}/pdf (docs/ARCHITECTURE.md §29.4): the record printed by
+   * {@code print}, with the read {@code permission}. In the caller's language
+   * unless ?language=fr|en asks for another (an English customer's invoice);
+   * inline (a preview opens it) unless ?download=true. /meta says can.print
+   * on the resource.
+   */
+  public void print(Routes routes, String path, EntityDefinition<?> entity, String permission, DocumentPrint print) {
+    permissions.requireDeclared(permission);
+    catalog.printable(entity);
+    routes.get(path + "/{id}/pdf", ctx -> {
+      RequestContext rc = authorize(ctx, permission);
+      long id = idParam(ctx, entity);
+      Language language = rc.language();
+      String asked = ctx.queryParam("language");
+      if (asked != null && !asked.isBlank()) {
+        language = Language.fromCode(asked.strip()).orElseThrow(() -> ValidationFailedException.field("language",
+            "INVALID_VALUE", "must be one of fr, en"));
+      }
+      PdfExport export = pdfExport();
+      DocumentPrint.Printed printed = print.print(rc, id, export.context(rc, language, clock.instant()));
+      byte[] pdf = export.render(printed.page());
+      new ExportFile(printed.fileTitle().replaceAll("[\\\\/:*?\"<>|]", " ").strip() + ".pdf",
+          ExportFormat.PDF.contentType, pdf).send(ctx, "true".equalsIgnoreCase(ctx.queryParam("download")));
+      LOG.info("print {} {} for user {} in company {}", entity.name(), id, rc.userId(), rc.companyId());
+    });
+  }
+
+  /**
+   * What PDF exports need (the renderer, the shared page, company headers,
+   * user names); ModuleHost calls it at start. Without it, a PDF is 503
+   * PDF_UNAVAILABLE.
+   */
+  public void usePdf(PdfRenderer renderer, PdfPages pages, Supplier<Optional<CompanyHeaders>> companies) {
+    this.pdf = new PdfExport.Support(renderer, pages, companies, userDirectory);
+  }
+
+  private PdfExport pdfExport() {
+    PdfExport.Support support = pdf;
+    if (support == null) {
+      throw new ServiceUnavailableException(PdfRenderer.UNAVAILABLE, "No PDF renderer is configured on this server");
+    }
+    return new PdfExport(support, messages, uowFactory);
+  }
+
+  /** Turns a report's answer into the JSON the route sends, for its export. */
+  private static final ObjectMapper REPORT_JSON = JsonMapperFactory.newObjectMapper();
 
   /**
    * How a record of an entity registered here is laid out (sections, child
@@ -358,28 +437,53 @@ public final class EntityEndpoints {
     permissions.requireDeclared(permission);
     return ctx -> {
       RequestContext rc = authorize(ctx, permission);
-      ListExport.Kind kind = ListExport.Kind.parse(ctx.queryParam("format"));
-      if (kind == null) {
-        throw ValidationFailedException.field("format", "INVALID_VALUE", "must be csv or xlsx");
-      }
+      ExportFormat format = ExportFormat.require(ctx.queryParam("format"), ExportFormat.LIST);
       Map<String, Object> body = ctx.body().isBlank() ? Map.of() : JsonBodies.read(ctx, BODY_TYPE.getType());
       QuerySpec spec = parser.parse(body);
       FieldAccess access = access(rc);
       List<Field<E, ?>> columns = exportColumns(entity, body.get("columns"), access);
-      List<Map<String, Object>> rows = uowFactory.executeReadOnly(uow -> exportRows(uow, entity, spec, rc, access));
+      boolean pdf = format == ExportFormat.PDF;
+      int max = pdf ? PdfExport.MAX_ROWS : ListExport.MAX_ROWS;
+      List<Map<String, Object>> rows = uowFactory.executeReadOnly(uow -> exportRows(uow, entity, spec, rc, access,
+          max, pdf ? "format" : "where"));
       Resource resource = catalog.forEntity(entity).orElseThrow(() -> notFound(entity));
-      ListExport.File file = new ListExport(messages, rc.language(), resource.key(), columns)
-          .write(kind, rows, LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC));
-      LOG.info("export {} {} rows of {} for user {} in company {}", kind.extension, rows.size(), resource.key(),
+      ListExport export = new ListExport(messages, rc.language(), resource.key(), columns);
+      if (pdf) {
+        pdfExport().write(rc, export.table(rows, true, listDetails(rc.language(), spec, rows.size())), today(),
+            clock.instant()).send(ctx);
+      } else {
+        export.write(format, rows, today()).send(ctx);
+      }
+      LOG.info("export {} {} rows of {} for user {} in company {}", format.extension, rows.size(), resource.key(),
           rc.userId(), rc.companyId());
-      ctx.header("Content-Disposition", file.contentDisposition());
-      ctx.contentType(file.contentType());
-      ctx.result(file.bytes());
     };
   }
 
+  private LocalDate today() {
+    return LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
+  }
+
+  /** A list PDF's details: the search typed, whether a filter applies, how many rows. */
+  private List<ExportTable.Entry> listDetails(Language language, QuerySpec spec, int count) {
+    List<ExportTable.Entry> out = new ArrayList<>();
+    if (spec.search() != null) {
+      out.add(new ExportTable.Entry(messages.label(language, "search", "export.search"), spec.search(), null));
+    }
+    if (spec.where() != null) {
+      out.add(new ExportTable.Entry(messages.label(language, "filtered", "export.filtered"), true, null));
+    }
+    out.add(new ExportTable.Entry(messages.label(language, "rows", "export.rows"), (long) count,
+        new ExportTable.Column("", FieldType.LONG, null, 0)));
+    return out;
+  }
+
+  /**
+   * Every row the list would show, read in chunks; more than {@code max} is
+   * 422 TOO_MANY_ROWS on {@code field} ("where": filter first; "format": a
+   * PDF, take the xlsx).
+   */
   private <E> List<Map<String, Object>> exportRows(UnitOfWork uow, EntityDefinition<E> entity, QuerySpec spec,
-      RequestContext rc, FieldAccess access) {
+      RequestContext rc, FieldAccess access, int max, String field) {
     List<Map<String, Object>> all = new ArrayList<>();
     for (int offset = 0;; offset += EXPORT_CHUNK) {
       QuerySpec chunk = new QuerySpec(spec.where(), spec.sort(), EXPORT_CHUNK, offset, spec.search());
@@ -389,9 +493,9 @@ public final class EntityEndpoints {
       List<Map<String, Object>> page = more ? read.subList(0, EXPORT_CHUNK) : read;
       references.attach(uow, entity, page, rc);
       all.addAll(page);
-      if (all.size() > ListExport.MAX_ROWS || (more && all.size() >= ListExport.MAX_ROWS)) {
-        throw ValidationFailedException.field("where", "TOO_MANY_ROWS",
-            "more than " + ListExport.MAX_ROWS + " rows; filter the list first", Map.of("max", ListExport.MAX_ROWS));
+      if (all.size() > max || (more && all.size() >= max)) {
+        throw ValidationFailedException.field(field, "TOO_MANY_ROWS",
+            "more than " + max + " rows; filter the list first", Map.of("max", max));
       }
       if (!more) {
         return all;

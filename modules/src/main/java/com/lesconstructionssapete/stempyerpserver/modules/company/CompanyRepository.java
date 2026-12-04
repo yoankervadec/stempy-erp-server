@@ -1,10 +1,14 @@
 package com.lesconstructionssapete.stempyerpserver.modules.company;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
+import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /** What the company module reads beyond the generic routes: companies, currencies, exchange_rates. No rules. */
@@ -14,6 +18,74 @@ public class CompanyRepository {
   public Optional<String> findBaseCurrencyCode(UnitOfWork uow, long companyId) {
     return Jdbc.queryFirst(uow, "SELECT base_currency_code FROM companies WHERE id = ?",
         rs -> rs.getString(1), companyId);
+  }
+
+  /** What printed pages say about the company (V24); the name is its legal name, else its description, else its code. */
+  public record PrintSettings(String name, List<String> addressLines, String phone, String email, String gstNumber,
+      String qstNumber) {
+  }
+
+  public Optional<PrintSettings> findPrintSettings(UnitOfWork uow, long companyId) {
+    return Jdbc.queryFirst(uow, """
+        SELECT COALESCE(NULLIF(TRIM(legal_name), ''), NULLIF(TRIM(description), ''), code) AS name,
+               address_line1, address_line2, city, province_code, postal_code, country_code,
+               phone, email, gst_number, qst_number
+        FROM companies WHERE id = ?""", rs -> {
+      List<String> address = new ArrayList<>();
+      for (String line : new String[] { rs.getString("address_line1"), rs.getString("address_line2") }) {
+        if (line != null && !line.isBlank()) {
+          address.add(line.strip());
+        }
+      }
+      String place = String.join(" ", nonBlank(rs.getString("city"), rs.getString("province_code"),
+          rs.getString("postal_code")));
+      if (!place.isEmpty()) {
+        address.add(place);
+      }
+      String country = rs.getString("country_code");
+      if (!address.isEmpty() && country != null && !"CA".equals(country)) {
+        address.add(country);
+      }
+      return new PrintSettings(rs.getString("name"), List.copyOf(address), rs.getString("phone"),
+          rs.getString("email"), rs.getString("gst_number"), rs.getString("qst_number"));
+    }, companyId);
+  }
+
+  private static List<String> nonBlank(String... values) {
+    List<String> out = new ArrayList<>();
+    for (String v : values) {
+      if (v != null && !v.isBlank()) {
+        out.add(v.strip());
+      }
+    }
+    return out;
+  }
+
+  /** A company's logo (company_logos, V24). */
+  public record StoredLogo(String contentType, byte[] image, int width, int height, Instant updatedAt) {
+  }
+
+  public Optional<StoredLogo> findLogo(UnitOfWork uow, long companyId) {
+    return Jdbc.queryFirst(uow,
+        "SELECT content_type, image, width, height, updated_at FROM company_logos WHERE company_id = ?",
+        rs -> new StoredLogo(rs.getString(1), rs.getBytes(2), rs.getInt(3), rs.getInt(4),
+            Timestamps.read(rs, "updated_at")), companyId);
+  }
+
+  /** Sets the company's logo, replacing the one it had. */
+  public void saveLogo(UnitOfWork uow, long companyId, String contentType, byte[] image, int width, int height,
+      Instant at, long userId) {
+    Jdbc.update(uow, """
+        INSERT INTO company_logos (company_id, content_type, image, width, height, updated_at, updated_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE content_type = VALUES(content_type), image = VALUES(image), width = VALUES(width),
+          height = VALUES(height), updated_at = VALUES(updated_at), updated_by = VALUES(updated_by)""",
+        companyId, contentType, image, width, height, at, userId);
+  }
+
+  /** Whether there was a logo to remove. */
+  public boolean deleteLogo(UnitOfWork uow, long companyId) {
+    return Jdbc.update(uow, "DELETE FROM company_logos WHERE company_id = ?", companyId) > 0;
   }
 
   /** The live currencies row of the company's base currency. */

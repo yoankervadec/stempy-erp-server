@@ -11,6 +11,11 @@ import org.slf4j.LoggerFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditPruneJob;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditSettings;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.CompanyHeaders;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.GotenbergRenderer;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfPages;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfRenderer;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditTrail;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
@@ -86,6 +91,7 @@ public final class ModuleHost {
   private final Scheduler scheduler = new Scheduler();
   private Outbox outbox;
   private volatile AuditSettings auditSettings = AuditSettings.defaults();
+  private PdfRenderer pdfRenderer = PdfRenderer.unconfigured();
 
   public ModuleHost(List<ERPModule> modules) {
     this.modules = List.copyOf(modules);
@@ -126,7 +132,8 @@ public final class ModuleHost {
   /**
    * Publishes the platform services every module may use (UnitOfWorkFactory,
    * EventBus, EntityRegistry, PermissionRegistry, PermissionChecker,
-   * Messages, EntityEndpoints, DocumentEndpoints, ResourceCatalog, Scheduler, Outbox, AuditLog, DocumentTypes, DocumentNumbers, Idempotency), then each module's
+   * Messages, EntityEndpoints, DocumentEndpoints, ResourceCatalog, Scheduler, Outbox, AuditLog, DocumentTypes, DocumentNumbers, Idempotency,
+   * PdfRenderer, PdfPages), then each module's
    * own, then
    * wires event handlers (synchronous and async), then job types. The
    * registries are frozen afterwards. Nothing runs yet: see startScheduler()
@@ -154,10 +161,13 @@ public final class ModuleHost {
     var catalog = new ResourceCatalog();
     registry.register(ResourceCatalog.class, catalog);
     registry.register(Messages.class, messages);
+    registry.register(PdfRenderer.class, pdfRenderer);
+    registry.register(PdfPages.class, new PdfPages(messages));
     var entityEndpoints = new EntityEndpoints(uowFactory, QueryLimits.defaults(), checker,
         eventBus, clock, auditLog, () -> registry.find(UserDirectory.class), catalog, messages,
         () -> registry.find(CurrencyResolver.class));
     registry.register(EntityEndpoints.class, entityEndpoints);
+    entityEndpoints.usePdf(pdfRenderer, registry.get(PdfPages.class), () -> registry.find(CompanyHeaders.class));
     registry.register(DocumentEndpoints.class, new DocumentEndpoints(uowFactory, QueryLimits.defaults(), checker,
         eventBus, clock, catalog, messages, entityEndpoints));
     registry.register(Scheduler.class, scheduler);
@@ -220,6 +230,18 @@ public final class ModuleHost {
     }
     scheduler.start(settings, uowFactory, s.get(SystemActor.class), s.get(CompanyAccess.class), permissions);
     return scheduler;
+  }
+
+  /**
+   * Where PDFs are rendered (PDF_URL, pdf.*; docs/ARCHITECTURE.md §29). Call
+   * before start(); without it every PDF is 503 PDF_UNAVAILABLE (CLI commands
+   * need none).
+   */
+  public synchronized void configurePdf(PdfSettings settings) {
+    if (services != null) {
+      throw new IllegalStateException("configurePdf(...) must come before start(...)");
+    }
+    this.pdfRenderer = new GotenbergRenderer(Objects.requireNonNull(settings, "settings"));
   }
 
   /**

@@ -360,7 +360,7 @@ class ItemWriteRoutesMySqlTest {
 
     assertEquals("masterdata.items", products.get("module").asText());
     assertEquals(PRODUCTS, products.get("path").asText());
-    assertEquals("{\"read\":true,\"create\":true,\"update\":true,\"delete\":true,\"history\":false}",
+    assertEquals("{\"read\":true,\"create\":true,\"update\":true,\"delete\":true,\"history\":false,\"print\":false}",
         products.get("can").toString());
     JsonNode category = metaField(products, "productCategoryId");
     assertEquals("reference", category.get("type").asText());

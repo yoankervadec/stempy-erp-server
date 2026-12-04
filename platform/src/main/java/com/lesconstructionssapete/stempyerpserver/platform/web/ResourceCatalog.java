@@ -147,6 +147,22 @@ public final class ResourceCatalog {
   }
 
   /** From EntityEndpoints.report(). */
+  private final java.util.Set<String> printable = new java.util.HashSet<>();
+
+  /** The resource's records print as PDFs (EntityEndpoints.print): /meta says can.print. */
+  synchronized void printable(EntityDefinition<?> entity) {
+    requireOpen();
+    if (forEntity(entity).isEmpty()) {
+      throw new IllegalStateException(entity.name() + " is not a resource: register its routes before print(...)");
+    }
+    printable.add(entity.name());
+  }
+
+  /** Whether the resource's records print (GET {path}/{id}/pdf). */
+  public synchronized boolean isPrintable(Resource r) {
+    return printable.contains(r.key());
+  }
+
   synchronized void report(Report report) {
     requireOpen();
     if (module == null) {

@@ -36,6 +36,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.events.outbox.Outbox;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ModuleHost;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.Scheduler;
 import com.lesconstructionssapete.stempyerpserver.platform.security.AuthFilter;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PasswordHasher;
@@ -124,6 +125,7 @@ public final class MySqlTestStack implements AutoCloseable {
     List<ERPModule> modules = new ArrayList<>(AllModules.create(authSettings(auth), FAST_HASHER));
     modules.addAll(extra);
     var host = new ModuleHost(modules);
+    host.configurePdf(PdfSettings.from(pdfSettings()));
     HikariDataSource dataSource = DataSources.create(db);
     HikariDataSource autonomousDataSource = DataSources.createAutonomous(db);
     try {
@@ -380,6 +382,14 @@ public final class MySqlTestStack implements AutoCloseable {
       }
     }
     return DatabaseConfig.from(settings.overriddenBy(Settings.of(Map.of("DATABASE_NAME", name))));
+  }
+
+  /** PDF_URL from the environment or .env (default: the dev container), like Main. */
+  private static Settings pdfSettings() {
+    Map<String, String> env = new HashMap<>();
+    Dotenv.configure().directory("..").ignoreIfMissing().load().entries()
+        .forEach(e -> env.put(e.getKey(), e.getValue()));
+    return Settings.of(env);
   }
 
   /** The test's AuthSettings, as the auth.* keys AllModules reads. */

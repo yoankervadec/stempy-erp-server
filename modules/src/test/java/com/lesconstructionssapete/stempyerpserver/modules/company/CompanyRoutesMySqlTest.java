@@ -4,7 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -14,6 +18,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import javax.imageio.ImageIO;
+
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -21,7 +27,10 @@ import org.junit.jupiter.api.Test;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.CompanyHeaders;
+import com.lesconstructionssapete.stempyerpserver.platform.security.AuthFilter;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
 import com.lesconstructionssapete.stempyerpserver.shared.Money;
 
@@ -82,7 +91,7 @@ class CompanyRoutesMySqlTest {
           (10, 'company.settings.read'), (10, 'company.settings.update'),
           (10, 'company.exchangeRate.read'), (10, 'company.exchangeRate.create'),
           (10, 'company.exchangeRate.update'), (10, 'company.exchangeRate.delete'),
-          (10, 'masterdata.product.read'),
+          (10, 'masterdata.product.read'), (10, 'audit.history.read'),
           (11, 'company.settings.read'), (11, 'company.exchangeRate.read')""");
     st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id) VALUES (1, 1, 10), (2, 1, 11), (3, 2, 10)");
   }
@@ -145,10 +154,11 @@ class CompanyRoutesMySqlTest {
   void aNewDefaultLanguageIsUsedAtOnce() throws Exception {
     assertEquals("fr", ok(200, send("GET", "/auth/me", null, other)).get("language").asText());
 
+    long version = ok(200, send("GET", COMPANIES + "/2", null, other)).get("version").asLong();
     JsonNode row = ok(200, send("PATCH", COMPANIES + "/2",
-        Map.of("version", 0, "description", "Other inc.", "defaultLanguage", "en"), other));
+        Map.of("version", version, "description", "Other inc.", "defaultLanguage", "en"), other));
     assertEquals("Other inc.", row.get("description").asText());
-    assertEquals(1, row.get("version").asLong());
+    assertEquals(version + 1, row.get("version").asLong());
     assertEquals(3, row.get("updatedBy").asLong());
 
     assertEquals("en", ok(200, send("GET", "/auth/me", null, other)).get("language").asText()); // cache emptied
@@ -245,5 +255,147 @@ class CompanyRoutesMySqlTest {
       assertEquals("EXCHANGE_RATE_NOT_FOUND", none.code());
       return null;
     });
+  }
+
+  // ---- print settings and logo (docs/ARCHITECTURE.md §29.4) ----
+  // On OTHER (company 2, U3), so ACME's row and version stay as the tests above expect.
+
+  private static final String OTHER = COMPANIES + "/2";
+  private static final String LOGO = OTHER + "/logo";
+
+  private static byte[] image(String format, int width, int height) throws Exception {
+    BufferedImage img = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+    img.setRGB(0, 0, 0x1E5AA0);
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    assertTrue(ImageIO.write(img, format, out));
+    return out.toByteArray();
+  }
+
+  private static HttpResponse<byte[]> upload(String path, String contentType, byte[] body, String token)
+      throws Exception {
+    HttpRequest.Builder b = HttpRequest.newBuilder(stack.uri(path)).header(AuthFilter.HEADER, "Bearer " + token)
+        .method("PUT", HttpRequest.BodyPublishers.ofByteArray(body));
+    if (contentType != null) {
+      b.header("Content-Type", contentType);
+    }
+    return HttpClient.newHttpClient().send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
+  }
+
+  private static HttpResponse<byte[]> getBytes(String path, String token) throws Exception {
+    return HttpClient.newHttpClient().send(HttpRequest.newBuilder(stack.uri(path))
+        .header(AuthFilter.HEADER, "Bearer " + token).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+  }
+
+  private static String errorCode(HttpResponse<byte[]> r) throws Exception {
+    assertEquals(422, r.statusCode(), new String(r.body()));
+    JsonNode e = JsonMapperFactory.newObjectMapper().readTree(r.body()).get("errors").get(0);
+    return e.get("field").asText() + ":" + e.get("code").asText();
+  }
+
+  @Test
+  void thePrintSettingsAreKeptAndPrintedOnPages() throws Exception {
+    long version = ok(200, send("GET", OTHER, null, other)).get("version").asLong();
+    Map<String, Object> body = new HashMap<>();
+    body.put("version", version);
+    body.put("legalName", "Autre Compagnie inc.");
+    body.put("addressLine1", "123, rue Principale");
+    body.put("city", "Sherbrooke");
+    body.put("provinceCode", "QC");
+    body.put("postalCode", "J1H 1A1");
+    body.put("phone", "819 555-0100");
+    body.put("email", "compta@autre.example");
+    body.put("gstNumber", "123456789 RT0001");
+    body.put("qstNumber", "1234567890TQ0001");
+    JsonNode saved = ok(200, send("PATCH", OTHER, body, other));
+    assertEquals("Autre Compagnie inc.", saved.get("legalName").asText());
+    assertEquals("CA", saved.get("countryCode").asText());
+
+    CompanyHeaders.Header header = new UnitOfWorkFactory(stack.dataSource()).executeReadOnly(
+        uow -> stack.services().get(CompanyHeaders.class).find(uow, 2L)).orElseThrow();
+    assertEquals("Autre Compagnie inc.", header.name());
+    assertEquals(List.of("123, rue Principale", "Sherbrooke QC J1H 1A1"), header.addressLines());
+    assertEquals("123456789 RT0001", header.gstNumber());
+    assertEquals("1234567890TQ0001", header.qstNumber());
+
+    JsonNode layout = ok(200, send("GET", "/meta", null, other)).get("resources");
+    JsonNode company = null;
+    for (JsonNode r : layout) {
+      if (r.get("key").asText().equals("company")) {
+        company = r.get("layout");
+      }
+    }
+    assertTrue(company.get("sections").toString().contains("\"name\":\"print\""), company.toString());
+    assertTrue(company.get("tabs").toString().contains("\"name\":\"logo\",\"label\":\"Logo\",\"custom\":true"),
+        company.toString());
+  }
+
+  @Test
+  void aCanadianAddressAndTheTaxNumbersAreChecked() throws Exception {
+    long version = ok(200, send("GET", OTHER, null, other)).get("version").asLong();
+    // the fields' own formats first...
+    assertEquals(Map.of("gstNumber", "INVALID_FORMAT", "qstNumber", "INVALID_FORMAT"), fieldErrors(send("PATCH", OTHER,
+        Map.of("version", version, "gstNumber", "RT0001", "qstNumber", "123456789 RT0001"), other)));
+    // ...then a Canadian address's rules, as for customers
+    assertEquals(Map.of("provinceCode", "UNKNOWN_PROVINCE", "postalCode", "INVALID_FORMAT"), fieldErrors(send("PATCH",
+        OTHER, Map.of("version", version, "countryCode", "CA", "provinceCode", "ZZ", "postalCode", "12345"), other)));
+    // another country's address is taken as typed
+    assertEquals(200, send("PATCH", OTHER, Map.of("version", version, "countryCode", "FR", "provinceCode", "ZZ",
+        "postalCode", "75001"), other).statusCode());
+    long after = ok(200, send("GET", OTHER, null, other)).get("version").asLong();
+    ok(200, send("PATCH", OTHER, Map.of("version", after, "countryCode", "CA", "provinceCode", "QC",
+        "postalCode", "J1H 1A1"), other));
+  }
+
+  @Test
+  void aLogoIsKeptShownAndRemoved() throws Exception {
+    byte[] png = image("png", 240, 80);
+    HttpResponse<byte[]> saved = upload(LOGO, "image/png", png, other);
+    assertEquals(200, saved.statusCode(), new String(saved.body()));
+    JsonNode summary = JsonMapperFactory.newObjectMapper().readTree(saved.body());
+    assertEquals("image/png", summary.get("contentType").asText());
+    assertEquals(240, summary.get("width").asInt());
+    assertEquals(80, summary.get("height").asInt());
+
+    HttpResponse<byte[]> got = getBytes(LOGO, other);
+    assertEquals(200, got.statusCode());
+    assertEquals("image/png", got.headers().firstValue("Content-Type").orElseThrow());
+    assertTrue(java.util.Arrays.equals(png, got.body()));
+
+    CompanyHeaders.Header header = new UnitOfWorkFactory(stack.dataSource()).executeReadOnly(
+        uow -> stack.services().get(CompanyHeaders.class).find(uow, 2L)).orElseThrow();
+    assertEquals("logo.png", header.logo().fileName());
+
+    byte[] jpeg = image("jpg", 100, 50);
+    assertEquals(200, upload(LOGO, "image/jpeg", jpeg, other).statusCode()); // replaces it
+    JsonNode history = ok(200, send("GET", OTHER + "/history", null, other));
+    assertTrue(history.toString().contains("image/png 240 x 80") && history.toString().contains("image/jpeg 100 x 50"),
+        history.toString());
+
+    assertEquals(204, send("DELETE", LOGO, null, other).statusCode());
+    assertEquals(404, getBytes(LOGO, other).statusCode());
+    assertEquals(404, send("DELETE", LOGO, null, other).statusCode());
+  }
+
+  @Test
+  void onlyAReadablePngOrJpegOfAReasonableSizeIsTaken() throws Exception {
+    byte[] png = image("png", 20, 20);
+    assertEquals("logo:UNSUPPORTED_IMAGE", errorCode(upload(LOGO, "image/jpeg", png, other))); // not what it says
+    assertEquals("logo:UNSUPPORTED_IMAGE", errorCode(upload(LOGO, "image/gif", png, other)));
+    assertEquals("logo:UNSUPPORTED_IMAGE", errorCode(upload(LOGO, null, png, other)));
+    byte[] broken = java.util.Arrays.copyOf(png, png.length / 2); // a PNG cut in half
+    assertEquals("logo:INVALID_IMAGE", errorCode(upload(LOGO, "image/png", broken, other)));
+    assertEquals("logo:INVALID_IMAGE", errorCode(upload(LOGO, "image/png", image("png", 4001, 1), other)));
+    byte[] huge = java.util.Arrays.copyOf(png, CompanyLogoService.MAX_BYTES + 1);
+    assertEquals("logo:IMAGE_TOO_LARGE", errorCode(upload(LOGO, "image/png", huge, other)));
+    assertEquals("logo:REQUIRED", errorCode(upload(LOGO, "image/png", new byte[0], other)));
+  }
+
+  @Test
+  void theLogoIsTheCompanysOwnAndChangingItNeedsUpdate() throws Exception {
+    byte[] png = image("png", 10, 10);
+    assertEquals(403, upload(COMPANIES + "/1/logo", "image/png", png, reader).statusCode());
+    assertEquals(404, upload(LOGO, "image/png", png, editor).statusCode()); // OTHER's, from ACME
+    assertEquals(404, getBytes(COMPANIES + "/x/logo", editor).statusCode());
+    assertEquals(404, getBytes(COMPANIES + "/1/logo", reader).statusCode()); // ACME has none: LOGO_NOT_FOUND
   }
 }

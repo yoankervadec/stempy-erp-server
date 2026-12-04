@@ -335,4 +335,30 @@ class ItemRoutesMySqlTest {
     assertEquals("columns[1]", error.get("field").asText());
     assertEquals("UNKNOWN_FIELD", error.get("code").asText());
   }
+
+  @Test
+  void aListPdfIsTheListsPageWithTheSameFilter() throws Exception {
+    String url = System.getenv().getOrDefault("PDF_URL", "http://127.0.0.1:3000");
+    boolean up;
+    try {
+      up = java.net.http.HttpClient.newHttpClient().send(java.net.http.HttpRequest.newBuilder(
+          java.net.URI.create(url + "/health")).timeout(java.time.Duration.ofSeconds(3)).build(),
+          HttpResponse.BodyHandlers.discarding()).statusCode() == 200;
+    } catch (IOException | InterruptedException e) {
+      up = false;
+    }
+    if (!up && Boolean.getBoolean("tests.requirePdf")) {
+      throw new IllegalStateException("Gotenberg is required (tests.requirePdf) but not reachable at " + url);
+    }
+    org.junit.jupiter.api.Assumptions.assumeTrue(up, "Gotenberg not reachable at " + url);
+
+    HttpResponse<byte[]> r = stack.sendForBytes("QUERY", "/masterdata/products/export?format=pdf", EXPORT_BODY,
+        tokens.get(1L));
+
+    String head = new String(r.body(), 0, Math.min(r.body().length, 300), StandardCharsets.ISO_8859_1);
+    assertEquals(200, r.statusCode(), head);
+    assertEquals("application/pdf", r.headers().firstValue("Content-Type").orElseThrow());
+    assertTrue(r.headers().firstValue("Content-Disposition").orElseThrow().contains(".pdf"));
+    assertTrue(head.startsWith("%PDF-"), head);
+  }
 }

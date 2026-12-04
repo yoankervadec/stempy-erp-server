@@ -119,6 +119,9 @@ public class SalesModule implements ERPModule {
         new MarkInvoicePostedOperation(repository, serviceRegistry.get(AuditLog.class)),
         new FindInvoiceOperation(repository), new ApplyCreditOperation(repository, serviceRegistry.get(AuditLog.class)));
     new SalesInvoiceController(posting, documents, invoices).register(routes, INVOICES_PATH);
+    // printing (docs/ARCHITECTURE.md §29.4): GET /sales/invoices/{id}/pdf, invoices and credit notes alike
+    entities.print(routes, INVOICES_PATH, SalesInvoice.DEF, INVOICE + ".read",
+        new SalesInvoicePrintService(documents, invoices, customers, serviceRegistry.get(UnitOfWorkFactory.class)));
     entities.layout(SalesInvoice.DEF, RecordLayout.of(SalesInvoice.DEF)
         .section("general", 2, SalesInvoice.KIND, SalesInvoice.CUSTOMER_ID, SalesInvoice.CREDITED_INVOICE_ID,
             SalesInvoice.CUSTOMER_REFERENCE, SalesInvoice.INVOICE_DATE, SalesInvoice.DUE_DATE,

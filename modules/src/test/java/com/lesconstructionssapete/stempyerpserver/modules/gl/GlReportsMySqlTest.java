@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -11,6 +14,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.zip.ZipFile;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -334,5 +338,116 @@ class GlReportsMySqlTest {
         Jdbc.update(u, "DELETE FROM gl_journal_entries WHERE reversal_of_id = ?", februaryExpense.id());
       });
     }
+  }
+
+  // ---- export (docs/ARCHITECTURE.md §29.2) ----
+
+  private static final String Q1 = "from=2026-01-01&to=2026-03-31";
+
+  @Test
+  void aTrialBalanceCsvHasTheReportsRowsThenItsTotals() throws Exception {
+    JsonNode tb = ok(200, call("GET", TB + "?" + Q1, null, reporter));
+    HttpResponse<String> r = call("GET", TB + "/export?format=csv&" + Q1, null, reporter);
+
+    assertEquals(200, r.statusCode(), r.body());
+    assertEquals("text/csv; charset=utf-8", r.headers().firstValue("Content-Type").orElseThrow());
+    assertTrue(r.headers().firstValue("Content-Disposition").orElseThrow().contains(".csv"));
+    String[] lines = r.body().substring(1).split("\r\n");
+    assertEquals(1 + tb.get("rows").size() + 1, lines.length, r.body());
+    for (int i = 0; i < tb.get("rows").size(); i++) {
+      JsonNode row = tb.get("rows").get(i);
+      String[] cells = lines[i + 1].split(",");
+      assertEquals(row.get("accountNo").asText(), cells[0], lines[i + 1]);
+      assertEquals(row.get("amounts").get("closing").asText(), cells[6], lines[i + 1]);
+    }
+    String[] total = lines[lines.length - 1].split(",");
+    assertEquals("Total", total[0]);
+    assertEquals(tb.get("totals").get("debits").asText(), total[4]);
+    assertEquals(tb.get("totals").get("closing").asText(), total[6]);
+  }
+
+  @Test
+  void anAccountLedgerXlsxHasItsParametersFiguresAndLines() throws Exception {
+    HttpResponse<byte[]> r = stack.sendForBytes("GET", LEDGER + "/export?format=xlsx&accountNo=1010&" + Q1, null,
+        reporter);
+
+    assertEquals(200, r.statusCode(), new String(r.body(), StandardCharsets.UTF_8));
+    assertEquals("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        r.headers().firstValue("Content-Type").orElseThrow());
+    Path file = Files.createTempFile("ledger", ".xlsx");
+    try {
+      Files.write(file, r.body());
+      try (ZipFile zip = new ZipFile(file.toFile())) {
+        String strings = new String(zip.getInputStream(zip.getEntry("xl/sharedStrings.xml")).readAllBytes(),
+            StandardCharsets.UTF_8);
+        String sheet = new String(zip.getInputStream(zip.getEntry("xl/worksheets/sheet1.xml")).readAllBytes(),
+            StandardCharsets.UTF_8);
+        assertTrue(strings.contains("1010") && strings.contains("CAD") && strings.contains("Supplies"), strings);
+        // Bank: 1,000 in, 300 out: the closing figure and the last running balance are 700, as numbers
+        assertTrue(sheet.contains("<v>700.00</v>") || sheet.contains("<v>700</v>"), sheet);
+      }
+    } finally {
+      Files.delete(file);
+    }
+  }
+
+  @Test
+  void anExportRefusesWhatTheReportRefuses() throws Exception {
+    HttpResponse<String> noFormat = call("GET", TB + "/export?" + Q1, null, reporter);
+    assertEquals(List.of("format:INVALID_VALUE"), errors(noFormat));
+
+    HttpResponse<String> badDate = call("GET", TB + "/export?format=csv&from=yesterday&to=2026-03-31", null, reporter);
+    assertEquals(400, badDate.statusCode(), badDate.body());
+    assertEquals("INVALID_PARAMETER", MySqlTestStack.json(badDate).get("code").asText());
+    HttpResponse<String> badDateJson = call("GET", TB + "?from=yesterday&to=2026-03-31", null, reporter);
+    // the same error as the JSON route, apart from its own path ("instance") and request id
+    String own = "\"(instance|requestId)\":\"[^\"]*\"";
+    assertEquals(badDate.body().replaceAll(own, ""), badDateJson.body().replaceAll(own, ""));
+
+    assertEquals(List.of("from:REQUIRED"), errors(call("GET", TB + "/export?format=csv&to=2026-03-31", null,
+        reporter)));
+    HttpResponse<String> denied = call("GET", TB + "/export?format=csv&" + Q1, null, journalReader);
+    assertEquals(403, denied.statusCode(), denied.body());
+  }
+
+  @Test
+  void metaListsAReportsExportFormats() throws Exception {
+    JsonNode reports = ok(200, call("GET", "/meta", null, reporter)).get("reports");
+    assertEquals("[\"csv\",\"xlsx\",\"pdf\"]", reports.get(0).get("export").toString());
+  }
+
+  @Test
+  void aTrialBalancePdfComesFromTheSameReport() throws Exception {
+    assumeGotenberg();
+    HttpResponse<byte[]> r = stack.sendForBytes("GET", TB + "/export?format=pdf&" + Q1, null, reporter);
+
+    String head = new String(r.body(), 0, Math.min(r.body().length, 400), StandardCharsets.ISO_8859_1);
+    assertEquals(200, r.statusCode(), head);
+    assertEquals("application/pdf", r.headers().firstValue("Content-Type").orElseThrow());
+    assertTrue(r.headers().firstValue("Content-Disposition").orElseThrow().contains(".pdf"));
+    assertTrue(head.startsWith("%PDF-"), head);
+    String all = new String(r.body(), StandardCharsets.ISO_8859_1);
+    assertTrue(all.contains("NotoSans-Regular"), "the page's embedded font");
+
+    // a format reports don't have
+    assertEquals(List.of("format:INVALID_VALUE"), errors(call("GET", TB + "/export?format=docx&" + Q1, null,
+        reporter)));
+  }
+
+  /** The PDF tests need the dev Gotenberg (./dev deps up); skipped without it unless -Dtests.requirePdf=true. */
+  private static void assumeGotenberg() {
+    String url = System.getenv().getOrDefault("PDF_URL", "http://127.0.0.1:3000");
+    boolean up;
+    try {
+      up = java.net.http.HttpClient.newHttpClient().send(java.net.http.HttpRequest.newBuilder(
+          java.net.URI.create(url + "/health")).timeout(java.time.Duration.ofSeconds(3)).build(),
+          HttpResponse.BodyHandlers.discarding()).statusCode() == 200;
+    } catch (java.io.IOException | InterruptedException e) {
+      up = false;
+    }
+    if (!up && Boolean.getBoolean("tests.requirePdf")) {
+      throw new IllegalStateException("Gotenberg is required (tests.requirePdf) but not reachable at " + url);
+    }
+    org.junit.jupiter.api.Assumptions.assumeTrue(up, "Gotenberg not reachable at " + url);
   }
 }

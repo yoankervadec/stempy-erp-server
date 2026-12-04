@@ -1,0 +1,10 @@
+{{#hasRows}}
+<table>
+<thead><tr>{{#columns}}<th{{#num}} class="num"{{/num}}>{{label}}</th>{{/columns}}</tr></thead>
+<tbody>
+{{#rows}}<tr{{#cls}} class="{{.}}"{{/cls}}>{{#cells}}<td{{#num}} class="num"{{/num}}{{#indent}} style="padding-left: {{.}}px"{{/indent}}>{{text}}</td>{{/cells}}</tr>
+{{/rows}}
+</tbody>
+</table>
+{{/hasRows}}
+{{^hasRows}}<p class="muted">{{noRows}}</p>{{/hasRows}}

@@ -411,10 +411,11 @@ A deleted record still has its name, with `"deleted": true`. A reference you can
 
 Errors in the body are `422` with per-path codes, e.g. `UNKNOWN_FIELD`, `NOT_FILTERABLE`, `NOT_SORTABLE`, `UNKNOWN_OPERATOR`, `INVALID_VALUE`, `TOO_DEEP`, `TOO_MANY_CONDITIONS`.
 
-**Export**: `QUERY {base}/export?format=csv` or `?format=xlsx`, with the list's own body (`where`, `sort`, `search`; `page` is ignored: every matching row) and `columns`, the field names to export in that order (at most 100; default: the list's `listColumns`). Same permission as the list. The answer is the file: `Content-Disposition: attachment; filename="..."` (also `filename*` in UTF-8, e.g. `Produits 2026-12-03.xlsx`), exposed to the browser by CORS.
+**Export**: `QUERY {base}/export?format=csv`, `?format=xlsx` or `?format=pdf`, with the list's own body (`where`, `sort`, `search`; `page` is ignored: every matching row) and `columns`, the field names to export in that order (at most 100; default: the list's `listColumns`). Same permission as the list. The answer is the file: `Content-Disposition: attachment; filename="..."` (also `filename*` in UTF-8, e.g. `Produits 2026-12-03.xlsx`), exposed to the browser by CORS.
 - Headers are the fields' labels, values as a list shows them, in your language: a reference is its record's title (`HW`, not `1`), an enum value its label. Timestamps are UTC (the header says so).
 - `xlsx`: one sheet, numbers, dates and booleans as real cells (decimals at their scale, money with thousands grouping), a frozen bold header with filters. Opens right in any Excel, whatever its language.
 - `csv`: RFC 4180 (comma, CRLF, `"` doubled), UTF-8 with a BOM, numbers with a dot, dates `YYYY-MM-DD`, booleans `Oui` / `Non` (`Yes` / `No`). For other tools: a French Excel splits on `;`, so prefer `xlsx` for Excel. A text starting with `=`, `+`, `-` or `@` gets a leading `'`, so no spreadsheet runs it as a formula.
+- `pdf`: the list as a page to read or send, in your language: the company's name, the list's name, the search typed, whether it is filtered and the row count, then the table (header repeated on each page, landscape when the columns need it) and "printed at ... by ..." and "Page X de Y" on every page. At most 5,000 rows (`422 TOO_MANY_ROWS` on `format`: take the xlsx); `503 PDF_UNAVAILABLE` when the PDF service is down.
 - At most 50,000 rows: more is `422 TOO_MANY_ROWS` (`params.max`); filter first. `format` missing or unknown: `422 INVALID_VALUE` on `format`; an unknown column: `UNKNOWN_FIELD` on `columns[i]`.
 
 ---
@@ -697,6 +698,12 @@ Idempotency-Key: 2f1c6a52-6d0e-4b8e-9a3c-0c5f0b7f4a11
 | --- | --- | --- | --- |
 | `GET` | `/gl/reports/trial-balance?from=&to=[&dimension=&value=][&includeZero=true]` | `gl.report.read` | `200` the trial balance |
 | `GET` | `/gl/reports/account-ledger?accountNo=&from=&to=[&dimension=&value=]` | `gl.report.read` | `200` the account's lines |
+| `GET` | `{either path}/export?format=csv\|xlsx\|pdf&<the same parameters>` | `gl.report.read` | `200` the report as a file |
+
+**Export** (every report, `/meta` lists the formats in its `export`): the same parameters as the report, plus `format`. The answer is the file, named like `Balance de vérification 2026-12-03.xlsx` (`Content-Disposition`, as for lists, §6). A bad parameter is refused as the report refuses it (`400 INVALID_PARAMETER`, `422 REQUIRED`...); `format` missing or unknown is `422 INVALID_VALUE` on `format`.
+- `xlsx`: the report's title, the parameters given, the currency and the figures (an account's opening and closing) above the table; rows indented by their level, headings in bold, then the totals row; amounts are numbers at the currency's decimals.
+- `csv`: the table only (header, rows, then a `Total` row), as for lists: comma, UTF-8 with a BOM, numbers with a dot. The figures aren't in it; take the xlsx for them.
+- `pdf`: the page to print or send, in your language: the company's name, the title, the parameters, the currency and the figures (with their currency sign), then the table (amounts without the sign; levels indented, headings in bold, the totals last); every page has the title at the top and "printed at ... by ..." and "Page X de Y" at the bottom. Letter, landscape when the columns need it. At most 5,000 rows (`422 TOO_MANY_ROWS` on `format`: take the xlsx). `503 PDF_UNAVAILABLE` when the PDF service is down: retry later, the other formats still work.
 
 - **`from` and `to` are required** (`to` on or after `from`). Both reports can be limited to one dimension value: `dimension=STORE&value=012` (both, or neither).
 - **Amounts are signed, debit-positive:** a debit balance is positive, a credit balance negative (sales show as `-1050.00`). `closing = opening + debits - credits`.
@@ -716,10 +723,17 @@ Both on the entity routes of §5 (`QUERY`, `GET`, `/new`, `/history`, `PATCH`; `
 | `QUERY` | `/company/companies` | `company.settings.read` |
 | `GET` | `/company/companies/{id}` | `company.settings.read` |
 | `PATCH` | `/company/companies/{id}` | `company.settings.update` |
+| `GET` | `/company/companies/{id}/logo` | `company.settings.read` |
+| `PUT` | `/company/companies/{id}/logo` | `company.settings.update` |
+| `DELETE` | `/company/companies/{id}/logo` | `company.settings.update` |
 
 You only ever see the company of the request (`X-Company-Id`, else your default): `QUERY` returns that one row, another company's id is `404`. Use the `companyId` from `GET /auth/me`.
 
-Fields: `code`, `description`, `baseCurrencyCode` (ISO 4217, e.g. `CAD`), `defaultLanguage` (`fr` or `en`), `isEnabled`, plus `id`, `version`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`. Only `description` and `defaultLanguage` can be changed; the others are `READ_ONLY` (they are set when the company is made). A new `defaultLanguage` applies from the next request, for users who haven't chosen their own.
+Fields: `code`, `description`, `baseCurrencyCode` (ISO 4217, e.g. `CAD`), `defaultLanguage` (`fr` or `en`), `isEnabled`, plus `id`, `version`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`. `code`, `baseCurrencyCode` and `isEnabled` are `READ_ONLY` (they are set when the company is made). A new `defaultLanguage` applies from the next request, for users who haven't chosen their own.
+
+**Print settings** (what PDFs say about the company), all optional and changed like `description`: `legalName` (printed name; else the description, else the code), `phone`, `email`, the address (`addressLine1`, `addressLine2`, `city`, `provinceCode`, `postalCode`, `countryCode`, default `CA`; a Canadian address is checked as a customer's: `UNKNOWN_PROVINCE`, postal code `A1A 1A1`), `gstNumber` (`123456789 RT0001`, the space optional) and `qstNumber` (`1234567890 TQ0001`), else `INVALID_FORMAT`. `/meta` lays them out in the `print` and `address` sections.
+
+**Logo**, printed at the top of every PDF: `PUT .../logo` with the image as the body (not JSON) and its `Content-Type`, `image/png` or `image/jpeg`; it replaces the one there was. At most 500 KB and 4,000 pixels a side. Answers `{ "contentType": "image/png", "width": 240, "height": 80, "bytes": 5321 }`. Refused (422 on `logo`): `REQUIRED` (empty body), `IMAGE_TOO_LARGE` (`params.max`, in KB), `UNSUPPORTED_IMAGE` (not a PNG or JPEG, or not the type it says), `INVALID_IMAGE` (doesn't decode, or too many pixels). `GET .../logo` answers the image with its own `Content-Type`, `DELETE` answers `204`; both are `404 LOGO_NOT_FOUND` without one. A change shows in the company's history as `logo`: `image/png 240 x 80`. `/meta` gives the company a custom `logo` tab (texts `upload`, `remove`, `hint`, `none`) for the client to build.
 
 ```http
 PATCH /company/companies/1
@@ -979,6 +993,13 @@ POST /sales/invoices
 **Crediting an invoice** (`creditedInvoiceId`): left out, the customer, currency and place of supply are the invoice's; taxes are at the invoice's date and the amount converts at its rate, so a full credit cancels it exactly. The invoice must be a posted one of the same customer, currency and place (`INVOICE_NOT_CREDITABLE`, `CREDIT_CUSTOMER_MISMATCH`, `CREDIT_CURRENCY_MISMATCH`, `CREDIT_PLACE_MISMATCH`; `NOT_A_CREDIT_NOTE` on an invoice). Its posted credit notes may not credit more than its total: a warning on the draft, `409 CREDIT_EXCEEDS_INVOICE` when posting. The invoice shows what was credited (`creditedTotal`) and becomes `CANCELLED` once credited in full; its history says `CREDITED`.
 
 A credit note naming no invoice (a goodwill credit) is computed and posted like an invoice, on its own date and rate.
+
+### Printing
+
+`GET /sales/invoices/{id}/pdf` (`sales.invoice.read`; `/meta` says `can.print` on `salesInvoice`): the invoice or credit note as a PDF, `Content-Disposition: inline` with its name (`Facture INV-000123.pdf`, `Note de crédit CN-000004.pdf`); `?download=true` for `attachment`. In your language; `?language=fr|en` prints in the other one (an English customer's invoice), anything else is `422 INVALID_VALUE` on `language`.
+- The page: the company's logo, legal name, address, phone, email and GST/QST numbers (its print settings, §10); the dates, customer, its reference, the credited invoice and the currency; who is billed; the lines; the subtotal, each tax that isn't zero and the total; the notes.
+- Who is billed is what the invoice froze at posting (`billTo*`). A draft has none yet, so it shows the customer's current name and address, and `BROUILLON` across every page; a cancelled invoice prints `ANNULÉE`. Neither can pass for an issued invoice.
+- `503 PDF_UNAVAILABLE` when the PDF service is down.
 
 ---
 
