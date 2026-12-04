@@ -1,12 +1,84 @@
-# Stempy ERP Server: Package Structure Reference
+# Stempy ERP Server: Architecture Reference
 
-A reference for the project layout, layer rules, and conventions: both **what exists today** and **the target shape** new code should grow into.
+The project's layout, layer rules and conventions, and the design of each part as built. The work in progress comes first, then the reference sections.
 
-_Last synced with the code: 2026-11-29 (money fields, §5.4)._
+**Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-**Stack (as declared in the root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11 (`flyway-mysql`), slf4j + logback, JUnit 6.
+_Last synced with the code: 2026-12-04 (§29 step 7, sales invoice PDFs)._
 
-Logging: slf4j + logback-classic (app/src/main/resources/logback.xml prints the request id); slf4j-simple is on the platform and modules **test** classpaths only, so the server has exactly one SLF4J provider. Lettuce and the Testcontainers BOM were removed (2026-11-26): add them back when a shared login throttle or containerized tests are actually built. ArchUnit enforces the module rules (§11). Authentication uses opaque server-side sessions, not JWT (see §3.4); jjwt was removed.
+**Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
+
+**Contents:** [Status and to-dos](#status-and-to-dos) · 1 Principles · 2 Layout · 3 Platform · 4 Modules · 5 Entities and queries · 6 `shared` · 7 Layer rules · 8 Code skeletons · 9 Events · 10 Testing · 11 ArchUnit · 12 Checklist · 13 GL essentials · 16 Users and permissions · 17 Scheduler · 18 Outbox · 19 Tax · 20 Audit · 21 Numbering · 22 General ledger · 23 Server-driven UI · 24 Currencies and units · 25 Company · 26 Customers · 27 Preferences · 28 Sales invoices · 29 PDFs
+
+---
+
+## Status and to-dos
+
+Update this block with every merge. Each line points at its design.
+
+### Where we left off (2026-12-04)
+
+Everything in "Progress" marked done is merged into `main` and pushed.
+
+**Operations (no code)**
+- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24.
+- **Turn PDFs on in staging:** move the VM to t4g.medium, set `COMPOSE_PROFILES=pdf` in the server's `.env`, push (DEPLOYMENT.md section 9). Until then every PDF is `503 PDF_UNAVAILABLE`.
+- **Desktop client:** `docs/CLIENT_UPDATES.md` lists what it has to pick up (the `like` operator, report `currencyField` and `lookup`, removing `presentation`, list and report exports, PDF previews, `can.print`, the company's print fields and logo tab).
+
+**Client asks still open (§23.15)**
+- **B8 Bulk actions:** scope `bulk`, `{ids}`, one result per id, each in its own transaction; first use: posting sales invoices; then bulk print (§29.6 step 8).
+- **C10 Report drill-down**, **C11 field drill-down**, **C12 Navigate** (the ledger entries a posted document made), **C13 work date** (with a company time zone, which also fixes the UTC dates below).
+- **D14 field importance**, **D15 Role Center** (with `POST {path}/count`), **D16 FactBoxes**, **D17 attachments and notes** (needs a file store; the logo's `MEDIUMBLOB` approach doesn't scale to documents).
+- **E POS:** write the stores / registers / sessions / tenders model before inventory, so the client's prototype has something to call; fix the idempotency key's canonical hash first (open gaps below).
+- Dropped: **B7 change feed** (lists refresh on demand). Not needed yet: **keyset paging** for infinite scroll (§23.15), only if big lists get slow.
+
+**PDFs (§29), after step 7**
+- **Step 8:** the receipt model for thermal printing (with POS; no PDF receipts), emailing documents as PDF or HTML through the outbox (§18), bulk print (with B8).
+- **A list PDF doesn't write out its filter** ("Filtrée : Oui" only): a readable form of nested and / or conditions, in the user's language.
+- **Timestamps print in UTC** ("imprimé le ... UTC") until the company has a time zone (C13).
+- Later, as data: per-company document templates. If request size matters: subset the fonts to Latin (§29.7).
+
+**Modules**
+- Sales loose ends (§28.11): payments and receivables (AR), ship-to, payment terms, discounts, tax-included prices, a "credit this invoice" form, zero-rated exports.
+- Then vendors, purchasing, inventory, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7), and `sales` (§28) is the pattern to copy.
+
+### Progress
+
+| Part | State | Where |
+| --- | --- | --- |
+| `platform/db`, `platform/web` (Javalin, errors, `RequestContext`), Flyway | done | §3 |
+| Sessions, login throttle, `set-password` CLI | done | §3.4 |
+| Multi-company users and RBAC; access admin API | done 2026-11-22 / 11-28 | §16 |
+| Scheduler; outbox (its own loop) | done 2026-11-23 / 11-24 | §17, §18 |
+| `shared.Money`, tax calculation, audit trail | done 2026-11-24 | §6, §19, §20 |
+| Document numbering and its admin API | done 2026-11-25 | §21 |
+| General ledger: accounts, periods, dimensions, journal entries, reports | done 2026-11-25 | §22 |
+| Server-driven UI: catalog, `/meta`, translation, layouts, documents, GL pilot | done 2026-11-26 | §23.13 steps 1 to 9 |
+| ArchUnit module and layer rules | done | §11 |
+| Currencies, units, company settings and exchange rates, customers, user preferences | done 2026-11-27 | §24 to §27 |
+| Money fields in the entity framework | done 2026-11-29 | §5.4 |
+| Sales invoices and credit notes, posted to the GL | done 2026-11-29 | §28 |
+| Client asks: quick hints, list and report export | done 2026-12-03 | §23.15 |
+| PDFs: reports, lists, company print settings and logo, invoices | done 2026-12-03 / 12-04 | §29 |
+| Client asks: bulk actions, drill-downs, work date, Role Center, attachments, POS | open | §23.15 |
+| Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
+| Metrics (Micrometer) | open | §12 |
+
+### Open gaps (cross-cutting)
+
+Each section also ends with its own "Known gaps and limits": §5.4, §16.15, §17.9, §18.8, §19.5, §20.8, §21.11, §22.11, §23.14, §24.4, §25.6, §26.4, §27.4, §28.11.
+
+- **Login throttling** keys failures on user + client IP. Behind Caddy the IP is now the real one (`server.behindProxy=true`, taken from `X-Forwarded-For`). Still missing: a per-user cap independent of IP, and recording the failure before the hash check so parallel attempts can't exceed the limit.
+- **Idempotency keys hash `body.toString()`** (`Idempotency.java`): the same body with keys in another order is `IDEMPOTENCY_KEY_REUSED`. Hash a canonical form before clients depend on it (POS needs it).
+- **Only with several instances:** the in-memory login throttle (`LoginThrottle`), the per-instance permission cache (`CachedCompanyAccess`; the `assign-role` CLI never invalidates the running server's), the `MAX(id)+1` SYSTEM user insert (`UserAccountRepository`).
+- **Hand-written GL lookups by id** filter on `company_id` in SQL, so another company's row is never returned or changed. A locking read can still wait on another company's locked row with that id (InnoDB locks the row before checking the condition); harmless, and short.
+- **A database `CHECK` that fails is a 500**: MySQL's 3819 isn't mapped by `ErrorTranslator` (1062 and 1452 are, §5.3). The rules catch what the checks guard, so it only shows a bug.
+- **Smaller ones:** Jackson 2.17 is old; one query per dimension set in the account ledger and the journal entry view; no upper bound on `offset`; no security headers (`X-Content-Type-Options`, `Cache-Control`); `PasswordHasher.needsRehash` is never called, so raising the iteration count never upgrades existing hashes; a CORS preflight skips `RequestIdFilter.after` (the request id stays in that thread's MDC); `/health/ready` hits the database on every call; no company-consistency foreign keys on the GL link tables (V11, V13); period close/reopen take no `version` (the same-status check stops a double close).
+
+**Rules to remember** (not gaps, but easy to break):
+- **`V1__.sql` has no description.** Leave it: Flyway validates descriptions, so renaming an applied migration fails on every existing database. Give future migrations a description.
+- **Date-times are `DATETIME` holding UTC** (since V15), never `TIMESTAMP` (it ends in 2038). Correct only because every connection forces its session time zone to UTC (`db.properties`); don't remove those URL parameters. Bind times from Java, never `NOW()` in SQL (§8.4).
+- **Before merging to main:** `./mvnw verify -Dtests.requireDb=true -Dtests.requirePdf=true` (no CI).
 
 ---
 
@@ -17,12 +89,12 @@ Logging: slf4j + logback-classic (app/src/main/resources/logback.xml prints the 
 3. **`UnitOfWork` is passed explicitly** to every layer. No hidden ThreadLocal state, so every method's dependencies are visible in its signature and tests are trivial.
 4. **Modules talk to each other in exactly two ways:**
    - Direct call to another module's _public API_ (an interface published in the `ServiceRegistry`, e.g. `UsersApi`).
-   - Domain events (something happened, react if you care). GL will be wired this way.
+   - Domain events (something happened, react if you care): `SalesInvoicePosted`, `JournalEntryPosted`, `EntityChanged`.
    - Entities may also declare **relations** to another module's entity (`Product.CREATED_BY_REL -> User.DEF`) for read-side filtering/sorting. That is a data dependency, so module order in `AllModules` matters (§4.1).
 5. **Financial side effects are synchronous and in-transaction.** If a GL posting fails, the originating business transaction fails too. Non-critical work (emails, webhooks, search indexing) goes through the outbox and is processed asynchronously.
 6. **Business code is HTTP-agnostic.** It throws `ErpException` subclasses carrying an `ErrorCategory`; only the web layer maps categories to status codes.
 7. **Wiring is explicit and fails fast at startup.** Registries (`EntityRegistry`, `ServiceRegistry`, `EventBus`) are filled during startup, then frozen. No classpath scanning in production.
-8. **Boundaries are enforced by tests (ArchUnit), not by memory.**  (dependency is declared, no rules yet)
+8. **Boundaries are enforced by tests (ArchUnit, §11), not by memory.**
 
 ---
 
@@ -32,11 +104,11 @@ Logging: slf4j + logback-classic (app/src/main/resources/logback.xml prints the 
 
 ```
 stempyerpserver/                 (parent POM, groupId com.lesconstructionssapete)
-├── shared/      stempyerpserver-shared     Tiny generic value types. No business meaning.    empty
+├── shared/      stempyerpserver-shared     Tiny generic value types, no dependencies: Money, CanadianAddress (§6).
 ├── platform/    stempyerpserver-platform   Infrastructure + Flyway migrations. No business logic.
 ├── modules/     stempyerpserver-modules    Business domains.
-├── app/         (app jar)                  Main: argument dispatch; AppSettings (config sources); set-password CLI.
-└── docs/                                   ARCHITECTURE.md (this file).
+├── app/         (app jar)                  Main: argument dispatch; AppSettings (config sources); CLI commands.
+└── docs/                                   This file, API_GUIDE.md, DEPLOYMENT.md, CLIENT_UPDATES.md, postman/.
 ```
 
 **Maven dependency chain (enforced by the build):**
@@ -45,7 +117,7 @@ stempyerpserver/                 (parent POM, groupId com.lesconstructionssapete
 app  ->  modules  ->  platform  ->  shared
 ```
 
-Because these are separate Maven artifacts, `platform` **cannot** import from `modules` and `shared` cannot import from either: the compiler enforces the top-level direction. What Maven does _not_ enforce is isolation **between** business modules (they all live in one `modules` artifact); that is ArchUnit's job (§9).
+Because these are separate Maven artifacts, `platform` **cannot** import from `modules` and `shared` cannot import from either: the compiler enforces the top-level direction. What Maven does _not_ enforce is isolation **between** business modules (they all live in one `modules` artifact); that is ArchUnit's job (§11).
 
 ### 2.2 Java packages
 
@@ -54,9 +126,10 @@ Root package: `com.lesconstructionssapete.stempyerpserver`
 ```
 com.lesconstructionssapete.stempyerpserver
 ├── app/            Main.java, SetPasswordCommand.java, config/AppSettings.java
-├── platform/       db, entity, query, error, events, module, security, web, scheduler
-├── modules/        Operation.java, common/ (Entities), + one package per business module (users, masterdata.items, system.scheduling)
-└── shared/         (nothing yet)
+├── platform/       config, db, entity, query, write, error, events, module, security, web, i18n,
+│                   scheduler, audit, numbering, idempotency, pdf
+├── modules/        Operation.java, AllModules.java, common/ (Entities), + one package per business module (§4.3)
+└── shared/         Money, CanadianAddress
 ```
 
 **Allowed dependency direction between business modules:**
@@ -71,9 +144,9 @@ modules.X  ->  modules.Y.<Entity>.DEF    (entity relations, read side only)
 
 | Source                                          | Holds                                                                    |
 | ----------------------------------------------- | ------------------------------------------------------------------------ |
-| `app/src/main/resources/application.properties` | `server.port`, `auth.*` session/login policy, `scheduler.*` (§17.6) |
+| `app/src/main/resources/application.properties` | `server.port`, `server.cors.origins` (§23.10), `server.behindProxy` (trust `X-Forwarded-*`, DEPLOYMENT.md), `auth.*` session / login policy and permission cache, `scheduler.*` (§17.6), `outbox.*` (§18.6), `audit.retention` (§20.6), `pdf.*` (§29.6) |
 | `platform/src/main/resources/db.properties`     | `database.pool.*`, `database.autonomousPool.maxSize`, `database.url.params.*` (JDBC URL), `database.mysql.performance.settings.*` (driver properties) |
-| `.env` (repo root, git-ignored, optional) + environment | Secrets & per-machine: `DATABASE_HOST/PORT/NAME/USER/PASSWORD`; in production `DATABASE_USE_SSL`, `DATABASE_SSL_MODE`, `DATABASE_ALLOW_PUBLIC_KEY_RETRIEVAL` (override the matching `database.url.params.*`). Overrides the files on a shared key. |
+| `.env` (repo root, git-ignored, optional) + environment | Secrets & per-machine: `DATABASE_HOST/PORT/NAME/USER/PASSWORD`, `TEST_DATABASE_NAME`, `PDF_URL`; in production `DATABASE_USE_SSL`, `DATABASE_SSL_MODE`, `DATABASE_ALLOW_PUBLIC_KEY_RETRIEVAL` (override the matching `database.url.params.*`). Overrides the files on a shared key. |
 
 `app.config.AppSettings.load()` merges the three into one (a missing `.env` is fine: a container sets real environment variables) `platform.config.Settings` (typed getters: `get`, `getInt`, `getLong`, `getDuration`, `byPrefix`; a missing or malformed value fails with the key name). Each config record reads its own keys from it: `DatabaseConfig.from(settings)`, `AuthSettings.from(settings)`, `SchedulerSettings.from(settings)`. Anything absent keeps the record's default. Tests build `Settings.of(map)` / `Settings.fromClasspath("db.properties")` instead.
 
@@ -83,7 +156,8 @@ modules.X  ->  modules.Y.<Entity>.DEF    (entity relations, read side only)
 
 ```
 platform/
-├── module/                                                         
+├── config/                         Settings: merged config with typed getters (§2.3).
+├── module/
 │   ├── ERPModule.java              The contract every business module implements (see §4.1).
 │   ├── ServiceRegistry.java        Startup-time lookup of platform services + modules' public APIs.
 │   │                               Register under an interface; freeze(); never passed below XxxModule.
@@ -91,7 +165,7 @@ platform/
 │   │                               startScheduler() runs jobs (server mode only).
 │   └── ServiceNotFoundException.java  Wiring bug at startup (hints at module order in AllModules).
 │
-├── db/                                                             
+├── db/
 │   ├── UnitOfWork.java             One transaction on one pooled connection (autocommit off).
 │   │                               commit()/rollback()/close(); close() without commit = rollback.
 │   │                               withSavepoint(...) / runInSavepoint(...) for "skip the failures" batches.
@@ -101,15 +175,16 @@ platform/
 │   ├── DatabaseConfig.java         Plain record: jdbcUrl, credentials, pool settings, driver properties.
 │   │                               of(...) = dev defaults; withPool/withDriverProperties. toString hides password.
 │   ├── DatabaseMigrator.java       Flyway migrate(DatabaseConfig) from classpath:db/migration, run before the pool is opened.
-│   └── DataAccessException.java    Unchecked SQLException wrapper; isRetryable() = deadlock / lock wait.
+│   ├── DataAccessException.java    Unchecked SQLException wrapper; isRetryable() = deadlock / lock wait.
+│   └── Jdbc.java, Timestamps.java  Repository helpers (§6, §8.4).
 │
-├── entity/                         Declarative entity metadata (see §5)                
+├── entity/                         Declarative entity metadata (see §5)
 │   ├── EntityDefinition.java       Table, fields, relations, company scope, soft delete, version, mapper.
 │   ├── Field.java                  API name <-> column, type, validation, filterable/sortable,
 │   │                               readOnly/internal, read/write permissions.
 │   ├── FieldType.java              STRING, LONG, DECIMAL, BOOLEAN, DATE, INSTANT, enums:
 │   │                               JDBC read/bind, JSON coercion, allowed operators.
-│   ├── Operator.java               equals, notEquals, gt/gte/lt/lte, in, contains, startsWith, isNull.
+│   ├── Operator.java               equals, notEquals, gt/gte/lt/lte, in, contains, startsWith, like, isNull.
 │   ├── Relation.java               MANY_TO_ONE / ONE_TO_MANY, lazy target (no init cycles).
 │   ├── FieldAccess.java            Per-request "may read / may write this field".
 │   ├── CurrencySource.java         Where a money field's currency is: company, own field, parent's (§5.4).
@@ -117,7 +192,7 @@ platform/
 │   ├── EntityRegistry.java         All entity DEFs; freeze() validates every DEF and relation target.
 │   └── EntityDefinitionScanner.java  TEST-ONLY: finds classes with a DEF constant (no startup scanning).
 │
-├── query/                          Safe client-driven SQL (see §5)                    
+├── query/                          Safe client-driven SQL (see §5)
 │   ├── QuerySpecParser.java        JSON body {where, sort, page} -> QuerySpec. Shape + limits only.
 │   ├── QuerySpec.java, FilterNode.java   Parsed query (and/or/not/condition tree).
 │   ├── QueryLimits.java            Caps: depth 4, 20 conditions, 3 sorts, page ≤ 200 (default 50), ...
@@ -126,14 +201,20 @@ platform/
 │   ├── QueryExecutor.java          Runs an SQLQuery, maps rows, returns entities or visible-field maps.
 │   └── SQLQuery.java, SQLUpdate.java, Bind.java
 │
-├── error/                          HTTP-agnostic business failures                    
+├── write/                          Generic writes (§5.3): WriteBuilder (pure checks), WriteExecutor (in the
+│                                   transaction), EntityChanged (the event), FieldChanges, MoneyCurrencies (§5.4).
+│
+├── error/                          HTTP-agnostic business failures
 │   ├── ErpException.java           Base: stable UPPER_SNAKE_CASE code + client-safe message.
-│   ├── ErrorCategory.java          NOT_FOUND, VALIDATION, CONFLICT, FORBIDDEN, UNAUTHENTICATED, RATE_LIMITED.
+│   ├── ErrorCategory.java          BAD_REQUEST, NOT_FOUND, VALIDATION, CONFLICT, FORBIDDEN, UNAUTHENTICATED,
+│   │                               RATE_LIMITED, UNAVAILABLE (503).
 │   ├── ResourceNotFoundException, ValidationFailedException (+ FieldError list), ConflictException,
-│   │   ForbiddenException, UnauthenticatedException, RateLimitedException
+│   │   ForbiddenException, UnauthenticatedException, RateLimitedException, BadRequestException,
+│   │   ServiceUnavailableException
+│   ├── Validation.java             Fluent input checks with standard codes (§7).
 │   └── FieldError.java             (field, code, message) for per-field validation problems.
 │
-├── web/                                                                            
+├── web/
 │   ├── WebServer.java              The only class that assembles Javalin. Installs, in order:
 │   │                               JSON mapper -> RequestIdFilter -> auth filter -> ExceptionMapper -> routes.
 │   ├── WebServerConfig.java        host + port record.
@@ -148,18 +229,31 @@ platform/
 │   │                               reject null primitives and fractional ints.
 │   ├── JsonBodies.java             Read a body; any parse problem -> generic 400 (no input echo).
 │   ├── EntityEndpoints.java        Generic QUERY / GET / POST / PATCH / DELETE routes from an EntityDefinition
-│   │                               alone (§5.3). register(routes, path, DEF, permissionPrefix).
+│   │                               alone (§5.3). register(routes, path, DEF, permissionPrefix). Also hosts
+│   │                               layouts, rules, actions, reports, screens and print declarations (§23, §29).
+│   ├── DocumentEndpoints.java, Document, DocumentRules, Draft   Header + lines written whole (§23.8).
+│   ├── ResourceCatalog.java, MetaRoutes.java   What the UI can show, GET /meta (§23.3, §23.6).
+│   ├── RecordLayout, RecordRules, RecordMeta, ResourceAction, ActionParam, Screen, ReferenceTitles   (§23.7 to §23.12)
+│   ├── Report, ReportParams, ReportExport, ListExport, PdfExport, ExportTable, TableWriter   (§23.11, §29)
+│   ├── DocumentPrint.java          One record's PDF page (§29.6 step 7).
+│   ├── CorsFilter.java, ErrorLocalizer.java
 │   └── HealthChecks.java, HealthRoutes.java   GET /health/live, GET /health/ready (503 if a check fails).
 │
-├── security/                                                                        (no RBAC yet)
+├── security/                       Sessions, permissions (§3.4, §16)
 │   ├── SessionAuthenticator.java   Interface: token -> Optional<Principal>. Implemented by modules.users.
+│   ├── CompanyAccess.java          Interface: permissions(user, company), defaultCompany(user), language;
+│   │                               CachedCompanyAccess wraps it (TTL auth.permissions.cacheTtl).
+│   ├── PermissionRegistry.java     Declared permissions; frozen at startup.
 │   ├── AuthFilter.java             Bearer token -> RequestContext. No header = anonymous; bad token = 401.
 │   ├── SessionTokens.java          256-bit random tokens; only SHA-256(token) is stored.
 │   ├── PasswordHasher.java         PBKDF2-HMAC-SHA256, 600k iterations, self-describing format, needsRehash().
 │   ├── LoginThrottle.java          In-memory lockout per user + IP (move to Redis if replicated).
 │   ├── SystemActor.java            Interface: the SYSTEM user's id, for work nobody asked for in person
 │   │                               (scheduled runs, outbox deliveries). Implemented by modules.users, created on first use.
-│   └── PermissionChecker.java       SINGLE choke point for permission checks.
+│   ├── UserDirectory.java          Names users in histories and PDFs. Implemented by modules.users.
+│   └── PermissionChecker.java      SINGLE choke point for permission checks.
+│
+├── i18n/                           Language (FR, EN), Messages (the YAML bundles), LabelKeys (§23.5).
 │
 ├── events/                          Sync handlers + async subscriptions through the outbox (see §18)
 │   ├── DomainEvent.java            Marker: companyId(), eventType(). Use immutable records, past tense.
@@ -186,36 +280,49 @@ platform/
 │   └── internal/                   The engine; modules may not use it (ArchUnit): SchedulerEngine (poll loop),
 │                                   JobRunner, RunRecorder, ScheduleRepository, RunRepository, PruneRunsJob, ...
 │
-├── audit/                         Audit trail (see §20): AuditLog (record in the caller's transaction, history,
+├── audit/                          Audit trail (see §20): AuditLog (record in the caller's transaction, history,
 │                                   prune), AuditEntry / AuditRecord, AuditTrail (EntityChanged listener),
 │                                   AuditHistory (masked view), AuditSettings, AuditPruneJob (audit.prune).
-├── numbering/       Document numbers (§21): DocumentTypes, DocumentNumbers, NumberPattern; internal/ = SQL
-├── settings/        SettingsService (company-scoped key/value with global defaults)
-├── idempotency/     Idempotency (Idempotency-Key on document-creating POSTs, in the document's transaction;
-│                    idempotency.prune job; §22.1)
-└── files/           FileStorage interface, LocalFileStorage (S3-compatible later)
+├── numbering/                      Document numbers (§21): DocumentTypes, DocumentNumbers, NumberPattern; internal/ = SQL
+├── idempotency/                    Idempotency (Idempotency-Key on document-creating POSTs, in the document's
+│                                   transaction; idempotency.prune job; §22.1)
+└── pdf/                            PdfRenderer, GotenbergRenderer, PdfPages (the shared page frame), PdfFormats,
+                                    PdfSettings, CompanyHeaders (§29).
 ```
+
+Not built, add when needed: a file store (attachments, §23.15 D17), company-scoped key/value settings.
 
 ### 3.1 Resources owned by `platform`
 
 ```
 platform/src/main/resources/
 ├── db.properties                 Pool + JDBC URL params (see §2.3).
-└── db/
-    ├── migration/                Flyway, versioned, never edit an applied migration.
-    │   ├── V1__.sql              companies, currencies, units_of_measure, tax_groups, tax_rates, tax_group_lines
-    │   ├── V2__create_users_and_products_tables.sql   users, user_credentials, product_categories, products
-    │   ├── V3__create_user_sessions_table.sql         user_sessions
-    │   ├── V4__multi_company_users_and_permissions.sql   memberships, roles, overrides (§16)
-    │   ├── V5__scheduler.sql                          scheduled_jobs, scheduled_job_runs (§17)
-    │   ├── V6__outbox.sql                             outbox (§18)
-    │   ├── V7__tax_jurisdictions_rules_and_rates.sql  tax jurisdictions / categories / rules, rate kinds,
-    │   │                                              seeded Canadian rates, companies.base_currency_code
-    │   └── V8__audit_log.sql                          audit_log (§20)
-    └── old_schema.tmp.sql        Legacy MySQL dump kept as reference (git-ignored via *.tmp.*).
+├── i18n/platform.yaml            The platform's labels and error texts (§23.5).
+├── pdf/                          The shared page frame, table template, fonts and their OFL licence (§29).
+└── db/migration/                 Flyway, versioned; never edit an applied migration.
 ```
 
-All migrations currently live in `platform`, including tables owned by business modules. That keeps one linear Flyway history; revisit only if modules ever need to ship independently.
+| Migration | Creates or changes | Section |
+| --- | --- | --- |
+| V1 | companies, currencies, units_of_measure, tax_groups, tax_rates, tax_group_lines | |
+| V2, V3 | users, user_credentials, product_categories, products; user_sessions | §3.4 |
+| V4 | install-wide users, memberships, roles, overrides | §16.6 |
+| V5 | scheduled_jobs, scheduled_job_runs | §17.3 |
+| V6 | outbox | §18.3 |
+| V7 | tax jurisdictions, categories, rules, rate kinds, seeded Canadian rates, companies.base_currency_code | §19.3 |
+| V8 | audit_log | §20.3 |
+| V9 | number_series, number_series_counters | §21.6 |
+| V10 to V13 | GL accounts, fiscal years, periods; dimensions; idempotency_keys; journal entries | §22.8 |
+| V14 | users.language, companies.default_language | §23.5 |
+| V15 | every `TIMESTAMP` becomes `DATETIME` (UTC); utf8mb4 | Status, rules |
+| V16 | currencies and units of measure as full entities | §24.2 |
+| V17 | exchange_rates; standard columns on companies | §25.3 |
+| V18 | customers | §26.2 |
+| V19 | user_preferences | §27.2 |
+| V20 to V23 | products.tax_category_code; sales setup; sales invoices; credit notes | §28.8 |
+| V24 | company print settings, company_logos | §25.2 |
+
+All migrations live in `platform`, including tables owned by business modules: one linear Flyway history. Revisit only if modules ever need to ship independently. A legacy MySQL dump can sit beside them as `old_schema.tmp.sql` (git-ignored via `*.tmp.*`).
 
 ### 3.2 Notes
 
@@ -225,23 +332,15 @@ All migrations currently live in `platform`, including tables owned by business 
 
 ### 3.3 Services in the `ServiceRegistry`
 
-| Type                    | Published by            |
-| ----------------------- | ----------------------- |
-| `UnitOfWorkFactory`     | ModuleHost              |
-| `EventBus`              | ModuleHost              |
-| `EntityRegistry`        | ModuleHost              |
-| `EntityEndpoints`       | ModuleHost              |
-| `PermissionRegistry`    | ModuleHost              |
-| `PermissionChecker`     | ModuleHost              |
-| `Scheduler`             | ModuleHost (job types registered in phase 4, run by `startScheduler`) |
-| `Outbox`                | ModuleHost (async subscriptions registered with the event handlers, delivered by `startOutbox`) |
-| `SessionAuthenticator`  | `UsersModule`           |
-| `CompanyAccess`         | `UsersModule` (wrapped in `CachedCompanyAccess`) |
-| `AuditLog`              | ModuleHost (§20)        |
-| `UsersApi`              | `UsersModule`           |
-| `SystemActor`           | `UsersModule`           |
-| `UserDirectory`         | `UsersModule` (names users in histories) |
-| `TaxApi`                | `TaxModule` (§19)       |
+| Published by | Types |
+| --- | --- |
+| ModuleHost | `UnitOfWorkFactory`, `EventBus`, `EntityRegistry`, `EntityEndpoints`, `DocumentEndpoints` (§23.8), `ResourceCatalog` (§23.3), `Messages` (§23.5), `PermissionRegistry`, `PermissionChecker`, `AuditLog` (§20), `DocumentTypes`, `DocumentNumbers` (§21), `Idempotency` (§22.1), `PdfRenderer`, `PdfPages` (§29), `Scheduler` (job types registered in phase 4, run by `startScheduler`), `Outbox` (async subscriptions registered with the event handlers, delivered by `startOutbox`) |
+| `UsersModule` | `SessionAuthenticator`, `CompanyAccess` (wrapped in `CachedCompanyAccess`), `UsersApi`, `SystemActor`, `UserDirectory` (names users in histories and PDFs) |
+| `TaxModule` | `TaxApi` (§19) |
+| `CompanyModule` | `CompanyApi` (§25.4), `CurrencyResolver` (§5.4), `CompanyHeaders` (§29) |
+| `ItemsModule` | `ItemsApi` (§4.5) |
+| `CustomersModule` | `CustomersApi` (§26) |
+| `GlModule` | `GeneralLedgerApi` (§22.7) |
 
 ### 3.4 Authentication model
 
@@ -309,33 +408,26 @@ Plain master data (no business rules beyond field declarations) skips the contro
 modules/
 ├── Operation.java    interface Operation<I, O> { O execute(UnitOfWork uow, I input); }
 ├── common/           Entities.define: StandardEntity.define + createdByUser/updatedByUser relations to User
-├── users/            users, credentials, sessions, login/logout/me, set-password, SYSTEM user,
+├── users/            users, credentials, sessions, login/logout/me, set-password, SYSTEM user, roles,
+│                     memberships and the access admin API (§16), preferences (§27),
 │                     job users.purge-expired-sessions
 ├── masterdata/
 │   ├── currencies/   currencies: install-wide, ISO 4217 codes (§24)
 │   ├── units/        units of measure: install-wide (§24)
-│   ├── items/        products + product categories
-│   ├── customers/    customers: per company, billing address, currency, language (§26)
-│   └── vendors/     
-├── company/          the company's own settings, exchange rates; CompanyApi (§25). Fiscal calendars are in gl/
-├── tax/              TaxApi: sales taxes for every province (rules, rates, document rounding; §19).
-│                     Tax postings to GL later
+│   ├── items/        products + product categories (§4.5)
+│   └── customers/    customers: per company, billing address, currency, language (§26)
+├── company/          the company's own settings, print settings and logo, exchange rates; CompanyApi (§25).
+│                     Fiscal calendars are in gl/
+├── tax/              TaxApi: sales taxes for every province (rules, rates, document rounding; §19)
 ├── gl/               general ledger (§22): GeneralLedgerApi; chart of accounts, fiscal years and periods,
 │                     dimensions, journal entries and reversals, trial balance and account ledger
-├── sales/            invoicing (§28; the posting setup built, invoices next); later quotes, orders, fulfillment
-├── ar/               customer invoices, receipts, aging
-├── ap/               vendor bills, payments, aging
-├── inventory/        warehouses, locations, stock moves, costing (FIFO / weighted avg)
-├── purchasing/       POs, goods receipts, 3-way match
-├── fixedassets/      asset register, depreciation schedules, disposal
-├── bank/             bank accounts, statements, reconciliation, payment runs
-├── approvals/        generic approval workflows (states, approvers, thresholds)
+├── sales/            sales invoices and credit notes, their setup and PDFs (§28); later quotes, orders
 └── system/
     ├── scheduling/   scheduler admin API under /scheduler (schedules, run now, history; §17.5)
     └── numbering/    numbering admin API under /numbering (series, counters, set-next, history; §21.7)
 ```
 
-Roles and permissions will land in `users` (the module that already owns identity) rather than a separate `auth` module.
+Planned, in this order (Status): `masterdata/vendors`, `ar/` (receipts, open items, aging), `ap/` (vendor bills, payments), `purchasing/` (POs, goods receipts, 3-way match), `inventory/` (warehouses, stock moves, costing), `bank/` (statements, reconciliation, payment runs), `fixedassets/`, `approvals/` (generic workflows), and POS (§23.15 E).
 
 ### 4.4 Worked example (real): `users`
 
@@ -353,6 +445,9 @@ modules/users/
 ├── AccessForms.java                 Request bodies -> checked values (users, roles, members)
 ├── Role.java, RoleFields.java, UserFields.java
 ├── UsersApiService.java             Implements UsersApi by delegating to AuthService / AuthorizationService.
+├── SystemUserService.java           Implements SystemActor (creates SYSTEM on first use, §17.1).
+├── UserDirectoryService.java        Implements UserDirectory.
+├── SessionCleanupService.java       Behind the users.purge-expired-sessions job.
 ├── AuthController.java              POST /auth/login, POST /auth/logout, GET / PATCH /auth/me,
 │                                    POST /auth/me/password (own password: keeps this session, ends the others)
 ├── PreferencesController.java       GET / PUT / DELETE /auth/me/preferences (§27)
@@ -424,54 +519,9 @@ modules/masterdata/items/
 
 Mostly entity declarations, `declareEntity(...)` permissions and two `EntityEndpoints.register(...)` lines: QUERY / GET / POST / PATCH / DELETE on both entities, plus `ProductService` and the read API sales uses.
 
-### 4.6 Target example: `sales` 
+### 4.6 The reference transactional module: `sales`
 
-```
-modules/sales/
-├── SalesModule.java
-├── SalesOrderController.java            POST /sales/orders/{id}/post
-├── SalesOrderPostingService.java        ORCHESTRATOR
-├── operations/
-│   ├── MarkOrderAsPostedOperation.java
-│   ├── GenerateOrderTransactionOperation.java
-│   └── CreateItemEntriesOperation.java
-├── SalesOrderRepository.java            PERSISTENCE
-├── SalesOrder.java
-├── SalesOrderLine.java
-├── events/
-│   └── SalesOrderPostedEvent.java       Other modules (GL, inventory) listen to this
-└── dto/
-    ├── CreateOrderRequest.java
-    └── OrderResponse.java
-```
-
-### 4.7 Target example: `gl` 
-
-```
-modules/gl/
-├── GlModule.java
-├── GeneralLedgerApi.java                PUBLIC API for other modules (e.g. "get account balance")
-├── JournalPostingService.java           ORCHESTRATOR: validate -> insert -> emit JournalPostedEvent
-├── operations/
-│   ├── ValidateJournalBalanceOperation.java   sum(debits) == sum(credits), else reject
-│   ├── ValidatePeriodOpenOperation.java       period must be open for the entry date
-│   └── InsertJournalEntryOperation.java
-├── AccountRepository.java
-├── JournalEntryRepository.java
-├── PostingPeriodRepository.java
-├── Account.java
-├── JournalEntry.java                    Immutable once posted. Corrections = reversal + new entry.
-├── JournalLine.java                     account, debit/credit, currency, optional dimensions
-│                                        (cost center, department, project, location)
-├── listeners/                           Where other modules' events become journal entries
-│   ├── SalesOrderPostedGlListener.java
-│   ├── VendorBillPostedGlListener.java
-│   └── InventoryMoveGlListener.java
-└── reports/                             Trial balance, GL detail, balance sheet, income statement,
-                                         sub-ledger vs. control account reconciliation
-```
-
-Why listeners live in `gl` and not in `sales`: sales knows nothing about accounting. "How does an invoice become a journal entry" is an accounting rule, so it belongs with the GL.
+`sales` (§28) is the module to copy for a new document: entities declared with `Entities.define`, the generic document routes (§23.8) with its own `DocumentRules` (defaults, calculation, validation, locks), one hand-written action (`post`) whose orchestrator takes the number, posts to the GL through `GeneralLedgerApi` in the same transaction and publishes an event, and a print declaration (§29). Its tree is in §28; the GL's is summarised in §22.
 
 ---
 
@@ -580,9 +630,8 @@ Known limits:
 
 ```
 shared/
-├── Money.java        BigDecimal amount + java.util.Currency. Never use double/float for money.   (built)
-├── DateRange.java                                                                              (planned)
-└── Result.java       Optional success/failure wrapper for expected outcomes.                    (planned)
+├── Money.java            BigDecimal amount + java.util.Currency. Never use double/float for money.
+└── CanadianAddress.java  Province and postal code rules, shared by customers and the company's print settings.
 ```
 
 **`Money` rules** (`shared.Money`, tests in `MoneyTest`):
@@ -728,28 +777,28 @@ Use savepoints (`uow.withSavepoint(...)` / `uow.runInSavepoint(...)`) for "proce
 
 ---
 
-## 9. Event flow: sales order to GL 
+## 9. Events
 
-The `EventBus` is built. Target flow, as first sketched (sales invoices post to the GL directly through `GeneralLedgerApi` instead, and publish their event for the modules after them: §28.1):
-
-```
-Controller
-  -> SalesOrderPostingService (orchestrator)
-       -> operations (mark posted, create transaction, item entries)
-       -> EventBus.publish(uow, SalesOrderPostedEvent)     [same DB transaction]
-            -> SalesOrderPostedGlListener (gl module)
-                 -> builds balanced JournalEntry
-                 -> JournalPostingService (validate balance, validate period, insert)
-            -> InventoryListener (inventory module), etc.
-  <- commit: order + transaction + item entries + journal entry all succeed, or none do
-```
-
-Two event tiers:
+Two tiers, one `EventBus`:
 
 | Tier                            | When                                                            | Mechanism                                                                                        |
 | ------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| **Synchronous, in-transaction** | Financial postings, stock updates, anything that must be atomic |  `EventBus` handlers run inside the caller's UoW                                               |
-| **Async via outbox**            | Emails, webhooks, search index, notifications                   |  `EventBus.subscribeAsync`: row written to `outbox` in the same transaction; `OutboxDispatcher` delivers it after the commit, with retries (§18) |
+| **Synchronous, in-transaction** | Financial postings, stock updates, anything that must be atomic | `EventBus.subscribe`: handlers run inside the caller's UoW                                       |
+| **Async via outbox**            | Emails, webhooks, search index, notifications                   | `EventBus.subscribeAsync`: row written to `outbox` in the same transaction; `OutboxDispatcher` delivers it after the commit, with retries (§18) |
+
+How a posting flows (sales invoices, §28.5):
+
+```
+SalesInvoiceController
+  -> SalesPostingService (orchestrator, one transaction)
+       -> operations: lock, recalculate, load setup, take the number
+       -> GeneralLedgerApi.post(uow, ...)                [same transaction: a direct call, not a listener]
+       -> mark posted, snapshots, audit
+       -> EventBus.publish(uow, SalesInvoicePosted)      [sync handlers now, outbox rows for async ones]
+  <- commit: invoice + number + journal entry + event rows all succeed, or none do
+```
+
+The first sketch had the GL listen to every module's events and build their entries. Sales posts directly instead (§28.1): the GL would otherwise have to know each module's accounts and rules. Events are for what comes after (AR open items, notifications). Published today: `EntityChanged` (every generic write; the audit trail listens), `JournalEntryPosted`, `SalesInvoicePosted`; no async subscriber yet.
 
 ---
 
@@ -765,9 +814,11 @@ Two event tiers:
 | Scheduler against MySQL      | `modules/.../scheduler`, `system/scheduling` | `SchedulerStoreMySqlTest` (row locks, leases, duplicate-fire guard, SYSTEM user), `SchedulerEngineMySqlTest` (the running engine with test jobs: retries, timeouts, misfires, crash recovery, manual runs, two instances, shutdown), `BuiltInJobsMySqlTest`, `SchedulingRoutesMySqlTest` (admin API) |
 | Audit                        | `platform/.../audit`, `write`, `modules/.../audit` | `FieldChangesTest`, `AuditHistoryTest`, `AuditSettingsTest` (no DB); `AuditTrailMySqlTest`, `SecurityAuditMySqlTest`; schedules in `SchedulingRoutesMySqlTest`; `audit.prune` in `BuiltInJobsMySqlTest` (§20.7) |
 | Outbox                       | `platform/.../events`, `modules/.../outbox` | `EventBusAsyncTest` (no DB), `OutboxDispatcherMySqlTest` (delivery, rollback, retries, DEAD, timeouts, leases, two instances, shutdown); `outbox.prune` in `BuiltInJobsMySqlTest` (§18.7) |
-| Architecture                 |                                          | ArchUnit rules (§11)                                                                     |
+| Business modules against MySQL | `modules/...` | One `*MySqlTest` per area, listed in each section's Tests: GL (§22), customers (§26.3), company (§25.5), sales (§28), documents on a test-only order (`DocumentRoutesMySqlTest`, §23.8) |
+| PDF                          | `platform/.../pdf`, sales                  | `PdfPagesTest` (HTML, no Chromium), `GotenbergRendererTest` (a fake Gotenberg, then the dev container), invoice pages in `SalesInvoicePostingMySqlTest` (§29.6) |
+| Architecture                 | `modules/.../ArchitectureTest`             | ArchUnit rules (§11)                                                                     |
 
-The MySQL tests use a **local** MySQL configured through `.env`, not Testcontainers. There is no CI: before merging to main, run `./mvnw verify -Dtests.requireDb=true`, so a database that can't be reached fails the build instead of skipping every MySQL test.
+The MySQL tests use a **local** MySQL configured through `.env` (`./dev deps up`), not Testcontainers; the PDF tests use the dev Gotenberg container. There is no CI: before merging to main, run `./mvnw verify -Dtests.requireDb=true -Dtests.requirePdf=true`, so an unreachable dependency fails the build instead of skipping its tests.
 
 ---
 
@@ -807,11 +858,11 @@ Decide these early; they are painful to retrofit.
 - [x] **Soft deletes** on master data (`deleted_at`, honored by the entity framework).
 - [x] **Audit trail** in `audit_log`, in the writing transaction: generic writes through `EntityChanged` (old and new values), roles, memberships, passwords and schedules explicitly; per-record history with field masking (§20).
 - [x] **RBAC** through `PermissionChecker` only: roles + per-user GRANT/DENY overrides, per company (§16).
-- [x] **Document numbering** per company / document type, gapless or gaps allowed per series (§21; admin API still to do).
-- [x] **Idempotency keys** on POSTs that create financial documents (`platform.idempotency`, §22.1; first user: manual journal entries).
+- [x] **Document numbering** per company / document type, gapless or gaps allowed per series, with its admin API (§21).
+- [x] **Idempotency keys** on POSTs that create financial documents (`platform.idempotency`, §22.1; first user: manual journal entries). Hash a canonical body before clients depend on it (Status, open gaps).
 - [x] **Optimistic locking** (`version` column) on mutable entities; enforced by `WriteBuilder` / `WriteExecutor` (version in the PATCH body, `?version=` on DELETE).
 - [x] **Error format:** RFC 7807 everywhere (`ApiError` via `ExceptionMapper`).
-- [ ] **Observability:** request id in MDC and printed on every log line (logback) ; basic metrics (Micrometer) still to do.
+- [ ] **Observability:** request id in MDC and printed on every log line (logback); basic metrics (Micrometer) still to do.
 - [x] **Migrations:** Flyway, versioned, run at startup. Never edit an applied migration.
 - [x] **Tests:** unit + real-MySQL end-to-end + ArchUnit module/layer rules. (Testcontainers not needed: the MySQL tests use a local `_test` database.)
 
@@ -830,102 +881,27 @@ Decide these early; they are painful to retrofit.
 
 ## 14. Build order and progress
 
-1.  `platform/db` (UnitOfWork, Hikari), `platform/web` (Javalin, errors, RequestContext), Flyway baseline.
-2.  `platform/security` + `modules/users` (sessions, login throttle, set-password CLI), multi-company users + RBAC (§16); user preferences (done 2026-11-27, §27); access admin API for users, roles, memberships and overrides (done 2026-11-28, §16.15).
-3.  `platform/events` (sync bus ), `platform/audit` (done 2026-11-24, §20),  `platform/numbering`, `platform/settings`.
-4.  `modules/masterdata/items` ; `masterdata/currencies` and `masterdata/units` (done 2026-11-27, §24) ; `modules/company` settings and exchange rates (done 2026-11-27, §25) ; `masterdata/customers` (done 2026-11-27, §26) ; `shared.Money` (done 2026-11-24, §6) ; `modules/tax` calculation (done 2026-11-24, §19) ;  `modules/company`, `masterdata/vendors`.
-5.  `modules/gl` (accounts, periods, journal posting, trial balance): done 2026-11-25, §22.
-6.  First transactional module: sales invoices, posting to the GL through `GeneralLedgerApi` and publishing `SalesInvoicePosted` (done 2026-11-29, §28, with credit notes; printed as PDFs since 2026-12-04, §29), as the reference implementation for all later modules.
-7.  `platform/scheduler` (done 2026-11-23, §17) + outbox dispatcher (done 2026-11-24, its own loop, §18).
-8.  Remaining modules (inventory, purchasing, bank, fixed assets, approvals).
-9.  ArchUnit rules (§11).
-10. Server-driven UI: catalog, `/meta`, translation, record layouts and documents for the desktop client (done 2026-11-26, §23.13 steps 1 to 9). The client's asks (§23.15): the quick hints, list and report export, and PDFs (§29) done 2026-12-03/04; the rest below.
-
-### 14.1 Where we left off (2026-12-04)
-
-Everything above is merged into `main` and pushed. What remains, roughly in the order to take it; each line points at its design.
-
-**Operations (no code)**
-- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24.
-- **Turn PDFs on in staging:** move the VM to t4g.medium, set `COMPOSE_PROFILES=pdf` in the server's `.env`, push (DEPLOYMENT.md section 9). Until then every PDF is `503 PDF_UNAVAILABLE`.
-- **Desktop client:** `docs/CLIENT_UPDATES.md` lists what it has to pick up (the `like` operator, report `currencyField` and `lookup`, removing `presentation`, list and report exports, PDF previews, `can.print`, the company's print fields and logo tab).
-
-**Client asks still open (§23.15)**
-- **B8 Bulk actions:** scope `bulk`, `{ids}`, one result per id, each in its own transaction; first use: posting sales invoices; then bulk print (§29.6 step 8).
-- **C10 Report drill-down**, **C11 field drill-down**, **C12 Navigate** (the ledger entries a posted document made), **C13 work date** (with a company time zone, which also fixes the UTC dates below).
-- **D14 field importance**, **D15 Role Center** (with `POST {path}/count`), **D16 FactBoxes**, **D17 attachments and notes** (needs a file store; the logo's `MEDIUMBLOB` approach doesn't scale to documents).
-- **E POS:** write the stores / registers / sessions / tenders model before inventory, so the client's prototype has something to call; fix the idempotency key's canonical hash first (§15).
-- Dropped: **B7 change feed** (lists refresh on demand). Not needed yet: **keyset paging** for infinite scroll (§23.15, "Infinite scroll"), only if big lists get slow.
-
-**PDFs (§29), after step 7**
-- **Step 8:** the receipt model for thermal printing (with POS; no PDF receipts), emailing documents as PDF or HTML through the outbox (§18), bulk print (with B8).
-- **A list PDF doesn't write out its filter** ("Filtrée : Oui" only): a readable form of nested and / or conditions, in the user's language.
-- **Timestamps print in UTC** ("imprimé le ... UTC") until the company has a time zone (C13).
-- Later, as data: per-company document templates. If request size matters: subset the fonts to Latin (§29.7).
-
-**Modules (step 8 above)**
-- Sales loose ends (§28.11): payments and receivables (AR), ship-to, payment terms, discounts, tax-included prices, a "credit this invoice" form, zero-rated exports.
-- Then purchasing, inventory, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7).
-
-**Known gaps** stay listed in §15 and in each section's "Known gaps".
+Moved to [Status and to-dos](#status-and-to-dos), at the top.
 
 ---
 
 ## 15. Known gaps & loose ends
 
-Open:
-
-- **`V1__.sql` has no description.** Leave it: Flyway validates descriptions, so renaming an applied migration fails validation on every existing database. Just give future migrations a description.
-- **Stubs:** `shared` has no classes.
-- **Scheduler loose ends:** see §17.9.
-- **Outbox loose ends:** see §18.8.
-- **Tax loose ends:** see §19.5.
-- **Audit loose ends:** see §20.8.
-- **Access admin loose ends:** see §16.15.
-- **Date-times are `DATETIME` holding UTC** (since V15): never `TIMESTAMP`, which ends in 2038. Correct only because every connection forces its session time zone to UTC (`db.properties`); don't remove those URL parameters.
-- **Login throttling behind a reverse proxy:** `AuthController` keys failures on `ctx.ip()`, the socket address. Behind a proxy (which HTTPS will need) every client shares the proxy's address, so anyone can lock any user out. Needs a trusted-proxies setting for `X-Forwarded-For`, a per-user cap independent of IP, and the failure recorded before the hash check so parallel attempts can't exceed the limit.
-- **Idempotency keys hash `body.toString()`** (`Idempotency.java`): the same body with keys in another order is `IDEMPOTENCY_KEY_REUSED`. Hash a canonical form before clients depend on it.
-- **Only with several instances:** the in-memory login throttle (`LoginThrottle`), the per-instance permission cache (`CachedCompanyAccess`; the `assign-role` CLI never invalidates the running server's), the `MAX(id)+1` SYSTEM user insert (`UserAccountRepository`).
-- **Hand-written GL lookups by id** filter on `company_id` in SQL (2026-11-26), so another company's row is never returned or changed. A locking read can still wait on another company's locked row with that id (InnoDB locks the row before checking the condition); harmless, and short.
-- **Smaller ones:** Jackson 2.17 is old; one query per dimension set in the account ledger and the journal entry view; no upper bound on `offset`; no security headers (`X-Content-Type-Options`, `Cache-Control`); `PasswordHasher.needsRehash` is never called, so raising the iteration count never upgrades existing hashes; a CORS preflight skips `RequestIdFilter.after` (the request id stays in that thread's MDC); `/health/ready` hits the database on every call; no company-consistency foreign keys on the GL link tables (V11, V13); period close/reopen take no `version` (the same-status check stops a double close).
-
-Fixed on 2026-11-26:
-
-- **Pool deadlock:** short transactions opened while holding a connection (numbers, counters, GL dimension sets) use a separate autonomous pool (§21.11).
-- **Explicit session settings:** REPEATABLE READ set on the pool; session time zone forced to UTC; TLS settable from the environment (`DATABASE_USE_SSL`, ...).
-- **2038:** every `TIMESTAMP` column is now `DATETIME` (V15); `ALTER DATABASE` sets utf8mb4, and `DatabaseMigrator` refuses to start on a table or text column in another character set.
-- **Timeouts stop SQL:** scheduler and outbox workers are virtual threads (§17.4); the outbox no longer lets a late timeout or shutdown interrupt leak past a delivery (`ActiveDelivery`).
-- **Build and config:** one SLF4J provider (logback); a missing `.env` no longer stops startup; Lettuce, `redis.port` and the Testcontainers BOM removed; `-Dtests.requireDb=true` makes the MySQL tests fail instead of skipping.
-
-Fixed on 2026-11-18:
-
-- `Main` now reads `server.port` (8080) instead of hard-coding 8081.
-- `db.properties` pool and driver settings now take effect (pool max 6, 30s connection timeout, 2s leak detection); keys grouped under `database.pool.*`.
-- The shutdown hook stops the web server, then closes the Hikari pool.
-- Dead commented-out code removed from `Main`; missing DB env vars now fail with a clear "Missing required environment variable" message.
-- `ItemService` renamed `ItemsModule`.
-- jjwt removed (sessions are opaque tokens, not JWT).
+Moved to [Status and to-dos](#status-and-to-dos), at the top ("Open gaps").
 
 ---
 
-## 16. Multi-company users & permissions 
+## 16. Multi-company users & permissions
 
-_Status: built 2026-11-22 (migration V4), steps 1-5 of §16.13; step 6, the admin API, built 2026-11-28 (§16.15, no migration). Where the code differs from the original design below, this note wins:_
-
-- _The company is resolved **lazily**: AuthFilter only validates the session; the first `RequestContexts.require(ctx)` picks the company and loads permissions. Routes that need no company (`/auth/logout`) call `RequestContexts.requireUserId(ctx)` and work for a multi-company user without a default._
-- _`PermissionSource` + `PermissionCache` became one interface, `platform.security.CompanyAccess` (`permissions(user, company)`, `defaultCompany(user)`), implemented by `CompanyAccessService` and wrapped in the `CachedCompanyAccess` decorator (TTL `auth.permissions.cacheTtl`, default PT5M). `Principal` is just `(userId)`._
-- _`PermissionRegistry.entity(def, prefix)` isn't built: modules `declare(...)` each permission they actually check. CRUD permissions arrive with the write side._
-- _`PermissionChecker.require` fails on an undeclared permission (a typo would otherwise deny everyone); `EntityEndpoints` checks that at route registration._
-- _`/auth/login` returns `companies` + `defaultCompanyId` so the client can pick; `/auth/me` returns the request's company and its sorted permissions. 400s use the new `BadRequestException` (`ErrorCategory.BAD_REQUEST`)._
-- _`assign-role` re-enables a disabled membership. Run from the CLI (another process), it reaches a running server within the cache TTL._
+_Status: built 2026-11-22 (migration V4); the access admin API 2026-11-28 (§16.15, no migration)._
 
 ### 16.1 Decisions this design rests on
 
-- **Single instance**, on premise. No Redis needed: permissions are cached in memory, sessions stay in MySQL. Both sit behind interfaces so Redis can be added later as one more implementation.
-- **One user account, member of several companies** (option 2). Roles and per-user overrides are granted **per company**.
+- **Single instance**, on premise. No Redis: permissions are cached in memory, sessions stay in MySQL. Both sit behind interfaces, so Redis can be added later as one more implementation.
+- **One user account, member of several companies.** Roles and per-user overrides are granted **per company**.
 - **Method-level and field-level permissions only.** No record-level rules: the company filter stays the only mandatory row condition.
-- **Permissions are declared in code**, so the code is the single source of truth and an upgrade that adds permissions is visible.
-- Customization ships as a release; no runtime-defined permissions.
+- **Permissions are declared in code**, so the code is the single source of truth and an upgrade that adds permissions is visible. Customization ships as a release; no runtime-defined permissions.
+- **The company is chosen per request, not per session** (§16.7).
 
 ### 16.2 Concepts
 
@@ -967,32 +943,28 @@ Rules:
 
 ### 16.4 How a module declares permissions
 
-New registration phase on `ERPModule`, run **first** (before entities, so `EntityRegistry.freeze()` can check that every field permission is declared):
+Phase 0 of `ERPModule` (§4.1), before entities, so `EntityRegistry.freeze()` can check that every field permission is declared:
 
 ```java
-public interface ERPModule {
-  default void registerPermissions(PermissionRegistry permissions) {}   // NEW, phase 0
-  void registerEntities(EntityRegistry entityRegistry);
-  ...
-}
-
-// in ItemsModule
+// ItemsModule
 @Override
-public void registerPermissions(PermissionRegistry p) {
-  p.entity(Product.DEF, "masterdata.product");           // declares .read .create .update .delete
-  p.entity(ProductCategory.DEF, "masterdata.productCategory");
-  p.declare("masterdata.product.field.unitAmount.read", "See product unit amounts");
+public void registerPermissions(PermissionRegistry permissions) {
+  permissions
+      .declareEntity("masterdata.product", "products")              // .read .create .update .delete
+      .declareEntity("masterdata.productCategory", "product categories")
+      .declare("masterdata.product.field.unitAmount.read", "See product unit amounts");  // example: none declared yet
 }
 
-// in Product
+// Product: a restricted field
 public static final Field<Product, BigDecimal> UNIT_AMOUNT = DEF.decimal(...)
     .readPermission("masterdata.product.field.unitAmount.read");
 
-// in registerRoutes
-routes.query("/masterdata/products", queries.handler(Product.DEF, "masterdata.product.read"));
+// A hand-written route checks through PermissionChecker (EntityEndpoints does it for generic routes)
+permissionChecker.require(rc, "sales.invoice.post");
 ```
 
-`PermissionRegistry` follows the same lifecycle as the other registries: register at startup, `freeze()`, then immutable. Each permission has a name, a human description (for a future admin screen) and the declaring module.
+- `PermissionRegistry` follows the other registries' lifecycle: register at startup, `freeze()`, then immutable. Each permission has a name and a description (English only, §16.15).
+- `PermissionChecker.require` fails on an **undeclared** permission (a typo would otherwise deny everyone); `EntityEndpoints` checks that at route registration.
 
 ### 16.5 Effective permissions
 
@@ -1052,75 +1024,64 @@ user_permission_overrides (
 user_sessions:         DROP company_id    (see 16.7: the company is chosen per request)
 ```
 
-Data migration in the same script: one `user_companies` row per existing user from `users.company_id`, `default_company_id` = that company, and seed one role `ADMINISTRATOR` with `all_permissions = TRUE` (assigned to nobody; see 16.10 for bootstrapping).
+V4 also moved each existing user into a `user_companies` row for their old company (their default) and seeded the role `ADMINISTRATOR` with `all_permissions = TRUE`, assigned to nobody (§16.10).
 
 Permission names are stored as strings, not as foreign keys to a `permissions` table: the code is the source of truth, and a table synced from it would just be a second copy to keep consistent.
 
-**Related fix in the same migration:** `product_categories.code` and `products.product_no` are `UNIQUE` across the whole install, so two companies can't both have category `PAINT`. Make them `UNIQUE (company_id, code)` / `UNIQUE (company_id, product_no)`. Rule for all future company-scoped tables: business codes are unique **per company**. `users.user_no` stays install-wide unique (it is the login name).
-
-**Entity framework impact:** `User.DEF` becomes `.globalTable()`. Otherwise the `createdByUser` LEFT JOIN adds `u.company_id = ?` and comes back empty for anyone whose home company isn't the current one.
+**Rule for every company-scoped table:** business codes are unique **per company** (`UNIQUE (company_id, code)`; V4 fixed products and categories, which were unique install-wide). `users.user_no` stays install-wide unique: it is the login name. `User.DEF` is a global table, so the `createdByUser` join never filters on the company.
 
 ### 16.7 Choosing the company: per request, not per session
 
-**Recommended:** the session identifies only the _user_. The client says which company each request is for with an `X-Company-Id` header:
+The session identifies only the _user_. The client says which company each request is for with an `X-Company-Id` header:
 
 - Header present: must be a company the user is an enabled member of, else 403 `COMPANY_ACCESS_DENIED`.
 - Header absent: the user's `default_company_id` (if still a valid membership), else their only membership; if they have several and no valid default, 400 `COMPANY_REQUIRED`.
-- Single-company users never need to send the header; the frontend for multi-company users always sends it.
+- Single-company users never need to send the header; the client for multi-company users always sends it.
 
-Why per request instead of a "switch company" endpoint that changes the session: two browser tabs share one session token. With session-bound company, switching in one tab silently changes the company the other tab writes to. Per-request selection makes "compare company 1 and company 2 side by side" safe, and keeps the session table simpler.
+Why not a "switch company" endpoint that changes the session: two windows share one session token, so switching in one would silently change the company the other writes to. Per-request selection makes "compare company 1 and company 2 side by side" safe.
 
-_Alternative, if you prefer:_ keep `user_sessions.company_id` as the active company plus `POST /auth/company` to switch. Less work for the client, but has the multi-tab problem above.
+`/auth/login` returns `companies` + `defaultCompanyId` so the client can pick; `/auth/me` returns the request's company and its sorted permissions.
 
 ### 16.8 Request flow
 
 ```
 RequestIdFilter
 AuthFilter
-  1. Bearer token -> SessionAuthenticator.authenticate(token) -> Principal(userId, defaultCompanyId)
-  2. company = X-Company-Id header, else default rules (16.7)
-  3. permissions = PermissionCache.get(userId, company)            in memory
-        miss -> PermissionSource.load(userId, company)             users module, one query batch
-        not a member -> 403 COMPANY_ACCESS_DENIED
-  4. RequestContexts.set(ctx, new RequestContext(requestId, userId, company, permissions))
+  Bearer token -> SessionAuthenticator.authenticate(token) -> Principal(userId)     (no company yet)
 Controller / EntityEndpoints
-  PermissionChecker.require(rc, "masterdata.product.read")         403 PERMISSION_DENIED if missing
-  FieldAccess.forPermissions(rc::hasPermission)                    already wired in EntityEndpoints
+  RequestContexts.require(ctx)                       first call resolves, once per request:
+     company     = X-Company-Id, else the default rules (16.7)
+     permissions = CompanyAccess.permissions(user, company)   cached (CachedCompanyAccess, TTL PT5M)
+                   miss -> CompanyAccessService: membership check + the 16.5 formula
+                   not a member -> 403 COMPANY_ACCESS_DENIED
+     language    = CompanyAccess.language(user, company)      (§23.5)
+  PermissionChecker.require(rc, "masterdata.product.read")    403 PERMISSION_DENIED if missing
+  FieldAccess.forPermissions(rc::hasPermission)               field-level, in EntityEndpoints
 ```
 
-`/auth/login`, `/auth/logout` and `/health/*` stay company-independent.
+The company is resolved **lazily**: routes that need none (`/auth/logout`, preferences) call `RequestContexts.requireUserId(ctx)` and work for a multi-company user without a default. `/auth/login` and `/health/*` are company-independent.
 
 ### 16.9 Code layout
 
 ```
 platform/security/
-├── Permission.java                record(name, description, module)
-├── PermissionRegistry.java        declare(...), entity(def, prefix), freeze(), contains(), all()
-├── PermissionChecker.java         require(rc, permission) / requireAny(...) / has(...)
+├── PermissionRegistry.java        declare(...), declareEntity(prefix, things), freeze(), contains(), all()
+├── PermissionChecker.java         require(rc, permission) / has(...) / requireDeclared(permission)
 │                                  THE single choke point. Throws ForbiddenException("PERMISSION_DENIED").
-├── PermissionSource.java          interface: Optional<Set<String>> load(userId, companyId)
-│                                  (empty = not an enabled member). Implemented by modules.users.
-├── PermissionCache.java           interface: get / invalidate(user, company) / invalidateUser / invalidateAll
-├── InMemoryPermissionCache.java   ConcurrentHashMap + TTL (default 5 min) as a safety net
-├── AuthFilter.java                (changed) resolves company + permissions, see 16.8
-└── SessionAuthenticator.java      (changed) Principal(userId, defaultCompanyId), no companyId/permissions
+├── CompanyAccess.java             interface: permissions(user, company), defaultCompany(user), language(...)
+├── CachedCompanyAccess.java       decorator, TTL auth.permissions.cacheTtl; invalidateUser / invalidateAll
+├── AuthFilter.java                session only; the company is resolved by RequestContexts (16.8)
+└── SessionAuthenticator.java      Principal(userId)
 
-modules/users/
-├── UsersModule.java               (changed) registerPermissions: users.* ; publishes PermissionSource
-├── AuthorizationRepository.java   memberships, role grants, overrides for (user, company)
-├── RoleRepository.java
-├── operations/
-│   ├── LoadEffectivePermissionsOperation.java   applies the 16.5 formula
-│   ├── AssignRoleOperation.java, RevokeRoleOperation.java
-│   ├── SetPermissionOverrideOperation.java
-│   └── AddMembershipOperation.java, DisableMembershipOperation.java
-├── AuthorizationService.java      ORCHESTRATOR for the admin actions; invalidates the cache after commit
-└── dto/MeResponse.java            (changed) user, active company, memberships, permissions
+modules/users/                     (full tree in §4.4)
+├── CompanyAccessService.java      implements CompanyAccess
+├── EffectivePermissions.java      pure: the 16.5 formula
+├── operations/LoadEffectivePermissionsOperation.java   membership check + formula; warns once per stale name
+├── AuthorizationService.java      assign-role (CLI); invalidates the cache after commit
+└── UserAccountService, RoleService, MembershipService   the admin API (§16.15)
 ```
 
-`Main` gets one new phase (permissions before entities), builds `PermissionRegistry` and `InMemoryPermissionCache`, and publishes both plus `PermissionChecker` in the `ServiceRegistry`.
-
-**Cache invalidation:** every admin change goes through `AuthorizationService`, which invalidates the affected (user, company) entries — or everything, for a role change — **after** the transaction commits. Single instance, so that is exact. The TTL only covers changes made directly in SQL (support work); `invalidateAll()` can also be exposed as a CLI command.
+**Cache invalidation:** every access change invalidates the affected user, or everything for a role change, **after** the transaction commits. Exact on one instance. The TTL only covers changes made directly in SQL, and `assign-role` run from the CLI (another process): it reaches a running server within the TTL.
 
 ### 16.10 Bootstrapping the first administrator
 
@@ -1147,19 +1108,11 @@ At login, a user with **no** enabled membership gets the usual invalid-credentia
 
 ### 16.12 Tests
 
-- Unit: `PermissionRegistry` (name validation, duplicates, freeze), the 16.5 formula (role union, `all_permissions`, DENY wins, stale names dropped), `InMemoryPermissionCache` (TTL with a manual clock, invalidation), company resolution rules (16.7).
-- `EntityRegistry.freeze()` rejects a field whose read/write permission isn't declared.
-- `ModuleEntitiesTest`: every module's permissions register cleanly (ModuleHost does it before entities).
-- MySQL end-to-end: a user in two companies with different roles sees different fields from the same query; DENY override; `X-Company-Id` for a non-member → 403; role change takes effect on the next request (cache invalidation); `createdByUser` resolves across companies.
+Unit: `PermissionRegistry` (name validation, duplicates, freeze), the 16.5 formula (role union, `all_permissions`, DENY wins, stale names dropped), the cache (TTL with a manual clock, invalidation), company resolution (16.7). `EntityRegistry.freeze()` rejects an undeclared field permission. MySQL end-to-end: a user in two companies with different roles sees different fields from the same query; a DENY override; `X-Company-Id` for a non-member is 403; a role change applies on the next request; `createdByUser` resolves across companies. The admin API: `AccessAdminRoutesMySqlTest` (§16.15).
 
 ### 16.13 Implementation order
 
-1. `PermissionRegistry` + `registerPermissions` phase + field-permission validation in `EntityRegistry.freeze()`.
-2. V4 migration (schema, data migration, unique-key fix) and repository changes for global users.
-3. `PermissionSource` + `LoadEffectivePermissionsOperation` + `InMemoryPermissionCache`.
-4. `AuthFilter` company resolution + `PermissionChecker`; protect the item routes and `/auth/me`.
-5. `assign-role` CLI.
-6. Admin operations (`AuthorizationService`) and their routes.
+All six steps built 2026-11-22 to 2026-11-28: the registry and phase, V4, effective permissions and the cache, company resolution and `PermissionChecker`, the `assign-role` CLI, the admin API (§16.15).
 
 ### 16.14 Out of scope
 
@@ -1196,7 +1149,7 @@ Loose ends:
 - The per-company member changes aren't shown by any history route: `GET /access/users/{id}/history` shows the install-wide entries only.
 - A snapshot costs two queries per member per company, which is fine for an on-premise install. Compute it in one query if member counts grow.
 - Permission descriptions (in `/access/permissions` and a role's permissions) are English only: they are written in the code. Translating them means a `permission.<name>` label per permission. Deferred 2026-11-28.
-- Companies have no route yet.
+- Companies can't be created or closed through the API (§25.2): SQL only.
 - Users change their own password with `POST /auth/me/password` (built 2026-11-28): the current one is checked outside any transaction and throttled like a login (key `password-change|<userId>`, whatever the address), and a stale credential (reset meanwhile) is `409 PASSWORD_CHANGED`. Their other sessions end; the one making the change stays open.
 
 ---
@@ -1431,9 +1384,9 @@ UPDATE outbox SET status = 'PENDING', attempt = 0, available_at = UTC_TIMESTAMP(
 
 ## 19. Tax
 
-_Status: built 2026-11-24 (migration V7). Calculation only: no admin API, no GL postings yet._
+_Status: built 2026-11-24 (migration V7). Calculation only, no admin API. Sales calls it (§28.4) and posts the taxes through its own setup's accounts (§28.6); products check their tax category with it._
 
-Sales taxes for every Canadian province and territory (GST, HST, QST, PST/RST), data-driven: rates and rules are rows, not code. Module `modules/tax` publishes `TaxApi`; no module calls it yet (the first will be sales or AP).
+Sales taxes for every Canadian province and territory (GST, HST, QST, PST/RST), data-driven: rates and rules are rows, not code. Module `modules/tax` publishes `TaxApi`.
 
 ### 19.1 Decisions this design rests on
 
@@ -1494,10 +1447,10 @@ Tests: `TaxCalculatorTest` (pure: provinces, rate change, rounding, discounts, c
 
 - **Seeded rates must be verified** against CRA and the provinces before production; future rate changes need a migration or SQL until an admin API exists.
 - **Construction in BC, MB, SK:** contractors on real-property contracts usually pay PST on materials instead of charging it. Needs its own category (e.g. `REAL_PROPERTY_CONTRACT` -> GST only), not yet seeded.
-- **No admin API** for rates, groups and rules; **no exemption certificates** (use a line's `taxGroup`); **no ITC / ITR claim reports**; **no GL accounts** for tax payable / receivable (waits for `gl`).
+- **No admin API** for rates, groups and rules; **no exemption certificates** (use a line's `taxGroup`); **no ITC / ITR claim reports**. Tax payable accounts live in the sales setup (§28.6); tax receivable (input tax credits) comes with purchasing.
 - **No place-of-supply logic**: the caller says where the supply is made.
 - **The data is read on every call** (a few small queries); cache it if it ever shows up in profiles.
-- **No exchange rates**: one currency per document.
+- **One currency per request**: the caller converts afterwards (sales does, at posting, §28.5).
 
 ---
 
@@ -1522,9 +1475,14 @@ Who changed what, when, and from what to what, for every generic write and for t
 | Entity | Actions | Changes | Who writes it |
 | --- | --- | --- | --- |
 | every generic entity (`product`, `productCategory`, ...) | `CREATED`, `UPDATED`, `DELETED` | fields set on create; fields that changed on update; none on delete | `AuditTrail` (EntityChanged) |
-| `user` (in the company concerned) | `MEMBERSHIP_GRANTED`, `ROLE_ASSIGNED` | `enabled` (null/false -> true), `role` (null -> code); a repeat records nothing | `AssignRoleOperation` |
-| `user` (install-wide) | `PASSWORD_CHANGED` | none, ever | `SetPasswordOperation` |
+| `user` (in the company concerned) | `MEMBERSHIP_GRANTED` / `_REVOKED`, `ROLE_ASSIGNED` / `_REVOKED`, `OVERRIDES_CHANGED` | `enabled`, `role`, overrides old and new; a repeat records nothing | `AssignRoleOperation`, `UpdateMemberOperation` (§16.15) |
+| `user` (install-wide) | `CREATED`, `UPDATED`, `PASSWORD_CHANGED` | fields; never a password | the account operations (§16.15) |
+| `role` | `CREATED`, `UPDATED` | fields; `permissions` as one change | the role operations (§16.15) |
 | `schedule` | `CREATED`, `UPDATED`, `DELETED` | as for generic entities, API names (`isEnabled`) | the schedule operations |
+| `numberSeries` | `CREATED`, `UPDATED`, `COUNTER_SET` | §21.7 | the numbering admin operations |
+| `glAccount`, `glJournalEntry`, periods | `CREATED`, `UPDATED`, `POSTED`, `REVERSED`, close / reopen | §22 | the GL services |
+| `salesInvoice` | generic saves, `POSTED`, `CREDITED` | §28.5, §28.7 | `DocumentEndpoints`, the posting operations |
+| `company` | `UPDATED` (also `logo`: type and size, never the bytes) | §25.2 | generic, `CompanyLogoService` |
 
 Not recorded: logins, logouts and sessions (activity, not data), manual runs (already in run history), the scheduler's and outbox's own bookkeeping.
 
@@ -1562,8 +1520,7 @@ Pass `userId` and `requestId` from the `RequestContext` down to the operation's 
 ### 20.8 Known gaps and limits
 
 - **A deleted schedule's history has no route** (the route checks visibility like `GET`, which hides deleted schedules); the entries are there. Generic entities don't have this limit.
-- **User security entries have no route** until a users admin API exists; read them with SQL.
-- **Role removals and permission overrides are not audited yet**: no code changes them (only SQL), so there is nothing to hook. Add entries when that admin API is built.
+- **Per-company member changes have no route**: `GET /access/users/{id}/history` shows the install-wide entries only (§16.15); read the others with SQL.
 - **Changes made with plain SQL are not audited.**
 - **No company-wide search** (by user, date range): only per-record histories.
 - **One extra query and an earlier row lock per generic update** (the old values).
@@ -1737,11 +1694,12 @@ platform/numbering/
 ├── NumberRequest.java          companyId, type, params, optional series code
 ├── DocumentNumbers.java        next(uow, request); published in the ServiceRegistry
 ├── Mode.java                   GAPLESS | GAPS_ALLOWED
-└── internal/                   JdbcDocumentNumbers, SeriesRepository, CounterRepository,
-                                NumberSeriesService + controller (admin API). Modules may not import it.
+└── internal/                   JdbcDocumentNumbers, SeriesRepository, CounterRepository. Modules may not import it.
+
+modules/system/numbering/       The admin API (§21.7): NumberingController, NumberingService, its own repository.
 ```
 
-`ModuleHost` gets the new phase `registerDocumentTypes(documentTypes)`, run after `registerEntities` and before `registerServices`. Section 4.1 needs updating once it's built.
+`ModuleHost` runs the phase `registerDocumentTypes(documentTypes)` after `registerEntities` and before `registerServices` (§4.1). Declared types: `gl.journal-entry`, `masterdata.customer`, `sales.invoice`, `sales.credit-note`.
 
 ### 21.9 Tests
 
@@ -1766,10 +1724,7 @@ platform/numbering/
 
 ### 21.10 Implementation order
 
-1. `NumberPattern` + its tests (no database). Done 2026-11-25.
-2. V9 migration, repositories, `DocumentTypes` + the new ModuleHost phase, `DocumentNumbers`, and the MySQL tests. Done 2026-11-25.
-3. Admin API, permissions, audit, docs/API_GUIDE.md section and Postman requests. Done 2026-11-25.
-4. First real users: `gl.journal-entry` (GL, §14 step 5), then sales documents.
+All done 2026-11-25 (pattern, V9 and `DocumentNumbers`, admin API); first users: GL journal entries, then customers and sales documents.
 
 ### 21.11 Known gaps and limits
 
@@ -1785,9 +1740,20 @@ platform/numbering/
 
 ## 22. General ledger
 
-_Status: built 2026-11-25, steps 1 to 4 (migrations V10: accounts, fiscal years, periods; V11: dimensions; V12: idempotency keys; V13: journal entries; reports need no migration). How to call it: docs/API_GUIDE.md §9. Next: the first module that posts through it (§14 step 6)._
+_Status: built 2026-11-25, steps 1 to 4 (migrations V10: accounts, fiscal years, periods; V11: dimensions; V12: idempotency keys; V13: journal entries; reports need no migration). How to call it: docs/API_GUIDE.md §9. Sales invoices post through it since 2026-11-29 (§28.5)._
 
-The books of each company: a chart of accounts, fiscal years cut into monthly periods, balanced journal entries numbered without gaps, configurable dimensions on journal lines, and a trial balance. Module `modules/gl`, publishing `GeneralLedgerApi`. Other modules post through that API; the listeners that turn their events into entries (§9) come with those modules.
+The books of each company: a chart of accounts, fiscal years cut into monthly periods, balanced journal entries numbered without gaps, configurable dimensions on journal lines, and a trial balance. Module `modules/gl`, publishing `GeneralLedgerApi`. Other modules post through that API, in their own transaction (§9).
+
+```
+modules/gl/
+├── GlModule.java, GeneralLedgerApi.java
+├── Account*, Dimension*, Period*, Journal*, Report*   one Controller / Service / Repository (+ Form) per area
+├── JournalPostingService.java     implements GeneralLedgerApi and reversals: the one posting path
+├── Account, Dimension, DimensionValue, FiscalYear, Period, JournalEntry, JournalLine   entity DEFs
+├── operations/                    ~20 operations (posting context, insert entry, dimension sets, trial balance...)
+├── dto/                           the hand-written views (journal entry, periods, reports)
+└── events/JournalEntryPosted.java
+```
 
 ### 22.1 Decisions this design rests on
 
@@ -1894,7 +1860,7 @@ An entry: company, `entry_no`, `posting_date` (and so its period), `description`
 ### 22.7 Using it from another module
 
 ```java
-// SalesModule (later): in the transaction that posts the invoice
+// A module, in the transaction that posts its document (sales names accounts by id, from its setup)
 JournalEntryRef je = generalLedger.post(uow, rc, JournalEntryRequest.of(invoiceDate, "Invoice " + invoiceNo)
     .source("sales.invoice", invoiceId, invoiceNo)
     .line(LineRequest.debit("1200", total).dimension("STORE", storeNo))   // accounts receivable (control)
@@ -1946,9 +1912,9 @@ All per company (the request's), `ADMINISTRATOR` has them all, writes audited (�
 2. **Dimensions** (V11): dimensions, values, sets, account rules, their APIs, tests. Done 2026-11-25.
 3. **Posting** (V12, V13): `GeneralLedgerApi`, the posting service and its checks, numbering type `gl.journal-entry`, manual `POST` with `platform/idempotency`, reversal, `JournalEntryPosted`, tests (balance, periods, rollback leaves no number used, concurrent retries post once). Done 2026-11-25.
 4. **Reports:** trial balance, account ledger, tests. Done 2026-11-25.
-5. Then the first transactional module (§14 step 6) posts through it.
+5. Then sales invoices posted through it (§28, 2026-11-29).
 
-### 22.11 Known gaps and limits (planned)
+### 22.11 Known gaps and limits
 
 - **No drafts or recurring entries**: an entry is posted when it is created.
 - **No year-end close** into retained earnings, no balance sheet or income statement yet. Until then, a trial balance's revenue and expense openings include every earlier year.
@@ -1966,16 +1932,16 @@ All per company (the request's), `ADMINISTRATOR` has them all, writes audited (�
 
 ## 23. Server-driven UI
 
-_Status: planned 2026-11-25; steps 2 to 9 built 2026-11-25/26 (catalog, `GET /meta`, UI hints, translation, list and record reads, layouts, documents, GL pilot; migration V14). How to call it: docs/API_GUIDE.md §11. Steps in §23.13; screens, custom tabs and secret parameters (built 2026-11-28) in §23.12._
+_Status: steps 1 to 9 built 2026-11-25/26 (catalog, `GET /meta`, UI hints, translation, list and record reads, layouts, documents, GL pilot; migration V14); screens, custom tabs and secret parameters 2026-11-28 (§23.12); the client's asks since 2026-12-03 (§23.15, open ones in Status). How to call it: docs/API_GUIDE.md §11._
 
-The desktop client (Electron + React, in its own repository, built later) should be almost entirely generic: one list page, one record modal, one record page and one action dialog serve every resource. The server already describes its entities (`EntityDefinition`, §5) and their routes (`EntityEndpoints`). This section makes it publish everything a screen needs, **per caller, per company and in the caller's language**, so the client only renders what it is told. Hand-written React is kept for screens the layouts below can't express.
+The desktop client (Electron + React, its own repository `stempy-erp-desktop`) should be almost entirely generic: one list page, one record modal, one record page and one action dialog serve every resource. The server already describes its entities (`EntityDefinition`, §5) and their routes (`EntityEndpoints`). This section makes it publish everything a screen needs, **per caller, per company and in the caller's language**, so the client only renders what it is told. Hand-written React is kept for screens the layouts below can't express.
 
 ### 23.1 Decisions this design rests on
 
 - **The server decides, the client renders.** The server resolves permissions, record state (posted, locked), defaults, calculations (line amounts, taxes, totals) and every user-facing text. The client never re-implements a business rule or a permission check. It hides what the metadata leaves out and disables what it marks read-only. The server still enforces everything on every request, so the metadata is a convenience, never a security boundary.
 - **Derived by default, declared when the default is wrong.** An entity registered with `EntityEndpoints` and no UI declarations still gets a working menu entry, list, filters and record modal. Hints (§23.4), layouts (§23.7) and actions (§23.9) are added only where the derived screen isn't good enough.
 - **Stable codes everywhere, translated at the edge.** Resource keys, field names, enum constants, error codes and action names never change with the language. Labels and messages are resolved from them, per request.
-- **Translation is server-side** (French and English to start). One set of bundles serves the menus, field labels, enum values, error messages, audit histories, report headers and (later) printed documents, so they always agree.
+- **Translation is server-side** (French and English to start). One set of bundles serves the menus, field labels, enum values, error messages, audit histories, report headers and printed documents (§29), so they always agree.
 - **Documents are written whole.** A header with its lines and payments is one `POST` / `PATCH` body and one transaction with one `version`. The client never saves lines one by one. Errors point at `lines[2].quantity`, the convention §22.5 already uses.
 - **One metadata call, cached.** `GET /meta` returns everything, with an `ETag`. The client fetches it at login, on a company switch and when the server says it changed. There is no per-screen metadata call.
 
@@ -2021,14 +1987,13 @@ All optional, all with a default:
 
 - Enum values come from the enum class itself (`FieldType.javaType().getEnumConstants()`); nothing is declared.
 - A reference is only shown as a picker if the caller can read the target resource; otherwise it is a read-only id.
-- Gaps found while planning: `Product.unitOfMeasureId` and `currencyId` were plain integers with no relation. Since §24 they are `manyToOne` relations (`unitOfMeasure`, `currency`) to their resources.
 
 **As built (step 3):**
 - Types in `platform/entity`: `Format` (`MONEY`, `PERCENT`, `MULTILINE`), `SortKey` (`asc(f)`, `desc(f)`). Entities declare their hints in a `static { ... }` block after their fields, since a hint names fields declared after it (`UNIT_AMOUNT.scale(4).money(CURRENCY_ID)`).
 - Mistakes fail at startup: a hint naming another entity's field or an internal one, a sort key that isn't `sortable()`, a format or scale on the wrong type (`scale`, `money`, `percent` need decimals; `multiline` a string; `references` an integer), a currency field of another entity, a `references(...)` target that isn't registered.
 - **A declared scale is enforced**: a value with more decimals is refused (`TOO_MANY_DECIMALS`, trailing zeros don't count) instead of being rounded by the database. Declare it to match the column (`products.unit_amount` is `DECIMAL(19, 4)`: `scale(4)`). Without a declaration, clients show 2 decimals and nothing is checked.
 - `GET /meta` adds per resource `title`, `subtitle` (or `null`), `listColumns`, `defaultSort` (`[{field, dir}]`), and per field `scale` (decimals), `format`, `currencyField` (a path, §5.4), `rounded`. A hint naming a field the caller can't read is dropped: the title falls back to the id, an empty order to id descending, empty declared columns to the defaults.
-- `presentation` (`modal` / `page`, declared or derived from the layout) was removed on 2026-12-03 (§23.15 A5): the client opens every record in a modal.
+- The client opens every record in a modal (`presentation` was removed 2026-12-03, §23.15 A5).
 - Declared so far: products (title `productNo`, subtitle `name`, five columns, by number, `unitAmount` money in the row's `currencyId` with 4 decimals), product categories, GL accounts (by number, `description` multiline), dimensions, dimension values (title `code`, since it is unique per dimension only), currencies and units of measure (by code).
 
 ### 23.5 Translation
@@ -2207,7 +2172,7 @@ A module with a hand-written orchestrator (`JournalPostingService`) keeps its ow
 - The save pipeline, in the write transaction: load the stored document, merge the request, `calculate`, the field checks (`WriteBuilder`, now with server values and `touch`) and `validate`, every problem on its path; then the header first (guarded by its version; a save of lines only is a `touch`), then the lines (removed: soft delete; changed: only what differs, their own version read in the same transaction; added). One `EntityChanged` on the header, the lines' changes under the collection's name (`{"added": [...], "changed": {"lineId": {field: {old, new}}}, "removed": [ids]}`), so the audit trail and the history show a save as one entry.
 - Reads embed the lines (each with `_refs`), at most `MAX_LINES` (1,000) per collection, the same limit writes enforce. A `409 VERSION_CONFLICT` carries the whole document as `current`.
 - `RecordRules` are now **enforced** on writes, generic records and documents alike: `canUpdate` / `canDelete` false is `409 RECORD_LOCKED`, a changed field in `locked` (or `"*"`) is `422 LOCKED`. The rules shown in `_meta` and the rules applied are the same.
-- Tested on a test-only order (header, lines, payments; tables created by the test) in `DocumentRoutesMySqlTest`. No real module uses it yet: the first transactional module will (§14 step 6).
+- Tested on a test-only order (header, lines, payments; tables created by the test) in `DocumentRoutesMySqlTest`. Used by sales invoices and the sales setup (§28).
 - **A new document's draft starts from the declared defaults** (2026-11-29): a new header, and every new line, get each field's `Field.defaultValue` the request didn't send, so rules and `/calculate` see what `GET /new` shows (`status` `DRAFT`, not null). Only the declared ones, which match the database's defaults: a save writes none of them, so the calculation shows what the save stores. `RecordRules.defaults` (today's date) stay a form's starting values only.
 - `DocumentEndpoints.read(rc, document, id)` (2026-11-29) gives the document as `GET` shows it, in a read-only transaction of its own: a hand-written route of the document (an action such as a sales invoice's `post`, §28.5) answers with it after its own transaction commits.
 - Known limits: the stored lines are read before the header row is locked, so a concurrent save is caught by the header's version (409), not prevented; a database check failing on a line (unique, reference) stops at the first such line.
@@ -2217,14 +2182,14 @@ A module with a hand-written orchestrator (`JournalPostingService`) keeps its ow
 - **`GET {path}/new`**: a blank record with the defaults filled in, shaped like `GET` (with `_refs` and `_meta`), for the create form. A document with a number series shows a preview of the next number, marked as a preview (§21).
 - **`POST {path}/calculate`**: takes a draft (any part may be incomplete or invalid), returns it recalculated plus `warnings` (non-blocking, translated) and the `errors` a save would report, without saving anything. The client calls it after edits, debounced. It is the same idea as the scheduler's `/preview` (§17.5).
 - **Per-record capabilities**: `GET` adds `_meta: { "can": { "update": false, "delete": false }, "locked": ["*"], "actions": [{ "name": "reverse", "confirm": "Contrepasser l'écriture JE00000012 ?" }] }` (`confirm`: the question already worded for this record, `null` when the action asks none). Permissions and `DocumentRules` combined: a posted journal entry is entirely locked, and offers `reverse` only to a caller holding `gl.journal.reverse` and only while it isn't reversed.
-- **Actions**: `ResourceAction(name, method, pathSuffix, permission, params, confirm, scope)` in `/meta`, where `scope` is `record` (on one record) or `resource` (on the list, no row, e.g. "Create fiscal year"); `bulk` (on selected rows) is planned for step 10 (§23.10). `params` uses the field format of §23.6, so the client builds the action dialog itself. Examples: `reverse` (`postingDate`, `description`) on journal entries, `close` and `reopen` on periods.
+- **Actions**: `ResourceAction(name, method, pathSuffix, permission, params, confirm, scope)` in `/meta`, where `scope` is `record` (on one record) or `resource` (on the list, no row, e.g. "Create fiscal year"); `bulk` (on selected rows) is open (§23.15 B8). `params` uses the field format of §23.6, so the client builds the action dialog itself. Examples: `reverse` (`postingDate`, `description`) on journal entries, `close` and `reopen` on periods.
 - **Version conflicts**: the `409 VERSION_CONFLICT` body includes the current row, so the client can show what changed and offer "reload" or "apply my changes again".
 
 **As built (step 6):**
 - `platform/web/RecordRules` (`locked`, `canUpdate`, `canDelete`, `defaults`, each given the read's `UnitOfWork`, the caller and the row) registered with `EntityEndpoints.rules(entity, rules)`; implemented by a module's `*Service`, which reads through operations (ArchUnit: only operations touch repositories). Accounts: `AccountService` (`DescribeAccountLocksOperation`: postings lock `accountType` and `isHeading`, sub-accounts lock `isHeading`). Products: `ProductService` (a new product's `currencyId` is the company's base currency). `validateWrite` (since §25) adds rules the fields can't say, checked by the generic create and update before the write (422 with its errors): exchange rates, `ExchangeRateService`. `assignOnCreate` (§26) fills fields a create body left out, in its transaction, as server values: customers' numbers, `CustomerService`.
 - `_meta` (`RecordMeta`) on every single-record answer of `EntityEndpoints` (`GET`, `POST`, `PATCH`, and `EntityEndpoints.read` for hand-written controllers), not on lists. Rules and confirmation texts see the row without `_refs` / `_meta`.
 - Confirmations fill money fields as amounts in their currency, at its decimals at least (`402,41 $`, not the stored `402.4100`), when the currency is the company's or the row's own (2026-11-29, `RecordMeta`). A line's amount in its parent's currency stays a plain number.
-- `ResourceAction` (scope `RECORD` or `RESOURCE`, route, permission, `ActionParam`s, `confirm()`, `when(row -> ...)` for record actions) registered with `EntityEndpoints.action(entity, action)`; described in `/meta` (`actions`, only those the caller holds the permission for) and listed per record in `_meta.actions` when `when` holds. The route is the module's own. `ModuleHost` refuses to start when an action's label, confirmation or parameter label is missing in a language (`ResourceCatalog.missingActionLabels`): actions are declared with the routes, out of `UiLabelsTest`'s reach. No action is declared yet: the GL pilot (step 9) adds reverse, close and reopen.
+- `ResourceAction` (scope `RECORD` or `RESOURCE`, route, permission, `ActionParam`s, `confirm()`, `when(row -> ...)` for record actions) registered with `EntityEndpoints.action(entity, action)`; described in `/meta` (`actions`, only those the caller holds the permission for) and listed per record in `_meta.actions` when `when` holds. The route is the module's own. `ModuleHost` refuses to start when an action's label, confirmation or parameter label is missing in a language (`ResourceCatalog.missingActionLabels`): actions are declared with the routes, out of `UiLabelsTest`'s reach. Declared: GL `reverse`, `close`, `reopen` (step 9), the users' `setPassword` (§23.12), sales `post` (§28.5).
 - `GET {path}/new`: every readable field at `Field.defaultValue(...)` (declared: `isEnabled` on every entity, an account's `isHeading` / `manualPosting`), then `RecordRules.defaults`, else null; `_refs`; `"_meta": {"new": true}`. Registered with the `READ` routes, before `{id}`; needs the create permission the catalog knows (generic or declared write), 404 without one. A declared default is only a form's starting value: a create that leaves the field out still gets the database's default.
 - Version conflicts: `ErpException.withCurrent(record)`, sent as `current` (`ApiError`). `EntityEndpoints` attaches it on its own update / delete; hand-written writes call `EntityEndpoints.withCurrent(e, rc, entity, id)` (accounts do).
 
@@ -2239,11 +2204,8 @@ A module with a hand-written orchestrator (`JournalPostingService`) keeps its ow
   - `hasMore` through `QueryTranslator.translate(..., lookAhead = true)`: `LIMIT n + 1`, the extra row dropped. The generic history pages the same way. Hand-written list routes (scheduler, numbering, journal entries) don't have it yet.
   - `search`: in `QuerySpec`, applied by `QueryTranslator` as `(title LIKE 'text%' OR subtitle LIKE '%text%')` after `where`, on the fields `QueryTranslator.searchFields` allows: a string title / subtitle the caller can read and that is `filterable()`. None: `422 NOT_SEARCHABLE`. `/meta` says `searchable` per resource with the same rule.
   - CORS by `platform/web/CorsFilter` (before authentication), origins from `server.cors.origins` (`WebServerConfig.corsOrigins`; `*` and trailing slashes refused at startup). No `Allow-Credentials`: the token travels in `Authorization`. The recommended desktop setup needs none of it: serve the renderer from a custom protocol (`app://stempy`) and list that origin, or call from the main process.
-- Later (step 10):
-  - **Export** (built 2026-12-03, §23.15 B6): `QUERY {path}/export?format=csv|xlsx` with the list's own body plus `columns`, translated headers and values, at most 50,000 rows (`TOO_MANY_ROWS`). Registered next to every generic `QUERY` (`EntityEndpoints.register` / `registerQuery`, `DocumentEndpoints`); read in chunks of 1,000 in one read-only transaction (one snapshot), built in memory by `ListExport` (xlsx through fastexcel), then sent. Not streamed: at this cap a file is a few MB, and the connection goes back to the pool before the client reads.
-  - ~~**Saved views**~~: dropped 2026-12-03, the client keeps them in the user's preferences (`views.<resource>@<companyId>`, §27). A shared view (one user's view offered to a role) would bring the table back.
-  - **Bulk actions**: actions with scope `bulk` take `{ "ids": [...] }` and answer one result per id.
-  - **Change feed**: `GET /events/stream` (Server-Sent Events). After commit, it relays `EntityChanged` (resource, id, kind) to connected clients of the same company that can read the resource. The client invalidates the matching queries, so open lists and records refresh by themselves.
+- **Export** (built 2026-12-03, §23.15 B6): `QUERY {path}/export?format=csv|xlsx|pdf` with the list's own body plus `columns`, translated headers and values, at most 50,000 rows (`TOO_MANY_ROWS`; 5,000 for pdf, §29.6 step 5). Registered next to every generic `QUERY` (`EntityEndpoints.register` / `registerQuery`, `DocumentEndpoints`); read in chunks of 1,000 in one read-only transaction (one snapshot), built in memory by `ListExport` (xlsx through fastexcel), then sent. Not streamed: at this cap a file is a few MB, and the connection goes back to the pool before the client reads.
+- Saved views are the client's, in the user's preferences (`views.<resource>@<companyId>`, §27). A shared view (one user's view offered to a role) would bring a table back. Bulk actions and the dropped change feed: §23.15.
 
 ### 23.11 Reports
 
@@ -2253,7 +2215,7 @@ A module with a hand-written orchestrator (`JournalPostingService`) keeps its ow
 - `rowStyle` names a field that marks heading and indented rows (the trial balance's `level`, heading flag).
 - `totals` names the totals object.
 
-The client gets one generic report page with export. The trial balance and account ledger (§22.6) are described first. Printing documents (`GET {path}/{id}/pdf`, server-rendered, translated) comes later.
+The client gets one generic report page with export (csv, xlsx, pdf: §29). The trial balance and account ledger (§22.6) were the first described.
 
 **As built (step 9):** `platform/web/Report` (`of(key, path).permission(...).param(ActionParam...).figure(path, type, format).rows(path).level(path).emphasis(path).column(path, type, format).summedAs(totalPath).totals(path)`), declared with `EntityEndpoints.report(routes, report)` in the module's route registration. Since 2026-12-03 (§29.2) the report carries its `data((rc, params) -> answer)` and the platform serves `GET {path}?...` (the JSON) and `GET {path}/export?format=csv|xlsx` (the same answer as a file); `/meta` lists the formats in each report's `export`. `/meta` has a top-level `reports` list (those the caller holds the permission for) and each menu group a `reports` list. Labels `report.<key>`, `.param.<name>` (else `field.<name>`), `.column.<path>`, `.figure.<path>`, part of the startup check. GL declares `glTrialBalance` (rows by chart level, headings in bold, four money columns with their totals) and `glAccountLedger` (opening / debits / credits / closing as figures, the lines with their running balance).
 
@@ -2283,30 +2245,37 @@ All three are additions to the `/meta` body, so `apiVersion` stays 1.
    - Actions: `reverse` (date + description, confirmed, only on an entry neither reversed nor a reversal), `close` / `reopen` (confirmed, by status). Layout: the entry page (general, source, the lines with debit / credit sums, history). Fiscal years: `declareWrite(CREATE)` (the body is `{startDate}`, the generic form), `GET /new` and `GET /{id}` from the generic handlers, the derived page lists their periods.
    - `QUERY` now applies the entity's **declared** default order when the body has no `sort` (undeclared entities keep id order).
    - Not generic yet: the manual journal entry form (its body names accounts by `accountNo`, lines by `debit` / `credit` with dimensions as a map), so `can.create` is false for journal entries and the client uses an override; the hand-written lists (`GET /gl/journal-entries?from=...`, `GET /gl/fiscal-years`) stay for existing callers.
-10. **Later**: the desktop client's asks, ordered in §23.15, each in its own commit. Saved views are no longer on the list: the client keeps them in the user's preferences (§27).
+10. The desktop client's asks: §23.15.
 
-The client starts once step 6 is done: products and accounts are then fully usable through the generic screens.
+### 23.14 Known gaps and limits
+
+- **Two languages only** (`fr`, `en`), and only for the texts the server owns. Data the users type (product names, account names) isn't translated. A third language is a `Language` constant (with its locale), a third text under each key, and the V14 check constraints widened.
+- **A company's default language** changes through `PATCH /company/companies/{id}` (§25.2), which empties the permission cache so the next request uses it. Only on the instance that took the change: others wait for the cache's TTL.
+- **Labels are deployed with the code.** A company can't rename a field or hide one without a release. Per-company label and layout overrides would come later, as data.
+- **No conditional fields inside a form** beyond `locked` per state (e.g. "show the bank account only when the method is transfer"). Add a `visibleWhen` rule to layouts if a screen needs it.
+- **Journal entries list through their own `GET`**, not `QUERY`, so their list has the report-style filters only until it is moved.
+- **The metadata is a description, not an enforcement layer.** Every route keeps checking permissions, state and validation itself.
 
 ### 23.15 Client asks (from the desktop roadmap, 2026-12-03)
 
-The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on. The client is built ahead where it can, so several of these only switch on something it already reads. Ordered by what unblocks the most for the least server work; write each one's full spec here when it is picked up.
+The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on; `docs/CLIENT_UPDATES.md` tells it what changed. The client is built ahead where it can, so several of these only switch on something it already reads. Ordered by what unblocks the most for the least server work; write each one's full spec here when it is picked up. The open ones are summarised in Status.
 
-**A. Small, the client already reads them**
+**A. Small, the client already reads them** (all done 2026-12-03)
 
-1. **`like` operator on strings.** Done 2026-12-03 (`Operator.LIKE`, `QueryTranslator.likePattern`, API_GUIDE §Operators). `LIKE("like")` in `Operator`, offered on `STRING` in `FieldType` (so `/meta` lists it in `operators`). Value: a pattern where `*` is any run of characters, `?` exactly one, and `\` takes the next character literally (`\*`, `\?`, `\\`); everything else is literal, `%` and `_` included. `QueryTranslator` turns it into `LIKE ? ESCAPE '!'`: escape `!`, `%`, `_` as `escapeLike` does, then `*` -> `%`, `?` -> `_`; case-insensitive like `contains`. `INVALID_VALUE` for a non-string or a trailing lone `\`. Until then the client sends `*x*` / `x*` as `contains` / `startsWith` and refuses other patterns.
-2. **`quickEntry` field hint.** Done 2026-12-03 (`Field.quickEntry(boolean)`; declared on sales invoices' `creditedInvoiceId` and `billToAddressLine2`, customers' `addressLine2`). `Field.quickEntry(boolean)` (and on a layout collection's column), sent in `/meta` only when declared. `false`: Enter skips the field; `true`: a multi-line text is a stop. First uses: a sales invoice's credited invoice, a customer's address line 2.
-3. **`currencyField` on report columns and figures.** Done 2026-12-03 (`Report.currency(path)`, sent on each money column and figure; a code at the answer's root, not an id on the row; both GL reports). `Report.column(..., Format.MONEY).currency("currency")` (a path in the answer); the GL reports name the `currency` they already answer.
-4. **Report parameter lookups.** Done 2026-12-03 (`ActionParam.lookup(target, field)`, `lookupWhere(path, param)`, `lookupWhereValue(path, value)`, checked when the report or action is declared; GL: `accountNo` (headings left out), `dimension`, `value` within its dimension). Works on action parameters too. A string parameter that names a record by a field says so: `ActionParam.string("accountNo").lookup(Account.DEF, "accountNo")`, sent as `lookup: {resource, field}`, so the form offers a picker. For `glAccountLedger`'s `accountNo` and the dimension filters.
-5. **Drop `presentation`.** Done 2026-12-03 (the `Presentation` enum, `DEF.presentation(...)` and the `/meta` key are gone). Every record now opens in a modal. Stop sending it in `/meta` (clients ignore unknown and missing keys, `apiVersion` stays 1) and remove `DEF.presentation(...)` and the derived default (§23.4, §23.7).
+1. **`like` operator on strings** (`Operator.LIKE`, offered on every `STRING` field in `/meta`). Value: a pattern where `*` is any run of characters, `?` exactly one, and `\` takes the next character literally (`\*`, `\?`, `\\`); everything else is literal, `%` and `_` included. `QueryTranslator.likePattern` escapes `!`, `%`, `_`, then maps `*` -> `%`, `?` -> `_`, as `LIKE ? ESCAPE '!'`; case-insensitive like `contains`. `INVALID_VALUE` for a non-string or a trailing lone `\`.
+2. **`quickEntry` field hint** (`Field.quickEntry(boolean)`, also on a layout collection's column), sent only when declared. `false`: Enter skips the field; `true`: a multi-line text is a stop. Declared on a sales invoice's `creditedInvoiceId` and `billToAddressLine2`, a customer's `addressLine2`.
+3. **`currencyField` on report columns and figures**: `Report.column(..., Format.MONEY).currency("currency")`, a path to a currency **code** at the answer's root (not an id on the row, as on fields). Both GL reports.
+4. **Report and action parameter lookups**: `ActionParam.string("accountNo").lookup(Account.DEF, "accountNo")`, narrowed with `lookupWhere(path, param)` / `lookupWhereValue(path, value)`, checked when declared, sent as `lookup: {resource, field, where}` so the form offers a picker. GL: `accountNo` (headings left out), `dimension`, `value` within its dimension.
+5. **`presentation` dropped**: the enum, `DEF.presentation(...)` and the `/meta` key are gone; every record opens in a modal. `apiVersion` stays 1.
 
-**B. The NAV ergonomics already planned (step 10 of §23.13)**
+**B. The NAV ergonomics planned as step 10 of §23.13**
 
-6. **Export** (§23.10): done 2026-12-03, csv and xlsx (fastexcel). The client sends its list body and visible columns; xlsx is the one for Excel (a French Excel expects `;` and `,` in a CSV).
-7. ~~**Change feed**~~: dropped 2026-12-03 (not needed: lists refresh on demand). The design, if it comes back: `GET /events/stream`, SSE relaying `EntityChanged` after commit, company-scoped and permission-filtered; with one instance (§15) an in-memory hub is enough.
-8. **Bulk actions** (§23.9, §23.10): scope `bulk`, `{ids: [...]}`, one result per id (each in its own transaction, so one refusal doesn't undo the rest). First use: posting sales invoices.
-9. **PDFs and printing**: done 2026-12-03/04 (§29 steps 1 to 7): Chromium through Gotenberg; reports, lists, sales invoices and credit notes. Receipts are thermal only (a receipt model the client prints, with POS). Open: §14.1.
+6. **Export** (§23.10): done 2026-12-03, csv and xlsx (fastexcel), pdf since §29. The client sends its list body and visible columns; xlsx is the one for Excel (a French Excel expects `;` and `,` in a CSV).
+7. ~~**Change feed**~~: dropped 2026-12-03 (lists refresh on demand). The design, if it comes back: `GET /events/stream`, SSE relaying `EntityChanged` after commit, company-scoped and permission-filtered; with one instance an in-memory hub is enough.
+8. **Bulk actions** (open): scope `bulk`, `{ids: [...]}`, one result per id (each in its own transaction, so one refusal doesn't undo the rest). First use: posting sales invoices.
+9. **PDFs and printing**: done 2026-12-03/04 (§29 steps 1 to 7). Receipts are thermal only (a receipt model the client prints, with POS).
 
-**Infinite scroll** (asked 2026-12-03): works today with no server change. The client asks for the next page while `page.hasMore`, at `offset + limit` (the history tab already does). Two limits: rows added or removed while scrolling shift later pages (a row seen twice or missed; the client drops repeated ids, and the change feed, item 7, tells it to reload), and a deep `offset` gets slower, since MySQL reads and discards every skipped row (and nothing bounds `offset`, §15). If big lists show it, add keyset paging: `page.after` (an opaque cursor of the last row's sort values and id) answered with `page.next`, the sort made unique by appending the id.
+**Infinite scroll** (asked 2026-12-03): works with no server change. The client asks for the next page while `page.hasMore`, at `offset + limit` (the history tab already does). Two limits: rows added or removed while scrolling shift later pages (a row seen twice or missed; the client drops repeated ids), and a deep `offset` gets slower, since MySQL reads and discards every skipped row (nothing bounds `offset`). If big lists show it, add keyset paging: `page.after` (an opaque cursor of the last row's sort values and id) answered with `page.next`, the sort made unique by appending the id.
 
 **C. Navigation between records and reports**
 
@@ -2322,18 +2291,9 @@ The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on. T
 16. **FactBoxes**: `factbox` entries in a layout, naming a figure route or a related list.
 17. **Attachments and notes**: the `ATTACHMENTS` / `NOTES` tabs of §23.7, with a file store and upload route (none exists yet).
 
-**E. POS** (after inventory and payments, §14 step 8): stores and registers; register sessions (open with float, drop, count, close, X / Z); tenders; a POS sale endpoint taking an `Idempotency-Key` (fix the canonical-body hash first, §15); barcode lookup; PIN sign-in per register; manager override (one action, a supervisor's PIN, audited). The client plans a throwaway prototype during its Phase 2 to settle this design: write the stores / registers / sessions / tenders model here before inventory is built, so the prototype has something to call.
+**E. POS** (after inventory and payments): stores and registers; register sessions (open with float, drop, count, close, X / Z); tenders; a POS sale endpoint taking an `Idempotency-Key` (fix the canonical-body hash first, Status: open gaps); barcode lookup; PIN sign-in per register; manager override (one action, a supervisor's PIN, audited). The client plans a throwaway prototype during its Phase 2 to settle this design: write the stores / registers / sessions / tenders model here before inventory is built, so the prototype has something to call.
 
 **Client-only, nothing to build here:** saved views (preferences), multi-window, deep links, copy, focus, offline (never: always online). The GL manual journal entry stays a client override until its body moves to the generic document form (§23.13 step 9).
-
-### 23.14 Known gaps and limits (planned)
-
-- **Two languages only** (`fr`, `en`), and only for the texts the server owns. Data the users type (product names, account names) isn't translated. A third language is a `Language` constant (with its locale), a third text under each key, and the V14 check constraints widened.
-- **A company's default language** changes through `PATCH /company/companies/{id}` (§25.2), which empties the permission cache so the next request uses it. Only on the instance that took the change: others wait for the cache's TTL.
-- **Labels are deployed with the code.** A company can't rename a field or hide one without a release. Per-company label and layout overrides would come later, as data.
-- **No conditional fields inside a form** beyond `locked` per state (e.g. "show the bank account only when the method is transfer"). Add a `visibleWhen` rule to layouts if a screen needs it.
-- **Journal entries list through their own `GET`**, not `QUERY`, so their list has the report-style filters only until it is moved.
-- **The metadata is a description, not an enforcement layer.** Every route keeps checking permissions, state and validation itself.
 
 ---
 
@@ -2386,7 +2346,10 @@ modules/company/
 ├── CompanyModule.java          ERPModule ("company"). Generic routes for both entities; publishes CompanyApi;
 │                               empties the permission cache when a company's default language changes
 ├── CompanyApi.java             PUBLIC API: baseCurrency, exchangeRate, toBaseCurrency
-├── CompanyApiService.java      implements it (orchestrator, in the caller's transaction)
+├── CompanyApiService.java      implements it (orchestrator, in the caller's transaction); also CurrencyResolver
+├── CompanyHeaderService.java   implements the platform's CompanyHeaders: what PDFs print about the company (§29)
+├── CompanyLogoController.java, CompanyLogoService.java   the logo routes (§25.2)
+├── CompanySettingsRules.java   the print settings' address and tax number checks
 ├── ExchangeRateService.java    the exchange rates' RecordRules.validateWrite
 ├── CompanyRepository.java      companies.base_currency_code, currencies, exchange_rates lookups
 ├── operations/                 FindBaseCurrency, FindCurrencyCode, CheckRateDateTaken, FindExchangeRate
@@ -2449,7 +2412,7 @@ BigDecimal rate = company.exchangeRate(uow, rc.companyId(), Money.currency("USD"
 
 - **One rate type.** No separate buy / sell / average rates, and no rate between two foreign currencies (convert through the base currency).
 - **No automatic rate download** (Bank of Canada): a scheduled job (§17) can fill the table later.
-- **Nothing uses the rates yet.** GL and tax still work in the base currency only (§19.5, §22.11); the first module with foreign-currency documents (sales or purchasing) calls `CompanyApi`.
+- **Only sales uses the rates** (§28.5: posting converts at the invoice date's rate). GL and tax stay in one currency (§19.5, §22.11).
 - **Base currency and company creation by SQL only**, and `companies.base_currency_code` still isn't checked against `currencies` (§24.4).
 
 ---
@@ -2531,24 +2494,26 @@ In `modules/users` (§4.4): `PreferencesController`, `PreferencesService`, `Pref
 
 ## 28. Sales invoices
 
-_Status: steps 1 to 7 built 2026-11-29 (migrations V20 to V23): the setup, drafts, posting and credit notes. How to call it: docs/API_GUIDE.md §13. Printing next (§28.10 step 7). The first transactional module (§14 step 6): the reference every later module (purchasing, AP, inventory) copies. Decided with the user 2026-11-29: drafts then posting, invoices in the customer's currency, GL accounts from a per-company setup with per-category revenue overrides._
+_Status: built 2026-11-29 (migrations V20 to V23): the setup, drafts, posting and credit notes; printed as PDFs since 2026-12-04 (§29). How to call it: docs/API_GUIDE.md §13. The first transactional module: the reference every later module (purchasing, AP, inventory) copies. Decided with the user 2026-11-29: drafts then posting, invoices in the customer's currency, GL accounts from a per-company setup with per-category revenue overrides._
 
 ```
 modules/sales/
 ├── SalesModule.java              ERPModule ("sales"), last in AllModules (after gl and items). Permissions, routes
-├── SalesInvoice.java             DEF on sales_invoices (header)                                     (built)
-├── SalesInvoiceLine.java         DEF on sales_invoice_lines                                         (built)
-├── InvoiceStatus.java            DRAFT, POSTED                                                      (built)
-├── SalesInvoiceService.java      DocumentRules: defaults, calculate (TaxApi), validate, locked      (built)
-├── SalesPostingService.java      the "post" action (orchestrator): number, snapshots, GL entry, event (built)
-├── SalesInvoiceController.java   POST /sales/invoices/{id}/post, the one hand-written route          (built)
-├── InvoiceJournal.java           pure: the invoice's base-currency entry, balanced whatever the rate  (built)
-├── SalesSetup.java               DEF on sales_setup (one row per company): the GL accounts          (built)
-├── SalesCategoryAccount.java     DEF on sales_category_accounts: revenue account per product category (built)
-├── SalesSetupService.java        DocumentRules of the setup: one per company, postable accounts, warnings (built)
+├── SalesInvoice.java             DEF on sales_invoices (header); InvoiceKind INVOICE / CREDIT_NOTE
+├── SalesInvoiceLine.java         DEF on sales_invoice_lines
+├── InvoiceStatus.java            DRAFT, POSTED, CANCELLED
+├── SalesInvoiceService.java      DocumentRules: defaults, calculate (TaxApi), validate, locked
+├── SalesPostingService.java      the "post" action (orchestrator): number, snapshots, GL entry, credit, event
+├── SalesInvoiceController.java   POST /sales/invoices/{id}/post, the one hand-written route
+├── SalesInvoicePrintService.java the invoice and credit note PDF (DocumentPrint, §29.6 step 7)
+├── InvoiceJournal.java           pure: the invoice's base-currency entry, balanced whatever the rate
+├── SalesSetup.java               DEF on sales_setup (one row per company): the GL accounts
+├── SalesCategoryAccount.java     DEF on sales_category_accounts: revenue account per product category
+├── SalesSetupService.java        DocumentRules of the setup: one per company, postable accounts, warnings
 ├── SalesRepository.java          setup, tax snapshots, status updates; no rules
-├── operations/                   FindSetupId, LoadInvoiceForPosting, LoadPostingSetup, MarkInvoicePosted (built)
-└── events/SalesInvoicePosted.java   published synchronously in the posting transaction              (built)
+├── operations/                   FindInvoice, FindSetupId, LoadInvoiceForPosting, LoadPostingSetup,
+│                                 MarkInvoicePosted, ApplyCredit, CheckCustomerInvoices (§26.4)
+└── events/SalesInvoicePosted.java   published synchronously in the posting transaction
 ```
 
 ### 28.1 Decisions this design rests on
@@ -2568,7 +2533,7 @@ modules/sales/
 | Field | Rules |
 | --- | --- |
 | `invoiceNo` | read-only, null until posted; unique in the company |
-| `status` | read-only: `DRAFT`, `POSTED` (later `CANCELLED`, by a credit note) |
+| `status` | read-only: `DRAFT`, `POSTED`, `CANCELLED` (credited in full, §28.7) |
 | `customerId` | required, a live enabled customer of the company |
 | `currencyId` | defaulted from the customer when left out; a live currency |
 | `invoiceDate` | required, today on `GET /new`; the tax date and the posting date |
@@ -2672,15 +2637,16 @@ The answer is the posted invoice as `GET` shows it.
 - V23 also widens the status check and adds `credited_total = 0 OR credited_total <= total` (a draft or a credit note credits nothing; a negative draft stays possible).
 - Tests: `SalesCreditNoteMySqlTest` (the mirror entry and the invoice's credited total, a full credit cancelling, the limit as a warning then a refusal with no number used, a USD invoice credited at its own rate after a new rate, every link check, an unlinked credit note, both series gapless) and `InvoiceJournalTest` (the mirror).
 
-### 28.8 Tables (V20 to V22)
+### 28.8 Tables (V20 to V23)
 
 | Table | Holds |
 | --- | --- |
-| `sales_setup`, `sales_category_accounts` | V21 (built): §28.6; one live row per company, a category once per setup (`live_key`) |
+| `sales_setup`, `sales_category_accounts` | V21: §28.6; one live row per company, a category once per setup (`live_key`) |
 | `sales_invoices` | §28.2, standard columns; unique (company, `invoice_no`), with `invoice_no` NULL for drafts; index (company, customer, date) |
 | `sales_invoice_lines` | §28.3, standard columns, `invoice_id` |
 | `sales_invoice_line_taxes` | at posting: line, rate code, description, kind, percent, compound, base, tax, recoverable (§19's snapshot) |
-| `products.tax_category_code` | V20 (built 2026-11-29): `STANDARD` by default, FK `tax_categories(code)` |
+| `products.tax_category_code` | V20: `STANDARD` by default, FK `tax_categories(code)` |
+| V23 | `kind`, `credited_invoice_id`, `credited_total`; status `CANCELLED` (§28.7) |
 
 Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (customers, currencies, products, units, gl_accounts, product_categories).
 
@@ -2698,34 +2664,33 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 6. **Customers can't be deleted with invoices**; Postman requests; API guide section. Done 2026-11-29: `CustomersApi.addUsageCheck` (§26.4), Postman folder **Sales**, docs/API_GUIDE.md §13.
 7. **Credit notes** (§28.7): done 2026-11-29 (V23). Then printing (`GET .../pdf`), done 2026-12-04 (§29.4, step 7).
 
-### 28.11 Known gaps and limits (planned)
+### 28.11 Known gaps and limits
 
 - **No payments or open items**: receivables are only the GL control account until an AR module consumes `SalesInvoicePosted`.
 - **No ship-to address, payment terms or salesperson**, and no dimensions on the entry (a store or project per invoice comes when a screen needs it).
 - **No exports**: a place of supply outside Canada has no tax rules (`TAX_RULE_NOT_FOUND`) until zero-rated exports are seeded.
 - **No discount percentages, no tax-included prices** (§19.1).
-- ~~**The company's GST/QST registration numbers** aren't stored yet~~: stored since V24 (2026-12-04, §25.2), with the company's address and logo, for printing.
-- **`GET /new` dates an invoice today in UTC**: in the evening in Quebec that is already tomorrow. A company time zone setting would fix it.
+- **`GET /new` dates an invoice today in UTC**: in the evening in Quebec that is already tomorrow. A company time zone would fix it (§23.15 C13).
 - **Changing a draft's customer keeps its currency and place of supply** (they are only filled when empty): the client clears them, or the user corrects them.
 - **A top-level error's params aren't in the error body** (only field errors carry theirs): `SALES_SETUP_INCOMPLETE` names the missing accounts in its message only. Exposing `params` on `ApiError` would let the client point at the setup's fields.
 - **No "credit this invoice" form**: a credit note's lines are typed (or copied by the client); copying an invoice's lines into a draft credit note would be `GET /sales/invoices/{id}/credit-note`.
 - **No exchange difference for a credit note of a foreign invoice**: it converts at the invoice's rate by design (§28.7). Realised gains and losses arrive with payments (AR).
-- **A database check that fails is a 500**: MySQL's 3819 (`CHECK` constraint) isn't mapped by `ErrorTranslator`. The rules catch everything the checks guard, so it only shows a bug, like this step's first draft of `chk_sales_invoices_credited` did.
+- **A database check that fails is a 500** (Status: open gaps); it showed once, on a first draft of `chk_sales_invoices_credited`.
 - **Posting a large invoice holds two gapless counters** (the invoice's and the entry's) until commit: posting is serialised per company. Fine at this size.
 
 ---
 
-## 29. PDF documents and printing (planned)
+## 29. PDF documents and printing
 
-_Status: steps 1 to 7 built 2026-12-03/04 (spike, report data and export, `platform/pdf`, report PDF, list PDF, company print settings and logo, invoice and credit note PDF); step 8 and the loose ends are open (§14.1). Decided with the user 2026-12-03: Chromium in a container, PDFs in the user's language (overridable), a logo per company, receipts on thermal printers only, emailing documents (PDF or HTML) later._
+_Status: steps 1 to 7 built 2026-12-03/04 (spike, report data and export, `platform/pdf`, report PDF, list PDF, company print settings and logo, invoice and credit note PDF); step 8 and the loose ends are open (Status). Decided with the user 2026-12-03: Chromium in a container, PDFs in the user's language (overridable), a logo per company, receipts on thermal printers only, emailing documents (PDF or HTML) later._
 
 PDFs come from three places, through one renderer:
 
-| What | From | Route | Priority |
-| --- | --- | --- | --- |
-| **Report** | a `Report` descriptor (§23.11) and its answer | `GET {reportPath}/export?format=pdf&<params>` | First |
-| **List** | the list export (§23.15 B6): same body, same columns | `QUERY {path}/export?format=pdf` | Second, nearly free once reports print |
-| **Document** | one record and a template per document type | `GET {path}/{id}/pdf` | Sales invoices and credit notes |
+| What | From | Route |
+| --- | --- | --- |
+| **Report** | a `Report` descriptor (§23.11) and its answer | `GET {reportPath}/export?format=pdf&<params>` |
+| **List** | the list export (§23.10): same body, same columns | `QUERY {path}/export?format=pdf` |
+| **Document** | one record and a template per document type | `GET {path}/{id}/pdf` (sales invoices and credit notes) |
 
 Reports and lists are generic, like the xlsx export: the server already knows their columns, labels, formats, levels, emphasis and totals, so one HTML builder serves all of them and a new report prints with no extra work. Documents need a designed page (the company's header and logo, the customer's address, lines, taxes, totals, notes), so a template each.
 
@@ -2735,9 +2700,9 @@ Reports and lists are generic, like the xlsx export: the server already knows th
 - **Chromium, in its own container, through Gotenberg** (`gotenberg/gotenberg:9.12-chromium`: Chromium only, no LibreOffice; amd64 and arm64, so the t4g VM runs it). Gotenberg wraps headless Chromium in an HTTP API (`POST /forms/chromium/convert/html`, multipart: `index.html` plus its assets) and handles the browser's processes, restarts and timeouts, so the app only makes an HTTP call. Full CSS (flexbox, grid, `@page`), and documents render as the client would show them. Chosen over openhtmltopdf (in-JVM, CSS 2.1 only) for layout freedom; the cost is a second container and more RAM.
 - **The app builds HTML; Gotenberg only renders.** `platform/pdf`: `PdfRenderer` (interface) with `GotenbergRenderer` (`java.net.http`, no new dependency), so tests use a fake renderer and check the HTML, and another renderer could replace it. Every request sends the page and what it uses (fonts, the logo) as files: Chromium never fetches anything over the network (Gotenberg's URL deny-list stays on), so a value in a document can't make it load a URL.
 - **Fonts are embedded**: Noto Sans Regular and Bold, **static** TTF files (SIL Open Font License, about 620 KB each), shipped in the jar and sent with each page, so a PDF doesn't depend on the container's fonts. Not the variable font: Chromium embeds it as Type 3 glyphs (§29.7).
-- **Values are formatted on the server**, in the PDF's language: `1 234,50 $` in French, `$1,234.50` in English (`NumberFormat` for fr-CA / en-CA), dates per template. Timestamps in UTC until the company has a time zone (§28.11). Every value is HTML-escaped by the builder or the template engine.
+- **Values are formatted on the server**, in the PDF's language: `1 234,50 $` in French, `$1,234.50` in English (`NumberFormat` for fr-CA / en-CA), dates per template. Timestamps in UTC until the company has a time zone (§23.15 C13). Every value is HTML-escaped by the builder or the template engine.
 - **Language: the user's, overridable.** A PDF is in the caller's language unless the request says `?language=fr|en` (e.g. an English invoice for an English customer, picked in the print dialog). Not the customer's language automatically.
-- **A logo per company**: a PNG or JPEG, at most 500 KB, stored in the database with the company's print settings (a `MEDIUMBLOB` beside the settings row, so backups and the staging copy carry it). Uploaded and removed through the company settings routes; sent to Gotenberg as a file with each document.
+- **A logo per company**: a PNG or JPEG, at most 500 KB, stored in the database (`company_logos`, a `MEDIUMBLOB` beside the settings row, so backups and the staging copy carry it). Uploaded and removed through the company routes (§25.2); sent to Gotenberg as a file with each page.
 - **Receipts are thermal only.** No PDF receipts. The server answers a structured receipt (`GET {path}/{id}/receipt`: lines, taxes, tenders, change, header and footer texts, formatted and translated) and the client's main process prints it as ESC/POS (its Phase 4).
 - **Email later**, as PDF attachments or HTML bodies, through the outbox (§18). The templates are HTML, so an HTML email reuses them.
 - **Inline or download:** `Content-Disposition: inline` by default (the preview opens it), `?download=true` for `attachment`; file names like the exports (`Facture INV-000123.pdf`, `Balance de vérification 2026-12-03.pdf`).
@@ -2745,7 +2710,7 @@ Reports and lists are generic, like the xlsx export: the server already knows th
 
 ### 29.2 Reports own their data
 
-Today each module serves `GET {reportPath}` itself (GL's `ReportController`), so the platform can't get a report's answer to render it. The `Report` descriptor gets the function that makes the answer:
+A `Report` descriptor carries the function that makes its answer, so the platform can serve it, export it and print it:
 
 ```java
 Report.of("glTrialBalance", "/gl/reports/trial-balance")
@@ -2754,52 +2719,51 @@ Report.of("glTrialBalance", "/gl/reports/trial-balance")
     .data((rc, params) -> service.trialBalance(rc, params.date("from"), params.date("to"), ...));
 ```
 
-`EntityEndpoints.report(routes, report)` then registers both `GET {path}` (the JSON, as before) and `GET {path}/export?format=csv|xlsx` (pdf with step 4: the same answer through the writers).
+`EntityEndpoints.report(routes, report)` registers `GET {path}` (the JSON) and `GET {path}/export?format=csv|xlsx|pdf`.
 
-**As built (2026-12-03):** `Report.data(Source)` is required; `ReportParams` parses each declared parameter by its type (blank is absent; a bad value `400 INVALID_PARAMETER` with the message the GL controller used to give), and the report's own service still checks the permission and required values. The export turns the answer into JSON with the server's mapper, so it reads exactly what the route sends (decimals as strings, parsed back to BigDecimal), by the descriptor's paths. The writers are shared with the list export: `ExportFormat`, `ExportFile`, `ExportTable` (a format-free table: title, "label: value" lines, columns, rows with level and bold, totals) and `TableWriter` (csv, xlsx). A list's table has no title, so its files are unchanged. A report's money uses its currency's decimals (`Currency.getDefaultFractionDigits`). GL's two reports moved, their JSON unchanged (GlReportsMySqlTest untouched). `params` reads the declared parameters with their types and refuses bad values the same way for both. GL's two reports move to it; their JSON doesn't change. Reports also get **xlsx and csv export** (the client's report page wanted it), from the same `ListExport` writers.
+- `Report.data(Source)` is required. `ReportParams` parses each declared parameter by its type (blank is absent; a bad value is `400 INVALID_PARAMETER`); the report's own service still checks the permission and required values.
+- The export turns the answer into JSON with the server's mapper, so it reads exactly what the route sends (decimals as strings, parsed back to BigDecimal), by the descriptor's paths.
+- The writers are shared with the list export: `ExportFormat`, `ExportFile`, `ExportTable` (a format-free table: title, "label: value" lines, columns, rows with level and bold, totals) and `TableWriter` (csv, xlsx). A report's money uses its currency's decimals (`Currency.getDefaultFractionDigits`).
+- GL's two reports moved to it on 2026-12-03 with their JSON unchanged.
 
 ### 29.3 The generic report and list PDF
 
 - First page: the company's logo and name, the report's title, its parameters as "label: value" (dates formatted, an account by its number). Every page: the title and period at the top right; the company, printed at and by whom, and "Page X de Y" at the bottom, as CSS `@page` margin boxes (`@top-right`, `@bottom-left`, `@bottom-right` with `counter(page)` / `counter(pages)`). Margin boxes hold text only, so the logo is on the first page.
 - The figures (`opening`, `closing`) as a block above the table; the rows with `level` as indentation and `emphasis` in bold; the totals as the last bold row **of the body** (a `<tfoot>` is repeated at the bottom of every page by Chromium); money in the report's currency (`currencyField`, §23.15 A3), right-aligned. The table header repeats on each page.
-- Portrait, or landscape when the columns don't fit (a width estimate per type).
+- Portrait, or landscape when the columns don't fit (the columns' widest texts above about 120 characters).
 - A list PDF is the same table without figures or totals, capped lower than the xlsx (5,000 rows: a PDF is for reading and sending, not for data).
 
 ### 29.4 Documents
 
-- A print declaration per document resource, next to its routes: `entities.print(SalesInvoice.DEF, "sales-invoice", model)` where `model` builds the template's view from the document (formatted, translated). `/meta` says `can.print` on the resource; a record's `_meta.actions` may offer `print`.
-- Templates: HTML files in the module's resources (`templates/sales-invoice.html`, with its CSS), filled by **JMustache** (`com.samskivert:jmustache`, 85 KB, no dependencies, BSD-2), so a template holds no business logic and can change without touching Java. It escapes every value by default, fails on a missing key instead of printing nothing, and shares the page frame (fonts, styles, margin boxes) through a partial. The generic report and list pages use the same frame. Per-company templates later, as data.
-- Prerequisite: the company's print settings: legal name, address, phone, email, GST and QST registration numbers (§28.11) and the logo. A migration on the company settings (§25), with the logo routes.
-- First documents: sales invoice and credit note (one template; title and signs differ).
+- A print declaration per document resource, next to its routes: `EntityEndpoints.print(routes, path, entity, permission, print)`, where `print` is a `DocumentPrint` that builds the page of one record from a `Context` (language, formats, messages, `PdfPages`, the company's header, who prints, when). It serves `GET {path}/{id}/pdf` and makes `/meta` say `can.print` on the resource (`ResourceCatalog.printable`).
+- Templates: HTML files in the module's resources (`pdf/sales-invoice.html`), filled by **JMustache** (`com.samskivert:jmustache`, 85 KB, no dependencies, BSD-2), so a template holds no business logic and can change without touching Java. It escapes every value by default, fails on a missing key instead of printing nothing, and shares the page frame (fonts, styles, margin boxes, `companyLines`, a `watermark`) through a partial. The generic report and list pages use the same frame. Per-company templates later, as data.
+- The company's print settings (legal name, address, phone, email, GST and QST numbers) and the logo: V24, §25.2.
+- First documents: sales invoice and credit note, one template (title and signs differ). See §29.6 step 7.
 
 ### 29.5 Deployment and tests
 
-- `deploy/compose.yaml`: a `gotenberg` service on the private network, never published, with a memory limit; the app reaches it at `http://gotenberg:3000` (`PDF_URL`). `compose.dev.yaml`: the same image on `127.0.0.1:3000`, so dev renders like staging (`./dev deps up` starts both).
-- The staging VM moves from t4g.small to **t4g.medium (4 GB)** before Gotenberg joins (DEPLOYMENT.md).
-- Tests: the HTML builders and templates are tested without Chromium (a fake `PdfRenderer` keeps the HTML). Rendering tests call the real Gotenberg like the MySQL tests use MySQL: skipped when it isn't reachable, failing with `-Dtests.requireDb=true` (or a separate `tests.requirePdf`), checking a `%PDF` answer, its page count and its text.
+- `deploy/compose.yaml`: a `gotenberg` service on the private network, never published, `mem_limit: 1g`, behind the `pdf` profile; the app reaches it at `http://gotenberg:3000` (`PDF_URL`). `compose.dev.yaml`: the same image on `127.0.0.1:3000`, so dev renders like staging (`./dev deps up` starts both).
+- The staging VM moves from t4g.small to **t4g.medium (4 GB)** before Gotenberg is turned on (DEPLOYMENT.md section 9).
+- Tests: the HTML builders and templates are tested without Chromium (a fake `PdfRenderer` keeps the HTML). Rendering tests call the real Gotenberg like the MySQL tests use MySQL: skipped when it isn't reachable, failing with `-Dtests.requirePdf=true`.
 
 ### 29.6 Implementation order
 
 1. **Spike**: done 2026-12-03 (§29.7). Gotenberg is in `compose.dev.yaml`.
 2. **Reports own their data** (§29.2) and get csv / xlsx export; GL moves. Done 2026-12-03.
-3. **`platform/pdf`**: `PdfRenderer`, `GotenbergRenderer`, the shared page frame (fonts, header, footer, formats), settings, `503 PDF_UNAVAILABLE`; Gotenberg in both compose files. Done 2026-12-03, see "As built" below.
-4. **Report PDF** (§29.3). Done 2026-12-03: `format=pdf` on every report export. `PdfExport` turns the same `ExportTable` as the xlsx into `pdf/table.html` inside the shared page; `CompanyHeaders` (a platform interface, implemented by the company module: `companies.description`, else `code`) names the company, `UserDirectory` the user; amounts in cells without their sign (the details give the currency, figures carry it); landscape when the columns' widest texts exceed about 120 characters; at most 5,000 rows (`TOO_MANY_ROWS` on `format`). `ExportFormat.REPORT` / `LIST` say which formats each takes; `/meta` lists csv, xlsx, pdf on reports.
-5. **List PDF** (`format=pdf` on the list export). Done 2026-12-03: the same `PdfExport`, the table titled with the resource's name, details the search, "filtered" and the row count (the filter itself isn't written out yet: a readable form of nested and / or conditions is its own piece of work); read with the PDF's 5,000-row cap from the start. A number column is right-aligned only when its rows hold numbers, so a reference shown by its title reads as text.
-6. **Company print settings and logo** (migration, routes, settings screen fields). Done 2026-12-04 (V24, §25.2): every PDF now prints the legal name and the logo.
+3. **`platform/pdf`**. Done 2026-12-03:
+   - `PdfRenderer` (`render(PdfDocument) -> byte[]`), `PdfDocument` (the page's HTML and its files by name; names checked, no `index.html`), `GotenbergRenderer` (the JDK's `HttpClient`, a multipart POST to `/forms/chromium/convert/html` with `preferCssPageSize`; at most `pdf.maxConcurrent` in flight, a fair semaphore waited on within `pdf.timeout`), `PdfSettings` (`PDF_URL`, `pdf.timeout` PT30S, `pdf.maxConcurrent` 2), `PdfPages` (the shared frame: `pdf/page.html`, fonts in `pdf/fonts/` with their OFL licence; `template(resource)` compiles and caches the callers' templates, partials resolved in `pdf/`), `PdfFormats` (money, numbers, long and short dates, UTC timestamps, per language).
+   - **Errors:** `ErrorCategory.UNAVAILABLE` (503) and `ServiceUnavailableException`; anything that goes wrong talking to Gotenberg (down, busy past the timeout, a refusal, an answer that isn't a PDF) is `503 PDF_UNAVAILABLE`, logged with Gotenberg's status and the start of its answer, never the page.
+   - **Wiring:** `ModuleHost.configurePdf(PdfSettings)` before `start()`; Main calls it, the MySQL test stack too (`PDF_URL` from `.env`). Without it (CLI commands), `PdfRenderer.unconfigured()` answers 503.
+   - **Safe running texts:** the margin boxes' texts are CSS strings built by `PdfPages.cssString` (quotes and backslashes escaped; `< > & ; { }` and controls as CSS escapes), so a report title can't close the style element. Every other value goes through JMustache.
+   - **Tests:** `PdfPagesTest` (the frame's HTML, escaping, fonts, logo, landscape, strict templates, formats), `GotenbergRendererTest` against a fake Gotenberg (what is sent, refusals, a non-PDF answer, the timeout, at most 2 in flight, unreachable) and against the dev container (a multi-page page with the fonts embedded as TrueType).
+4. **Report PDF** (§29.3). Done 2026-12-03: `format=pdf` on every report export. `PdfExport` turns the same `ExportTable` as the xlsx into `pdf/table.html` inside the shared page; `CompanyHeaders` (a platform interface, implemented by the company module) names the company, `UserDirectory` the user; amounts in cells without their sign (the details give the currency, figures carry it); at most 5,000 rows (`TOO_MANY_ROWS` on `format`). `ExportFormat.REPORT` / `LIST` say which formats each takes; `/meta` lists csv, xlsx, pdf on reports.
+5. **List PDF** (`format=pdf` on the list export). Done 2026-12-03: the same `PdfExport`, the table titled with the resource's name, details the search, "filtered" and the row count (the filter itself isn't written out yet, Status); the 5,000-row cap. A number column is right-aligned only when its rows hold numbers, so a reference shown by its title reads as text.
+6. **Company print settings and logo** (V24, §25.2). Done 2026-12-04: every PDF prints the legal name and the logo.
 7. **Sales invoice and credit note PDF** (§29.4), `can.print`. Done 2026-12-04:
-   - Platform: `DocumentPrint` (a module builds the page of one record from a `Context`: language, formats, messages, `PdfPages`, the company's header, who prints, when) and `EntityEndpoints.print(routes, path, entity, permission, print)`, which serves `GET {path}/{id}/pdf` (the read permission, `?language=fr|en`, inline unless `?download=true`) and makes `/meta` say `can.print` (`ResourceCatalog.printable`). The shared page gained `companyLines` (address, contacts, tax numbers under the name) and a `watermark` (fixed, faint, behind the content: on every page).
+   - `GET {path}/{id}/pdf`: the read permission, `?language=fr|en`, inline unless `?download=true`. The shared page gained `companyLines` (address, contacts, tax numbers under the name) and a `watermark` (fixed, faint, behind the content: on every page).
    - Sales: `SalesInvoicePrintService` with `pdf/sales-invoice.html` (module resources): the document as `GET` shows it (`DocumentEndpoints.read`), the bill-to frozen at posting or, on a draft, the customer's current one (`CustomersApi`); taxes printed only when not zero; `BROUILLON` / `ANNULÉE` watermarks. Labels are the fields' own (`salesInvoice.field.*`, enum labels for the title).
    - Tests: `SalesInvoicePostingMySqlTest` builds the page of a posted invoice and of a draft (title, details, company lines, watermark, the body's bill-to, lines, taxes and total, in French and English) and renders one through the route (inline and download names, `?language`, 404, 422, `can.print`).
-8. Later (open, §14.1): the receipt model for thermal printing (with POS, §23.15 E), emailing documents as PDF or HTML through the outbox (§18), bulk print with bulk actions (§23.15 B8). Also open: writing a list PDF's filter out, timestamps in the company's time zone.
-
-### 29.6.1 As built: step 3 (2026-12-03)
-
-- **`platform/pdf`** (no new dependency but JMustache): `PdfRenderer` (`render(PdfDocument) -> byte[]`), `PdfDocument` (the page's HTML and its files by name; names checked, no `index.html`), `GotenbergRenderer` (the JDK's `HttpClient`, a multipart POST to `/forms/chromium/convert/html` with `preferCssPageSize`; at most `pdf.maxConcurrent` in flight, a fair semaphore waited on within `pdf.timeout`), `PdfSettings` (`PDF_URL`, `pdf.timeout` PT30S, `pdf.maxConcurrent` 2), `PdfPages` (the shared frame: `pdf/page.html`, fonts in `pdf/fonts/` with their OFL licence; `template(resource)` compiles and caches the callers' templates, partials resolved in `pdf/`), `PdfFormats` (money, numbers, long and short dates, UTC timestamps, per language).
-- **Errors:** a new `ErrorCategory.UNAVAILABLE` (503) and `ServiceUnavailableException`; anything that goes wrong talking to Gotenberg (down, busy past the timeout, a refusal, an answer that isn't a PDF) is `503 PDF_UNAVAILABLE`, logged with Gotenberg's status and the start of its answer, never the page.
-- **Wiring:** `ModuleHost.configurePdf(PdfSettings)` before `start()`; Main calls it, the MySQL test stack too (PDF_URL from `.env`). `PdfRenderer` and `PdfPages` are platform services. Without `configurePdf` (CLI commands), `PdfRenderer.unconfigured()` answers 503.
-- **Safe running texts:** the margin boxes' texts are CSS strings built by `PdfPages.cssString` (quotes and backslashes escaped; `< > & ; { }` and controls as CSS escapes), so a report title can't close the style element. Every other value goes through JMustache, which escapes HTML and fails on a missing key.
-- **Staging:** `deploy/compose.yaml` has the `gotenberg` service behind the `pdf` profile (same flags as dev, `mem_limit: 1g`) and gives the app `PDF_URL`; `COMPOSE_PROFILES=pdf` in the server's `.env` turns it on, after the move to t4g.medium (DEPLOYMENT.md section 9).
-- **Tests:** `PdfPagesTest` (the frame's HTML, escaping, fonts, logo, landscape, strict templates, formats), `GotenbergRendererTest` against a fake Gotenberg (what is sent, refusals, a non-PDF answer, the timeout, at most 2 in flight, unreachable) and against the dev container (a multi-page page with the fonts embedded as TrueType), skipped when it isn't running unless `-Dtests.requirePdf=true`. Before merging: `./mvnw verify -Dtests.requireDb=true -Dtests.requirePdf=true`.
+8. **Open** (Status): the receipt model for thermal printing (with POS, §23.15 E), emailing documents as PDF or HTML through the outbox (§18), bulk print with bulk actions (§23.15 B8); writing a list PDF's filter out; timestamps in the company's time zone.
 
 ### 29.7 Spike results (2026-12-03)
 

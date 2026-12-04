@@ -24,7 +24,8 @@ Early and evolving. Expect breaking changes.
 - Master data: products and product categories, customers, currencies, units of measure; the company's settings and exchange rates
 - Canadian sales taxes for every province and territory (GST, HST, QST, PST), data-driven, rounded on the document
 - General ledger: chart of accounts, fiscal years and periods, dimensions, balanced journal entries with gapless numbers, reversals, trial balance and account ledger
-- Sales invoices and credit notes: drafts with taxes computed as you type, posted to the general ledger in one transaction, in the customer's currency (see [docs/API_GUIDE.md](docs/API_GUIDE.md) §13)
+- Sales invoices and credit notes: drafts with taxes computed as you type, posted to the general ledger in one transaction, in the customer's currency, printed as PDFs (see [docs/API_GUIDE.md](docs/API_GUIDE.md) §13)
+- Every list and report exports as csv, xlsx or PDF; PDFs are rendered by Chromium (Gotenberg) in the user's language, with the company's logo
 - Audit trail of every change, and document numbering per company (gapless or not)
 - Server-driven UI metadata (`GET /meta`): resources, fields, layouts, actions and reports per caller, in French and English
 - A scheduler for recurring jobs (cron or fixed interval, per company or install-wide), configured in the database and editable while the server runs, safe with several server instances, with retries, timeouts, "run now" and run history (see [docs/API_GUIDE.md](docs/API_GUIDE.md) §7)
@@ -32,10 +33,10 @@ Early and evolving. Expect breaking changes.
 - Flyway database migrations run at startup
 - Tests: unit, end-to-end against MySQL, and ArchUnit rules that enforce module boundaries
 
-**Planned** (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), section 14)
+**Planned** (see "Status and to-dos" at the top of [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md))
 
-- Printed invoices; vendors
-- Purchasing, inventory, AR / AP, banking, fixed assets, approvals
+- Bulk actions, drill-downs and a Role Center for the desktop client; POS
+- Vendors, purchasing, inventory, AR / AP, banking, fixed assets, approvals
 
 ---
 
@@ -48,6 +49,7 @@ Early and evolving. Expect breaking changes.
 | Web         | Javalin 7                               |
 | JSON        | Jackson                                 |
 | Database    | MySQL 8, HikariCP, Flyway               |
+| Documents   | fastexcel (xlsx), JMustache + Gotenberg (PDF) |
 | Logging     | SLF4J + Logback                         |
 | Tests       | JUnit, ArchUnit                         |
 
@@ -57,11 +59,11 @@ Early and evolving. Expect breaking changes.
 
 ```
 stempy-erp-server/
-|-- shared/     Tiny generic value types (empty for now)
+|-- shared/     Tiny generic value types (Money, CanadianAddress)
 |-- platform/   Infrastructure: database, web, entities and queries, security, events, migrations
 |-- modules/    Business domains (users, masterdata.items, ...)
 |-- app/        Entry point, configuration loading, CLI commands
-`-- docs/       Architecture reference, API guide, Postman collection
+`-- docs/       Architecture reference, API guide, deployment, client update notes, Postman collection
 ```
 
 Dependencies only flow one way: `app -> modules -> platform -> shared`.
@@ -152,7 +154,7 @@ Each line carries the request id (`[...]` after the thread name), so `./dev req 
 
 ### Create a first user
 
-On a fresh database nobody can call the API yet, and companies have no route, so insert the first company and user by hand (after the server has started once, so the tables exist):
+On a fresh database nobody can call the API yet, and companies can't be created through it, so insert the first company and user by hand (after the server has started once, so the tables exist):
 
 ```sql
 INSERT INTO companies (code, description, is_enabled) VALUES ('MYCO', 'My company', TRUE);
@@ -193,9 +195,10 @@ The MySQL end-to-end tests use the database named by `TEST_DATABASE_NAME` and ar
 
 ## Documentation
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): layout, layer rules, entity framework, permissions model, roadmap
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): what's in progress and what's next (at the top), then layout, layer rules, entity framework, and the design of each part
 - [docs/API_GUIDE.md](docs/API_GUIDE.md): how to call the API by hand
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): the AWS staging server, from an empty account to deploying a new version
+- [docs/CLIENT_UPDATES.md](docs/CLIENT_UPDATES.md): what changed on the server for the desktop client, newest first
 
 ---
 

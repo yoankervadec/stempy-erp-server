@@ -516,7 +516,7 @@ A run is one execution: `trigger` is `SCHEDULE`, `RETRY` or `MANUAL`; `status` g
 
 Numbers for issued documents, such as `INV-000042` or `CO-01203012346`. **Document types** are code: each module declares what it numbers and which values a caller passes in (`GET /numbering/document-types`). **Number series** are per company and say how the numbers look: a pattern, a mode, a start value. Each series keeps one **counter** per combination of parameter values, so every store and terminal counts on its own.
 
-No module declares a document type yet (GL journal entries will be first), so on a running server `GET /numbering/document-types` returns `[]` and creating a series fails with `UNKNOWN_DOCUMENT_TYPE`. The tests use their own types.
+Declared document types: `gl.journal-entry` (`JE{SEQ:8}`), `masterdata.customer` (`CA{SEQ:6}`), `sales.invoice` (`INV-{SEQ:6}`) and `sales.credit-note` (`CN-{SEQ:6}`). A company gets each default series on its first use; any other `documentType` is `UNKNOWN_DOCUMENT_TYPE`.
 
 | Method | Path | Body | Permission | Returns |
 | --- | --- | --- | --- | --- |
@@ -1005,7 +1005,7 @@ A credit note naming no invoice (a goodwill credit) is computed and posted like 
 
 ## 14. Optional: a second user and company, to test permissions
 
-Companies have no route yet, so the second company is SQL:
+Companies can't be created through the API, so the second company is SQL:
 
 ```sql
 INSERT INTO companies (code, description, is_enabled) VALUES ('DEMO', 'Demo company', TRUE);
