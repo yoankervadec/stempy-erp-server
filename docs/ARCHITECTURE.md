@@ -2276,7 +2276,7 @@ The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on. T
 6. **Export** (§23.10): done 2026-12-03, csv and xlsx (fastexcel). The client sends its list body and visible columns; xlsx is the one for Excel (a French Excel expects `;` and `,` in a CSV).
 7. ~~**Change feed**~~: dropped 2026-12-03 (not needed: lists refresh on demand). The design, if it comes back: `GET /events/stream`, SSE relaying `EntityChanged` after commit, company-scoped and permission-filtered; with one instance (§15) an in-memory hub is enough.
 8. **Bulk actions** (§23.9, §23.10): scope `bulk`, `{ids: [...]}`, one result per id (each in its own transaction, so one refusal doesn't undo the rest). First use: posting sales invoices.
-9. **PDFs and printing**: planned in §29 (2026-12-03): reports first, then lists, documents (the sales invoice) and, later, receipts.
+9. **PDFs and printing**: planned in §29 (2026-12-03): Chromium through Gotenberg; reports first, then lists and documents (the sales invoice). Receipts are thermal only (a receipt model the client prints).
 
 **Infinite scroll** (asked 2026-12-03): works today with no server change. The client asks for the next page while `page.hasMore`, at `offset + limit` (the history tab already does). Two limits: rows added or removed while scrolling shift later pages (a row seen twice or missed; the client drops repeated ids, and the change feed, item 7, tells it to reload), and a deep `offset` gets slower, since MySQL reads and discards every skipped row (and nothing bounds `offset`, §15). If big lists show it, add keyset paging: `page.after` (an opaque cursor of the last row's sort values and id) answered with `page.next`, the sort made unique by appending the id.
 
@@ -2686,35 +2686,31 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 
 ## 29. PDF documents and printing (planned)
 
-_Status: planned 2026-12-03, nothing built. The decisions marked **to confirm** wait for the user; the first step is a spike that settles the engine._
+_Status: planned 2026-12-03, nothing built. Decided with the user 2026-12-03: Chromium in a container, PDFs in the user's language (overridable), a logo per company, receipts on thermal printers only, emailing documents (PDF or HTML) later._
 
-PDFs come from three places, and should come out of one engine:
+PDFs come from three places, through one renderer:
 
 | What | From | Route | Priority |
 | --- | --- | --- | --- |
 | **Report** | a `Report` descriptor (§23.11) and its answer | `GET {reportPath}/export?format=pdf&<params>` | First |
 | **List** | the list export (§23.15 B6): same body, same columns | `QUERY {path}/export?format=pdf` | Second, nearly free once reports print |
-| **Document** | one record and a template per document type | `GET {path}/{id}/pdf` | Sales invoices and credit notes; receipts later |
+| **Document** | one record and a template per document type | `GET {path}/{id}/pdf` | Sales invoices and credit notes |
 
-Reports and lists are generic, like the xlsx export: the server already knows their columns, labels, formats, levels, emphasis and totals, so one renderer serves all of them and a new report prints with no extra work. Documents need a designed page (the company's header, the customer's address, lines, taxes, totals, notes) and so a template each.
+Reports and lists are generic, like the xlsx export: the server already knows their columns, labels, formats, levels, emphasis and totals, so one HTML builder serves all of them and a new report prints with no extra work. Documents need a designed page (the company's header and logo, the customer's address, lines, taxes, totals, notes), so a template each.
 
 ### 29.1 Decisions
 
-- **Server-rendered.** The server owns texts, numbers and layout (§23.1), and the same PDF must later be emailed by the server or made by a scheduled job without a client. Electron's `printToPDF` would put templates and formatting in every client. The client shows the PDF (Chromium's viewer in a preview window), prints it, saves it.
-- **Engine (to confirm): openhtmltopdf**, the maintained fork (`io.github.openhtmltopdf:openhtmltopdf-pdfbox`, 1.2.2 of 2026-12-02, on PDFBox 3; LGPL 2.1, used as an unmodified library). HTML + CSS 2.1 with paged media: `@page` sizes and margins, running headers and footers, "page X of Y", table headers repeated on each page. It runs in the JVM: no extra process, no VM change. No flexbox or grid, so layouts are tables and blocks, which suits reports, invoices and receipts.
-
-  | Option | For | Against |
-  | --- | --- | --- |
-  | openhtmltopdf | In the JVM, ~10 MB of jars, fast for tables, paged-media CSS | CSS 2.1 only; fonts must be embedded; a receipt's page height must be computed (to verify in the spike) |
-  | Chromium through Gotenberg (what DEPLOYMENT.md assumed) | Full CSS, renders like the client; Gotenberg wraps Chromium in an HTTP API container, so no process to manage in the app | A second container to deploy and watch, 300-500 MB more RAM (the VM goes from t4g.small to t4g.medium), a network call per PDF with its timeouts; the HTML and its fonts and images are sent with each request |
-  | PDFBox or OpenPDF drawing API | No HTML, exact control | Every layout placed by code: slow to write and to change |
-
-  The templates stay plain HTML and CSS, so moving to Chromium later only changes the renderer.
-- **Fonts are embedded** (a free font with French accents, e.g. Noto Sans or Inter, shipped in the jar), so a PDF looks the same everywhere and doesn't depend on the server's fonts.
-- **Values are formatted on the server**, in the PDF's language: `1 234,50 $` in French, `$1,234.50` in English (`java.text.NumberFormat` for fr-CA / en-CA), dates long or short per template. Timestamps in UTC until the company has a time zone (§28.11).
-- **Language (to confirm):** a report or list in the caller's language; a document for a customer in the customer's language (`customers.language`), whoever prints it.
-- **Receipts at the register are not PDFs.** A thermal printer prints text and raster lines; rasterising a PDF is slow and blurry. The server will answer a structured receipt (`GET {path}/{id}/receipt`: lines, taxes, tenders, change, footer texts, all formatted and translated) and the client's main process turns it into ESC/POS (its Phase 4). The same model also renders the **PDF receipt** (80 mm wide) for email and reprints.
-- **Inline or download:** `Content-Disposition: inline` by default (the preview opens it), `?download=true` for `attachment`; the file name like the exports (`Facture INV-000123.pdf`, `Balance de vérification 2026-12-03.pdf`).
+- **Server-rendered.** The server owns texts, numbers and layout (§23.1), and the same PDF will later be emailed by the server or made by a scheduled job without a client. The client shows the PDF (Chromium's viewer in a preview window), prints it, saves it.
+- **Chromium, in its own container, through Gotenberg** (`gotenberg/gotenberg:9.12-chromium`: Chromium only, no LibreOffice; amd64 and arm64, so the t4g VM runs it). Gotenberg wraps headless Chromium in an HTTP API (`POST /forms/chromium/convert/html`, multipart: `index.html` plus its assets) and handles the browser's processes, restarts and timeouts, so the app only makes an HTTP call. Full CSS (flexbox, grid, `@page`), and documents render as the client would show them. Chosen over openhtmltopdf (in-JVM, CSS 2.1 only) for layout freedom; the cost is a second container and more RAM.
+- **The app builds HTML; Gotenberg only renders.** `platform/pdf`: `PdfRenderer` (interface) with `GotenbergRenderer` (`java.net.http`, no new dependency), so tests use a fake renderer and check the HTML, and another renderer could replace it. Every request sends the page and what it uses (fonts, the logo) as files: Chromium never fetches anything over the network (Gotenberg's URL deny-list stays on), so a value in a document can't make it load a URL.
+- **Fonts are embedded**: a free font with French accents (Noto Sans or Inter) shipped in the jar and sent with each page, so a PDF doesn't depend on the container's fonts.
+- **Values are formatted on the server**, in the PDF's language: `1 234,50 $` in French, `$1,234.50` in English (`NumberFormat` for fr-CA / en-CA), dates per template. Timestamps in UTC until the company has a time zone (§28.11). Every value is HTML-escaped by the builder or the template engine.
+- **Language: the user's, overridable.** A PDF is in the caller's language unless the request says `?language=fr|en` (e.g. an English invoice for an English customer, picked in the print dialog). Not the customer's language automatically.
+- **A logo per company**: a PNG or JPEG, at most 500 KB, stored in the database with the company's print settings (a `MEDIUMBLOB` beside the settings row, so backups and the staging copy carry it). Uploaded and removed through the company settings routes; sent to Gotenberg as a file with each document.
+- **Receipts are thermal only.** No PDF receipts. The server answers a structured receipt (`GET {path}/{id}/receipt`: lines, taxes, tenders, change, header and footer texts, formatted and translated) and the client's main process prints it as ESC/POS (its Phase 4).
+- **Email later**, as PDF attachments or HTML bodies, through the outbox (§18). The templates are HTML, so an HTML email reuses them.
+- **Inline or download:** `Content-Disposition: inline` by default (the preview opens it), `?download=true` for `attachment`; file names like the exports (`Facture INV-000123.pdf`, `Balance de vérification 2026-12-03.pdf`).
+- **Gotenberg down or slow:** `503 PDF_UNAVAILABLE` after a timeout (setting `pdf.timeout`, 30 s), logged; the rest of the server is unaffected. At most a few renders at once per instance (`pdf.maxConcurrent`), so a burst of prints doesn't stall Chromium.
 
 ### 29.2 Reports own their data
 
@@ -2727,36 +2723,35 @@ Report.of("glTrialBalance", "/gl/reports/trial-balance")
     .data((rc, params) -> service.trialBalance(rc, params.date("from"), params.date("to"), ...));
 ```
 
-`EntityEndpoints.report(report)` then registers both `GET {path}` (the JSON, as today) and `GET {path}/export?format=pdf|xlsx|csv` (the same answer through the renderer). `params` reads the declared parameters with their types and refuses bad values the same way for both. GL's two reports move to it; their JSON doesn't change. As a side effect, reports get **xlsx and csv export** too (the client's report page wanted it), from the same `ListExport` writers.
+`EntityEndpoints.report(report)` then registers both `GET {path}` (the JSON, as today) and `GET {path}/export?format=pdf|xlsx|csv` (the same answer through the writers). `params` reads the declared parameters with their types and refuses bad values the same way for both. GL's two reports move to it; their JSON doesn't change. Reports also get **xlsx and csv export** (the client's report page wanted it), from the same `ListExport` writers.
 
 ### 29.3 The generic report and list PDF
 
-- Page header: the company's name, the report's title, its parameters as "label: value" (dates formatted, a looked-up account by its number); page footer: printed at, by whom, "page X of Y".
-- The figures (`opening`, `closing`) as a block above the table; the rows with `level` as indentation and `emphasis` in bold; the totals as a last bold row; money in the report's currency (`currencyField`, §23.15 A3), right-aligned.
-- Portrait, or landscape when the columns don't fit (a width estimate per type). The table header repeats on each page.
-- A list PDF is the same table without figures or totals, capped lower than the xlsx (a few thousand rows: a PDF is for reading or sending, not for data).
+- Page header: the company's logo and name, the report's title, its parameters as "label: value" (dates formatted, an account by its number); page footer: printed at, by whom, "page X of Y" (Gotenberg's `header.html` / `footer.html`, or CSS running elements: to settle in the spike).
+- The figures (`opening`, `closing`) as a block above the table; the rows with `level` as indentation and `emphasis` in bold; the totals as a last bold row; money in the report's currency (`currencyField`, §23.15 A3), right-aligned. The table header repeats on each page.
+- Portrait, or landscape when the columns don't fit (a width estimate per type).
+- A list PDF is the same table without figures or totals, capped lower than the xlsx (5,000 rows: a PDF is for reading and sending, not for data).
 
 ### 29.4 Documents
 
-- A print declaration per document resource, next to its routes: `entities.print(SalesInvoice.DEF, "sales-invoice", model)` where `model` builds the template's view from the document (already formatted and translated). `/meta` says `can.print` on the resource; `_meta.actions` on a record may offer `print`.
-- Templates: HTML files in the module's resources (`templates/sales-invoice.html`), filled by a small logic-less template engine (**to confirm**: Mustache.java, a few hundred KB) so a template has no business logic and can change without touching Java. Company-specific templates (another layout per company) later, as data.
-- Prerequisite: the company's print header: legal name, address, phone, GST and QST registration numbers (§28.11), and later a logo. A migration on the company settings (§25).
-- First documents: sales invoice and credit note (same template, its title and sign differ). Then receipts with POS (§23.15 E).
+- A print declaration per document resource, next to its routes: `entities.print(SalesInvoice.DEF, "sales-invoice", model)` where `model` builds the template's view from the document (formatted, translated). `/meta` says `can.print` on the resource; a record's `_meta.actions` may offer `print`.
+- Templates: HTML files in the module's resources (`templates/sales-invoice.html`, with its CSS), filled by a logic-less engine (Mustache.java, a few hundred KB, to confirm in the spike), so a template holds no business logic and can change without touching Java. Per-company templates later, as data.
+- Prerequisite: the company's print settings: legal name, address, phone, email, GST and QST registration numbers (§28.11) and the logo. A migration on the company settings (§25), with the logo routes.
+- First documents: sales invoice and credit note (one template; title and signs differ).
 
-### 29.5 Implementation order
+### 29.5 Deployment and tests
 
-1. **Spike** (throwaway): openhtmltopdf with an embedded font, a 2,000-row table over several pages, running header and footer with page X of Y, French text, an 80 mm receipt page. Measure time and memory; confirm the engine.
+- `deploy/compose.yaml`: a `gotenberg` service on the private network, never published, with a memory limit; the app reaches it at `http://gotenberg:3000` (`PDF_URL`). `compose.dev.yaml`: the same image on `127.0.0.1:3000`, so dev renders like staging (`./dev deps up` starts both).
+- The staging VM moves from t4g.small to **t4g.medium (4 GB)** before Gotenberg joins (DEPLOYMENT.md).
+- Tests: the HTML builders and templates are tested without Chromium (a fake `PdfRenderer` keeps the HTML). Rendering tests call the real Gotenberg like the MySQL tests use MySQL: skipped when it isn't reachable, failing with `-Dtests.requireDb=true` (or a separate `tests.requirePdf`), checking a `%PDF` answer, its page count and its text.
+
+### 29.6 Implementation order
+
+1. **Spike** (throwaway): Gotenberg in `compose.dev.yaml`; a 2,000-row table over many pages with the embedded font, a repeated table header, a header with a logo and a footer with "page X of Y", French text. Settle header and footer (Gotenberg's or CSS) and the template engine; measure time and memory per render.
 2. **Reports own their data** (§29.2) and get csv / xlsx export; GL moves. Useful before any PDF.
-3. **Report PDF** (§29.3), with the shared page frame (header, footer, fonts, formats).
-4. **List PDF** (`format=pdf` on the list export).
-5. **Company print header** (migration, settings screen fields).
-6. **Sales invoice and credit note PDF** (§29.4), `can.print`.
-7. Later: receipts (receipt model, PDF receipt, ESC/POS in the client), emailing documents through the outbox (§18), bulk print with bulk actions (§23.15 B8).
-
-### 29.6 Questions for the user
-
-- The engine: openhtmltopdf (recommended) or Chromium?
-- A customer's documents in the customer's language rather than the user's?
-- A logo on documents, and per company?
-- Receipts: thermal only at first, or PDF receipts by email from the start?
-
+3. **`platform/pdf`**: `PdfRenderer`, `GotenbergRenderer`, the shared page frame (fonts, header, footer, formats), settings, `503 PDF_UNAVAILABLE`; Gotenberg in both compose files.
+4. **Report PDF** (§29.3).
+5. **List PDF** (`format=pdf` on the list export).
+6. **Company print settings and logo** (migration, routes, settings screen fields).
+7. **Sales invoice and credit note PDF** (§29.4), `can.print`.
+8. Later: the receipt model for thermal printing (with POS, §23.15 E), emailing documents through the outbox (§18), bulk print with bulk actions (§23.15 B8).
