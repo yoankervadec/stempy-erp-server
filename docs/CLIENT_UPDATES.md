@@ -6,6 +6,19 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
+## 2026-12-03 (later): list PDFs
+
+Branch `feat/pdf`. `QUERY {path}/export?format=pdf` now works on every list, with the same body as the xlsx
+(the list's filter, sort, search and visible `columns`).
+
+- The page: the company's name, the list's name, the search typed, "Filtrée : Oui" when a filter applies and
+  the row count, then the table. The filter's conditions aren't written out yet.
+- At most 5,000 rows (`422 TOO_MANY_ROWS` on `format`, `params.max`): offer the xlsx. `503 PDF_UNAVAILABLE`
+  when the PDF service is down.
+- Show it like a report PDF (preview window, Print, Save); the file name is in `Content-Disposition`.
+
+---
+
 ## 2026-12-03 (later): report export and report PDFs
 
 Branch `feat/pdf`. Every report can now be downloaded as xlsx, csv or pdf.

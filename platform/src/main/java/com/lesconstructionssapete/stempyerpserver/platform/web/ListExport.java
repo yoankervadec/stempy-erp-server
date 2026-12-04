@@ -15,8 +15,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
  * A list's rows as a file (QUERY {path}/export, docs/ARCHITECTURE.md §23.15
  * B6): the columns in the order asked, headed by their labels, with values as
  * the list shows them. A reference is its target's title, an enum value its
- * label, in the caller's language. No title above the table: the header is
- * the first line. TableWriter writes it.
+ * label, in the caller's language. As csv or xlsx, no title above the table:
+ * the header is the first line (TableWriter). As a PDF (PdfExport), the
+ * resource's name and what the list shows (search, filtered, row count) head
+ * the page.
  */
 final class ListExport {
 
@@ -35,8 +37,24 @@ final class ListExport {
     this.columns = List.copyOf(columns);
   }
 
+  /** As csv or xlsx (TableWriter): the table without a title, its header on the first line. */
   ExportFile write(ExportFormat format, List<Map<String, Object>> rows, LocalDate today) {
-    String title = messages.label(language, resourceKey, LabelKeys.resource(resourceKey));
+    ExportTable table = table(rows, false, List.of());
+    String title = title();
+    return new ExportFile(ExportFile.name(title, today, format), format.contentType,
+        TableWriter.write(format, table, title));
+  }
+
+  /** The resource's name: the file's, and a PDF's title. */
+  String title() {
+    return messages.label(language, resourceKey, LabelKeys.resource(resourceKey));
+  }
+
+  /**
+   * The rows as a table; {@code titled} (a PDF) gives it the resource's name
+   * and {@code details} as its preamble.
+   */
+  ExportTable table(List<Map<String, Object>> rows, boolean titled, List<ExportTable.Entry> details) {
     List<ExportTable.Column> cols = new ArrayList<>();
     for (Field<?, ?> f : columns) {
       cols.add(new ExportTable.Column(header(f), f.type(), f.format(), f.scale() != null ? f.scale() : 2));
@@ -49,10 +67,8 @@ final class ListExport {
       }
       lines.add(ExportTable.Line.plain(values));
     }
-    ExportTable table = new ExportTable(null, List.of(), cols, lines, null, yes(messages, language),
-        no(messages, language), null);
-    return new ExportFile(ExportFile.name(title, today, format), format.contentType,
-        TableWriter.write(format, table, title));
+    return new ExportTable(titled ? title() : null, titled ? details : List.of(), cols, lines, null,
+        yes(messages, language), no(messages, language), null);
   }
 
   static String yes(Messages messages, Language language) {

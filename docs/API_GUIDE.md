@@ -411,10 +411,11 @@ A deleted record still has its name, with `"deleted": true`. A reference you can
 
 Errors in the body are `422` with per-path codes, e.g. `UNKNOWN_FIELD`, `NOT_FILTERABLE`, `NOT_SORTABLE`, `UNKNOWN_OPERATOR`, `INVALID_VALUE`, `TOO_DEEP`, `TOO_MANY_CONDITIONS`.
 
-**Export**: `QUERY {base}/export?format=csv` or `?format=xlsx`, with the list's own body (`where`, `sort`, `search`; `page` is ignored: every matching row) and `columns`, the field names to export in that order (at most 100; default: the list's `listColumns`). Same permission as the list. The answer is the file: `Content-Disposition: attachment; filename="..."` (also `filename*` in UTF-8, e.g. `Produits 2026-12-03.xlsx`), exposed to the browser by CORS.
+**Export**: `QUERY {base}/export?format=csv`, `?format=xlsx` or `?format=pdf`, with the list's own body (`where`, `sort`, `search`; `page` is ignored: every matching row) and `columns`, the field names to export in that order (at most 100; default: the list's `listColumns`). Same permission as the list. The answer is the file: `Content-Disposition: attachment; filename="..."` (also `filename*` in UTF-8, e.g. `Produits 2026-12-03.xlsx`), exposed to the browser by CORS.
 - Headers are the fields' labels, values as a list shows them, in your language: a reference is its record's title (`HW`, not `1`), an enum value its label. Timestamps are UTC (the header says so).
 - `xlsx`: one sheet, numbers, dates and booleans as real cells (decimals at their scale, money with thousands grouping), a frozen bold header with filters. Opens right in any Excel, whatever its language.
 - `csv`: RFC 4180 (comma, CRLF, `"` doubled), UTF-8 with a BOM, numbers with a dot, dates `YYYY-MM-DD`, booleans `Oui` / `Non` (`Yes` / `No`). For other tools: a French Excel splits on `;`, so prefer `xlsx` for Excel. A text starting with `=`, `+`, `-` or `@` gets a leading `'`, so no spreadsheet runs it as a formula.
+- `pdf`: the list as a page to read or send, in your language: the company's name, the list's name, the search typed, whether it is filtered and the row count, then the table (header repeated on each page, landscape when the columns need it) and "printed at ... by ..." and "Page X de Y" on every page. At most 5,000 rows (`422 TOO_MANY_ROWS` on `format`: take the xlsx); `503 PDF_UNAVAILABLE` when the PDF service is down.
 - At most 50,000 rows: more is `422 TOO_MANY_ROWS` (`params.max`); filter first. `format` missing or unknown: `422 INVALID_VALUE` on `format`; an unknown column: `UNKNOWN_FIELD` on `columns[i]`.
 
 ---

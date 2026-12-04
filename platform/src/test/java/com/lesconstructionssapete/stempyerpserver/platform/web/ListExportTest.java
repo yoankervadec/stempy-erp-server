@@ -130,10 +130,25 @@ class ListExportTest {
     assertEquals(ExportFormat.XLSX, ExportFormat.parse(" XLSX "));
     assertNull(ExportFormat.parse("docx"));
     assertNull(ExportFormat.parse(null));
-    // a list takes csv and xlsx (a list PDF is §29.6 step 5); a report takes pdf too
+    // lists and reports both take csv, xlsx and pdf
     var e = assertThrows(com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException.class,
-        () -> ExportFormat.require("pdf", ExportFormat.LIST));
-    assertEquals("must be one of csv, xlsx", e.fieldErrors().get(0).message());
+        () -> ExportFormat.require("docx", ExportFormat.LIST));
+    assertEquals("must be one of csv, xlsx, pdf", e.fieldErrors().get(0).message());
+    assertEquals(ExportFormat.PDF, ExportFormat.require("pdf", ExportFormat.LIST));
     assertEquals(ExportFormat.PDF, ExportFormat.require("pdf", ExportFormat.REPORT));
+  }
+
+  @Test
+  void aListPdfsTableHasTheResourcesNameAndItsDetails() {
+    var details = List.of(new ExportTable.Entry("Recherche", "bolt", null));
+    ListExport export = new ListExport(messages, Language.FR, "part", List.of(CODE, AMOUNT));
+    ExportTable titled = export.table(List.of(row("A-1", "1", true)), true, details);
+    ExportTable plain = export.table(List.of(row("A-1", "1", true)), false, details);
+
+    assertEquals("Part", titled.title());
+    assertEquals(details, titled.preamble());
+    assertEquals(null, plain.title()); // csv and xlsx start with the header
+    assertEquals(List.of(), plain.preamble());
+    assertEquals(List.of("A-1", new java.math.BigDecimal("1")), titled.rows().get(0).values());
   }
 }

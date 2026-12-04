@@ -177,6 +177,16 @@ export.total:
 export.currency:
   en: Currency
   fr: Devise
+# A list PDF's details: the search typed, a filter applies, the row count
+export.search:
+  en: Search
+  fr: Recherche
+export.filtered:
+  en: Filtered
+  fr: Filtrée
+export.rows:
+  en: Rows
+  fr: Lignes
 value.true:
   en: "Yes"
   fr: Oui

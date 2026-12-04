@@ -414,10 +414,18 @@ public final class EntityEndpoints {
       QuerySpec spec = parser.parse(body);
       FieldAccess access = access(rc);
       List<Field<E, ?>> columns = exportColumns(entity, body.get("columns"), access);
-      List<Map<String, Object>> rows = uowFactory.executeReadOnly(uow -> exportRows(uow, entity, spec, rc, access));
+      boolean pdf = format == ExportFormat.PDF;
+      int max = pdf ? PdfExport.MAX_ROWS : ListExport.MAX_ROWS;
+      List<Map<String, Object>> rows = uowFactory.executeReadOnly(uow -> exportRows(uow, entity, spec, rc, access,
+          max, pdf ? "format" : "where"));
       Resource resource = catalog.forEntity(entity).orElseThrow(() -> notFound(entity));
-      new ListExport(messages, rc.language(), resource.key(), columns)
-          .write(format, rows, today()).send(ctx);
+      ListExport export = new ListExport(messages, rc.language(), resource.key(), columns);
+      if (pdf) {
+        pdfExport().write(rc, export.table(rows, true, listDetails(rc.language(), spec, rows.size())), today(),
+            clock.instant()).send(ctx);
+      } else {
+        export.write(format, rows, today()).send(ctx);
+      }
       LOG.info("export {} {} rows of {} for user {} in company {}", format.extension, rows.size(), resource.key(),
           rc.userId(), rc.companyId());
     };
@@ -427,8 +435,27 @@ public final class EntityEndpoints {
     return LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
   }
 
+  /** A list PDF's details: the search typed, whether a filter applies, how many rows. */
+  private List<ExportTable.Entry> listDetails(Language language, QuerySpec spec, int count) {
+    List<ExportTable.Entry> out = new ArrayList<>();
+    if (spec.search() != null) {
+      out.add(new ExportTable.Entry(messages.label(language, "search", "export.search"), spec.search(), null));
+    }
+    if (spec.where() != null) {
+      out.add(new ExportTable.Entry(messages.label(language, "filtered", "export.filtered"), true, null));
+    }
+    out.add(new ExportTable.Entry(messages.label(language, "rows", "export.rows"), (long) count,
+        new ExportTable.Column("", FieldType.LONG, null, 0)));
+    return out;
+  }
+
+  /**
+   * Every row the list would show, read in chunks; more than {@code max} is
+   * 422 TOO_MANY_ROWS on {@code field} ("where": filter first; "format": a
+   * PDF, take the xlsx).
+   */
   private <E> List<Map<String, Object>> exportRows(UnitOfWork uow, EntityDefinition<E> entity, QuerySpec spec,
-      RequestContext rc, FieldAccess access) {
+      RequestContext rc, FieldAccess access, int max, String field) {
     List<Map<String, Object>> all = new ArrayList<>();
     for (int offset = 0;; offset += EXPORT_CHUNK) {
       QuerySpec chunk = new QuerySpec(spec.where(), spec.sort(), EXPORT_CHUNK, offset, spec.search());
@@ -438,9 +465,9 @@ public final class EntityEndpoints {
       List<Map<String, Object>> page = more ? read.subList(0, EXPORT_CHUNK) : read;
       references.attach(uow, entity, page, rc);
       all.addAll(page);
-      if (all.size() > ListExport.MAX_ROWS || (more && all.size() >= ListExport.MAX_ROWS)) {
-        throw ValidationFailedException.field("where", "TOO_MANY_ROWS",
-            "more than " + ListExport.MAX_ROWS + " rows; filter the list first", Map.of("max", ListExport.MAX_ROWS));
+      if (all.size() > max || (more && all.size() >= max)) {
+        throw ValidationFailedException.field(field, "TOO_MANY_ROWS",
+            "more than " + max + " rows; filter the list first", Map.of("max", max));
       }
       if (!more) {
         return all;

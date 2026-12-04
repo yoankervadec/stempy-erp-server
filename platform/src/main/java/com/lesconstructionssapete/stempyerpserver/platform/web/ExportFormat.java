@@ -14,7 +14,7 @@ enum ExportFormat {
   /** What a report exports to. */
   static final Set<ExportFormat> REPORT = Set.of(CSV, XLSX, PDF);
   /** What a list exports to. */
-  static final Set<ExportFormat> LIST = Set.of(CSV, XLSX);
+  static final Set<ExportFormat> LIST = Set.of(CSV, XLSX, PDF);
 
   final String extension;
   final String contentType;

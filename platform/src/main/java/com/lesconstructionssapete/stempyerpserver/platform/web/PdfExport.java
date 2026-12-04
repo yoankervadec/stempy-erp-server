@@ -111,9 +111,11 @@ final class PdfExport {
 
   private Map<String, Object> tableModel(ExportTable table, List<ExportTable.Line> lines, List<List<String>> texts,
       Language language) {
+    List<Boolean> numeric = new ArrayList<>();
     List<Map<String, Object>> columns = new ArrayList<>();
-    for (ExportTable.Column c : table.columns()) {
-      columns.add(Map.of("label", c.label(), "num", numeric(c)));
+    for (int c = 0; c < table.columns().size(); c++) {
+      numeric.add(numeric(table.columns().get(c), table.rows(), c));
+      columns.add(Map.of("label", table.columns().get(c).label(), "num", numeric.get(c)));
     }
     List<Map<String, Object>> rows = new ArrayList<>();
     for (int r = 0; r < lines.size(); r++) {
@@ -123,7 +125,7 @@ final class PdfExport {
       for (int c = 0; c < table.columns().size(); c++) {
         Map<String, Object> cell = new HashMap<>();
         cell.put("text", texts.get(r).get(c));
-        cell.put("num", numeric(table.columns().get(c)));
+        cell.put("num", numeric.get(c));
         cell.put("indent", c == 0 && line.level() > 0 ? String.valueOf(4 + 12 * line.level()) : false);
         cells.add(cell);
       }
@@ -140,8 +142,22 @@ final class PdfExport {
     return model;
   }
 
-  private static boolean numeric(ExportTable.Column c) {
-    return c.type() == FieldType.DECIMAL || c.type() == FieldType.LONG;
+  /**
+   * Right-aligned: a number column whose rows hold numbers (the totals row's
+   * "Total" label aside). A reference is an integer field shown by its target's
+   * title ("HW"): text, left-aligned.
+   */
+  private static boolean numeric(ExportTable.Column c, List<ExportTable.Line> rows, int index) {
+    if (c.type() != FieldType.DECIMAL && c.type() != FieldType.LONG) {
+      return false;
+    }
+    for (ExportTable.Line row : rows) {
+      Object v = row.values().get(index);
+      if (v != null && !(v instanceof Number)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private String cellText(ExportTable.Column c, Object v, ExportTable table, PdfFormats f) {

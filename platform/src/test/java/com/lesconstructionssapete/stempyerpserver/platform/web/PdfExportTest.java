@@ -115,6 +115,19 @@ class PdfExportTest {
   }
 
   @Test
+  void aReferenceShownByItsTitleIsTextNotANumber() {
+    List<ExportTable.Column> cols = List.of(new ExportTable.Column("Code", FieldType.STRING, null, 2),
+        new ExportTable.Column("Catégorie", FieldType.LONG, null, 2),
+        new ExportTable.Column("Quantité", FieldType.LONG, null, 2));
+    ExportTable t = new ExportTable("Produits", List.of(), cols,
+        List.of(ExportTable.Line.plain(List.of("P-1", "HW", 12L))), null, "Oui", "Non", null);
+    export(renderer).write(rc, t, LocalDate.of(2026, 12, 3), Instant.now());
+    String html = rendered.get().html();
+    assertTrue(html.contains("<td>P-1</td><td>HW</td><td class=\"num\">12</td>"), html);
+    assertTrue(html.contains("<th>Catégorie</th><th class=\"num\">Quantité</th>"), html);
+  }
+
+  @Test
   void anEmptyReportSaysSo() {
     ExportTable t = new ExportTable("Vide", List.of(), TWO, List.of(), null, "Oui", "Non", null);
     export(renderer).write(rc, t, LocalDate.of(2026, 12, 3), Instant.now());
