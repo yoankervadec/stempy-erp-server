@@ -115,6 +115,15 @@ final class ScheduleForm {
       }
     }
 
+    // The field the schedule's type doesn't use is cleared unless sent: switching a schedule to INTERVAL
+    // drops its cron expression, and the reverse (the client hides it, /meta visibleWhen). Sent, it is
+    // still NOT_ALLOWED.
+    if (b.scheduleType == ScheduleType.INTERVAL && !body.has("cronExpression")) {
+      b.cronExpression = null;
+    }
+    if (b.scheduleType == ScheduleType.CRON && !body.has("interval")) {
+      b.interval = null;
+    }
     if (creating) {
       v.required("name", b.name).required("jobKey", b.jobKey).required("scheduleType", b.scheduleType);
     } else if (!body.has("version")) {

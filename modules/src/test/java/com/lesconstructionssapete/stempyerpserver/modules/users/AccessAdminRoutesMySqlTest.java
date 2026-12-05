@@ -381,6 +381,19 @@ class AccessAdminRoutesMySqlTest {
     assertTrue(screen.get("can").get("manage").asBoolean());
     assertEquals("Rôles", screen.get("texts").get("roles").asText()); // ACME's language: French by default
     assertEquals("Refusée", screen.get("values").get("effect").get(1).get("label").asText());
+    // its fields: what PUT takes is writable for a manager, the rest is shown only
+    JsonNode fields = screen.get("fields").get("member");
+    List<String> names = new ArrayList<>();
+    fields.forEach(f -> names.add(f.get("name").asText()));
+    assertEquals(List.of("userNo", "name", "userEnabled", "isEnabled", "roles", "overrides", "permissions"), names);
+    assertEquals("{\"create\":false,\"update\":false}", fields.get(0).get("writable").toString());
+    assertEquals("{\"create\":true,\"update\":true}", fields.get(3).get("writable").toString());
+    JsonNode roles = fields.get(4);
+    assertTrue(roles.get("multiple").asBoolean());
+    assertEquals("{\"resource\":\"role\",\"field\":\"code\",\"where\":[]}", roles.get("lookup").toString());
+    assertEquals("map", fields.get(5).get("type").asText());
+    assertEquals("Accordée", fields.get(5).get("values").get(0).get("label").asText());
+    assertEquals("Rôles", roles.get("label").asText());
     assertEquals("[]", expect(200, send("GET", "/meta", null, clerk, 1L)).get("screens").toString());
   }
 

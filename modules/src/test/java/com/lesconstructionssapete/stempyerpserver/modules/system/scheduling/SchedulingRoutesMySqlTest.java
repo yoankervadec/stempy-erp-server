@@ -227,11 +227,82 @@ class SchedulingRoutesMySqlTest {
       }
     }
 
+    // the fields, as the form checks them: read-only for a reader
+    JsonNode schedule = field(screen, "schedule", "cronExpression");
+    assertEquals("string", schedule.get("type").asText());
+    assertEquals("{\"field\":\"scheduleType\",\"values\":[\"CRON\"]}", schedule.get("visibleWhen").toString());
+    assertEquals("{\"create\":false,\"update\":false}", schedule.get("writable").toString());
+    assertEquals("Supprimer les sessions expirées", label(field(screen, "schedule", "jobKey"), "users.purge-expired-sessions"));
+    assertEquals("json", field(screen, "schedule", "parameters").get("type").asText());
+    assertEquals(20, field(screen, "schedule", "maxRetries").get("max").asInt());
+    assertEquals("Prochaine exécution", field(screen, "schedule", "nextRunAt").get("label").asText());
+    assertEquals("timestamp", field(screen, "run", "scheduledFor").get("type").asText());
+    assertEquals("enum", field(screen, "jobType", "scope").get("type").asText());
+    assertEquals(3, field(screen, "jobType", "scope").get("values").size()); // jobScope: SYSTEM, COMPANY, ANY
+    // writable for the manager; the scope only when creating
+    JsonNode managerScreen = schedulerScreen(manager);
+    assertEquals("{\"create\":true,\"update\":true}",
+        field(managerScreen, "schedule", "cronExpression").get("writable").toString());
+    assertEquals("{\"create\":true,\"update\":false}",
+        field(managerScreen, "schedule", "scope").get("writable").toString());
+    assertEquals("{\"create\":false,\"update\":false}",
+        field(managerScreen, "schedule", "nextRunAt").get("writable").toString());
+    assertTrue(field(managerScreen, "runNow", "parameters").get("writable").get("create").asBoolean());
+
     JsonNode managed = schedulerScreen(manager).get("can");
     assertTrue(managed.get("manage").asBoolean() && managed.get("run").asBoolean());
     assertFalse(managed.get("system").asBoolean());
     JsonNode administered = schedulerScreen(admin).get("can");
     assertTrue(administered.get("system").asBoolean() && administered.get("history").asBoolean());
+  }
+
+  private static JsonNode field(JsonNode screen, String group, String name) {
+    for (JsonNode f : screen.get("fields").get(group)) {
+      if (f.get("name").asText().equals(name)) {
+        return f;
+      }
+    }
+    throw new AssertionError("no field " + group + "." + name);
+  }
+
+  private static String label(JsonNode field, String code) {
+    for (JsonNode v : field.get("values")) {
+      if (v.get("value").asText().equals(code)) {
+        return v.get("label").asText();
+      }
+    }
+    return null;
+  }
+
+  @Test
+  void eachScheduleSaysWhatTheCallerMayDoWithIt() throws Exception {
+    JsonNode mine = createCompanySchedule(null);
+    assertEquals("{\"can\":{\"update\":true,\"delete\":true,\"run\":true,\"history\":false},\"locked\":[]}",
+        mine.get("_meta").toString());
+    long id = mine.get("id").asLong();
+    assertEquals("{\"update\":false,\"delete\":false,\"run\":false,\"history\":false}",
+        ok(200, call("GET", "/scheduler/schedules/" + id, null, reader)).get("_meta").get("can").toString());
+    assertTrue(ok(200, call("GET", "/scheduler/schedules/" + id, null, admin)).get("_meta").get("can")
+        .get("history").asBoolean());
+
+    // a job with a permission of its own (test.report: masterdata.product.update) the manager doesn't hold
+    JsonNode report = ok(201, call("POST", "/scheduler/schedules", "{\"name\": \"Report " + (++counter)
+        + "\", \"jobKey\": \"test.report\", \"scheduleType\": \"INTERVAL\", \"interval\": \"PT1H\"}", admin));
+    JsonNode asManager = ok(200, call("GET", "/scheduler/schedules/" + report.get("id").asLong(), null, manager));
+    assertEquals("{\"update\":false,\"delete\":false,\"run\":false,\"history\":false}",
+        asManager.get("_meta").get("can").toString());
+    rejected(403, "PERMISSION_DENIED", call("POST", "/scheduler/schedules/" + report.get("id").asLong() + "/runs",
+        null, manager)); // what _meta says is what the route does
+
+    // install-wide: only with scheduler.system.manage
+    JsonNode system = ok(200, call("GET", "/scheduler/schedules/" + systemScheduleId("users.purge-expired-sessions"),
+        null, admin));
+    assertTrue(system.get("_meta").get("can").get("run").asBoolean());
+    // the list carries it too
+    for (JsonNode row : ok(200, call("GET", "/scheduler/schedules", null, manager)).get("data")) {
+      assertTrue(row.has("_meta"), row.toString());
+      assertFalse(row.get("lastFailed").asBoolean());
+    }
   }
 
   private static String value(JsonNode screen, String list, String code) {
@@ -366,19 +437,25 @@ class SchedulingRoutesMySqlTest {
     assertEquals(120, changed.get("timeoutSeconds").asInt());
     assertEquals("keep me", changed.get("description").asText());
 
-    // switching kind: the old expression must be cleared explicitly
+    // switching kind: the expression the new kind doesn't use is cleared when left out, refused when sent
     assertEquals(List.of("cronExpression:NOT_ALLOWED"), errors(call("PATCH", path,
-        "{\"version\": 1, \"scheduleType\": \"INTERVAL\", \"interval\": \"PT15M\"}", manager)));
+        "{\"version\": 1, \"scheduleType\": \"INTERVAL\", \"interval\": \"PT15M\","
+            + " \"cronExpression\": \"*/30 * * * *\"}", manager)));
     JsonNode interval = ok(200, call("PATCH", path,
-        "{\"version\": 1, \"scheduleType\": \"INTERVAL\", \"interval\": \"PT15M\", \"cronExpression\": null,"
+        "{\"version\": 1, \"scheduleType\": \"INTERVAL\", \"interval\": \"PT15M\","
             + " \"description\": null, \"timeoutSeconds\": null}", manager));
     assertEquals("INTERVAL", interval.get("scheduleType").asText());
+    assertTrue(interval.get("cronExpression").isNull());
     assertTrue(interval.get("description").isNull());
     assertTrue(interval.get("timeoutSeconds").isNull());
+    // and back: the interval goes, an explicit null is still fine
+    JsonNode cron = ok(200, call("PATCH", path, "{\"version\": 2, \"scheduleType\": \"CRON\","
+        + " \"cronExpression\": \"0 6 * * *\", \"interval\": null}", manager));
+    assertTrue(cron.get("interval").isNull());
 
-    assertEquals(List.of("scope:READ_ONLY"), errors(call("PATCH", path, "{\"version\": 2, \"scope\": \"SYSTEM\"}",
+    assertEquals(List.of("scope:READ_ONLY"), errors(call("PATCH", path, "{\"version\": 3, \"scope\": \"SYSTEM\"}",
         manager)));
-    assertEquals(List.of("endAt:BEFORE_START"), errors(call("PATCH", path, "{\"version\": 2,"
+    assertEquals(List.of("endAt:BEFORE_START"), errors(call("PATCH", path, "{\"version\": 3,"
         + " \"startAt\": \"2027-01-02T00:00:00Z\", \"endAt\": \"2027-01-01T00:00:00Z\"}", manager)));
   }
 
@@ -473,6 +550,8 @@ class SchedulingRoutesMySqlTest {
     JsonNode run = ok(202, r);
     assertEquals("/scheduler/runs/" + run.get("id").asLong(), r.headers().firstValue("Location").orElseThrow());
     assertEquals("QUEUED", run.get("status").asText());
+    assertFalse(run.get("isFinished").asBoolean()); // still going
+    assertFalse(run.get("isFailure").asBoolean());
     assertEquals("MANUAL", run.get("trigger").asText());
     assertEquals(2, run.get("requestedBy").asLong());
     assertEquals(3, run.get("parametersOverride").get("days").asInt());
@@ -509,7 +588,12 @@ class SchedulingRoutesMySqlTest {
     long failed = ok(202, call("POST", "/scheduler/schedules/" + companyId + "/runs", null, manager)).get("id").asLong();
     sql("UPDATE scheduled_job_runs SET status = 'FAILED', error_message = 'boom', error_detail = 'at Foo.bar()'"
         + " WHERE id = " + failed);
-    assertTrue(ok(200, call("GET", "/scheduler/runs/" + failed, null, manager)).get("errorDetail").isNull());
+    JsonNode failedRun = ok(200, call("GET", "/scheduler/runs/" + failed, null, manager));
+    assertTrue(failedRun.get("isFinished").asBoolean() && failedRun.get("isFailure").asBoolean());
+    sql("UPDATE scheduled_jobs SET last_status = 'FAILED' WHERE id = " + companyId);
+    assertTrue(ok(200, call("GET", "/scheduler/schedules/" + companyId, null, manager)).get("lastFailed")
+        .asBoolean());
+    assertTrue(failedRun.get("errorDetail").isNull());
     assertEquals("at Foo.bar()", ok(200, call("GET", "/scheduler/runs/" + failed, null, admin)).get("errorDetail")
         .asText());
   }

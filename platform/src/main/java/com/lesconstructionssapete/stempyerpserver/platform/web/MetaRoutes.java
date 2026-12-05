@@ -214,6 +214,40 @@ public final class MetaRoutes {
             LabelKeys.screenValue(s.key(), list, code))))
         .toList()));
     out.put("values", values);
+    Map<String, List<Map<String, Object>>> groups = new LinkedHashMap<>();
+    s.fields().forEach((group, list) -> {
+      boolean writer = s.writers(group).stream().anyMatch(c -> permissions.has(rc, s.capabilities().get(c)));
+      groups.put(group, list.stream().map(f -> screenField(rc, s, values, f, writer)).toList());
+    });
+    out.put("fields", groups);
+    return out;
+  }
+
+  /** Like a resource's field (§23.6), so the client renders both with the same inputs. */
+  private Map<String, Object> screenField(RequestContext rc, Screen s, Map<String, List<Map<String, Object>>> values,
+      ScreenField f, boolean writer) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("name", f.name());
+    out.put("label", messages.label(rc.language(), f.name(), LabelKeys.screenText(s.key(), f.name())));
+    out.put("type", f.type());
+    if (f.valueList() != null) {
+      out.put("values", values.get(f.valueList()));
+    }
+    out.put("required", f.isRequired());
+    if (f.isMultiple()) {
+      out.put("multiple", true);
+    }
+    putIfSet(out, "maxLength", f.maxLength());
+    putIfSet(out, "min", f.min());
+    putIfSet(out, "max", f.max());
+    if (f.type().equals("decimal")) {
+      out.put("scale", DEFAULT_SCALE);
+    }
+    f.lookup().flatMap(p -> lookup(rc, p)).ifPresent(lookup -> out.put("lookup", lookup));
+    out.put("writable", pair("create", writer && f.isCreatable(), "update", writer && f.isUpdatable()));
+    if (f.visibleField() != null) {
+      out.put("visibleWhen", pair("field", f.visibleField(), "values", f.visibleValues()));
+    }
     return out;
   }
 

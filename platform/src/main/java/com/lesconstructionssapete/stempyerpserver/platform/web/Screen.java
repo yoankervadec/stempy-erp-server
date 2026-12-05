@@ -19,9 +19,16 @@ import java.util.Set;
  * <pre>
  * Screen.of("accessMember", "/access/members").permission("users.access.read")
  *     .capability("manage", "users.access.manage")
- *     .texts("userNo", "name", "roles", "overrides")
+ *     .texts("roles", "overrides")
  *     .values("effect", "GRANT", "DENY")
+ *     .fields("member", ScreenField.string("userNo").readOnly(), ScreenField.map("overrides", "effect"))
+ *     .writableWith("member", "manage")
  * </pre>
+ *
+ * Fields describe the records the screen shows, by group ("schedule",
+ * "run"), like a resource's (§23.6): the client renders them with its generic
+ * inputs. A group is written by callers holding one of its writableWith
+ * capabilities; without any, it is read-only. A field's name counts as a text.
  *
  * Labels (LabelKeys): "screen.{key}", each text "screen.{key}.text.{name}"
  * (else "field.{name}"), each value "screen.{key}.value.{list}.{value}";
@@ -37,6 +44,8 @@ public final class Screen {
   private final Map<String, String> capabilities = new LinkedHashMap<>();
   private final Set<String> texts = new LinkedHashSet<>();
   private final Map<String, List<String>> values = new LinkedHashMap<>();
+  private final Map<String, List<ScreenField>> fields = new LinkedHashMap<>();
+  private final Map<String, List<String>> writers = new LinkedHashMap<>();
 
   private Screen(String key, String path) {
     if (key == null || !key.matches(NAME)) {
@@ -80,7 +89,7 @@ public final class Screen {
   public Screen texts(String... names) {
     for (String n : names) {
       requireName(n, "text");
-      if (!texts.add(n)) {
+      if (!texts.add(n) && !isFieldName(n)) { // a field's name is a text already, and may be repeated
         throw new IllegalArgumentException(key + ": text " + n + " declared twice");
       }
     }
@@ -96,10 +105,53 @@ public final class Screen {
     return this;
   }
 
+  /**
+   * The fields of one kind of record the screen shows (a schedule, a run), in
+   * the order a form lays them out. Each name is also a text of the screen.
+   */
+  public Screen fields(String group, ScreenField... groupFields) {
+    requireName(group, "field group");
+    List<ScreenField> list = List.of(groupFields); // rejects nulls
+    if (list.isEmpty() || fields.putIfAbsent(group, list) != null) {
+      throw new IllegalArgumentException(key + ": field group " + group + " is empty or declared twice");
+    }
+    Set<String> names = new LinkedHashSet<>();
+    for (ScreenField f : list) {
+      if (!names.add(f.name())) {
+        throw new IllegalArgumentException(key + "." + group + ": field " + f.name() + " declared twice");
+      }
+      texts.add(f.name()); // its label; already a text is fine
+    }
+    return this;
+  }
+
+  /** Who may write a group's fields: callers holding any of these capabilities. */
+  public Screen writableWith(String group, String... capabilityNames) {
+    if (capabilityNames.length == 0 || writers.putIfAbsent(group, List.of(capabilityNames)) != null) {
+      throw new IllegalArgumentException(key + ": writableWith " + group + " is empty or declared twice");
+    }
+    return this;
+  }
+
+  private boolean isFieldName(String name) {
+    return fields.values().stream().flatMap(List::stream).anyMatch(f -> f.name().equals(name));
+  }
+
   void check() {
     if (permissions == null) {
       throw new IllegalStateException("Screen " + key + " has no permission");
     }
+    writers.forEach((group, names) -> {
+      if (!fields.containsKey(group)) {
+        throw new IllegalStateException(key + ": writableWith names no field group " + group);
+      }
+      for (String n : names) {
+        if (!capabilities.containsKey(n)) {
+          throw new IllegalStateException(key + ": writableWith " + group + " names no capability " + n);
+        }
+      }
+    });
+    fields.forEach((group, list) -> list.forEach(f -> f.check(key + "." + group, this, list)));
   }
 
   public String key() {
@@ -125,6 +177,16 @@ public final class Screen {
 
   public Map<String, List<String>> values() {
     return Collections.unmodifiableMap(values);
+  }
+
+  /** Field groups in declaration order. */
+  public Map<String, List<ScreenField>> fields() {
+    return Collections.unmodifiableMap(fields);
+  }
+
+  /** The capabilities that let a caller write a group; empty: read-only. */
+  public List<String> writers(String group) {
+    return writers.getOrDefault(group, List.of());
   }
 
   private void requireName(String name, String what) {

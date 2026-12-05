@@ -11,6 +11,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.TriggerType
  * One run as the API returns it.
  *
  * @param requestedBy the user who started a MANUAL run (it acted as them)
+ * @param isFinished  false while QUEUED or RUNNING (RunStatus.isFinished)
+ * @param isFailure   FAILED, TIMED_OUT or ABANDONED (RunStatus.isFailure)
  * @param errorDetail the stack trace; only shown to holders of scheduler.system.manage
  */
 public record RunView(
@@ -22,6 +24,8 @@ public record RunView(
     Long requestedBy,
     JsonNode parametersOverride,
     RunStatus status,
+    boolean isFinished,
+    boolean isFailure,
     int attempt,
     Instant scheduledFor,
     Instant createdAt,

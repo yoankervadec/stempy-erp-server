@@ -6,6 +6,26 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
+## 2026-12-05 (latest yet): screen fields and per-row `_meta`
+
+The contract is in API_GUIDE.md: section 11 (`screens`, `fields`), 7 (scheduler), 8 (numbering), 12 (members).
+What this lets the client drop:
+
+- **Field lists** (`SPEC`, `READ_ONLY`, `RUN`): each screen has `fields`, by group, in the same shape as a
+  resource's fields, so `FieldInput` renders them as they are. Scheduler: `schedule`, `runNow`, `run`,
+  `jobType`; numbering: `series`, `setNext`, `counter`, `documentType`; members: `member`. `writable` is
+  for this user (`scope`, a series' `documentType` and `code`: create only). New types: `json`, `map`;
+  new keys: `multiple`, `visibleWhen`.
+- **`allowedOn`**: every schedule has `_meta.can` (`update`, `delete`, `run`, `history`), every series
+  `_meta.can` (`update`, `setNext`, `history`) and `_meta.locked` (`pattern`, `mode`, `startValue` once
+  used), in lists too. The same checks as the routes.
+- **`isRunning` / `isFailure`**: each run has `isFinished` and `isFailure`; a schedule has `lastFailed`.
+- **Clearing the cron expression**: `cronExpression` and `interval` have `visibleWhen` on `scheduleType`.
+  Don't send the hidden one: when the type changes, the server clears the one it doesn't use (sending a
+  value for it is still `NOT_ALLOWED`).
+
+---
+
 ## 2026-12-05 (newest): the number series screen
 
 The contract is in API_GUIDE.md: section 8 ("For the client's screen") and section 11 (`screens`).

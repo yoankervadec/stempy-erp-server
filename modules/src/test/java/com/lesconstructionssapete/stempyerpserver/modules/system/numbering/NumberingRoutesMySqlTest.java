@@ -190,6 +190,34 @@ class NumberingRoutesMySqlTest {
     return null;
   }
 
+  private static JsonNode field(JsonNode screen, String group, String name) {
+    for (JsonNode f : screen.get("fields").get(group)) {
+      if (f.get("name").asText().equals(name)) {
+        return f;
+      }
+    }
+    throw new AssertionError("no field " + group + "." + name);
+  }
+
+  @Test
+  void eachSeriesSaysWhatTheCallerMayDoAndWhatIsLocked() throws Exception {
+    JsonNode series = createOrderSeries("CO", ORDER_PATTERN, "");
+    assertEquals("{\"can\":{\"update\":true,\"setNext\":true,\"history\":false},\"locked\":[]}",
+        series.get("_meta").toString());
+    long id = series.get("id").asLong();
+    assertEquals("{\"update\":false,\"setNext\":false,\"history\":false}",
+        ok(200, call("GET", "/numbering/series/" + id, null, reader)).get("_meta").get("can").toString());
+
+    ok(200, call("POST", "/numbering/series/" + id + "/counters/set-next",
+        "{\"params\":{\"STORE_NO\":\"12\",\"TERMINAL_NO\":3},\"nextNumber\":10}", manager));
+    JsonNode used = ok(200, call("GET", "/numbering/series/" + id, null, manager));
+    assertTrue(used.get("used").asBoolean());
+    assertEquals("[\"pattern\",\"mode\",\"startValue\"]", used.get("_meta").get("locked").toString());
+    // the list carries it too
+    assertEquals(used.get("_meta"), ok(200, call("GET", "/numbering/series", null, manager)).get("data").get(0)
+        .get("_meta"));
+  }
+
   private static String value(JsonNode screen, String list, String code) {
     for (JsonNode v : screen.get("values").get(list)) {
       if (v.get("value").asText().equals(code)) {
@@ -221,6 +249,18 @@ class NumberingRoutesMySqlTest {
         assertEquals("[\"numberSeries\"]", group.get("screens").toString());
       }
     }
+
+    // the fields, as the form checks them
+    JsonNode documentType = field(screen, "series", "documentType");
+    assertEquals("enum", documentType.get("type").asText());
+    assertEquals("{\"create\":false,\"update\":false}", documentType.get("writable").toString()); // a reader
+    JsonNode managerScreen = numberingScreen(manager);
+    assertEquals("{\"create\":true,\"update\":false}",
+        field(managerScreen, "series", "documentType").get("writable").toString()); // set once
+    assertEquals("{\"create\":true,\"update\":true}",
+        field(managerScreen, "series", "pattern").get("writable").toString()); // until used: _meta.locked
+    assertEquals(1, field(managerScreen, "setNext", "nextNumber").get("min").asInt());
+    assertTrue(field(screen, "documentType", "parameters").get("multiple").asBoolean());
 
     assertTrue(numberingScreen(manager).get("can").get("manage").asBoolean());
     assertTrue(numberingScreen(admin).get("can").get("history").asBoolean());

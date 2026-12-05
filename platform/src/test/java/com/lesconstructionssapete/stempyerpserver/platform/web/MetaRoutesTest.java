@@ -99,7 +99,14 @@ class MetaRoutesTest {
       endpoints.screen(Screen.of("stockCount", "/inventory/counts").permission("inv.stock.read", "inv.stock.manage")
           .capability("manage", "inv.stock.manage")
           .texts("counter", "quantity")
-          .values("state", "OPEN", "DONE"));
+          .values("state", "OPEN", "DONE")
+          .fields("count",
+              ScreenField.oneOf("state", "state").required(),
+              ScreenField.string("counter").maxLength(20).visibleWhen("state", "OPEN"),
+              ScreenField.decimal("quantity").min("0").createOnly(),
+              ScreenField.string("partCodes").multiple().lookup(() -> TestPart.DEF, "code"),
+              ScreenField.timestamp("countedAt").readOnly())
+          .writableWith("count", "manage"));
       endpoints.report(routes, Report.of("stockValue", "/inventory/reports/value").permission("inv.stock.read")
           .param(ActionParam.string("partName"))
           .param(ActionParam.string("partCode").lookup(() -> TestPart.DEF, "code")
@@ -537,6 +544,61 @@ class MetaRoutesTest {
       }
     }
     assertEquals("[]", outsider.get("screens").toString());
+  }
+
+  @Test
+  void aScreenDescribesItsFieldsLikeAResource() throws Exception {
+    start();
+
+    JsonNode reader = meta("inv.stock.read, inv.part.read", DevAuthFilter.LANGUAGE_HEADER, "fr");
+    JsonNode fields = reader.get("screens").get(0).get("fields").get("count");
+    assertEquals(5, fields.size());
+    JsonNode state = fields.get(0);
+    assertEquals("state", state.get("name").asText());
+    assertEquals("enum", state.get("type").asText());
+    assertEquals("[{\"value\":\"OPEN\",\"label\":\"Ouvert\"},{\"value\":\"DONE\",\"label\":\"Done\"}]",
+        state.get("values").toString()); // the screen's own value list
+    assertTrue(state.get("required").asBoolean());
+    assertEquals("{\"create\":false,\"update\":false}", state.get("writable").toString()); // no manage
+    JsonNode counter = fields.get(1);
+    assertEquals("Compteur", counter.get("label").asText()); // the screen's text
+    assertEquals(20, counter.get("maxLength").asInt());
+    assertEquals("{\"field\":\"state\",\"values\":[\"OPEN\"]}", counter.get("visibleWhen").toString());
+    assertEquals("decimal", fields.get(2).get("type").asText());
+    JsonNode parts = fields.get(3);
+    assertTrue(parts.get("multiple").asBoolean());
+    assertEquals("part", parts.get("lookup").get("resource").asText());
+    assertFalse(fields.get(4).has("visibleWhen"));
+    assertEquals("Counted at", fields.get(4).get("label").asText()); // no text: humanized
+
+    JsonNode manager = meta("inv.stock.read, inv.stock.manage").get("screens").get(0).get("fields").get("count");
+    assertEquals("{\"create\":true,\"update\":true}", manager.get(0).get("writable").toString());
+    assertEquals("{\"create\":true,\"update\":false}", manager.get(2).get("writable").toString()); // createOnly
+    assertEquals("{\"create\":false,\"update\":false}", manager.get(4).get("writable").toString()); // readOnly
+    assertFalse(manager.get(3).has("lookup")); // the parts can't be read: a plain string
+  }
+
+  @Test
+  void screenFieldsAreCheckedWhenDeclared() {
+    var catalog = new ResourceCatalog();
+    catalog.enterModule("inventory");
+    // a value list the screen doesn't have, a visibleWhen on no oneOf field, a writer that isn't a capability
+    assertThrows(IllegalStateException.class, () -> catalog.screen(Screen.of("a", "/a").permission("p")
+        .fields("g", ScreenField.oneOf("state", "nope"))));
+    assertThrows(IllegalStateException.class, () -> catalog.screen(Screen.of("b", "/b").permission("p")
+        .fields("g", ScreenField.string("x"), ScreenField.string("y").visibleWhen("x", "A"))));
+    assertThrows(IllegalStateException.class, () -> catalog.screen(Screen.of("c", "/c").permission("p")
+        .values("state", "A").fields("g", ScreenField.oneOf("s", "state"), ScreenField.string("y")
+            .visibleWhen("s", "B"))));
+    assertThrows(IllegalStateException.class, () -> catalog.screen(Screen.of("d", "/d").permission("p")
+        .fields("g", ScreenField.string("x")).writableWith("g", "manage")));
+    assertThrows(IllegalArgumentException.class, () -> Screen.of("e", "/e")
+        .fields("g", ScreenField.string("x"), ScreenField.string("x")));
+    assertThrows(IllegalArgumentException.class, () -> ScreenField.integer("n").lookup(() -> TestPart.DEF, "code"));
+    // a field is a text: its label is checked like one, and naming it as a text too is fine
+    catalog.screen(Screen.of("tally", "/tally").permission("p").fields("g", ScreenField.string("total"))
+        .texts("total"));
+    assertTrue(catalog.missingLabels(messages).contains("fr: screen.tally.text.total or field.total"));
   }
 
   @Test

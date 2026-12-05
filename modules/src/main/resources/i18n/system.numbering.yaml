@@ -71,6 +71,9 @@ screen.numberSeries.text.next:
   fr: Prochain numéro tel qu'imprimé
 
 # a document type
+screen.numberSeries.text.key:
+  en: Document type
+  fr: Type de document
 screen.numberSeries.text.parameters:
   en: Parameters
   fr: Paramètres
