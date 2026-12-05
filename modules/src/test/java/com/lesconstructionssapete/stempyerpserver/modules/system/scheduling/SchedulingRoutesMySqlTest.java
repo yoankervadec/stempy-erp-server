@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.system.scheduling;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.http.HttpResponse;
@@ -189,6 +190,57 @@ class SchedulingRoutesMySqlTest {
         assertEquals("30 3 * * *", t.get("defaultSchedule").get("expression").asText());
       }
     }
+  }
+
+  // ---- the client's screen (§23.12) ----
+
+  private static JsonNode schedulerScreen(String token) throws Exception {
+    for (JsonNode screen : ok(200, call("GET", "/meta", null, token)).get("screens")) {
+      if (screen.get("key").asText().equals("schedule")) {
+        return screen;
+      }
+    }
+    return null;
+  }
+
+  @Test
+  void metaDescribesTheSchedulerScreen() throws Exception {
+    JsonNode screen = schedulerScreen(reader);
+    assertNotNull(screen);
+    assertEquals("Tâches planifiées", screen.get("label").asText()); // ACME's language: French by default
+    assertEquals("system.scheduling", screen.get("module").asText());
+    assertEquals("/scheduler", screen.get("path").asText());
+    assertEquals("{\"manage\":false,\"run\":false,\"system\":false,\"history\":false}",
+        screen.get("can").toString());
+    assertEquals("Prochaine exécution", screen.get("texts").get("nextRunAt").asText());
+    assertEquals("Nom", screen.get("texts").get("name").asText()); // the shared field.name
+    assertEquals("Échouée", value(screen, "status", "FAILED"));
+    assertEquals("Exécution manuelle", value(screen, "trigger", "MANUAL"));
+    // every registered job type is named, the platform's, the modules' and these tests' own
+    assertEquals("Supprimer les sessions expirées", value(screen, "job", "users.purge-expired-sessions"));
+    assertEquals("Supprimer les anciennes exécutions planifiées", value(screen, "job", "scheduler.prune-runs"));
+    assertEquals("Rapport de l'entreprise", value(screen, "job", "test.report"));
+    for (JsonNode group : ok(200, call("GET", "/meta", null, reader)).get("menu")) {
+      if (group.get("module").asText().equals("system.scheduling")) {
+        assertEquals("Tâches planifiées", group.get("label").asText());
+        assertEquals("[\"schedule\"]", group.get("screens").toString());
+      }
+    }
+
+    JsonNode managed = schedulerScreen(manager).get("can");
+    assertTrue(managed.get("manage").asBoolean() && managed.get("run").asBoolean());
+    assertFalse(managed.get("system").asBoolean());
+    JsonNode administered = schedulerScreen(admin).get("can");
+    assertTrue(administered.get("system").asBoolean() && administered.get("history").asBoolean());
+  }
+
+  private static String value(JsonNode screen, String list, String code) {
+    for (JsonNode v : screen.get("values").get(list)) {
+      if (v.get("value").asText().equals(code)) {
+        return v.get("label").asText();
+      }
+    }
+    return null;
   }
 
   // ---- create ----

@@ -33,7 +33,7 @@ public final class Screen {
 
   private final String key;
   private final String path;
-  private String permission;
+  private List<String> permissions;
   private final Map<String, String> capabilities = new LinkedHashMap<>();
   private final Set<String> texts = new LinkedHashSet<>();
   private final Map<String, List<String>> values = new LinkedHashMap<>();
@@ -54,9 +54,16 @@ public final class Screen {
     return new Screen(key, path);
   }
 
-  /** What a caller needs to see the screen at all. */
-  public Screen permission(String permission) {
-    this.permission = Objects.requireNonNull(permission, "permission");
+  /**
+   * What a caller needs to see the screen at all: any one of these (the
+   * scheduler's screen serves company schedules to some callers, install-wide
+   * ones to others).
+   */
+  public Screen permission(String... anyOf) {
+    if (anyOf.length == 0) {
+      throw new IllegalArgumentException(key + ": a permission is needed");
+    }
+    this.permissions = List.of(anyOf); // rejects nulls
     return this;
   }
 
@@ -90,7 +97,7 @@ public final class Screen {
   }
 
   void check() {
-    if (permission == null) {
+    if (permissions == null) {
       throw new IllegalStateException("Screen " + key + " has no permission");
     }
   }
@@ -103,8 +110,9 @@ public final class Screen {
     return path;
   }
 
-  public String permission() {
-    return permission;
+  /** Any one of them lets a caller see the screen. */
+  public List<String> permissions() {
+    return permissions;
   }
 
   public Map<String, String> capabilities() {

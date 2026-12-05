@@ -9,3 +9,229 @@ error.RUN_ALREADY_QUEUED:
   fr: Une exécution manuelle de cette planification attend déjà de démarrer
 error.BEFORE_START:
   fr: doit être postérieure au début
+
+# menu group
+module.system.scheduling:
+  en: Scheduled jobs
+  fr: Tâches planifiées
+
+# the scheduler's screen (SchedulingScreen, §23.12); name, description, isEnabled and the
+# created / updated fields use the shared field.* texts
+screen.schedule:
+  en: Scheduled jobs
+  fr: Tâches planifiées
+
+# a schedule
+screen.schedule.text.jobKey:
+  en: Job
+  fr: Tâche
+screen.schedule.text.jobRegistered:
+  en: Job available on this server
+  fr: Tâche disponible sur ce serveur
+screen.schedule.text.scope:
+  en: Scope
+  fr: Portée
+screen.schedule.text.scheduleType:
+  en: Schedule type
+  fr: Type de planification
+screen.schedule.text.cronExpression:
+  en: Cron expression
+  fr: Expression cron
+screen.schedule.text.interval:
+  en: Interval
+  fr: Intervalle
+screen.schedule.text.timeZone:
+  en: Time zone
+  fr: Fuseau horaire
+screen.schedule.text.parameters:
+  en: Parameters
+  fr: Paramètres
+screen.schedule.text.startAt:
+  en: Starts
+  fr: Début
+screen.schedule.text.endAt:
+  en: Ends
+  fr: Fin
+screen.schedule.text.misfirePolicy:
+  en: When a run is missed
+  fr: Exécution manquée
+screen.schedule.text.misfireThresholdSeconds:
+  en: Missed after (seconds)
+  fr: Manquée après (secondes)
+screen.schedule.text.timeoutSeconds:
+  en: Timeout (seconds)
+  fr: Délai maximal (secondes)
+screen.schedule.text.maxRetries:
+  en: Retries
+  fr: Nouvelles tentatives
+screen.schedule.text.retryBackoffSeconds:
+  en: Wait before retrying (seconds)
+  fr: Attente avant nouvelle tentative (secondes)
+screen.schedule.text.nextRunAt:
+  en: Next run
+  fr: Prochaine exécution
+screen.schedule.text.lastRunAt:
+  en: Last run
+  fr: Dernière exécution
+screen.schedule.text.lastStatus:
+  en: Last result
+  fr: Dernier résultat
+screen.schedule.text.retryAttempt:
+  en: Retry no.
+  fr: No de tentative
+screen.schedule.text.runningOn:
+  en: Running on
+  fr: En cours sur
+
+# a run
+screen.schedule.text.trigger:
+  en: Started by
+  fr: Déclenchement
+screen.schedule.text.requestedBy:
+  en: Requested by
+  fr: Demandée par
+screen.schedule.text.parametersOverride:
+  en: Parameters for this run
+  fr: Paramètres de cette exécution
+screen.schedule.text.status:
+  en: Status
+  fr: État
+screen.schedule.text.attempt:
+  en: Attempt
+  fr: Tentative
+screen.schedule.text.scheduledFor:
+  en: Scheduled for
+  fr: Prévue pour
+screen.schedule.text.startedAt:
+  en: Started
+  fr: Début
+screen.schedule.text.finishedAt:
+  en: Finished
+  fr: Fin
+screen.schedule.text.durationMs:
+  en: Duration (ms)
+  fr: Durée (ms)
+screen.schedule.text.instanceId:
+  en: Server instance
+  fr: Instance du serveur
+screen.schedule.text.resultSummary:
+  en: Result
+  fr: Résultat
+screen.schedule.text.errorMessage:
+  en: Error
+  fr: Erreur
+screen.schedule.text.errorDetail:
+  en: Error details
+  fr: Détails de l'erreur
+
+# a job type
+screen.schedule.text.permission:
+  en: Permission needed
+  fr: Permission requise
+screen.schedule.text.defaultSchedule:
+  en: Default schedule
+  fr: Planification par défaut
+
+# headings and buttons
+screen.schedule.text.schedules:
+  en: Schedules
+  fr: Planifications
+screen.schedule.text.runs:
+  en: Run history
+  fr: Historique des exécutions
+screen.schedule.text.jobTypes:
+  en: Available jobs
+  fr: Tâches disponibles
+screen.schedule.text.preview:
+  en: Preview
+  fr: Aperçu
+screen.schedule.text.nextRuns:
+  en: Next runs
+  fr: Prochaines exécutions
+screen.schedule.text.runNow:
+  en: Run now
+  fr: Exécuter maintenant
+screen.schedule.text.runNowConfirm:
+  en: Run this schedule now? It will act as you.
+  fr: Exécuter cette planification maintenant ? Elle agira en votre nom.
+screen.schedule.text.jobNotRegistered:
+  en: This server doesn't have this job; the schedule won't run here.
+  fr: Ce serveur n'a pas cette tâche ; la planification n'y sera pas exécutée.
+
+screen.schedule.value.scope.COMPANY:
+  en: This company
+  fr: Cette entreprise
+screen.schedule.value.scope.SYSTEM:
+  en: Whole installation
+  fr: Toute l'installation
+
+screen.schedule.value.jobScope.SYSTEM:
+  en: Whole installation only
+  fr: Toute l'installation seulement
+screen.schedule.value.jobScope.COMPANY:
+  en: Per company
+  fr: Par entreprise
+screen.schedule.value.jobScope.ANY:
+  en: Per company or whole installation
+  fr: Par entreprise ou toute l'installation
+
+screen.schedule.value.scheduleType.CRON:
+  en: At set times (cron)
+  fr: À heures fixes (cron)
+screen.schedule.value.scheduleType.INTERVAL:
+  en: At a fixed interval
+  fr: À intervalle fixe
+
+screen.schedule.value.misfirePolicy.FIRE_ONCE:
+  en: Run once as soon as possible
+  fr: Exécuter une fois dès que possible
+screen.schedule.value.misfirePolicy.SKIP:
+  en: Skip it
+  fr: L'ignorer
+
+screen.schedule.value.status.QUEUED:
+  en: Queued
+  fr: En attente
+screen.schedule.value.status.RUNNING:
+  en: Running
+  fr: En cours
+screen.schedule.value.status.SUCCEEDED:
+  en: Succeeded
+  fr: Réussie
+screen.schedule.value.status.FAILED:
+  en: Failed
+  fr: Échouée
+screen.schedule.value.status.TIMED_OUT:
+  en: Timed out
+  fr: Délai dépassé
+screen.schedule.value.status.SKIPPED:
+  en: Skipped
+  fr: Ignorée
+screen.schedule.value.status.ABANDONED:
+  en: Abandoned
+  fr: Abandonnée
+
+screen.schedule.value.trigger.SCHEDULE:
+  en: Schedule
+  fr: Planification
+screen.schedule.value.trigger.RETRY:
+  en: Retry
+  fr: Nouvelle tentative
+screen.schedule.value.trigger.MANUAL:
+  en: Run by hand
+  fr: Exécution manuelle
+
+# job types: screen.schedule.value.job.<key>, in the bundle of the module that registers the job.
+# The platform's own jobs are here (the platform has no module bundle of its own for them).
+screen.schedule.value.job.scheduler.prune-runs:
+  en: Delete old scheduler runs
+  fr: Supprimer les anciennes exécutions planifiées
+screen.schedule.value.job.outbox.prune:
+  en: Delete old outbox messages
+  fr: Supprimer les anciens messages de la file d'envoi
+screen.schedule.value.job.audit.prune:
+  en: Delete old audit entries
+  fr: Supprimer les anciennes entrées du journal d'audit
+screen.schedule.value.job.idempotency.prune:
+  en: Delete old idempotency keys
+  fr: Supprimer les anciennes clés d'idempotence

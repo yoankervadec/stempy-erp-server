@@ -6,6 +6,22 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
+## 2026-12-05 (latest): the scheduler's screen
+
+The contract is in API_GUIDE.md: section 7 ("For the client's screen") and section 11 (`screens`).
+
+- **`/meta` describes the scheduler** as a screen, `schedule` (path `/scheduler`), in a new menu group
+  "Tâches planifiées" (`system.scheduling`). Build its pages on the existing `/scheduler` routes: schedules
+  (list, form, preview of the next runs, "run now", history) and the run history.
+- `can`: `manage`, `run`, `system`, `history`: hide what is false. `texts` labels every field of a schedule,
+  a run and a job type by its API name, plus headings and buttons. `values` labels every code the API
+  returns (`scope`, `scheduleType`, `misfirePolicy`, run `status` and `lastStatus`, `trigger`, a job type's
+  `jobScope`), and `job` names each job type by its key, in the user's language.
+- A screen's permission may now be one of several: this one shows to holders of `scheduler.schedule.read`
+  **or** `scheduler.system.manage`. Nothing changes in the `screens` shape.
+
+---
+
 ## 2026-12-05 (later still): FactBoxes, sales statistics, KPIs
 
 Branch `feat/factboxes`. The contracts are in API_GUIDE.md: section 11 (`layout.factboxes`, report `hidden`

@@ -1,0 +1,26 @@
+# Test-only texts of the "test-jobs" modules (SchedulingRoutesMySqlTest, SchedulerEngineMySqlTest):
+# the scheduler's screen names every registered job type (docs/ARCHITECTURE.md §23.12).
+screen.schedule.value.job.test.report:
+  en: Company report
+  fr: Rapport de l'entreprise
+screen.schedule.value.job.test.any:
+  en: Anything
+  fr: N'importe quoi
+screen.schedule.value.job.test.record:
+  en: Records what it saw
+  fr: Note ce qu'elle a vu
+screen.schedule.value.job.test.fail:
+  en: Always fails
+  fr: Échoue toujours
+screen.schedule.value.job.test.block:
+  en: Waits for the gate
+  fr: Attend la barrière
+screen.schedule.value.job.test.sql-block:
+  en: Blocks in a query
+  fr: Bloque dans une requête
+screen.schedule.value.job.test.params:
+  en: Needs a numeric days
+  fr: Demande un nombre de jours
+screen.schedule.value.job.test.default:
+  en: Comes with a schedule
+  fr: Vient avec une planification

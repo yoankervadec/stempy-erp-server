@@ -161,7 +161,7 @@ public final class MetaRoutes {
     }
     List<Map<String, Object>> screens = new ArrayList<>();
     for (ResourceCatalog.DeclaredScreen d : catalog.screens()) {
-      if (!permissions.has(rc, d.screen().permission())) {
+      if (d.screen().permissions().stream().noneMatch(p -> permissions.has(rc, p))) {
         continue;
       }
       menuResources.computeIfAbsent(d.module(), m -> new ArrayList<>());

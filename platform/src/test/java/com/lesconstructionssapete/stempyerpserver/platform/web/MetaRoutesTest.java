@@ -96,7 +96,7 @@ class MetaRoutesTest {
       endpoints.action(TestStock.DEF, ResourceAction.onRecord("lock").post("/lock").permission("inv.stock.manage")
           .param(ActionParam.string("pin").required().secret())
           .param(ActionParam.string("reason")));
-      endpoints.screen(Screen.of("stockCount", "/inventory/counts").permission("inv.stock.read")
+      endpoints.screen(Screen.of("stockCount", "/inventory/counts").permission("inv.stock.read", "inv.stock.manage")
           .capability("manage", "inv.stock.manage")
           .texts("counter", "quantity")
           .values("state", "OPEN", "DONE"));
@@ -529,6 +529,8 @@ class MetaRoutesTest {
     assertEquals("[{\"value\":\"OPEN\",\"label\":\"Ouvert\"},{\"value\":\"DONE\",\"label\":\"Done\"}]",
         screen.get("values").get("state").toString());
     assertTrue(manager.get("screens").get(0).get("can").get("manage").asBoolean());
+    // either permission opens it
+    assertEquals("stockCount", meta("inv.stock.manage").get("screens").get(0).get("key").asText());
     for (JsonNode group : reader.get("menu")) {
       if (group.get("module").asText().equals("inventory")) {
         assertEquals("[\"stockCount\"]", group.get("screens").toString());
@@ -550,5 +552,12 @@ class MetaRoutesTest {
     // "en: screen.stockCount" is there (metatest.yaml); the counter has a French text only
     assertTrue(missing.contains("en: screen.stockCount.text.counter or field.counter"), missing.toString());
     assertFalse(missing.stream().anyMatch(m -> m.startsWith("fr: screen.stockCount")), missing.toString());
+    assertFalse(missing.stream().anyMatch(m -> m.contains("module.inventory")), missing.toString());
+
+    // its menu group needs a label too
+    catalog.enterModule("counting");
+    catalog.screen(Screen.of("tally", "/counting/tally").permission("inv.stock.read"));
+    assertTrue(catalog.missingLabels(messages).contains("fr: module.counting"));
+    assertThrows(IllegalArgumentException.class, () -> Screen.of("tally", "/tally").permission());
   }
 }
