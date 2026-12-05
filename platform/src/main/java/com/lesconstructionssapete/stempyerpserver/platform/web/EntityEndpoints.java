@@ -318,6 +318,9 @@ public final class EntityEndpoints {
       RequestContext rc = authorize(ctx, report.permission());
       ctx.json(report.source().answer(rc, ReportParams.from(ctx, report)));
     });
+    if (report.isFiguresOnly()) {
+      return; // nothing to tabulate: no export
+    }
     routes.get(report.path() + "/export", ctx -> {
       RequestContext rc = authorize(ctx, report.permission());
       ExportFormat format = ExportFormat.require(ctx.queryParam("format"), ExportFormat.REPORT);
@@ -510,6 +513,24 @@ public final class EntityEndpoints {
    */
   public void cue(Cue cue) {
     catalog.cue(cue);
+  }
+
+  /**
+   * A Role Center KPI (docs/ARCHITECTURE.md §23.15 D16): GET /home runs its
+   * report for whoever may and shows the figure. Checked with the links once
+   * every module has registered.
+   */
+  public void kpi(Kpi kpi) {
+    catalog.kpi(kpi);
+  }
+
+  /**
+   * A FactBox beside the records of {@code entity}, registered here by any
+   * module (docs/ARCHITECTURE.md §23.15 D16): sales puts its statistics on
+   * the customer. GET /meta lists it under the resource's layout.
+   */
+  public void factbox(EntityDefinition<?> entity, FactBox factbox) {
+    catalog.factbox(entity, factbox);
   }
 
   /**

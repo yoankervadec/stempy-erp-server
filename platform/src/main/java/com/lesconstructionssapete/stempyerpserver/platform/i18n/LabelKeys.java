@@ -111,6 +111,16 @@ public final class LabelKeys {
     return report(reportKey) + ".figure." + figure;
   }
 
+  /** A layout's FactBox ("customer.factbox.statistics", §23.15 D16). */
+  public static String factbox(String resourceKey, String name) {
+    return resourceKey + ".factbox." + name;
+  }
+
+  /** A Role Center KPI ("kpi.salesThisMonth", §23.15 D16). */
+  public static String kpi(String kpiKey) {
+    return "kpi." + kpiKey;
+  }
+
   /** A Role Center cue's label ("cue.salesDraftInvoices", §23.15 D15). */
   public static String cue(String cueKey) {
     return "cue." + cueKey;

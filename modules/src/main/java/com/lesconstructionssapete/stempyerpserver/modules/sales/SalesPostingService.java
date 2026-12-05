@@ -202,6 +202,7 @@ public class SalesPostingService {
       missing.add(SalesSetup.RECEIVABLES_ACCOUNT_ID.name());
     }
     Map<Long, Money> credits = new LinkedHashMap<>();
+    Set<Long> revenueAccounts = new LinkedHashSet<>();
     Map<Long, ProductInfo> products = products(uow, companyId, lines);
     for (PostingLine line : lines) {
       ProductInfo p = line.productId() == null ? null : products.get(line.productId());
@@ -213,6 +214,7 @@ public class SalesPostingService {
         missing.add(SalesSetup.REVENUE_ACCOUNT_ID.name());
       } else {
         credits.merge(account, Money.of(line.lineAmount(), currency), Money::plus);
+        revenueAccounts.add(account);
       }
     }
     for (Map.Entry<TaxKind, Money> e : byKind.entrySet()) {
@@ -268,12 +270,17 @@ public class SalesPostingService {
       }
     }
     Money zero = Money.zero(currency);
+    // the revenue in the base currency, as the entry has it (§23.15 D16): what statistics add up
+    BigDecimal baseSubtotal = journal.byAccount().entrySet().stream()
+        .filter(e -> revenueAccounts.contains(e.getKey())).map(e -> e.getValue().amount())
+        .reduce(BigDecimal.ZERO, BigDecimal::add);
     markPosted.execute(uow, new MarkInvoicePostedOperation.Input(new Posted(invoiceId, companyId,
         invoice.version(), invoiceNo, rate, customer.name(), customer.addressLine1(), customer.addressLine2(),
         customer.city(), customer.provinceCode(), customer.postalCode(), customer.countryCode(), now, rc.userId(),
         entry.id(), subtotal.amount(), byKind.getOrDefault(TaxKind.GST, zero).amount(),
         byKind.getOrDefault(TaxKind.HST, zero).amount(), byKind.getOrDefault(TaxKind.QST, zero).amount(),
-        byKind.getOrDefault(TaxKind.PST, zero).amount(), tax.taxTotal().amount(), total.amount()), lineTaxes,
+        byKind.getOrDefault(TaxKind.PST, zero).amount(), tax.taxTotal().amount(), total.amount(), baseSubtotal,
+        journal.receivables().amount()), lineTaxes,
         snapshots, rc.requestId()));
     if (credited != null) {
       applyCredit.execute(uow, new ApplyCreditOperation.Input(companyId, credited.id(), credited.creditedTotal(),

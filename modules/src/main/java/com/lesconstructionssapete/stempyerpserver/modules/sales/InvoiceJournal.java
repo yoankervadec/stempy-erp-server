@@ -44,8 +44,12 @@ public final class InvoiceJournal {
     }
   }
 
-  /** The entry, and the receivables it debits, or credits for a credit note (the total in the base currency). */
-  public record Output(JournalEntryRequest entry, Money receivables) {
+  /**
+   * The entry, the receivables it debits (credits for a credit note: the
+   * total in the base currency), and each credit's rounded base amount by
+   * account (an invoice's revenue in the base currency, §23.15 D16).
+   */
+  public record Output(JournalEntryRequest entry, Money receivables, Map<Long, Money> byAccount) {
   }
 
   private InvoiceJournal() {
@@ -70,7 +74,11 @@ public final class InvoiceJournal {
         entry = entry.line(side(accounts.get(i), amount.abs(), (amount.signum() < 0) != in.mirror()));
       }
     }
-    return new Output(entry, receivables);
+    Map<Long, Money> byAccount = new LinkedHashMap<>();
+    for (int i = 0; i < accounts.size(); i++) {
+      byAccount.put(accounts.get(i), rounded.get(i));
+    }
+    return new Output(entry, receivables, byAccount);
   }
 
   private static LineRequest side(long account, BigDecimal amount, boolean debit) {

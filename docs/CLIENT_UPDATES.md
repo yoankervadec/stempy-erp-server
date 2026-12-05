@@ -6,6 +6,22 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
+## 2026-12-05 (later still): FactBoxes, sales statistics, KPIs
+
+Branch `feat/factboxes`. The contracts are in API_GUIDE.md: section 11 (`layout.factboxes`, report `hidden`
+and figure `drillDown`), 11b (`kpis`), 13 (statistics).
+
+- **FactBoxes (D16)**: `layout.factboxes` beside a record. A report one: fill the link from the record, `GET`
+  the report, show its figures (each may have a `drillDown`). A list one: `QUERY` with its filter and
+  `limit`, show `columns`, offer "See all". Today: a customer's "Ventes" and "Dernières factures", an
+  invoice's customer statistics.
+- **Reports**: `hidden: true` ones stay out of the menu; figures-only reports have no rows and no export.
+  New in the sales menu: "Statistiques des ventes" (net sales, invoices, credit notes for a period).
+- **KPIs**: `/home` groups have `kpis` (today "Ventes du mois"): a value with its format and currency,
+  and a link to the report.
+
+---
+
 ## 2026-12-05 (late): field importance, counts, Role Center
 
 Branch `feat/role-center`. The contracts are in API_GUIDE.md: section 6 (count), section 11 (`layout`), section 11b (`/home`).

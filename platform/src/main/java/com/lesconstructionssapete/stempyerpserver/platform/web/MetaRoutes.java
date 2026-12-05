@@ -55,7 +55,8 @@ import io.javalin.http.Context;
  *     "printBulk": null | { "path": "{path}/pdf/bulk", "max" } (several records in one PDF, §29.8),
  *     "title": "productNo", "subtitle": "name", "listColumns": [...], "defaultSort": [{ "field", "dir" }],
  *     "searchable": true (QUERY's "search" works),
- *     "layout": { "derived", "sections", "collections", "summary", "tabs" } (§23.7; a section is
+ *     "layout": { "derived", "sections", "collections", "summary", "tabs", "factboxes" } (§23.7; a FactBox is
+ *                 { "name", "label", "link", "columns"?, "limit"? }, §23.15 D16; a section is
  *                 { "name", "label", "columns", "fields", "promoted", "additional" }, the last two
  *                 subsets of "fields" by importance, §23.15 D14),
  *     "actions": [{ "name", "label", "scope": "record" | "resource", "method", "path", "confirm",
@@ -151,7 +152,10 @@ public final class MetaRoutes {
         continue;
       }
       menuResources.computeIfAbsent(d.module(), m -> new ArrayList<>());
-      menuReports.computeIfAbsent(d.module(), m -> new ArrayList<>()).add(d.report().key());
+      List<String> moduleReports = menuReports.computeIfAbsent(d.module(), m -> new ArrayList<>());
+      if (!d.report().isHidden()) {
+        moduleReports.add(d.report().key()); // a hidden one is opened from a record (§23.15 D16)
+      }
       menuScreens.computeIfAbsent(d.module(), m -> new ArrayList<>());
       reports.add(report(rc, d));
     }
@@ -241,6 +245,8 @@ public final class MetaRoutes {
       if (f.format() == Format.MONEY) {
         putIfSet(figure, "currencyField", r.currency());
       }
+      Link figureDrill = r.figureDrillDowns().get(f.path());
+      figure.put("drillDown", figureDrill == null ? null : link(rc, figureDrill).orElse(null));
       figures.add(figure);
     }
     out.put("figures", figures);
@@ -281,8 +287,9 @@ public final class MetaRoutes {
     }
     out.put("columns", columns);
     out.put("totals", r.totals());
-    out.put("export", Arrays.stream(ExportFormat.values()).filter(ExportFormat.REPORT::contains)
-        .map(f -> f.extension).toList());
+    out.put("hidden", r.isHidden());
+    out.put("export", r.isFiguresOnly() ? List.of() : Arrays.stream(ExportFormat.values())
+        .filter(ExportFormat.REPORT::contains).map(f -> f.extension).toList());
     return out;
   }
 
@@ -489,6 +496,35 @@ public final class MetaRoutes {
     out.put("collections", collections);
     out.put("summary", readableNames(layout.summary(), access));
     out.put("tabs", tabs);
+    out.put("factboxes", factboxes(rc, r));
+    return out;
+  }
+
+  /**
+   * The layout's FactBoxes (§23.15 D16) the caller can open: those whose
+   * report they may run or whose list they may read; a list's columns are
+   * those of its fields they can read.
+   */
+  private List<Map<String, Object>> factboxes(RequestContext rc, Resource r) {
+    List<Map<String, Object>> out = new ArrayList<>();
+    FieldAccess access = FieldAccess.forPermissions(rc::hasPermission);
+    for (FactBox f : catalog.factboxes(r.key())) {
+      Optional<Map<String, Object>> link = link(rc, f.link());
+      if (link.isEmpty()) {
+        continue;
+      }
+      Map<String, Object> box = new LinkedHashMap<>();
+      box.put("name", f.name());
+      box.put("label", messages.label(rc.language(), f.name(), LabelKeys.factbox(r.key(), f.name())));
+      box.put("link", link.get());
+      if (f.link().kind() == Link.Kind.LIST) {
+        EntityDefinition<?> target = catalog.find(f.link().target()).orElseThrow().entity();
+        box.put("columns", f.columns().stream()
+            .filter(c -> target.field(c).filter(x -> !x.isInternal() && access.canRead(x)).isPresent()).toList());
+        box.put("limit", f.limit());
+      }
+      out.add(box);
+    }
     return out;
   }
 

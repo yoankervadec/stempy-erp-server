@@ -234,7 +234,8 @@ public final class Link {
     return values().stream().anyMatch(Relative.class::isInstance);
   }
 
-  private List<Value> values() {
+  /** Every value it holds: parameters, conditions, id, type. */
+  List<Value> values() {
     List<Value> values = new ArrayList<>(params.values());
     where.forEach(c -> values.add(c.value()));
     if (id != null) {

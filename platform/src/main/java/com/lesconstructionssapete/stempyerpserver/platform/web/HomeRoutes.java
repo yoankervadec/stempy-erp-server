@@ -7,9 +7,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Format;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.LabelKeys;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
@@ -18,6 +21,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.query.QuerySpec;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints.Action;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceCatalog.DeclaredCue;
+import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceCatalog.DeclaredKpi;
+import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceCatalog.DeclaredReport;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceCatalog.Resource;
 
 import io.javalin.http.Context;
@@ -41,6 +46,13 @@ import io.javalin.http.Context;
  * (RequestContext.today), so the link opens the very rows that were counted.
  * Counts are at most EntityEndpoints.MAX_COUNT ("more": at least that many).
  *
+ * KPIs (§23.15 D16) are in each group's "kpis": [{ "key", "label", "value",
+ * "type", "format", "currency", "link" }], the figure of a report run with
+ * its parameters filled in (relative dates from the company's today), for
+ * whoever may run the report; "currency" is the answer's currency code for a
+ * money figure (else null); "link" opens the report with the same
+ * parameters. A KPI that fails is "value": null, like a cue.
+ *
  * Not in GET /meta: /meta describes and is cached (ETag); counts change with
  * every posting. A cue whose count fails (a bad constant, the database) is
  * listed with "count": null and logged; the others still answer.
@@ -50,6 +62,8 @@ public final class HomeRoutes {
   public static final String PATH = "/home";
 
   private static final Logger LOG = LoggerFactory.getLogger(HomeRoutes.class);
+  /** Turns a report's answer into JSON, to read a KPI's figure from it. */
+  private static final ObjectMapper JSON = JsonMapperFactory.newObjectMapper();
 
   private final ResourceCatalog catalog;
   private final PermissionChecker permissions;
@@ -78,6 +92,7 @@ public final class HomeRoutes {
     Language language = rc.language();
     LocalDate today = rc.today();
     Map<String, List<Map<String, Object>>> byModule = new LinkedHashMap<>();
+    Map<String, List<Map<String, Object>>> kpisByModule = new LinkedHashMap<>();
     for (DeclaredCue d : catalog.cues()) {
       Cue cue = d.cue();
       Resource target = catalog.find(cue.link().target()).orElse(null);
@@ -107,18 +122,76 @@ public final class HomeRoutes {
       out.put("link", link);
       byModule.computeIfAbsent(d.module(), m -> new ArrayList<>()).add(out);
     }
+    // KPIs after cues: groups follow the modules' order as their cues give it
+    for (DeclaredKpi d : catalog.kpis()) {
+      DeclaredReport report = catalog.findReport(d.kpi().link().target()).orElse(null);
+      if (report != null && permissions.has(rc, report.report().permission())) {
+        kpisByModule.computeIfAbsent(d.module(), m -> new ArrayList<>()).add(kpi(rc, d.kpi(), report.report()));
+        byModule.computeIfAbsent(d.module(), m -> new ArrayList<>());
+      }
+    }
     List<Map<String, Object>> groups = new ArrayList<>();
     byModule.forEach((module, cues) -> {
       Map<String, Object> group = new LinkedHashMap<>();
       group.put("module", module);
       group.put("label", messages.label(language, module, LabelKeys.module(module)));
       group.put("cues", cues);
+      group.put("kpis", kpisByModule.getOrDefault(module, List.of()));
       groups.add(group);
     });
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("today", today.toString());
     out.put("groups", groups);
     return out;
+  }
+
+  /** A KPI: its report run for the caller, the figure read from the answer; value null when it failed (logged). */
+  private Map<String, Object> kpi(RequestContext rc, Kpi kpi, Report report) {
+    LocalDate today = rc.today();
+    Map<String, String> raw = new LinkedHashMap<>();
+    Map<String, Object> params = new LinkedHashMap<>();
+    kpi.link().params().forEach((name, v) -> {
+      Object value = value(v, today);
+      raw.put(name, value.toString());
+      params.put(name, Map.of("value", value));
+    });
+    Report.Figure figure = report.figures().stream().filter(f -> f.path().equals(kpi.figure())).findFirst()
+        .orElseThrow();
+    JsonNode value = null;
+    JsonNode currency = null;
+    try {
+      JsonNode answer = JSON.valueToTree(report.source().answer(rc, ReportParams.of(report, raw)));
+      value = at(answer, figure.path());
+      if (figure.format() == Format.MONEY && report.currency() != null) {
+        currency = at(answer, report.currency());
+      }
+    } catch (RuntimeException e) {
+      LOG.warn("KPI {} could not be computed for user {} in company {}", kpi.key(), rc.userId(), rc.companyId(), e);
+    }
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("key", kpi.key());
+    out.put("label", messages.label(rc.language(), kpi.key(), LabelKeys.kpi(kpi.key())));
+    out.put("value", value == null || value.isNull() ? null : value);
+    out.put("type", figure.type().name());
+    out.put("format", figure.format() == null ? null : figure.format().name().toLowerCase(java.util.Locale.ROOT));
+    out.put("currency", currency == null || currency.isNull() ? null : currency.asText());
+    Map<String, Object> link = new LinkedHashMap<>();
+    link.put("report", report.key());
+    link.put("params", params);
+    out.put("link", link);
+    return out;
+  }
+
+  /** The node at a dotted path ("amounts.closing"); null when absent. */
+  private static JsonNode at(JsonNode root, String path) {
+    JsonNode n = root;
+    for (String seg : path.split("\\.")) {
+      if (n == null) {
+        return null;
+      }
+      n = n.get(seg);
+    }
+    return n;
   }
 
   /** The count, or null when it failed (logged): one broken cue never takes the page down. */
