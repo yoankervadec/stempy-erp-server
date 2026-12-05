@@ -6,6 +6,26 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
+## 2026-12-05 (night): drill-downs and Navigate
+
+Branch `feat/drill-down`. The contract is in API_GUIDE.md, "Links" under `/meta`.
+
+- **One shape, the link**, in three places: a report's `drillDown` (a row opened) and each column's
+  `drillDown` (a cell clicked), a field's `drillDown`, and a resource's `navigate: [{label, link}]`. Write
+  one resolver: fill each `{"row": path}` from the clicked row (or open record), `{"param": name}` from the
+  report's current parameters, `{"value": x}` as is; skip the row when its `unless` path is true; then open
+  the report, the record (for `{"record": {"by", "resources"}}`, the resource named for the row's type;
+  none: not clickable) or the list `QUERY`.
+- **Reports**: in the trial balance, a row and its amounts open the account ledger for the same dates and
+  dimension filter (not on headings); in the account ledger, a line opens its journal entry and the new
+  "Document d'origine" column opens the invoice or credit note. Show clickable cells as links.
+- **Fields**: a journal entry's `sourceNo` opens its document.
+- **Navigate**: a sales invoice's `navigate` has "Écritures de journal": a button (or a Navigate pane)
+  that opens the journal entries list with the link's filter, the posting and any reversal.
+- `null` or absent means not clickable, including when the user can't read the target.
+
+---
+
 ## 2026-12-05 (evening): work date and time zones
 
 Branch `feat/work-date`. The contract is in API_GUIDE.md, `GET` / `PATCH /auth/me`.
@@ -157,6 +177,7 @@ Branch `feat/client-asks`. `apiVersion` is still 1: everything below adds keys o
 | Saved views | Not planned server-side | Keep them in preferences (`views.<resource>@<companyId>`), as today. |
 | Live refresh | **Dropped** | Remove it from the asks and from Phase 2; lists refresh on demand (F5 / Refresh). |
 | Bulk actions | Done (posting sales invoices) | Read `bulk` on actions; post selected rows; show per-row results. |
+| Drill-downs, Navigate | Done (GL reports, journal entry source, sales invoice Navigate) | One link resolver for report rows and cells, fields and `navigate`. |
 | Work date | Done (with company and user time zones) | Set and show the work date; fill `"default": "workDate"` params; show timestamps in `/auth/me` `timeZone`. |
 | Printing | Done (reports, lists, invoices, bulk print) | See the 2026-12-03, 12-04 and 12-05 entries; receipts come with POS. |
 

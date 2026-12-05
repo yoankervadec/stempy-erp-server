@@ -15,6 +15,7 @@ import java.util.Set;
 
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.LabelKeys;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
@@ -83,6 +84,22 @@ public final class ResourceCatalog {
   private final Map<String, Resource> byKey = new LinkedHashMap<>();
   private final Map<String, DeclaredReport> reports = new LinkedHashMap<>();
   private final Map<String, DeclaredScreen> screens = new LinkedHashMap<>();
+  /**
+   * A resource whose rows are entries posted by documents (§23.15 C12): the
+   * fields holding the document's type, id and number.
+   */
+  public record Entries(String resourceKey, String typeField, String idField, String noField) {
+  }
+
+  /** A Navigate line of a document: the entries resource and the list link to its rows (§23.15 C12). */
+  public record Navigate(String resourceKey, Link link) {
+  }
+
+  /** Per resource key, per field, where the field's value leads (§23.15 C11). */
+  private final Map<String, Map<String, Link>> fieldDrillDowns = new LinkedHashMap<>();
+  /** Document type ("sales.invoice") -> the resource its documents are (§23.15 C12). */
+  private final Map<String, String> sources = new LinkedHashMap<>();
+  private final List<Entries> entries = new ArrayList<>();
   /** Per resource key, the record actions that also run on selected rows (§23.15 B8). */
   private final Map<String, Set<String>> bulk = new LinkedHashMap<>();
   private String module;
@@ -178,6 +195,11 @@ public final class ResourceCatalog {
   }
 
   /** In declaration order. */
+  /** The report with this key, if one is declared. */
+  public Optional<DeclaredReport> findReport(String key) {
+    return Optional.ofNullable(reports.get(key));
+  }
+
   public Collection<DeclaredReport> reports() {
     return Collections.unmodifiableCollection(reports.values());
   }
@@ -223,6 +245,154 @@ public final class ResourceCatalog {
     }
     if (!bulk.computeIfAbsent(r.key(), k -> new LinkedHashSet<>()).add(action.name())) {
       throw new IllegalStateException(entity.name() + "." + action.name() + " already has a bulk route");
+    }
+  }
+
+  // ---- drill-downs and Navigate (§23.15 C10 to C12) ----
+
+  /** From EntityEndpoints.drillDown(): where a field's value leads. */
+  synchronized void drillDown(EntityDefinition<?> entity, Field<?, ?> field, Link link) {
+    Resource r = existing(entity);
+    if (entity.field(field.name()).orElse(null) != field) {
+      throw new IllegalArgumentException(field.name() + " is not a field of " + entity.name());
+    }
+    if (fieldDrillDowns.computeIfAbsent(r.key(), k -> new LinkedHashMap<>()).put(field.name(), link) != null) {
+      throw new IllegalStateException(entity.name() + "." + field.name() + " already has a drill-down");
+    }
+  }
+
+  /** From EntityEndpoints.source(): entries of these document types come from this resource's records. */
+  synchronized void source(EntityDefinition<?> entity, List<String> documentTypes) {
+    Resource r = existing(entity);
+    if (documentTypes.isEmpty()) {
+      throw new IllegalArgumentException(entity.name() + ": at least one document type");
+    }
+    for (String type : documentTypes) {
+      String before = sources.putIfAbsent(Objects.requireNonNull(type, "type"), r.key());
+      if (before != null) {
+        throw new IllegalStateException("Document type " + type + " is already the source of " + before);
+      }
+    }
+  }
+
+  /** From EntityEndpoints.entries(): this resource's rows are entries posted by documents. */
+  synchronized void entries(EntityDefinition<?> entity, Field<?, ?> type, Field<?, ?> id, Field<?, ?> no) {
+    Resource r = existing(entity);
+    for (Field<?, ?> f : List.of(type, id, no)) {
+      if (entity.field(f.name()).orElse(null) != f) {
+        throw new IllegalArgumentException(f.name() + " is not a field of " + entity.name());
+      }
+    }
+    if (!type.isFilterable() || !id.isFilterable()) {
+      throw new IllegalArgumentException(entity.name() + ": " + type.name() + " and " + id.name()
+          + " must be filterable, so a document's Navigate can list its entries");
+    }
+    entries.add(new Entries(r.key(), type.name(), id.name(), no.name()));
+  }
+
+  /**
+   * The fields' drill-downs: those declared, and on an entries resource its
+   * number field, which opens the document it came from.
+   */
+  public Map<String, Link> drillDowns(String resourceKey) {
+    Map<String, Link> out = new LinkedHashMap<>(fieldDrillDowns.getOrDefault(resourceKey, Map.of()));
+    for (Entries e : entries) {
+      if (e.resourceKey().equals(resourceKey)) {
+        out.putIfAbsent(e.noField(), Link.toSource(Link.row(e.typeField()), Link.row(e.idField())));
+      }
+    }
+    return out;
+  }
+
+  /** Document type -> the resource its documents are. */
+  public Map<String, String> sources() {
+    return Collections.unmodifiableMap(sources);
+  }
+
+  /** A document's Navigate: for each entries resource, the list of the entries its record posted. */
+  public List<Navigate> navigate(String resourceKey) {
+    List<String> types = sources.entrySet().stream().filter(s -> s.getValue().equals(resourceKey))
+        .map(Map.Entry::getKey).toList();
+    Resource r = byKey.get(resourceKey);
+    if (types.isEmpty() || r == null) {
+      return List.of();
+    }
+    List<Navigate> out = new ArrayList<>();
+    for (Entries e : entries) {
+      out.add(new Navigate(e.resourceKey(), Link.toList(e.resourceKey())
+          .where(e.typeField(), Operator.IN, Link.value(types))
+          .where(e.idField(), Operator.EQUALS, Link.row(r.entity().id().name()))));
+    }
+    return out;
+  }
+
+  /**
+   * Every declared link that leads nowhere (docs/ARCHITECTURE.md §23.15 C10):
+   * an unknown report or resource, a report parameter it doesn't have, a list
+   * field that isn't filterable with that operator, a source link with no
+   * source declared, a {@code Link.param} its report doesn't have. ModuleHost
+   * refuses to start on any.
+   */
+  public List<String> checkLinks() {
+    List<String> problems = new ArrayList<>();
+    for (DeclaredReport d : reports.values()) {
+      Report r = d.report();
+      List<String> own = r.params().stream().map(ActionParam::name).toList();
+      if (r.rowDrillDown() != null) {
+        checkLink("report " + r.key() + " rows", r.rowDrillDown(), own, problems);
+      }
+      r.columnDrillDowns().forEach((column, link) ->
+          checkLink("report " + r.key() + " column " + column, link, own, problems));
+    }
+    for (Resource r : byKey.values()) {
+      drillDowns(r.key()).forEach((field, link) ->
+          checkLink("resource " + r.key() + " field " + field, link, List.of(), problems));
+    }
+    return problems;
+  }
+
+  private void checkLink(String where, Link link, List<String> params, List<String> problems) {
+    for (String p : link.paramNames()) {
+      if (!params.contains(p)) {
+        problems.add(where + ": no parameter " + p + " to take a value from");
+      }
+    }
+    switch (link.kind()) {
+      case REPORT -> {
+        DeclaredReport target = reports.get(link.target());
+        if (target == null) {
+          problems.add(where + ": no report " + link.target());
+          return;
+        }
+        for (String name : link.params().keySet()) {
+          if (target.report().params().stream().noneMatch(p -> p.name().equals(name))) {
+            problems.add(where + ": report " + link.target() + " has no parameter " + name);
+          }
+        }
+      }
+      case RECORD -> {
+        if (!byKey.containsKey(link.target())) {
+          problems.add(where + ": no resource " + link.target());
+        }
+      }
+      case LIST -> {
+        Resource target = byKey.get(link.target());
+        if (target == null) {
+          problems.add(where + ": no resource " + link.target());
+          return;
+        }
+        for (Link.Condition c : link.where()) {
+          Optional<? extends Field<?, ?>> f = target.entity().field(c.field());
+          if (f.isEmpty() || !f.get().isFilterable() || !f.get().type().operators().contains(c.op())) {
+            problems.add(where + ": " + link.target() + "." + c.field() + " can't be filtered with " + c.op());
+          }
+        }
+      }
+      case SOURCE -> {
+        if (sources.isEmpty()) {
+          problems.add(where + ": no resource declared a document type (EntityEndpoints.source)");
+        }
+      }
     }
   }
 

@@ -287,6 +287,10 @@ public final class ModuleHost {
       if (!missing.isEmpty()) {
         throw new IllegalStateException("Action or layout texts missing from the i18n files:\n" + String.join("\n", missing));
       }
+      List<String> badLinks = catalog.checkLinks();
+      if (!badLinks.isEmpty()) {
+        throw new IllegalStateException("Drill-downs that lead nowhere (§23.15 C10):\n" + String.join("\n", badLinks));
+      }
       new MetaRoutes(catalog, s.get(PermissionChecker.class), messages).register(routes);
     });
     return server;

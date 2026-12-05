@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-05 (§23.15 C13, time zones and the work date)._
+_Last synced with the code: 2026-12-05 (§23.15 C10 to C12, drill-downs and Navigate)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -27,7 +27,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 
 **Client asks still open (§23.15)**
 - ~~B8 Bulk actions~~: done 2026-12-05 (§23.15 B8): posting sales invoices on selected drafts; bulk print (§29.8).
-- **C10 Report drill-down**, **C11 field drill-down**, **C12 Navigate** (the ledger entries a posted document made). ~~C13 work date~~: done 2026-12-05, with company and user time zones (§23.15 C13).
+- ~~C10 to C12~~ (report and field drill-downs, Navigate): done 2026-12-05 (§23.15 C). ~~C13 work date~~: done 2026-12-05, with company and user time zones (§23.15 C13).
 - **D14 field importance**, **D15 Role Center** (with `POST {path}/count`), **D16 FactBoxes**, **D17 attachments and notes** (needs a file store; the logo's `MEDIUMBLOB` approach doesn't scale to documents).
 - **E POS:** write the stores / registers / sessions / tenders model before inventory, so the client's prototype has something to call; fix the idempotency key's canonical hash first (open gaps below).
 - Dropped: **B7 change feed** (lists refresh on demand). Not needed yet: **keyset paging** for infinite scroll (§23.15), only if big lists get slow.
@@ -60,9 +60,10 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | Client asks: quick hints, list and report export | done 2026-12-03 | §23.15 |
 | Client asks: bulk actions (posting sales invoices) | done 2026-12-05 | §23.15 B8 |
 | Client asks: work date, company and user time zones | done 2026-12-05 | §23.15 C13 |
+| Client asks: report and field drill-downs, Navigate | done 2026-12-05 | §23.15 C10 to C12 |
 | PDFs: reports, lists, company print settings and logo, invoices | done 2026-12-03 / 12-04 | §29 |
 | PDFs: bulk print of selected documents | done 2026-12-05 | §29.8 |
-| Client asks: drill-downs, Role Center, attachments, POS | open | §23.15 |
+| Client asks: Role Center, FactBoxes, attachments, POS | open | §23.15 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -2287,9 +2288,15 @@ The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on; `
 
 **C. Navigation between records and reports**
 
-10. **Report drill-down**: per report column (or row), the report or list to open and the params to pass from the row, e.g. `glTrialBalance` row -> `glAccountLedger` with `accountNo`, `from`, `to`.
-11. **Field drill-down**: per field in `/meta`, `drillDown: {resource, filter}`, the filter built from the row (an amount -> the ledger lines behind it).
-12. **Navigate**: `GET {path}/{id}/entries`, the ledger entries a posted document created, grouped by resource. Sales invoices first (their journal entry), then each posting module.
+10. to 12. **Drill-downs and Navigate**: done 2026-12-05. One idea, a **link** (`platform/web/Link`): a target and values taken from where the user clicked, described in `/meta` for the client to fill in from the row it already holds. No route of its own: the target checks everything again when opened.
+   - **Kinds**: `Link.toReport(key).param(name, value)`, `Link.toRecord(resource, id)`, `Link.toSource(type, id)` (the resource that declared the row's document type), `Link.toList(resource).where(field, op, value)` (and-ed). Values: `Link.row(path)` (the clicked row, record or list row), `Link.param(name)` (the source report's current parameter), `Link.value(x)`. `.unless(booleanPath)` turns it off on a row (headings). `/meta` writes them as `{"report", "params"}`, `{"record", "id"}`, `{"record": {"by", "resources"}, "id"}`, `{"list", "where": {"and": [...]}}`, each value `{"row"}` / `{"param"}` / `{"value"}`.
+   - **Checked at startup**: `ResourceCatalog.checkLinks()` after the catalog freezes (ModuleHost refuses to start): an unknown report or resource, a report parameter the target lacks, a `Link.param` the source report lacks, a list field that isn't filterable with that operator, a source link with no source declared. Targets are named by key because they are often another module's.
+   - **Permissions**: `/meta` leaves out a link to a report the caller can't run or a resource they can't read; a source link keeps only the document types whose resource they can read.
+   - **C10, reports**: `Report.rowDrillDown(link)`, and `.drillDown(link)` after a column; `/meta` `drillDown` on the report and on each column (`null` when none). GL: a trial balance row and its four amounts open `glAccountLedger` with `accountNo`, `from`, `to`, `dimension`, `value` (`unless` `isHeading`: the ledger refuses a heading); a ledger line opens its `glJournalEntry` (`entryId`); a new `sourceNo` column opens the source document (ledger lines gained `sourceId`). The ledger, not a list of journal lines, because only the report applies the trial balance's dimension filter.
+   - **C11, fields**: `EntityEndpoints.drillDown(entity, field, link)`; `/meta` `fields[].drillDown` when there is one. A reference field needs none. Generated: an entries resource's number field opens its source (below).
+   - **C12, Navigate**: two facts, the links built from them. `EntityEndpoints.entries(entity, type, id, no)`: this resource's rows are entries posted by documents (GL: `glJournalEntry`, `sourceType` / `sourceId` / `sourceNo`). `EntityEndpoints.source(entity, documentTypes...)`: entries of these types come from this resource (sales: `sales.invoice`, `sales.credit-note`). Then each source resource gets `/meta` `navigate: [{label, link}]`, a list link per entries resource (`type in [its types]`, `id equals` the record's id), and each entries resource's number field the source drill-down. A reversal keeps its original's source (§22.5), so Navigate lists it too. The planned `GET {path}/{id}/entries` isn't needed; counts per line wait for `POST {path}/count` (D15). A future AR or tax module declares `entries(...)` and every document gains a line without touching it.
+   - Not done: a journal lines list (NAV's G/L entries page); an account's record linking to its ledger (it would need dates); a customer's invoices (a FactBox, D16).
+   - Tests: `LinksTest` (the `/meta` shapes, links dropped or trimmed by permissions, Navigate and the generated source drill-down from the two facts, every kind of bad link found at startup, declarations checked), `GlReportsMySqlTest` (the trial balance and ledger links as a reporter and an administrator see them), `SalesInvoicePostingMySqlTest` (an invoice's Navigate link filled in and run as the client would, the reversal included; the entry's `sourceNo` link; a ledger line's `sourceId`).
 13. **Work date and time zones**: done 2026-12-05 (V25). Two zones, kept apart: **business dates are the company's**, **moments are shown in the user's**.
    - **Company time zone**: `companies.time_zone` (`NOT NULL DEFAULT 'America/Toronto'`), the `timeZone` field of `company` (§25.2), refused unless an IANA region (`shared.TimeZones.isRegion`: no fixed offset, `Etc/...` or legacy id; `UNKNOWN_TIME_ZONE`). It says what day it is for documents and postings.
    - **User time zone**: `users.time_zone`, NULL for the company's; `PATCH /auth/me {"timeZone"}`, audited like the language (`user`, `UPDATED`, field `timeZone`). It says how moments are shown to that user: "imprimé le 2026-12-05 14:05 HNE" on every PDF (`PdfFormats`, the zone's abbreviation in the page's language after a no-break space), timestamp cells and their header (`At (America/Toronto)`) in a csv or xlsx (`ExportTable.inZone`), the date in an export's or a PDF's file name.

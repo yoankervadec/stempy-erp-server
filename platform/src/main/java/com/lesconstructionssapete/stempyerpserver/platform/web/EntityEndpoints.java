@@ -474,6 +474,33 @@ public final class EntityEndpoints {
   }
 
   /**
+   * Where a field's value leads when the user opens it (docs/ARCHITECTURE.md
+   * §23.15 C11), described in GET /meta as the field's "drillDown". A
+   * reference field needs none: the client opens its record already.
+   */
+  public void drillDown(EntityDefinition<?> entity, Field<?, ?> field, Link link) {
+    catalog.drillDown(entity, field, link);
+  }
+
+  /**
+   * Entries posted with these document types come from this resource's
+   * records (§23.15 C12): its records get a Navigate to them, and an entry's
+   * number opens its record.
+   */
+  public void source(EntityDefinition<?> entity, String... documentTypes) {
+    catalog.source(entity, List.of(documentTypes));
+  }
+
+  /**
+   * This resource's rows are entries posted by documents (§23.15 C12): {@code type}
+   * and {@code id} name the document (both filterable), {@code no} shows its
+   * number and opens it.
+   */
+  public void entries(EntityDefinition<?> entity, Field<?, ?> type, Field<?, ?> id, Field<?, ?> no) {
+    catalog.entries(entity, type, id, no);
+  }
+
+  /**
    * Lets a record action declared with {@link #action} run on selected rows
    * (docs/ARCHITECTURE.md §23.15 B8): registers POST {path}{suffix}/bulk,
    * which runs {@code handler} once per id, each in its own transaction (the

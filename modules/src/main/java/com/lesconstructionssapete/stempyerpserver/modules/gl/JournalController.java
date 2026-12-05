@@ -66,6 +66,9 @@ public class JournalController {
     // the generic list, the Reverse button and the entry page (docs/ARCHITECTURE.md §23.13, GL pilot)
     entities.registerQuery(routes, PATH, JournalEntry.DEF, "gl.journal");
     entities.action(JournalEntry.DEF, REVERSE);
+    // entries posted by documents (§23.15 C12): each document's Navigate lists its own, and an entry's
+    // source number opens the document
+    entities.entries(JournalEntry.DEF, JournalEntry.SOURCE_TYPE, JournalEntry.SOURCE_ID, JournalEntry.SOURCE_NO);
     entities.layout(JournalEntry.DEF, RecordLayout.of(JournalEntry.DEF)
         .section("general", 2, JournalEntry.ENTRY_NO, JournalEntry.POSTING_DATE, JournalEntry.PERIOD_ID,
             JournalEntry.TOTAL, JournalEntry.DESCRIPTION)

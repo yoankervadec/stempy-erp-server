@@ -21,9 +21,11 @@ public record AccountLedgerView(long accountId, String accountNo, String name, A
   /**
    * @param description the line's own, or else its entry's
    * @param balance     the running balance after this line
+   * @param sourceId    the posting document's id (with sourceType, what its
+   *                    number opens, §23.15 C10); null for a manual entry
    */
   public record Line(long entryId, String entryNo, int lineNo, LocalDate postingDate, String description,
-      String sourceType, String sourceNo, BigDecimal debit, BigDecimal credit, BigDecimal balance,
+      String sourceType, Long sourceId, String sourceNo, BigDecimal debit, BigDecimal credit, BigDecimal balance,
       Map<String, String> dimensions) {
   }
 }
