@@ -36,6 +36,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 
 **PDFs (§29), after step 8**
 - **Step 9:** the receipt model for thermal printing (with POS; no PDF receipts), emailing documents as PDF or HTML through the outbox (§18).
+- **Outbox admin API and its screen, with the first async subscription** (likely the emails above): list messages by status and subscription, one message with its error, retry a `DEAD` one, delete rows of a removed subscription, permissions `outbox.message.read` / `.manage`; then a screen in `/meta` like the scheduler's (§17.5, §23.12). Not before: nothing subscribes yet, so the table is always empty (§18.8).
 - **A list PDF doesn't write out its filter** ("Filtrée : Oui" only): a readable form of nested and / or conditions, in the user's language.
 - Later, as data: per-company document templates. If request size matters: subset the fonts to Latin (§29.7).
 
@@ -1387,7 +1388,7 @@ UPDATE outbox SET status = 'PENDING', attempt = 0, available_at = UTC_TIMESTAMP(
 
 ### 18.8 Known gaps and limits
 
-- **No admin API or alerting** for DEAD messages: logs and SQL only.
+- **No admin API or alerting** for DEAD messages: logs and SQL only. The admin API and its client screen are planned with the first async subscription (Status, under PDFs).
 - **No ordering**, and no per-key serialization (two events about one invoice may be handled in parallel).
 - **Pending rows of a removed subscription wait forever** (no instance claims an unknown key). Delete them by hand.
 - **CLI commands write rows but never deliver them**; a running server does.
