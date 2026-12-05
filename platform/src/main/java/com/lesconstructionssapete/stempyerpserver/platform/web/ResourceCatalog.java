@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -82,6 +83,8 @@ public final class ResourceCatalog {
   private final Map<String, Resource> byKey = new LinkedHashMap<>();
   private final Map<String, DeclaredReport> reports = new LinkedHashMap<>();
   private final Map<String, DeclaredScreen> screens = new LinkedHashMap<>();
+  /** Per resource key, the record actions that also run on selected rows (§23.15 B8). */
+  private final Map<String, Set<String>> bulk = new LinkedHashMap<>();
   private String module;
   private volatile boolean frozen;
 
@@ -207,6 +210,27 @@ public final class ResourceCatalog {
     byKey.put(r.key(), r.with(r.permissions(), r.rules(), actions));
   }
 
+  /** From EntityEndpoints.bulk(): the action, declared on the entity, also runs on selected rows. */
+  synchronized void bulk(EntityDefinition<?> entity, ResourceAction action) {
+    requireOpen();
+    Resource r = existing(entity);
+    if (r.actions().stream().noneMatch(a -> a == action)) {
+      throw new IllegalStateException(entity.name() + ": declare the action " + action.name()
+          + " (EntityEndpoints.action) before its bulk route");
+    }
+    if (action.scope() != ResourceAction.Scope.RECORD) {
+      throw new IllegalStateException(entity.name() + "." + action.name() + ": only record actions run in bulk");
+    }
+    if (!bulk.computeIfAbsent(r.key(), k -> new LinkedHashSet<>()).add(action.name())) {
+      throw new IllegalStateException(entity.name() + "." + action.name() + " already has a bulk route");
+    }
+  }
+
+  /** Whether the resource's action also runs on selected rows. */
+  public boolean isBulk(String resourceKey, String action) {
+    return bulk.getOrDefault(resourceKey, Set.of()).contains(action);
+  }
+
   /**
    * The texts the declared actions and layouts need and some language lacks
    * (docs/ARCHITECTURE.md §23.5): an action's label, its confirmation (when
@@ -224,6 +248,9 @@ public final class ResourceCatalog {
           keys.add(new String[] { LabelKeys.action(r.key(), a.name()) });
           if (a.needsConfirmation()) {
             keys.add(new String[] { LabelKeys.actionConfirm(r.key(), a.name()) });
+            if (isBulk(r.key(), a.name())) {
+              keys.add(new String[] { LabelKeys.actionBulkConfirm(r.key(), a.name()) });
+            }
           }
           a.params().forEach(p -> keys.add(LabelKeys.actionParam(r.key(), a.name(), p.name())));
           for (String[] alternatives : keys) {

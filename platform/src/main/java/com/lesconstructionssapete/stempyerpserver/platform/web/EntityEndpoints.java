@@ -152,6 +152,7 @@ public final class EntityEndpoints {
   private final Messages messages;
   private final ReferenceTitles references;
   private final RecordMeta recordMeta;
+  private final BulkActions bulkActions;
 
   /**
    * @param clock         should tick in whole seconds, like a MySQL DATETIME
@@ -190,6 +191,7 @@ public final class EntityEndpoints {
     this.messages = Objects.requireNonNull(messages, "messages");
     this.references = new ReferenceTitles(catalog, permissions);
     this.recordMeta = new RecordMeta(permissions, messages, currencies);
+    this.bulkActions = new BulkActions(permissions, messages);
     this.parser = new QuerySpecParser(limits);
     this.translator = new QueryTranslator(limits);
     this.exportTranslator = new QueryTranslator(new QueryLimits(limits.maxDepth(), limits.maxConditions(),
@@ -395,6 +397,31 @@ public final class EntityEndpoints {
     action.check();
     permissions.requireDeclared(action.permission());
     catalog.action(entity, action);
+  }
+
+  /**
+   * Lets a record action declared with {@link #action} run on selected rows
+   * (docs/ARCHITECTURE.md §23.15 B8): registers POST {path}{suffix}/bulk,
+   * which runs {@code handler} once per id, each in its own transaction (the
+   * handler opens it, as the single route's service does), and answers one
+   * result per id (BulkActions). GET /meta then describes it under the
+   * action's "bulk".
+   */
+  public void bulk(Routes routes, EntityDefinition<?> entity, ResourceAction action, BulkActions.BulkHandler handler) {
+    catalog.bulk(entity, action);
+    routes.post(bulkPath(catalog.forEntity(entity).orElseThrow().path(), action),
+        bulkActions.handler(action, handler));
+  }
+
+  /**
+   * Where a record action runs on selected rows: {path}{suffix}/bulk
+   * ("/sales/invoices/post/bulk"). Not {path}/bulk{suffix}: Javalin takes the
+   * first route that matches, and {path}/{id}{suffix} matches that with id
+   * "bulk". This one only a record action whose suffix is "/bulk" would
+   * shadow, and ResourceAction refuses that suffix.
+   */
+  static String bulkPath(String resourcePath, ResourceAction action) {
+    return resourcePath + action.suffix() + "/bulk";
   }
 
   // ---- handlers (public for routes that need a custom path) ----

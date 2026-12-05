@@ -386,6 +386,56 @@ class SalesInvoicePostingMySqlTest {
     assertEquals("DRAFT", ok(200, send("GET", INVOICES + "/" + id, null, admin)).get("status").asText());
   }
 
+  // ---- on selected drafts (docs/ARCHITECTURE.md §23.15 B8) ----
+
+  @Test
+  void selectedDraftsArePostedEachOnItsOwnInTheOrderSent() throws Exception {
+    long first = quebecDraft();
+    long noPlace = draft(american, DATE, "", "{\"description\": \"Work\", \"quantity\": \"1\", \"unitPrice\": \"10\"}");
+    long already = quebecDraft();
+    ok(200, post(already, null, admin));
+    long second = quebecDraft();
+
+    JsonNode body = ok(200, send("POST", INVOICES + "/post/bulk",
+        "{\"ids\": [%d, %d, %d, %d, 999999]}".formatted(second, noPlace, already, first), admin));
+
+    JsonNode results = body.get("results");
+    assertEquals(5, results.size());
+    assertTrue(results.get(0).get("ok").asBoolean(), results.toString());
+    assertEquals("PLACE_OF_SUPPLY_REQUIRED", results.get(1).get("error").get("errors").get(0).get("code").asText());
+    assertEquals(422, results.get(1).get("error").get("status").asInt());
+    assertEquals("ALREADY_POSTED", results.get(2).get("error").get("code").asText());
+    assertTrue(results.get(3).get("ok").asBoolean(), results.toString());
+    assertEquals("NOT_FOUND", results.get(4).get("error").get("code").asText());
+    assertEquals(2, body.get("summary").get("ok").asInt());
+    assertEquals(3, body.get("summary").get("failed").asInt());
+
+    // posted in the order sent: "second" took the lower number; the refused one is still a draft
+    String secondNo = ok(200, send("GET", INVOICES + "/" + second, null, admin)).get("invoiceNo").asText();
+    String firstNo = ok(200, send("GET", INVOICES + "/" + first, null, admin)).get("invoiceNo").asText();
+    assertTrue(secondNo.compareTo(firstNo) < 0, secondNo + " / " + firstNo);
+    JsonNode still = ok(200, send("GET", INVOICES + "/" + noPlace, null, admin));
+    assertEquals("DRAFT", still.get("status").asText());
+    assertTrue(still.get("invoiceNo").isNull());
+  }
+
+  @Test
+  void postingInBulkNeedsThePermissionAndIsDescribedInMeta() throws Exception {
+    long id = quebecDraft();
+
+    refused(403, "PERMISSION_DENIED", send("POST", INVOICES + "/post/bulk", "{\"ids\": [%d]}".formatted(id), clerk));
+    assertEquals("DRAFT", ok(200, send("GET", INVOICES + "/" + id, null, admin)).get("status").asText());
+
+    JsonNode post = null;
+    for (JsonNode r : ok(200, send("GET", "/meta", null, admin)).get("resources")) {
+      if (r.get("key").asText().equals("salesInvoice")) {
+        post = r.get("actions").get(0);
+      }
+    }
+    assertEquals("/sales/invoices/post/bulk", post.get("bulk").get("path").asText());
+    assertTrue(post.get("bulk").get("confirm").asText().contains("{count}"));
+  }
+
   // ---- printing (docs/ARCHITECTURE.md §29.4) ----
 
   /** The page an invoice prints, built directly (Chromium compresses a PDF's text, so a test reads the HTML). */

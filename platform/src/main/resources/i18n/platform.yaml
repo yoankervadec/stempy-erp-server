@@ -126,6 +126,12 @@ error.EMPTY_PATCH:
 error.INVALID_PARAMETER:
   fr: Un paramètre de la requête est invalide
 
+# Bulk actions (BulkActions, §23.15 B8)
+error.INVALID_BODY:
+  fr: Le corps de la requête n'a pas la forme attendue
+error.TOO_MANY_IDS:
+  fr: ne peut pas dépasser {max} enregistrements à la fois
+
 # Searching (QUERY)
 error.INVALID_FILTER:
   fr: Filtre invalide
