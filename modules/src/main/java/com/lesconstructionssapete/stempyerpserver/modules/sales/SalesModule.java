@@ -10,7 +10,9 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.Apply
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CheckCustomerInvoicesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindSetupIdOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCustomerActivityOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadInvoiceForPostingOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadSalesStatisticsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadPostingSetupOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.MarkInvoicePostedOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
@@ -134,6 +136,11 @@ public class SalesModule implements ERPModule {
         new MarkInvoicePostedOperation(repository, serviceRegistry.get(AuditLog.class)),
         new FindInvoiceOperation(repository), new ApplyCreditOperation(repository, serviceRegistry.get(AuditLog.class)));
     new SalesInvoiceController(posting, documents, invoices).register(routes, INVOICES_PATH);
+    // statistics in the base currency, FactBoxes, the Role Center's sales KPI (§23.15 D16)
+    new SalesStatisticsController(new SalesStatisticsService(serviceRegistry.get(UnitOfWorkFactory.class),
+        serviceRegistry.get(PermissionChecker.class), serviceRegistry.get(CompanyApi.class),
+        new LoadSalesStatisticsOperation(repository), new LoadCustomerActivityOperation(repository)), entities)
+        .register(routes);
     // on selected drafts (§23.15 B8): POST /sales/invoices/post/bulk, each invoice as it stands, in its own
     // transaction, numbered in the order sent
     entities.bulk(routes, SalesInvoice.DEF, POST, (rc, id, params) -> posting.post(rc, id, null));

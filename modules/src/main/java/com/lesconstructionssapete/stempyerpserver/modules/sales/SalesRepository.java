@@ -81,7 +81,7 @@ public class SalesRepository {
       String billToName, String billToAddressLine1, String billToAddressLine2, String billToCity,
       String billToProvinceCode, String billToPostalCode, String billToCountryCode, Instant postedAt, long postedBy,
       long journalEntryId, BigDecimal subtotal, BigDecimal gstAmount, BigDecimal hstAmount, BigDecimal qstAmount,
-      BigDecimal pstAmount, BigDecimal taxTotal, BigDecimal total) {
+      BigDecimal pstAmount, BigDecimal taxTotal, BigDecimal total, BigDecimal baseSubtotal, BigDecimal baseTotal) {
   }
 
   /** The live invoice, locked until the caller ends: two posts of one invoice run one after the other. */
@@ -125,6 +125,40 @@ public class SalesRepository {
     return out;
   }
 
+  // ---- statistics (§23.15 D16): posted documents (base_total set), in the base currency ----
+
+  /** Net sales (invoices minus credit notes, excluding tax) and how many of each, over a period. */
+  public record Statistics(BigDecimal netSales, long invoices, long creditNotes) {
+  }
+
+  /** Posted invoices and credit notes dated {@code from} to {@code to}; one customer's when given. */
+  public Statistics statistics(UnitOfWork uow, long companyId, Long customerId, LocalDate from, LocalDate to) {
+    String sql = """
+        SELECT COALESCE(SUM(CASE WHEN kind = 'CREDIT_NOTE' THEN -base_subtotal ELSE base_subtotal END), 0),
+               COALESCE(SUM(kind = 'INVOICE'), 0), COALESCE(SUM(kind = 'CREDIT_NOTE'), 0)
+        FROM sales_invoices
+        WHERE company_id = ? AND deleted_at IS NULL AND base_total IS NOT NULL
+          AND invoice_date BETWEEN ? AND ?""";
+    Jdbc.RowMapper<Statistics> row = rs -> new Statistics(rs.getBigDecimal(1), rs.getLong(2), rs.getLong(3));
+    return (customerId == null
+        ? Jdbc.queryFirst(uow, sql, row, companyId, from, to)
+        : Jdbc.queryFirst(uow, sql + " AND customer_id = ?", row, companyId, from, to, customerId)).orElseThrow();
+  }
+
+  /** A customer's posted invoices (all time), drafts (both kinds), last posted invoice's date (null: none). */
+  public record CustomerActivity(long postedInvoices, long drafts, LocalDate lastInvoiceDate) {
+  }
+
+  public CustomerActivity customerActivity(UnitOfWork uow, long companyId, long customerId) {
+    return Jdbc.queryFirst(uow, """
+        SELECT COALESCE(SUM(kind = 'INVOICE' AND base_total IS NOT NULL), 0),
+               COALESCE(SUM(status = 'DRAFT'), 0),
+               MAX(CASE WHEN kind = 'INVOICE' AND base_total IS NOT NULL THEN invoice_date END)
+        FROM sales_invoices WHERE company_id = ? AND customer_id = ? AND deleted_at IS NULL""",
+        rs -> new CustomerActivity(rs.getLong(1), rs.getLong(2), rs.getObject(3, LocalDate.class)),
+        companyId, customerId).orElseThrow();
+  }
+
   /** The draft becomes posted; 0 when its version moved on or it is no longer a draft. */
   public int markPosted(UnitOfWork uow, Posted p) {
     return Jdbc.update(uow, """
@@ -133,12 +167,13 @@ public class SalesRepository {
           bill_to_province_code = ?, bill_to_postal_code = ?, bill_to_country_code = ?,
           posted_at = ?, posted_by = ?, journal_entry_id = ?,
           subtotal = ?, gst_amount = ?, hst_amount = ?, qst_amount = ?, pst_amount = ?, tax_total = ?, total = ?,
+          base_subtotal = ?, base_total = ?,
           updated_at = ?, updated_by = ?, version = version + 1
         WHERE id = ? AND company_id = ? AND version = ? AND status = 'DRAFT' AND deleted_at IS NULL""",
         p.invoiceNo(), p.exchangeRate(), p.billToName(), p.billToAddressLine1(), p.billToAddressLine2(),
         p.billToCity(), p.billToProvinceCode(), p.billToPostalCode(), p.billToCountryCode(), p.postedAt(),
         p.postedBy(), p.journalEntryId(), p.subtotal(), p.gstAmount(), p.hstAmount(), p.qstAmount(),
-        p.pstAmount(), p.taxTotal(), p.total(), p.postedAt(), p.postedBy(), p.id(), p.companyId(), p.version());
+        p.pstAmount(), p.taxTotal(), p.total(), p.baseSubtotal(), p.baseTotal(), p.postedAt(), p.postedBy(), p.id(), p.companyId(), p.version());
   }
 
   /**

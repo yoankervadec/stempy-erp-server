@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-05 (§23.15 D14 and D15, field importance, counts and the Role Center)._
+_Last synced with the code: 2026-12-05 (§23.15 D16, FactBoxes, sales statistics and KPIs)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -21,15 +21,16 @@ Update this block with every merge. Each line points at its design.
 Everything in "Progress" marked done is merged into `main` and pushed.
 
 **Operations (no code)**
-- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24 and V25.
+- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24 to V26.
 - **Turn PDFs on in staging:** move the VM to t4g.medium, set `COMPOSE_PROFILES=pdf` in the server's `.env`, push (DEPLOYMENT.md section 9). Until then every PDF is `503 PDF_UNAVAILABLE`.
 - **Desktop client:** `docs/CLIENT_UPDATES.md` lists what it has to pick up (the `like` operator, report `currencyField` and `lookup`, removing `presentation`, list and report exports, PDF previews, `can.print`, the company's print fields and logo tab).
 
 **Client asks still open (§23.15)**
 - ~~B8 Bulk actions~~: done 2026-12-05 (§23.15 B8): posting sales invoices on selected drafts; bulk print (§29.8).
 - ~~C10 to C12~~ (report and field drill-downs, Navigate): done 2026-12-05 (§23.15 C). ~~C13 work date~~: done 2026-12-05, with company and user time zones (§23.15 C13).
-- ~~D14 field importance~~, ~~D15 Role Center~~ (cues and `QUERY {path}/count`): done 2026-12-05 (§23.15 D14, D15). KPIs and shortcuts wait for D16.
-- **D16 FactBoxes** (with base-currency figures, which KPIs need too), **D17 attachments and notes** (needs a file store; the logo's `MEDIUMBLOB` approach doesn't scale to documents).
+- ~~D14 field importance~~, ~~D15 Role Center~~ (cues and `QUERY {path}/count`): done 2026-12-05 (§23.15 D14, D15). Shortcuts: not planned (the menu has them).
+- ~~D16 FactBoxes~~ with base-currency sales figures and the first KPI: done 2026-12-05 (§23.15 D16).
+- **D17 attachments and notes** (needs a file store; the logo's `MEDIUMBLOB` approach doesn't scale to documents).
 - **E POS:** write the stores / registers / sessions / tenders model before inventory, so the client's prototype has something to call; fix the idempotency key's canonical hash first (open gaps below).
 - Dropped: **B7 change feed** (lists refresh on demand). Not needed yet: **keyset paging** for infinite scroll (§23.15), only if big lists get slow.
 
@@ -65,7 +66,8 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | PDFs: reports, lists, company print settings and logo, invoices | done 2026-12-03 / 12-04 | §29 |
 | PDFs: bulk print of selected documents | done 2026-12-05 | §29.8 |
 | Client asks: field importance, counts, Role Center cues | done 2026-12-05 | §23.15 D14, D15 |
-| Client asks: FactBoxes, attachments, POS | open | §23.15 |
+| Client asks: FactBoxes, sales statistics, KPIs | done 2026-12-05 | §23.15 D16 |
+| Client asks: attachments, POS | open | §23.15 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -2297,7 +2299,7 @@ The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on; `
    - **C10, reports**: `Report.rowDrillDown(link)`, and `.drillDown(link)` after a column; `/meta` `drillDown` on the report and on each column (`null` when none). GL: a trial balance row and its four amounts open `glAccountLedger` with `accountNo`, `from`, `to`, `dimension`, `value` (`unless` `isHeading`: the ledger refuses a heading); a ledger line opens its `glJournalEntry` (`entryId`); a new `sourceNo` column opens the source document (ledger lines gained `sourceId`). The ledger, not a list of journal lines, because only the report applies the trial balance's dimension filter.
    - **C11, fields**: `EntityEndpoints.drillDown(entity, field, link)`; `/meta` `fields[].drillDown` when there is one. A reference field needs none. Generated: an entries resource's number field opens its source (below).
    - **C12, Navigate**: two facts, the links built from them. `EntityEndpoints.entries(entity, type, id, no)`: this resource's rows are entries posted by documents (GL: `glJournalEntry`, `sourceType` / `sourceId` / `sourceNo`). `EntityEndpoints.source(entity, documentTypes...)`: entries of these types come from this resource (sales: `sales.invoice`, `sales.credit-note`). Then each source resource gets `/meta` `navigate: [{label, link}]`, a list link per entries resource (`type in [its types]`, `id equals` the record's id), and each entries resource's number field the source drill-down. A reversal keeps its original's source (§22.5), so Navigate lists it too. The planned `GET {path}/{id}/entries` isn't needed; counts per line come from `QUERY {path}/count` (D15). A future AR or tax module declares `entries(...)` and every document gains a line without touching it.
-   - Not done: a journal lines list (NAV's G/L entries page); an account's record linking to its ledger (it would need dates); a customer's invoices (a FactBox, D16).
+   - Not done: a journal lines list (NAV's G/L entries page); an account's record linking to its ledger (it would need dates); a customer's invoices (done: a FactBox, D16).
    - Tests: `LinksTest` (the `/meta` shapes, links dropped or trimmed by permissions, Navigate and the generated source drill-down from the two facts, every kind of bad link found at startup, declarations checked), `GlReportsMySqlTest` (the trial balance and ledger links as a reporter and an administrator see them), `SalesInvoicePostingMySqlTest` (an invoice's Navigate link filled in and run as the client would, the reversal included; the entry's `sourceNo` link; a ledger line's `sourceId`).
 13. **Work date and time zones**: done 2026-12-05 (V25). Two zones, kept apart: **business dates are the company's**, **moments are shown in the user's**.
    - **Company time zone**: `companies.time_zone` (`NOT NULL DEFAULT 'America/Toronto'`), the `timeZone` field of `company` (§25.2), refused unless an IANA region (`shared.TimeZones.isRegion`: no fixed offset, `Etc/...` or legacy id; `UNKNOWN_TIME_ZONE`). It says what day it is for documents and postings.
@@ -2318,7 +2320,15 @@ The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on; `
    - **`GET /home`** (`HomeRoutes`), not `/meta.home`: counts change with every posting and `/meta` is cached. It lists the cues whose list the caller can read, grouped by module like the menu, each with its `count`, `more` and its `link` with dates filled in from the company's today, so opening it shows the rows counted. Which cues a role sees follows from its permissions; hiding or ordering them is a client preference (§27). A cue whose count fails is `"count": null` and logged; the rest still answer.
    - Not done: KPIs (a sum such as the month's sales needs base-currency amounts, since invoices are in several currencies: with D16's figures), shortcuts (the menu has them), cues chosen per role by an administrator, a cue's colour threshold.
    - Tests: `QueryTranslatorTest` (a count's SQL, its cap, a to-many filter), `RecordLayoutTest`, `MetaRoutesTest` (importance), `LinksTest` (cue declarations, their link check, relative dates only in cues, labels), `RoleCenterMySqlTest` (each cue's count equals its link's rows and `/count`, a role sees the cues of what it reads, Navigate counted with a reversal, permissions and errors).
-16. **FactBoxes**: `factbox` entries in a layout, naming a figure route or a related list.
+16. **FactBoxes and KPIs**: done 2026-12-05 (V26).
+   - **A FactBox is a link** (`FactBox`): `FactBox.report(name, Link.toReport(...))` shows a figures-only report's figures, `FactBox.list(name, Link.toList(...)).columns(...).limit(n)` the first rows of a list (default 5, at most 20) in the list's own order. Values come from the record (`Link.row`) or are constants. Declared with `EntityEndpoints.factbox(entity, factbox)` by the module that owns the data, on its own resource or another's (sales puts its statistics on the customer, as a NAV page extension would), so a lower module never names a higher one. `/meta` adds `layout.factboxes: [{name, label, link, columns?, limit?}]`, those the caller may open (a list's columns cut to the fields they read). Label `{resource}.factbox.{name}`; links checked at startup like the others, plus: a report FactBox's report is figures-only, a list's columns are fields of its resource.
+   - **Reports**: `figuresOnly()` (figures, no rows or columns, no export route; `/meta` `"export": []`), `hidden()` (described in `/meta.reports` with `"hidden": true`, left out of the menu: opened from a record), and `.figure(...).drillDown(link)` (`figures[].drillDown` in `/meta`).
+   - **Base amounts** (V26): `sales_invoices.base_subtotal` (revenue) and `base_total` (receivables), in the base currency, written at posting from the entry's rounded amounts (`InvoiceJournal.Output.byAccount`), positive on a credit note too; not API fields. V26 fills documents posted before it: `round(total x rate, 2)` (the receivables by construction) and the entry's lines on revenue accounts.
+   - **Sales statistics** (`SalesStatisticsService`, permission `sales.invoice.read`): `salesStatistics` (`GET /sales/reports/statistics?from&to`, in the menu): net sales (invoices' revenue less credit notes', excluding tax, by document date), invoices and credit notes posted, each count opening its list. `salesCustomerStatistics` (`GET /sales/reports/customer-statistics?customerId`, hidden): sales this calendar year and last (the company's today), posted invoices and open drafts (each opening its list), last invoice date. A cancelled invoice and its credit note both count: they cancel out.
+   - **FactBoxes**: on the customer, "Ventes" (their statistics) and "Dernières factures" (5 newest); on a sales invoice, its customer's statistics.
+   - **KPIs** (`Kpi.of(key, reportLink, figure)`, `EntityEndpoints.kpi`): a report's figure, its parameters constants or relative dates. `GET /home` runs it for whoever may run the report and adds each group's `kpis: [{key, label, value, type, format, currency, link}]` (`value: null` when it fails, logged). First: `salesThisMonth`, "Ventes du mois".
+   - Not done: a customer balance and credit-limit use (with AR), a GL account FactBox, item FactBoxes (with inventory), GL KPIs.
+   - Tests: `FactBoxesTest` (declarations, `/meta` per permission, hidden and figures-only reports, figure drill-downs, a KPI on `/home` with filled dates, startup checks), `SalesStatisticsMySqlTest` (base amounts equal the entry's receivables, V26's backfill gives the same, a customer's figures across USD and CAD and two years, a period's, the KPI equal to its report, the FactBoxes run as the client does, none without invoice access).
 17. **Attachments and notes**: the `ATTACHMENTS` / `NOTES` tabs of §23.7, with a file store and upload route (none exists yet).
 
 **E. POS** (after inventory and payments): stores and registers; register sessions (open with float, drop, count, close, X / Z); tenders; a POS sale endpoint taking an `Idempotency-Key` (fix the canonical-body hash first, Status: open gaps); barcode lookup; PIN sign-in per register; manager override (one action, a supervisor's PIN, audited). The client plans a throwaway prototype during its Phase 2 to settle this design: write the stores / registers / sessions / tenders model here before inventory is built, so the prototype has something to call.

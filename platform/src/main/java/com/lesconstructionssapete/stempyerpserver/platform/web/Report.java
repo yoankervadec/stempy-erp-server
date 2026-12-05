@@ -73,6 +73,11 @@ public final class Report {
   private Source source;
   private Link rowDrillDown;
   private final Map<String, Link> columnDrillDowns = new LinkedHashMap<>();
+  private final Map<String, Link> figureDrillDowns = new LinkedHashMap<>();
+  /** Whether the last thing declared was a figure (drillDown() then applies to it). */
+  private boolean lastIsFigure;
+  private boolean figuresOnly;
+  private boolean hidden;
 
   private Report(String key, String path) {
     if (key == null || !key.matches("[a-z][A-Za-z0-9]*")) {
@@ -130,6 +135,7 @@ public final class Report {
       throw new IllegalArgumentException(key + ": column " + columnPath + " declared twice");
     }
     columns.add(new Column(columnPath, Objects.requireNonNull(type, "type"), format, null));
+    lastIsFigure = false;
     return this;
   }
 
@@ -144,14 +150,19 @@ public final class Report {
   }
 
   /**
-   * Where the last column's cell leads (§23.15 C10): a report, a record, a
-   * list. Its {@code Link.param} values are this report's parameters.
+   * Where the last column's cell, or the last figure, leads (§23.15 C10,
+   * D16): a report, a record, a list. Its {@code Link.param} values are this
+   * report's parameters.
    */
   public Report drillDown(Link link) {
-    if (columns.isEmpty()) {
-      throw new IllegalStateException(key + ": drillDown() follows a column; rowDrillDown() for the row");
+    Objects.requireNonNull(link, "link");
+    if (lastIsFigure) {
+      figureDrillDowns.put(figures.get(figures.size() - 1).path(), link);
+    } else if (!columns.isEmpty()) {
+      columnDrillDowns.put(columns.get(columns.size() - 1).path(), link);
+    } else {
+      throw new IllegalStateException(key + ": drillDown() follows a column or a figure; rowDrillDown() for the row");
     }
-    columnDrillDowns.put(columns.get(columns.size() - 1).path(), Objects.requireNonNull(link, "link"));
     return this;
   }
 
@@ -164,7 +175,11 @@ public final class Report {
   /** A value of the whole answer, shown above the rows. */
   public Report figure(String figurePath, FieldType<?> type, Format format) {
     requirePath(figurePath);
+    if (figures.stream().anyMatch(f -> f.path().equals(figurePath))) {
+      throw new IllegalArgumentException(key + ": figure " + figurePath + " declared twice");
+    }
     figures.add(new Figure(figurePath, Objects.requireNonNull(type, "type"), format));
+    lastIsFigure = true;
     return this;
   }
 
@@ -176,6 +191,25 @@ public final class Report {
    */
   public Report currency(String currencyPath) {
     this.currency = requirePath(currencyPath);
+    return this;
+  }
+
+  /**
+   * A report of figures only, no rows (§23.15 D16): a FactBox's statistics,
+   * a KPI's source. It has no export (nothing to tabulate).
+   */
+  public Report figuresOnly() {
+    this.figuresOnly = true;
+    return this;
+  }
+
+  /**
+   * Left out of the menu, still described in GET /meta (labels, formats) and
+   * served: a report that only makes sense opened from a record, such as a
+   * FactBox's (§23.15 D16).
+   */
+  public Report hidden() {
+    this.hidden = true;
     return this;
   }
 
@@ -191,9 +225,15 @@ public final class Report {
     return this;
   }
 
-  /** Fails on a report missing its permission, rows or columns. */
+  /** Fails on a report missing its permission, rows or columns (figures, for a figures-only one). */
   void check() {
-    if (permission == null || rows == null || columns.isEmpty() || source == null) {
+    if (figuresOnly) {
+      if (permission == null || figures.isEmpty() || rows != null || !columns.isEmpty() || totals != null
+          || rowDrillDown != null || source == null) {
+        throw new IllegalStateException("Report " + key
+            + " (figures only) needs a permission, at least one figure and data(...), and no rows or columns");
+      }
+    } else if (permission == null || rows == null || columns.isEmpty() || source == null) {
       throw new IllegalStateException("Report " + key + " needs a permission, rows, at least one column and data(...)");
     }
     params.forEach(p -> p.checkLookup("Report " + key, params));
@@ -207,6 +247,19 @@ public final class Report {
   /** Each column's drill-down, by column path. */
   public Map<String, Link> columnDrillDowns() {
     return Collections.unmodifiableMap(columnDrillDowns);
+  }
+
+  /** Each figure's drill-down, by figure path. */
+  public Map<String, Link> figureDrillDowns() {
+    return Collections.unmodifiableMap(figureDrillDowns);
+  }
+
+  public boolean isFiguresOnly() {
+    return figuresOnly;
+  }
+
+  public boolean isHidden() {
+    return hidden;
   }
 
   public String key() {

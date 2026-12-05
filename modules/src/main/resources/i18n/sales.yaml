@@ -283,3 +283,56 @@ cue.salesDraftCreditNotes:
 cue.salesInvoicesThisMonth:
   en: Invoices this month
   fr: Factures du mois
+
+# Statistics, FactBoxes, the Role Center KPI (§23.15 D16)
+report.salesStatistics:
+  en: Sales statistics
+  fr: Statistiques des ventes
+report.salesStatistics.param.from:
+  en: From
+  fr: Du
+report.salesStatistics.param.to:
+  en: To
+  fr: Au
+report.salesStatistics.figure.netSales:
+  en: Net sales
+  fr: Ventes nettes
+report.salesStatistics.figure.invoices:
+  en: Invoices
+  fr: Factures
+report.salesStatistics.figure.creditNotes:
+  en: Credit notes
+  fr: Notes de crédit
+report.salesCustomerStatistics:
+  en: Customer statistics
+  fr: Statistiques du client
+report.salesCustomerStatistics.param.customerId:
+  en: Customer
+  fr: Client
+report.salesCustomerStatistics.figure.salesThisYear:
+  en: Sales this year
+  fr: Ventes de l'année
+report.salesCustomerStatistics.figure.salesLastYear:
+  en: Sales last year
+  fr: Ventes de l'an dernier
+report.salesCustomerStatistics.figure.postedInvoices:
+  en: Posted invoices
+  fr: Factures comptabilisées
+report.salesCustomerStatistics.figure.openDrafts:
+  en: Drafts
+  fr: Brouillons
+report.salesCustomerStatistics.figure.lastInvoiceDate:
+  en: Last invoice
+  fr: Dernière facture
+customer.factbox.salesStatistics:
+  en: Sales
+  fr: Ventes
+customer.factbox.salesInvoices:
+  en: Latest invoices
+  fr: Dernières factures
+salesInvoice.factbox.customerStatistics:
+  en: Customer statistics
+  fr: Statistiques du client
+kpi.salesThisMonth:
+  en: Sales this month
+  fr: Ventes du mois

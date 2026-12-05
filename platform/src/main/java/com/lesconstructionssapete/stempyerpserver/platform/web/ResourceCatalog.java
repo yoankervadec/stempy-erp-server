@@ -81,6 +81,10 @@ public final class ResourceCatalog {
   public record DeclaredCue(String module, Cue cue) {
   }
 
+  /** A Role Center KPI and the module that declared it (§23.15 D16). */
+  public record DeclaredKpi(String module, Kpi kpi) {
+  }
+
   /** A screen and the module that declared it. */
   public record DeclaredScreen(String module, Screen screen) {
   }
@@ -89,6 +93,9 @@ public final class ResourceCatalog {
   private final Map<String, DeclaredReport> reports = new LinkedHashMap<>();
   private final Map<String, DeclaredScreen> screens = new LinkedHashMap<>();
   private final Map<String, DeclaredCue> cues = new LinkedHashMap<>();
+  private final Map<String, DeclaredKpi> kpis = new LinkedHashMap<>();
+  /** Per resource key, its FactBoxes in declaration order (§23.15 D16). */
+  private final Map<String, List<FactBox>> factboxes = new LinkedHashMap<>();
   /**
    * A resource whose rows are entries posted by documents (§23.15 C12): the
    * fields holding the document's type, id and number.
@@ -242,6 +249,38 @@ public final class ResourceCatalog {
     return Collections.unmodifiableCollection(cues.values());
   }
 
+  /** From EntityEndpoints.factbox(): a panel beside the resource's records, declared by any module. */
+  synchronized void factbox(EntityDefinition<?> entity, FactBox factbox) {
+    Resource r = existing(entity);
+    factbox.check();
+    List<FactBox> own = factboxes.computeIfAbsent(r.key(), k -> new ArrayList<>());
+    if (own.stream().anyMatch(f -> f.name().equals(factbox.name()))) {
+      throw new IllegalStateException(entity.name() + " already has a FactBox " + factbox.name());
+    }
+    own.add(factbox);
+  }
+
+  /** The resource's FactBoxes, in declaration order. */
+  public List<FactBox> factboxes(String resourceKey) {
+    return List.copyOf(factboxes.getOrDefault(resourceKey, List.of()));
+  }
+
+  /** From EntityEndpoints.kpi(). */
+  synchronized void kpi(Kpi kpi) {
+    requireOpen();
+    if (module == null) {
+      throw new IllegalStateException("No module is registering routes; call enterModule() first");
+    }
+    if (kpis.putIfAbsent(kpi.key(), new DeclaredKpi(module, kpi)) != null) {
+      throw new IllegalStateException("KPI " + kpi.key() + " is declared twice");
+    }
+  }
+
+  /** In declaration order (module order, then each module's own). */
+  public Collection<DeclaredKpi> kpis() {
+    return Collections.unmodifiableCollection(kpis.values());
+  }
+
   /** From EntityEndpoints.action(). */
   synchronized void action(EntityDefinition<?> entity, ResourceAction action) {
     Resource r = existing(entity);
@@ -364,6 +403,8 @@ public final class ResourceCatalog {
       }
       r.columnDrillDowns().forEach((column, link) ->
           checkLink("report " + r.key() + " column " + column, link, own, problems));
+      r.figureDrillDowns().forEach((figure, link) ->
+          checkLink("report " + r.key() + " figure " + figure, link, own, problems));
     }
     for (Resource r : byKey.values()) {
       drillDowns(r.key()).forEach((field, link) ->
@@ -372,11 +413,41 @@ public final class ResourceCatalog {
     for (DeclaredCue d : cues.values()) {
       checkLink("cue " + d.cue().key(), d.cue().link(), List.of(), problems, true);
     }
+    for (DeclaredKpi d : kpis.values()) {
+      String where = "KPI " + d.kpi().key();
+      checkLink(where, d.kpi().link(), List.of(), problems, true);
+      DeclaredReport target = reports.get(d.kpi().link().target());
+      if (target != null && target.report().figures().stream().noneMatch(f -> f.path().equals(d.kpi().figure()))) {
+        problems.add(where + ": report " + target.report().key() + " has no figure " + d.kpi().figure());
+      }
+    }
+    factboxes.forEach((key, list) -> list.forEach(f ->
+        checkFactBox("resource " + key + " FactBox " + f.name(), f, problems)));
     return problems;
   }
 
   private void checkLink(String where, Link link, List<String> params, List<String> problems) {
     checkLink(where, link, params, problems, false);
+  }
+
+  /** A FactBox's link, its report figures-only, its list columns fields of the list's resource. */
+  private void checkFactBox(String where, FactBox f, List<String> problems) {
+    checkLink(where, f.link(), List.of(), problems);
+    if (f.link().kind() == Link.Kind.REPORT) {
+      DeclaredReport target = reports.get(f.link().target());
+      if (target != null && !target.report().isFiguresOnly()) {
+        problems.add(where + ": report " + f.link().target() + " has rows; a FactBox shows a figures-only report");
+      }
+    } else {
+      Resource target = byKey.get(f.link().target());
+      if (target != null) {
+        for (String column : f.columns()) {
+          if (target.entity().field(column).filter(x -> !x.isInternal()).isEmpty()) {
+            problems.add(where + ": " + target.key() + " has no field " + column);
+          }
+        }
+      }
+    }
   }
 
   private void checkLink(String where, Link link, List<String> params, List<String> problems, boolean cue) {
@@ -488,6 +559,11 @@ public final class ResourceCatalog {
       for (DeclaredCue d : cues.values()) {
         check(texts, new String[] { LabelKeys.cue(d.cue().key()) }, language, missing);
       }
+      for (DeclaredKpi d : kpis.values()) {
+        check(texts, new String[] { LabelKeys.kpi(d.kpi().key()) }, language, missing);
+      }
+      factboxes.forEach((key, list) -> list.forEach(f ->
+          check(texts, new String[] { LabelKeys.factbox(key, f.name()) }, language, missing)));
       for (DeclaredScreen d : screens.values()) {
         Screen sc = d.screen();
         check(texts, new String[] { LabelKeys.screen(sc.key()) }, language, missing);
