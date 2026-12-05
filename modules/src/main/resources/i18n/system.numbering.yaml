@@ -17,3 +17,96 @@ error.COUNTER_CANNOT_DECREASE:
   fr: Le prochain numéro ne peut pas reculer
 error.CANNOT_UNSET:
   fr: Faites plutôt d'une autre série la série par défaut
+
+# menu group
+module.system.numbering:
+  en: Number series
+  fr: Séries de numéros
+
+# the number series screen (NumberingScreen, §23.12); code, description, isEnabled and the
+# created / updated fields use the shared field.* texts. Each document type's name
+# (screen.numberSeries.value.documentType.<key>) is in the bundle of the module that declares it.
+screen.numberSeries:
+  en: Number series
+  fr: Séries de numéros
+
+# a series
+screen.numberSeries.text.documentType:
+  en: Document type
+  fr: Type de document
+screen.numberSeries.text.typeRegistered:
+  en: Document type available on this server
+  fr: Type de document disponible sur ce serveur
+screen.numberSeries.text.pattern:
+  en: Pattern
+  fr: Modèle
+screen.numberSeries.text.mode:
+  en: Numbering
+  fr: Numérotation
+screen.numberSeries.text.startValue:
+  en: First number
+  fr: Premier numéro
+screen.numberSeries.text.isDefault:
+  en: Default series
+  fr: Série par défaut
+screen.numberSeries.text.used:
+  en: In use
+  fr: Utilisée
+
+# a counter
+screen.numberSeries.text.scope:
+  en: Counter
+  fr: Compteur
+screen.numberSeries.text.params:
+  en: Parameters
+  fr: Paramètres
+screen.numberSeries.text.lastNumber:
+  en: Last number
+  fr: Dernier numéro
+screen.numberSeries.text.nextNumber:
+  en: Next number
+  fr: Prochain numéro
+screen.numberSeries.text.next:
+  en: Next number as printed
+  fr: Prochain numéro tel qu'imprimé
+
+# a document type
+screen.numberSeries.text.parameters:
+  en: Parameters
+  fr: Paramètres
+screen.numberSeries.text.gaplessRequired:
+  en: Numbered without gaps
+  fr: Numéroté sans trous
+screen.numberSeries.text.defaultSeries:
+  en: Default series
+  fr: Série par défaut
+
+# headings and buttons
+screen.numberSeries.text.seriesList:
+  en: Number series
+  fr: Séries de numéros
+screen.numberSeries.text.counters:
+  en: Counters
+  fr: Compteurs
+screen.numberSeries.text.documentTypes:
+  en: Document types
+  fr: Types de documents
+screen.numberSeries.text.setNext:
+  en: Set the next number
+  fr: Fixer le prochain numéro
+screen.numberSeries.text.noCounters:
+  en: No number has been taken from this series yet.
+  fr: Aucun numéro n'a encore été pris dans cette série.
+screen.numberSeries.text.typeNotRegistered:
+  en: This server doesn't have this document type; the series can't issue numbers here.
+  fr: Ce serveur n'a pas ce type de document ; la série ne peut pas y émettre de numéros.
+screen.numberSeries.text.frozenWhenUsed:
+  en: Once a number has been taken, the pattern, numbering and first number can't change.
+  fr: Dès qu'un numéro a été pris, le modèle, la numérotation et le premier numéro ne peuvent plus changer.
+
+screen.numberSeries.value.mode.GAPLESS:
+  en: Without gaps
+  fr: Sans trous
+screen.numberSeries.value.mode.GAPS_ALLOWED:
+  en: Gaps allowed
+  fr: Trous permis

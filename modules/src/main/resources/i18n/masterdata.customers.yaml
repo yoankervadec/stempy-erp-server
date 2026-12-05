@@ -69,3 +69,8 @@ customer.section.notes:
 
 error.UNKNOWN_PROVINCE:
   fr: "n'est pas une province ou un territoire de ce pays ({country})"
+
+# the number series screen names each document type (system.numbering, NumberingScreen)
+screen.numberSeries.value.documentType.masterdata.customer:
+  en: Customers
+  fr: Clients

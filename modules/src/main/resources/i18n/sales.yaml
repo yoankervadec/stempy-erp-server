@@ -336,3 +336,11 @@ salesInvoice.factbox.customerStatistics:
 kpi.salesThisMonth:
   en: Sales this month
   fr: Ventes du mois
+
+# the number series screen names each document type (system.numbering, NumberingScreen)
+screen.numberSeries.value.documentType.sales.invoice:
+  en: Sales invoices
+  fr: Factures de vente
+screen.numberSeries.value.documentType.sales.credit-note:
+  en: Sales credit notes
+  fr: Notes de crédit de vente

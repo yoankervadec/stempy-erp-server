@@ -398,3 +398,8 @@ cue.glEntriesThisMonth:
 cue.glOpenPeriods:
   en: Open periods
   fr: Périodes ouvertes
+
+# the number series screen names each document type (system.numbering, NumberingScreen)
+screen.numberSeries.value.documentType.gl.journal-entry:
+  en: Journal entries
+  fr: Écritures de journal

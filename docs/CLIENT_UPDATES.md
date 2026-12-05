@@ -6,6 +6,20 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
+## 2026-12-05 (newest): the number series screen
+
+The contract is in API_GUIDE.md: section 8 ("For the client's screen") and section 11 (`screens`).
+
+- **`/meta` describes document numbering** as a screen, `numberSeries` (path `/numbering`), in a new menu
+  group "Séries de numéros" (`system.numbering`). Build its pages on the existing `/numbering` routes:
+  series (list, form, history) with their counters and "set the next number", and the document types.
+- `can`: `manage`, `history`: hide what is false. `texts` labels every field of a series, a counter and a
+  document type by its API name, plus headings, buttons and two explanations (`typeNotRegistered`,
+  `frozenWhenUsed`). `values` labels `mode`, names each document type by key (`documentType`), and each
+  counter parameter (`parameter`, only when some type has one: none today).
+
+---
+
 ## 2026-12-05 (latest): the scheduler's screen
 
 The contract is in API_GUIDE.md: section 7 ("For the client's screen") and section 11 (`screens`).

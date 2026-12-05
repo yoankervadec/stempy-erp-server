@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-05 (§23.12, the scheduler's screen)._
+_Last synced with the code: 2026-12-05 (§23.12, the scheduler's and number series' screens)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -23,7 +23,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 **Operations (no code)**
 - **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24 to V26.
 - **Turn PDFs on in staging:** move the VM to t4g.medium, set `COMPOSE_PROFILES=pdf` in the server's `.env`, push (DEPLOYMENT.md section 9). Until then every PDF is `503 PDF_UNAVAILABLE`.
-- **Desktop client:** `docs/CLIENT_UPDATES.md` lists what it has to pick up (the scheduler's screen, the `like` operator, report `currencyField` and `lookup`, removing `presentation`, list and report exports, PDF previews, `can.print`, the company's print fields and logo tab).
+- **Desktop client:** `docs/CLIENT_UPDATES.md` lists what it has to pick up (the scheduler's and number series' screens, the `like` operator, report `currencyField` and `lookup`, removing `presentation`, list and report exports, PDF previews, `can.print`, the company's print fields and logo tab).
 
 **Client asks still open (§23.15)**
 - ~~B8 Bulk actions~~: done 2026-12-05 (§23.15 B8): posting sales invoices on selected drafts; bulk print (§29.8).
@@ -68,6 +68,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | Client asks: field importance, counts, Role Center cues | done 2026-12-05 | §23.15 D14, D15 |
 | Client asks: FactBoxes, sales statistics, KPIs | done 2026-12-05 | §23.15 D16 |
 | Scheduler screen in `/meta` | done 2026-12-05 | §17.5, §23.12 |
+| Number series screen in `/meta` | done 2026-12-05 | §21.7, §23.12 |
 | Client asks: attachments, POS | open | §23.15 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
@@ -1624,6 +1625,7 @@ String no = documentNumbers.next(uow, NumberRequest.of(companyId, "sales.custome
     .series("WEB"));                     // optional: the default series otherwise
 ```
 
+- **Name the type for the number series screen** in the module's bundle (and any new parameter), or the server won't start (§21.7): `screen.numberSeries.value.documentType.sales.customer-order: {en: Customer orders, fr: Commandes clients}`, `screen.numberSeries.value.parameter.STORE_NO: {en: Store, fr: Magasin}`.
 - **Take a gapless number last**, just before the insert, so the counter row stays locked only briefly.
 - **Never delete a numbered gapless document**: cancel or reverse it (credit note, reversing entry). Drafts get no number.
 - **Default series on first use.** If a company has no *default* series for the type (enabled or not) and the type declares one, it is created as the default, in a short transaction of its own (committed even if the caller rolls back). A disabled default is never replaced, and a series that already uses the default's code is never promoted: both give `NUMBER_SERIES_NOT_FOUND`. Two concurrent first uses: the second insert is ignored and both read the same row.
@@ -1694,6 +1696,7 @@ Module `modules/system/numbering` (`NumberingModule`), routes under `/numbering`
 
 - **Permissions:** `numbering.series.read`, `numbering.series.manage`; `ADMINISTRATOR` has both. Another company's series is `404`.
 - **Audit** (entity `numberSeries`): `CREATED` (with `documentType`), `UPDATED`, also on the old default when the flag moves, and `COUNTER_SET` with `counters[scope].nextNumber` old/new. Ordinary number allocation is not audited; the document that gets the number is.
+- **For the client** (2026-12-05): the module declares a screen (§23.12), `NumberingScreen`, key `numberSeries`, path `/numbering`, seen with `numbering.series.read`. Capabilities `manage`, `history` (`audit.history.read`); texts for every field of `SeriesView`, `CounterView` and `DocumentTypeView` plus headings, buttons and explanations; value lists `mode`, `documentType` (one per declared type: types are declared in phase 1b, long before routes) and `parameter` (every parameter a type declares; left out while none does). **A new document type needs its name** under `screen.numberSeries.value.documentType.<key>`, and each new parameter under `screen.numberSeries.value.parameter.<NAME>`, in both languages, in the bundle of the module that declares it, or the server won't start. Test modules declaring types ship one too (`test-numbering.yaml`, `test-numbering-types.yaml`).
 - **"Used" holds until commit.** `PATCH` locks the series row first, and a counter's first insert reads that row (foreign key), so no series becomes used between the check and the update.
 
 ### 21.8 Code
@@ -2074,7 +2077,7 @@ French separators are no-break spaces, so an amount never wraps. A text whose pa
 - **History labels:** the generic history (`GET {path}/{id}/history`) adds `actionLabel` and `labels` (field name to label) to each item. `changes` is unchanged.
 - **Completeness test** (`UiLabelsTest`, over `AllModules`): for every entity a module registers (a resource or not yet), its singular and plural labels, every non-internal field and every enum value have an English and a French text; every module with entities has its menu label; both languages have the same label keys; no `error.*` / `status.*` has an `en` text. A missing translation fails the build.
 
-**As built (step 4):** as above. Not translated yet (they arrive with the screens that show them): permission descriptions (`PermissionRegistry`), document types (§21), job type descriptions (their names are, through the scheduler's screen, §17.5), report headers (§23.11, step 9). Codes whose English message names values pass them as params, and their French templates use them (2026-11-26). A few stay generic where the value isn't useful to a person (`NOT_FOUND`: "Enregistrement introuvable" rather than "product 5 not found"; `COMPANY_ACCESS_DENIED` without the company id).
+**As built (step 4):** as above. Not translated yet (they arrive with the screens that show them): permission descriptions (`PermissionRegistry`), document type and job type descriptions (their names are, through the number series and scheduler screens, §21.7, §17.5), report headers (§23.11, step 9). Codes whose English message names values pass them as params, and their French templates use them (2026-11-26). A few stay generic where the value isn't useful to a person (`NOT_FOUND`: "Enregistrement introuvable" rather than "product 5 not found"; `COMPANY_ACCESS_DENIED` without the company id).
 
 ### 23.6 `GET /meta`
 
@@ -2235,7 +2238,7 @@ The client gets one generic report page with export (csv, xlsx, pdf: §29). The 
 
 The client asked for these once it built the access screens (§16.15). Each fills the same gap: something the client must build by hand, but whose words and permissions should still come from the server.
 
-- **Screens** (`platform/web/Screen`, declared with `EntityEndpoints.screen(...)`): for something that is neither an entity nor a report. A screen has a key, a path where its routes start, a permission to see it (or several, any one of which will do: since 2026-12-05), named capabilities (`"can": {"manage": true}`), the texts it shows and its value lists. `/meta` has a top-level `screens` list and each menu group a `screens` list, holding only the screens the caller may see. Labels: `screen.<key>`, `.text.<name>` (else `field.<name>`), `.value.<list>.<VALUE>`, all part of the startup check, with the menu label of the screen's module (`module.<name>`). First one: `member`, the company's members (`/access/members`); then `schedule`, the scheduler (§17.5). The routes stay hand-written; the screen only describes.
+- **Screens** (`platform/web/Screen`, declared with `EntityEndpoints.screen(...)`): for something that is neither an entity nor a report. A screen has a key, a path where its routes start, a permission to see it (or several, any one of which will do: since 2026-12-05), named capabilities (`"can": {"manage": true}`), the texts it shows and its value lists. `/meta` has a top-level `screens` list and each menu group a `screens` list, holding only the screens the caller may see. Labels: `screen.<key>`, `.text.<name>` (else `field.<name>`), `.value.<list>.<VALUE>`, all part of the startup check, with the menu label of the screen's module (`module.<name>`). First one: `member`, the company's members (`/access/members`); then `schedule`, the scheduler (§17.5), and `numberSeries`, document numbering (§21.7). The routes stay hand-written; the screen only describes.
   - Decided 2026-11-28 over a read-only entity on a SQL view of `user_companies`. A membership has no id, its roles and overrides are rows of two other tables, and its audit entries are on `user`. So a generic resource would have given a list without the parts that matter and a history that doesn't match.
 - **Custom tabs** (`RecordLayout.customTab(name, texts...)`): a tab on a generic record page whose content the client builds itself: a role's permissions. In `layout.tabs`, each tab is `{name, label, custom, texts}`. A built-in tab (`history`) is `custom: false` with no texts. Labels: `<resource>.tab.<name>` (else `tab.<name>`) and `<resource>.tab.<name>.<text>` (else `field.<text>`).
 - **Secret parameters** (`ActionParam.secret()`, strings only): every parameter in `/meta` has `"secret": true|false`, and the client masks a secret one. First use: the password of a user's `setPassword` action.

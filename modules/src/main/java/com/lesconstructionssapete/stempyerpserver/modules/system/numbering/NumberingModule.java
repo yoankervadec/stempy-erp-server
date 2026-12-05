@@ -19,11 +19,13 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTyp
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.security.UserDirectory;
+import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
 /**
  * Administration of document numbering (docs/ARCHITECTURE.md §21.7): number
- * series and their counters, under /numbering. Numbers themselves are handed
+ * series and their counters, under /numbering, described for the client by a
+ * screen (NumberingScreen, §23.12). Numbers themselves are handed
  * out by platform.numbering (DocumentNumbers); this module only edits its
  * tables and checks who may.
  *
@@ -73,5 +75,8 @@ public class NumberingModule implements ERPModule {
   @Override
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
     new NumberingController(service).register(routes);
+    // document types were declared in phase 1b, so the screen can name them all
+    serviceRegistry.get(EntityEndpoints.class)
+        .screen(NumberingScreen.of(serviceRegistry.get(DocumentTypes.class).all()));
   }
 }
