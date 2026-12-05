@@ -73,7 +73,7 @@ class RecordRoutesTest {
 
   private static final ResourceAction ARCHIVE = ResourceAction.onRecord("archive").post("/archive")
       .permission("inv.part.archive")
-      .param(ActionParam.date("until").required())
+      .param(ActionParam.date("until").required().defaultWorkDate())
       .param(ActionParam.string("reason").maxLength(50))
       .confirm()
       .when(row -> !"Archived".equals(row.get("name")));
@@ -237,6 +237,9 @@ class RecordRoutesTest {
     assertEquals("Archivée jusqu'au", until.get("label").asText());
     assertEquals("date", until.get("type").asText());
     assertTrue(until.get("required").asBoolean());
+    // the client fills in the session's work date (§23.15 C13); the reason has no default
+    assertEquals("workDate", until.get("default").asText());
+    assertFalse(archive.get("params").get(1).has("default"));
     assertEquals(50, archive.get("params").get(1).get("maxLength").asInt());
     JsonNode bulk = archive.get("bulk");
     assertEquals("/parts/archive/bulk", bulk.get("path").asText());
@@ -323,6 +326,8 @@ class RecordRoutesTest {
 
     assertThrows(IllegalStateException.class, () -> catalog.bulk(TestPart.DEF, undeclared));
     assertThrows(IllegalStateException.class, () -> catalog.bulk(TestPart.DEF, onResource));
+    // only a date defaults to the work date
+    assertThrows(IllegalStateException.class, () -> ActionParam.string("x").defaultWorkDate());
     // {path}/{id}/bulk would shadow {path}{suffix}/bulk
     assertThrows(IllegalArgumentException.class, () -> ResourceAction.onRecord("x").post("/bulk"));
   }

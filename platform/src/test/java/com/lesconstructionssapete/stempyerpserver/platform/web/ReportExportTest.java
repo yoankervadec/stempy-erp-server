@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -67,7 +68,7 @@ class ReportExportTest {
   }
 
   private ExportFile export(ExportFormat format, String currency) {
-    return new ReportExport(messages, Language.FR, report())
+    return new ReportExport(messages, Language.FR, report(), ZoneOffset.UTC)
         .write(format, params("from", "2026-01-01", "zero", "TRUE", "status", "RESERVED"), answer(currency),
             LocalDate.of(2026, 12, 3));
   }

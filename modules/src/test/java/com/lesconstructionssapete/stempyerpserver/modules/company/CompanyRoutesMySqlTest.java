@@ -164,6 +164,29 @@ class CompanyRoutesMySqlTest {
     assertEquals("en", ok(200, send("GET", "/auth/me", null, other)).get("language").asText()); // cache emptied
   }
 
+  @Test
+  void theTimeZoneIsARegionAndANewOneIsUsedAtOnce() throws Exception {
+    JsonNode acme = ok(200, send("GET", COMPANIES + "/1", null, editor));
+    assertEquals("America/Toronto", acme.get("timeZone").asText()); // the default (V25)
+    long version = acme.get("version").asLong();
+    for (String zone : new String[] { "-05:00", "EST", "Etc/GMT+5", "America/Nowhere" }) {
+      assertEquals(Map.of("timeZone", "UNKNOWN_TIME_ZONE"),
+          fieldErrors(send("PATCH", COMPANIES + "/1", Map.of("version", version, "timeZone", zone), editor)), zone);
+    }
+
+    ok(200, send("PATCH", COMPANIES + "/1", Map.of("version", version, "timeZone", "America/Vancouver"), editor));
+    try {
+      // the cache was emptied: the next request's zone and today are the company's new ones
+      JsonNode me = ok(200, send("GET", "/auth/me", null, editor));
+      assertEquals("America/Vancouver", me.get("timeZone").asText());
+      assertEquals(java.time.LocalDate.now(java.time.ZoneId.of("America/Vancouver")).toString(),
+          me.get("today").asText());
+    } finally {
+      ok(200, send("PATCH", COMPANIES + "/1", Map.of("version", version + 1, "timeZone", "America/Toronto"),
+          editor));
+    }
+  }
+
   // ---- exchange rates ----
 
   @Test

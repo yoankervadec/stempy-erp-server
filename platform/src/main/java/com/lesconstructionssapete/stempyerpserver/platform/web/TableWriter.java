@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -45,8 +46,10 @@ final class TableWriter {
   private TableWriter() {
   }
 
-  static byte[] write(ExportFormat format, ExportTable table, String sheetName) {
-    return format == ExportFormat.CSV ? csv(table) : xlsx(table, sheetName);
+  /** @param zone the reader's: moments are written as the date and time they were there (§23.15 C13) */
+  static byte[] write(ExportFormat format, ExportTable table, String sheetName, ZoneId zone) {
+    ExportTable local = table.inZone(zone);
+    return format == ExportFormat.CSV ? csv(local) : xlsx(local, sheetName);
   }
 
   // ---- CSV ----
@@ -79,6 +82,7 @@ final class TableWriter {
     }
     return switch (v) {
       case BigDecimal d -> scaled(d, c.scale()).toPlainString();
+      case LocalDateTime time -> TIMESTAMP.format(time);
       case Instant i -> TIMESTAMP.format(LocalDateTime.ofInstant(i, ZoneOffset.UTC));
       case Boolean b -> b ? t.yes() : t.no();
       case String s -> defused(s);
@@ -200,6 +204,11 @@ final class TableWriter {
         ws.value(r, c, d);
         format = "yyyy-mm-dd";
         shown = 10;
+      }
+      case LocalDateTime time -> {
+        ws.value(r, c, time);
+        format = "yyyy-mm-dd hh:mm:ss";
+        shown = 19;
       }
       case Instant i -> {
         ws.value(r, c, LocalDateTime.ofInstant(i, ZoneOffset.UTC));

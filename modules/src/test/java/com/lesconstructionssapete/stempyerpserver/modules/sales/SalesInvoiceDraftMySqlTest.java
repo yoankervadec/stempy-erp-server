@@ -341,6 +341,19 @@ class SalesInvoiceDraftMySqlTest {
   // ---- screens and permissions ----
 
   @Test
+  void aNewInvoiceIsDatedTheWorkDateElseTheCompanysToday() throws Exception {
+    // the company's day (America/Toronto by default), not UTC's
+    assertEquals(java.time.LocalDate.now(java.time.ZoneId.of("America/Toronto")).toString(),
+        ok(200, send("GET", INVOICES + "/new", null, admin)).get("invoiceDate").asText());
+    ok(200, send("PATCH", "/auth/me", "{\"workDate\": \"2026-10-15\"}", admin));
+    try {
+      assertEquals("2026-10-15", ok(200, send("GET", INVOICES + "/new", null, admin)).get("invoiceDate").asText());
+    } finally {
+      ok(200, send("PATCH", "/auth/me", "{\"workDate\": null}", admin));
+    }
+  }
+
+  @Test
   void aNewInvoiceIsDatedTodayAndMetaDescribesItsPage() throws Exception {
     JsonNode blank = ok(200, send("GET", INVOICES + "/new", null, admin));
     JsonNode invoices = null;

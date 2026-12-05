@@ -136,13 +136,26 @@ Who you are in the request's company and what you may do there:
   "user": { "id": 1, "userNo": "U1", "name": "Admin" },
   "company": { "id": 1, "code": "LCS", "description": null },
   "permissions": [ "masterdata.product.create", "masterdata.product.delete", "..." ],
-  "language": "fr"
+  "language": "fr",
+  "timeZone": "America/Toronto",
+  "today": "2026-12-05",
+  "workDate": null
 }
 ```
 
+- `timeZone`: show every timestamp of the API (UTC instants) in this zone: your own (`user.timeZone`), else the company's.
+- `today`: the company's day, in the company's zone (not yours, not UTC's).
+- `workDate`: this session's work date, or `null` when it follows `today`. New documents and date parameters with `"default": "workDate"` start at `workDate ?? today`; show a banner while one is set.
+
 ### `PATCH /auth/me`
 
-Choose the language the server answers you in, in every company: `{"language": "en"}` (or `"fr"`). `{"language": null}` goes back to each company's default. Answers like `GET /auth/me`, already in the new language. Anything else in the body is `422 UNKNOWN_FIELD`; another language is `422 INVALID_VALUE`.
+Any of these, at least one; all are checked before any is saved. Answers like `GET /auth/me`, with what is now in effect.
+
+- `"language": "en"` (or `"fr"`): the language the server answers you in, in every company; `null` goes back to each company's default. Another language is `422 INVALID_VALUE`.
+- `"timeZone": "America/Vancouver"`: the zone moments are shown to you in, in every company (PDF "printed at", export timestamps); `null` goes back to each company's. An IANA region, spelled exactly; an offset (`-05:00`), `EST` or a misspelling is `422 UNKNOWN_TIME_ZONE`.
+- `"workDate": "2026-11-30"`: this session's work date, the date new documents and posting dialogs start at; `null` goes back to today. It ends at logout and doesn't affect your other sessions. Not a date: `422 INVALID_VALUE`. It never lets you post into a closed period.
+
+Anything else in the body is `422 UNKNOWN_FIELD`; an empty body is `422 REQUIRED`.
 
 ### `POST /auth/me/password`
 
@@ -412,7 +425,7 @@ A deleted record still has its name, with `"deleted": true`. A reference you can
 Errors in the body are `422` with per-path codes, e.g. `UNKNOWN_FIELD`, `NOT_FILTERABLE`, `NOT_SORTABLE`, `UNKNOWN_OPERATOR`, `INVALID_VALUE`, `TOO_DEEP`, `TOO_MANY_CONDITIONS`.
 
 **Export**: `QUERY {base}/export?format=csv`, `?format=xlsx` or `?format=pdf`, with the list's own body (`where`, `sort`, `search`; `page` is ignored: every matching row) and `columns`, the field names to export in that order (at most 100; default: the list's `listColumns`). Same permission as the list. The answer is the file: `Content-Disposition: attachment; filename="..."` (also `filename*` in UTF-8, e.g. `Produits 2026-12-03.xlsx`), exposed to the browser by CORS.
-- Headers are the fields' labels, values as a list shows them, in your language: a reference is its record's title (`HW`, not `1`), an enum value its label. Timestamps are UTC (the header says so).
+- Headers are the fields' labels, values as a list shows them, in your language: a reference is its record's title (`HW`, not `1`), an enum value its label. Timestamps are in your time zone (`GET /auth/me` `timeZone`), which the header names: `Créé le (America/Toronto)`.
 - `xlsx`: one sheet, numbers, dates and booleans as real cells (decimals at their scale, money with thousands grouping), a frozen bold header with filters. Opens right in any Excel, whatever its language.
 - `csv`: RFC 4180 (comma, CRLF, `"` doubled), UTF-8 with a BOM, numbers with a dot, dates `YYYY-MM-DD`, booleans `Oui` / `Non` (`Yes` / `No`). For other tools: a French Excel splits on `;`, so prefer `xlsx` for Excel. A text starting with `=`, `+`, `-` or `@` gets a leading `'`, so no spreadsheet runs it as a formula.
 - `pdf`: the list as a page to read or send, in your language: the company's name, the list's name, the search typed, whether it is filtered and the row count, then the table (header repeated on each page, landscape when the columns need it) and "printed at ... by ..." and "Page X de Y" on every page. At most 5,000 rows (`422 TOO_MANY_ROWS` on `format`: take the xlsx); `503 PDF_UNAVAILABLE` when the PDF service is down.
@@ -729,7 +742,7 @@ Both on the entity routes of §5 (`QUERY`, `GET`, `/new`, `/history`, `PATCH`; `
 
 You only ever see the company of the request (`X-Company-Id`, else your default): `QUERY` returns that one row, another company's id is `404`. Use the `companyId` from `GET /auth/me`.
 
-Fields: `code`, `description`, `baseCurrencyCode` (ISO 4217, e.g. `CAD`), `defaultLanguage` (`fr` or `en`), `isEnabled`, plus `id`, `version`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`. `code`, `baseCurrencyCode` and `isEnabled` are `READ_ONLY` (they are set when the company is made). A new `defaultLanguage` applies from the next request, for users who haven't chosen their own.
+Fields: `code`, `description`, `baseCurrencyCode` (ISO 4217, e.g. `CAD`), `defaultLanguage` (`fr` or `en`), `timeZone` (an IANA region, `America/Toronto` by default: the company's day for new documents, and the zone moments are shown in for users without their own; else `422 UNKNOWN_TIME_ZONE`), `isEnabled`, plus `id`, `version`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`. `code`, `baseCurrencyCode` and `isEnabled` are `READ_ONLY` (they are set when the company is made). A new `defaultLanguage` applies from the next request, for users who haven't chosen their own.
 
 **Print settings** (what PDFs say about the company), all optional and changed like `description`: `legalName` (printed name; else the description, else the code), `phone`, `email`, the address (`addressLine1`, `addressLine2`, `city`, `provinceCode`, `postalCode`, `countryCode`, default `CA`; a Canadian address is checked as a customer's: `UNKNOWN_PROVINCE`, postal code `A1A 1A1`), `gstNumber` (`123456789 RT0001`, the space optional) and `qstNumber` (`1234567890 TQ0001`), else `INVALID_FORMAT`. `/meta` lays them out in the `print` and `address` sections.
 

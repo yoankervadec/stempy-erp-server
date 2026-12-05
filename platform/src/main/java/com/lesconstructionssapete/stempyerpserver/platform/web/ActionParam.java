@@ -32,6 +32,7 @@ public final class ActionParam {
   private final Supplier<? extends EntityDefinition<?>> references;
   private boolean required;
   private boolean secret;
+  private boolean defaultWorkDate;
   private Integer maxLength;
   private BigDecimal min;
   private BigDecimal max;
@@ -75,6 +76,23 @@ public final class ActionParam {
   /** The id of a record of {@code target} (a picker, when the caller can read that resource). */
   public static ActionParam reference(String name, Supplier<? extends EntityDefinition<?>> target) {
     return new ActionParam(name, FieldType.LONG, Objects.requireNonNull(target, "target"));
+  }
+
+  /**
+   * A date the form starts at the session's work date (§23.15 C13): /meta
+   * says "default": "workDate" and the client fills it in from GET /auth/me
+   * (a date in /meta would go stale when the work date changes).
+   */
+  public ActionParam defaultWorkDate() {
+    if (type != FieldType.DATE) {
+      throw new IllegalStateException(name + ": only a date defaults to the work date");
+    }
+    this.defaultWorkDate = true;
+    return this;
+  }
+
+  public boolean defaultsToWorkDate() {
+    return defaultWorkDate;
   }
 
   public ActionParam required() {

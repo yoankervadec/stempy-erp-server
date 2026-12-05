@@ -36,6 +36,7 @@ public final class CachedCompanyAccess implements CompanyAccess {
   private final ConcurrentHashMap<Key, Entry<Optional<Set<String>>>> permissions = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<Long, Entry<OptionalLong>> defaults = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<Key, Entry<Optional<Language>>> languages = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<Key, Entry<Optional<Zones>>> zones = new ConcurrentHashMap<>();
 
   public CachedCompanyAccess(CompanyAccess source, Duration ttl, Clock clock) {
     this.source = Objects.requireNonNull(source, "source");
@@ -61,17 +62,24 @@ public final class CachedCompanyAccess implements CompanyAccess {
     return cached(languages, new Key(userId, companyId), () -> source.language(userId, companyId));
   }
 
-  /** After a change to one user's memberships, roles, overrides or language. */
+  @Override
+  public Optional<Zones> zones(long userId, long companyId) {
+    return cached(zones, new Key(userId, companyId), () -> source.zones(userId, companyId));
+  }
+
+  /** After a change to one user's memberships, roles, overrides, language or time zone. */
   public void invalidateUser(long userId) {
     permissions.keySet().removeIf(k -> k.userId() == userId);
     languages.keySet().removeIf(k -> k.userId() == userId);
+    zones.keySet().removeIf(k -> k.userId() == userId);
     defaults.remove(userId);
   }
 
-  /** After a change that can affect many users, e.g. a role's permissions or a company's language. */
+  /** After a change that can affect many users, e.g. a role's permissions or a company's language or time zone. */
   public void invalidateAll() {
     permissions.clear();
     languages.clear();
+    zones.clear();
     defaults.clear();
   }
 

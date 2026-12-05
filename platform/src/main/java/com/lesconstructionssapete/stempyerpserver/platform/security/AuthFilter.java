@@ -1,5 +1,8 @@
 package com.lesconstructionssapete.stempyerpserver.platform.security;
 
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -41,10 +44,17 @@ public final class AuthFilter {
 
   private final SessionAuthenticator authenticator;
   private final CompanyAccess access;
+  private final Clock clock;
 
   public AuthFilter(SessionAuthenticator authenticator, CompanyAccess access) {
+    this(authenticator, access, Clock.systemUTC());
+  }
+
+  /** @param clock what "today" is read from, in the company's time zone (§23.15 C13) */
+  public AuthFilter(SessionAuthenticator authenticator, CompanyAccess access, Clock clock) {
     this.authenticator = Objects.requireNonNull(authenticator, "authenticator");
     this.access = Objects.requireNonNull(access, "access");
+    this.clock = Objects.requireNonNull(clock, "clock");
   }
 
   public void handle(Context ctx) {
@@ -54,10 +64,10 @@ public final class AuthFilter {
     }
     Principal p = authenticator.authenticate(token.get())
         .orElseThrow(() -> new UnauthenticatedException("SESSION_INVALID", "The session is invalid or has expired"));
-    RequestContexts.setCaller(ctx, p.userId(), () -> resolve(ctx, p.userId()));
+    RequestContexts.setCaller(ctx, p.userId(), () -> resolve(ctx, p.userId(), p.workDate()));
   }
 
-  private RequestContext resolve(Context ctx, long userId) {
+  private RequestContext resolve(Context ctx, long userId, LocalDate workDate) {
     long companyId = requestedCompany(ctx)
         .orElseGet(() -> {
           var fallback = access.defaultCompany(userId);
@@ -71,7 +81,10 @@ public final class AuthFilter {
         .orElseThrow(() -> new ForbiddenException("COMPANY_ACCESS_DENIED",
             "No access to company " + companyId));
     Language language = access.language(userId, companyId).orElse(Language.DEFAULT);
-    return new RequestContext(RequestContexts.requestId(ctx), userId, companyId, permissions, language);
+    CompanyAccess.Zones zones = access.zones(userId, companyId)
+        .orElse(new CompanyAccess.Zones(ZoneOffset.UTC, ZoneOffset.UTC));
+    return new RequestContext(RequestContexts.requestId(ctx), userId, companyId, permissions, language,
+        zones.company(), zones.user(), LocalDate.ofInstant(clock.instant(), zones.company()), workDate);
   }
 
   private static Optional<Long> requestedCompany(Context ctx) {

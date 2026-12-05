@@ -85,11 +85,13 @@ public class CompanyModule implements ERPModule {
 
   @Override
   public void registerEventHandlers(EventBus eventBus, ServiceRegistry services) {
-    // Requests learn the company's default language through the permission cache: a change empties it.
+    // Requests learn the company's default language and time zone through the permission cache: a change
+    // to either empties it.
     if (services.get(CompanyAccess.class) instanceof CachedCompanyAccess cache) {
       eventBus.subscribe(EntityChanged.class, (uow, e) -> {
         if (e instanceof EntityChanged.Updated u && u.entity().equals(Company.DEF.name())
-            && u.changes().containsKey(Company.DEFAULT_LANGUAGE.name())) {
+            && (u.changes().containsKey(Company.DEFAULT_LANGUAGE.name())
+                || u.changes().containsKey(Company.TIME_ZONE.name()))) {
           cache.invalidateAll();
         }
       });
@@ -103,7 +105,7 @@ public class CompanyModule implements ERPModule {
     crud.rules(Company.DEF, new CompanySettingsRules());
     crud.layout(Company.DEF, RecordLayout.of(Company.DEF)
         .section("general", 2, Company.CODE, Company.DESCRIPTION, Company.BASE_CURRENCY_CODE,
-            Company.DEFAULT_LANGUAGE)
+            Company.DEFAULT_LANGUAGE, Company.TIME_ZONE)
         .section("print", 2, Company.LEGAL_NAME, Company.PHONE, Company.EMAIL, Company.GST_NUMBER,
             Company.QST_NUMBER)
         .section("address", 2, Company.ADDRESS_LINE1, Company.ADDRESS_LINE2, Company.CITY, Company.PROVINCE_CODE,

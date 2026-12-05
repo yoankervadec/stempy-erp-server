@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 
@@ -86,5 +87,17 @@ class PdfPagesTest {
     assertEquals("2026-12-03", fr.shortDate(LocalDate.of(2026, 12, 3)));
     assertEquals("2026-12-03 23:45 UTC", fr.timestamp(Instant.parse("2026-12-03T23:45:06Z")));
     assertEquals("", fr.money(null, "CAD"));
+  }
+
+  @Test
+  void momentsAreShownInTheReadersZoneWithItsAbbreviation() {
+    ZoneId toronto = ZoneId.of("America/Toronto");
+    Instant winter = Instant.parse("2026-12-03T23:45:06Z");
+    Instant summer = Instant.parse("2026-07-03T23:45:06Z");
+
+    // a no-break space before the zone, which follows daylight saving time
+    assertEquals("2026-12-03 18:45\u00a0HNE", new PdfFormats(Language.FR, toronto).timestamp(winter));
+    assertEquals("2026-07-03 19:45\u00a0HAE", new PdfFormats(Language.FR, toronto).timestamp(summer));
+    assertEquals("2026-12-03 18:45\u00a0EST", new PdfFormats(Language.EN, toronto).timestamp(winter));
   }
 }

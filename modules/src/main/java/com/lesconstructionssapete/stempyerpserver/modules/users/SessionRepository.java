@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.users;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
@@ -18,7 +19,8 @@ public class SessionRepository {
       String clientIp, String userAgent) {
   }
 
-  public record ActiveSession(long id, long userId, Instant lastSeenAt) {
+  /** @param workDate the session's work date (§23.15 C13); null: today */
+  public record ActiveSession(long id, long userId, Instant lastSeenAt, LocalDate workDate) {
   }
 
   public void insert(UnitOfWork uow, NewSession s) {
@@ -36,7 +38,7 @@ public class SessionRepository {
    */
   public Optional<ActiveSession> findActive(UnitOfWork uow, byte[] tokenHash, Instant now, Instant idleCutoff) {
     return Jdbc.queryFirst(uow, """
-        SELECT s.id, s.user_id, s.last_seen_at
+        SELECT s.id, s.user_id, s.last_seen_at, s.work_date
         FROM user_sessions s
         JOIN users u ON u.id = s.user_id
         WHERE s.token_hash = ?
@@ -44,12 +46,19 @@ public class SessionRepository {
           AND s.expires_at > ?
           AND s.last_seen_at > ?
           AND u.is_enabled = TRUE AND u.deleted_at IS NULL""",
-        rs -> new ActiveSession(rs.getLong("id"), rs.getLong("user_id"), Timestamps.read(rs, "last_seen_at")),
+        rs -> new ActiveSession(rs.getLong("id"), rs.getLong("user_id"), Timestamps.read(rs, "last_seen_at"),
+            rs.getObject("work_date", LocalDate.class)),
         tokenHash, now, idleCutoff);
   }
 
   public void touch(UnitOfWork uow, long sessionId, Instant now) {
     Jdbc.update(uow, "UPDATE user_sessions SET last_seen_at = ? WHERE id = ?", now, sessionId);
+  }
+
+  /** The work date of the live session with this token (null: today); 0 if there is none. */
+  public int setWorkDate(UnitOfWork uow, byte[] tokenHash, LocalDate workDate) {
+    return Jdbc.update(uow, "UPDATE user_sessions SET work_date = ? WHERE token_hash = ? AND revoked_at IS NULL",
+        workDate, tokenHash);
   }
 
   public int revoke(UnitOfWork uow, byte[] tokenHash, Instant now) {

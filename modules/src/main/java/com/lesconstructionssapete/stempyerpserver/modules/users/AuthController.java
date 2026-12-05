@@ -15,8 +15,10 @@ import io.javalin.http.Context;
  * POST /auth/logout (Bearer token)       -> 204   (no company needed)
  * GET  /auth/me     (Bearer token)       -> 200 {user, company, permissions, language} for the request's
  *                                                company (X-Company-Id, else the default)
- * PATCH /auth/me    {"language": "fr" | "en" | null}  -> 200 as GET: the caller's own language
- *                                                (null: follow each company's)
+ * PATCH /auth/me    any of {"language": "fr" | "en" | null, "timeZone": "America/Vancouver" | null,
+ *                    "workDate": "2026-11-30" | null}  -> 200 as GET: the caller's own language and
+ *                                                time zone (null: follow each company's), this
+ *                                                session's work date (null: today), §23.15 C13
  * POST /auth/me/password {"currentPassword","newPassword"} -> 204   (no company needed): ends the
  *                                                caller's other sessions, keeps this one
  *
@@ -64,6 +66,7 @@ public class AuthController {
   }
 
   private void updateMe(Context ctx) {
-    ctx.json(auth.updateProfile(RequestContexts.require(ctx), JsonBodies.read(ctx, JsonNode.class)));
+    ctx.json(auth.updateProfile(RequestContexts.require(ctx), AuthFilter.bearerToken(ctx).orElseThrow(),
+        JsonBodies.read(ctx, JsonNode.class)));
   }
 }

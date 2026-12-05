@@ -1,5 +1,13 @@
 package com.lesconstructionssapete.stempyerpserver.platform.security;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
+import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
+import java.time.ZoneOffset;
+import java.time.ZoneId;
+import java.time.LocalDate;
+import java.time.Instant;
+import java.time.Clock;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
@@ -35,6 +43,8 @@ class AuthFilterTest {
   private static final ObjectMapper JSON = JsonMapperFactory.newObjectMapper();
   private final HttpClient http = HttpClient.newHttpClient();
   private final AtomicBoolean handlerRan = new AtomicBoolean();
+  /** 02:30 UTC on 6 December: still the evening of 5 December in Toronto (§23.15 C13). */
+  private static final Clock EVENING = Clock.fixed(Instant.parse("2026-12-06T02:30:00Z"), ZoneOffset.UTC);
   private WebServer server;
 
   @BeforeEach
@@ -43,6 +53,7 @@ class AuthFilterTest {
     SessionAuthenticator sessions = token -> switch (token) {
       case "good-token" -> Optional.of(new Principal(7));
       case "multi-token" -> Optional.of(new Principal(8));
+      case "dated-token" -> Optional.of(new Principal(9, LocalDate.of(2026, 11, 30)));
       default -> Optional.empty();
     };
     CompanyAccess access = new CompanyAccess() {
@@ -55,11 +66,18 @@ class AuthFilterTest {
 
       @Override
       public OptionalLong defaultCompany(long userId) {
-        return userId == 7 ? OptionalLong.of(42) : OptionalLong.empty();
+        return userId == 7 || userId == 9 ? OptionalLong.of(42) : OptionalLong.empty();
+      }
+
+      @Override
+      public Optional<Zones> zones(long userId, long companyId) {
+        // user 9 chose Vancouver; the company is in Toronto
+        return userId == 9 ? Optional.of(new Zones(ZoneId.of("America/Toronto"), ZoneId.of("America/Vancouver")))
+            : Optional.empty();
       }
     };
     server = new WebServer(new WebServerConfig("127.0.0.1", 0),
-        new ExceptionMapper(new ErrorTranslator()), new AuthFilter(sessions, access)::handle);
+        new ExceptionMapper(new ErrorTranslator()), new AuthFilter(sessions, access, EVENING)::handle);
     server.start(routes -> {
       routes.get("/public", ctx -> {
         handlerRan.set(true);
@@ -115,6 +133,37 @@ class AuthFilterTest {
     assertEquals(7, body.get("userId").asLong());
     assertEquals(42, body.get("companyId").asLong()); // the default company
     assertEquals("x.read", body.get("permissions").get(0).asText());
+  }
+
+  // ---- time zones and the work date (§23.15 C13) ----
+
+  @Test
+  void todayIsTheCompanysDayAndTheSessionMayFixAWorkDate() throws Exception {
+    var body = JSON.readTree(get("/private", "Bearer dated-token").body());
+
+    assertEquals("America/Toronto", body.get("companyZone").asText());
+    assertEquals("America/Vancouver", body.get("zone").asText());
+    assertEquals("2026-12-05", body.get("today").asText()); // not UTC's 6 December
+    assertEquals("2026-11-30", body.get("chosenWorkDate").asText());
+  }
+
+  @Test
+  void withoutZonesTheRequestIsInUtcAndTheWorkDateIsToday() throws Exception {
+    var body = JSON.readTree(get("/private", "Bearer good-token").body());
+
+    assertEquals("Z", body.get("zone").asText());
+    assertEquals("2026-12-06", body.get("today").asText());
+    assertTrue(body.get("chosenWorkDate").isNull());
+  }
+
+  @Test
+  void theWorkDateFollowsTodayUnlessChosen() {
+    var rc = new RequestContext("r", 1, 2, Set.of(), Language.FR, ZoneOffset.UTC, ZoneOffset.UTC,
+        LocalDate.of(2026, 12, 5), null);
+    assertEquals(LocalDate.of(2026, 12, 5), rc.workDate());
+    var dated = new RequestContext("r", 1, 2, Set.of(), Language.FR, ZoneOffset.UTC, ZoneOffset.UTC,
+        LocalDate.of(2026, 12, 5), LocalDate.of(2026, 11, 30));
+    assertEquals(LocalDate.of(2026, 11, 30), dated.workDate());
   }
 
   // ---- company selection ----

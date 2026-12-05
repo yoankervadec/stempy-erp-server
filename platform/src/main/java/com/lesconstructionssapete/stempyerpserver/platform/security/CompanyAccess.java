@@ -1,5 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.platform.security;
 
+import java.time.ZoneId;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
@@ -33,5 +35,26 @@ public interface CompanyAccess {
    */
   default Optional<Language> language(long userId, long companyId) {
     return Optional.empty();
+  }
+
+  /**
+   * The company's time zone and the one this user sees moments in: their
+   * own, else the company's (§23.15 C13). Empty if neither is known.
+   */
+  default Optional<Zones> zones(long userId, long companyId) {
+    return Optional.empty();
+  }
+
+  /**
+   * @param company what day it is for the company's documents and postings
+   * @param user    how moments are shown to the user: their own zone, else
+   *                the company's
+   */
+  record Zones(ZoneId company, ZoneId user) {
+
+    public Zones {
+      Objects.requireNonNull(company, "company");
+      Objects.requireNonNull(user, "user");
+    }
   }
 }

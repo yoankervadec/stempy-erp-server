@@ -2,6 +2,8 @@ package com.lesconstructionssapete.stempyerpserver.modules.users;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
@@ -27,6 +29,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.operations.Resol
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.RevokeSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetLanguageOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetPasswordOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetTimeZoneOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetWorkDateOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ForbiddenException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.UnauthenticatedException;
@@ -34,10 +38,12 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
 import com.lesconstructionssapete.stempyerpserver.platform.security.CachedCompanyAccess;
+import com.lesconstructionssapete.stempyerpserver.platform.security.CompanyAccess.Zones;
 import com.lesconstructionssapete.stempyerpserver.platform.security.LoginThrottle;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PasswordHasher;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SessionTokens;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
+import com.lesconstructionssapete.stempyerpserver.shared.TimeZones;
 
 /**
  * ORCHESTRATOR for login, logout, "who am I" and password changes (by the
@@ -72,6 +78,8 @@ public class AuthService {
   private final CachedCompanyAccess companyAccess;
   private final FindCredentialOperation findCredential;
   private final ChangeOwnPasswordOperation changeOwnPassword;
+  private final SetTimeZoneOperation setTimeZone;
+  private final SetWorkDateOperation setWorkDate;
 
   public AuthService(UnitOfWorkFactory uowFactory, AuthSettings settings, PasswordHasher hasher,
       CredentialVerifier verifier, LoginThrottle throttle, Clock clock,
@@ -79,7 +87,8 @@ public class AuthService {
       RevokeSessionOperation revokeSession, SetPasswordOperation setPassword, GetUserProfileOperation getProfile,
       ListUserCompaniesOperation listCompanies, ResolveLanguageOperation resolveLanguage,
       SetLanguageOperation setLanguage, CachedCompanyAccess companyAccess, FindCredentialOperation findCredential,
-      ChangeOwnPasswordOperation changeOwnPassword) {
+      ChangeOwnPasswordOperation changeOwnPassword, SetTimeZoneOperation setTimeZone,
+      SetWorkDateOperation setWorkDate) {
     this.uowFactory = uowFactory;
     this.settings = settings;
     this.hasher = hasher;
@@ -97,6 +106,8 @@ public class AuthService {
     this.companyAccess = companyAccess;
     this.findCredential = findCredential;
     this.changeOwnPassword = changeOwnPassword;
+    this.setTimeZone = setTimeZone;
+    this.setWorkDate = setWorkDate;
   }
 
   public LoginResponse login(LoginRequest request, String clientIp, String userAgent) {
@@ -141,7 +152,11 @@ public class AuthService {
     uowFactory.execute(uow -> revokeSession.execute(uow, new RevokeSessionOperation.Input(token, now())));
   }
 
-  /** The caller, the request's company and their permissions in it. */
+  /**
+   * The caller, the request's company and their permissions in it, the
+   * language and time zone in effect, the company's today and the session's
+   * work date (§23.15 C13).
+   */
   public MeResponse profile(RequestContext rc) {
     record Loaded(Optional<UserProfile> user, UserCompanies companies) {
     }
@@ -152,48 +167,92 @@ public class AuthService {
     CompanySummary company = loaded.companies().companies().stream()
         .filter(c -> c.id() == rc.companyId()).findFirst()
         .orElseThrow(() -> new ForbiddenException("COMPANY_ACCESS_DENIED", "No access to company " + rc.companyId()));
-    return new MeResponse(user, company, new TreeSet<>(rc.permissions()), rc.language().code());
+    return new MeResponse(user, company, new TreeSet<>(rc.permissions()), rc.language().code(), rc.zone().getId(),
+        rc.today(), rc.chosenWorkDate());
   }
 
   /**
-   * PATCH /auth/me {"language": "fr" | "en" | null}: the caller's own
-   * language (null: each company's default). Answers like GET /auth/me, in
-   * the language now in effect.
+   * PATCH /auth/me, any of: {"language": "fr" | "en" | null} (null: each
+   * company's default), {"timeZone": "America/Vancouver" | null} (null: each
+   * company's), {"workDate": "2026-11-30" | null} (this session only; null:
+   * today). At least one; all checked before any is saved. Answers like GET
+   * /auth/me, with what is now in effect.
+   *
+   * @param token the caller's session, whose work date this sets
    */
-  public MeResponse updateProfile(RequestContext rc, JsonNode body) {
+  public MeResponse updateProfile(RequestContext rc, String token, JsonNode body) {
     if (body == null || !body.isObject()) {
       throw new ValidationFailedException("The request body must be a JSON object");
     }
     var v = Validation.check();
-    Language language = null;
-    boolean given = false;
+    Optional<Language> language = null;
+    Optional<String> timeZone = null;
+    Optional<LocalDate> workDate = null;
     for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
       var e = it.next();
-      if (!e.getKey().equals("language")) {
-        v.add(e.getKey(), "UNKNOWN_FIELD", "is not a field you can change here");
-        continue;
-      }
-      given = true;
       JsonNode value = e.getValue();
-      if (!value.isNull()) {
-        Optional<Language> parsed = value.isTextual() ? Language.fromCode(value.asText()) : Optional.empty();
-        if (parsed.isEmpty() || !value.asText().strip().equalsIgnoreCase(parsed.get().code())) {
-          v.add("language", "INVALID_VALUE", "must be one of " + languageCodes() + ", or null");
-        } else {
-          language = parsed.get();
+      switch (e.getKey()) {
+        case "language" -> {
+          Optional<Language> parsed = value.isTextual() ? Language.fromCode(value.asText()) : Optional.empty();
+          if (value.isNull()) {
+            language = Optional.empty();
+          } else if (parsed.isEmpty() || !value.asText().strip().equalsIgnoreCase(parsed.get().code())) {
+            v.add("language", "INVALID_VALUE", "must be one of " + languageCodes() + ", or null");
+          } else {
+            language = parsed;
+          }
         }
+        case "timeZone" -> {
+          if (value.isNull()) {
+            timeZone = Optional.empty();
+          } else if (!value.isTextual() || !TimeZones.isRegion(value.asText())) {
+            v.add("timeZone", "UNKNOWN_TIME_ZONE", "isn't a time zone region such as America/Toronto, or null");
+          } else {
+            timeZone = Optional.of(value.asText());
+          }
+        }
+        case "workDate" -> {
+          if (value.isNull()) {
+            workDate = Optional.empty();
+          } else {
+            try {
+              workDate = Optional.of(LocalDate.parse(value.isTextual() ? value.asText() : "?"));
+            } catch (DateTimeParseException ex) {
+              v.add("workDate", "INVALID_VALUE", "must be a date such as 2026-11-30, or null");
+            }
+          }
+        }
+        default -> v.add(e.getKey(), "UNKNOWN_FIELD", "is not a field you can change here");
       }
     }
-    if (!given) {
-      v.add("language", "REQUIRED", "is required (null follows each company's language)");
+    if (body.isEmpty()) {
+      v.add("language", "REQUIRED", "is required: give language, timeZone or workDate");
     }
     v.throwIfInvalid();
-    Language chosen = language;
-    uowFactory.run(uow -> setLanguage.execute(uow,
-        new SetLanguageOperation.Input(rc.userId(), chosen, rc.requestId(), now())));
+    Optional<Language> chosenLanguage = language;
+    Optional<String> chosenZone = timeZone;
+    Optional<LocalDate> chosenWorkDate = workDate;
+    Instant now = now();
+    uowFactory.run(uow -> {
+      if (chosenLanguage != null) {
+        setLanguage.execute(uow, new SetLanguageOperation.Input(rc.userId(), chosenLanguage.orElse(null),
+            rc.requestId(), now));
+      }
+      if (chosenZone != null) {
+        setTimeZone.execute(uow, new SetTimeZoneOperation.Input(rc.userId(), chosenZone.orElse(null),
+            rc.requestId(), now));
+      }
+      if (chosenWorkDate != null) {
+        setWorkDate.execute(uow, new SetWorkDateOperation.Input(token, chosenWorkDate.orElse(null)));
+      }
+    });
     companyAccess.invalidateUser(rc.userId());
+    // what is now in effect, as the next request will see it
     Language effective = companyAccess.language(rc.userId(), rc.companyId()).orElse(Language.DEFAULT);
-    return profile(new RequestContext(rc.requestId(), rc.userId(), rc.companyId(), rc.permissions(), effective));
+    Zones zones = companyAccess.zones(rc.userId(), rc.companyId()).orElse(new Zones(rc.companyZone(), rc.zone()));
+    return profile(new RequestContext(rc.requestId(), rc.userId(), rc.companyId(), rc.permissions(), effective,
+        zones.company(), zones.user(), LocalDate.ofInstant(now, zones.company()),
+        chosenWorkDate == null ? rc.chosenWorkDate() : chosenWorkDate.orElse(null)));
   }
 
   private static String languageCodes() {

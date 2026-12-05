@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.platform.web;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.List;
@@ -30,18 +31,21 @@ final class ReportExport {
   private final Messages messages;
   private final Language language;
   private final Report report;
+  private final ZoneId zone;
 
-  ReportExport(Messages messages, Language language, Report report) {
+  /** @param zone the reader's, for timestamps in a csv or xlsx (§23.15 C13) */
+  ReportExport(Messages messages, Language language, Report report, ZoneId zone) {
     this.messages = messages;
     this.language = language;
     this.report = report;
+    this.zone = zone;
   }
 
   /** As csv or xlsx (TableWriter); pdf goes through PdfExport with table(...). */
   ExportFile write(ExportFormat format, ReportParams params, JsonNode answer, LocalDate today) {
     ExportTable table = table(params, answer);
     return new ExportFile(ExportFile.name(table.title(), today, format), format.contentType,
-        TableWriter.write(format, table, table.title()));
+        TableWriter.write(format, table, table.title(), zone));
   }
 
   /** The report's answer as a table: title, parameters, currency and figures, columns, rows, totals. */
