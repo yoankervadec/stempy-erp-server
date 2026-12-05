@@ -27,6 +27,11 @@ part.action.archive:
 part.action.archive.confirm:
   en: "Archive part {code}?"
   fr: "Archiver la pièce {code} ?"
+part.action.archive.bulkConfirm:
+  en: "Archive {count} parts?"
+  fr: "Archiver {count} pièces ?"
+error.PART_IN_USE:
+  fr: "La pièce {code} est utilisée"
 part.action.archive.param.until:
   en: Archived until
   fr: Archivée jusqu'au

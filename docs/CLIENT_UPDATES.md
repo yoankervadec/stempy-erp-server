@@ -6,6 +6,23 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
+## 2026-12-05: bulk actions (posting selected invoices)
+
+Branch `feat/bulk-actions`. The contract is in API_GUIDE.md, "Actions on selected rows".
+
+- Each action in `/meta` now has `bulk`: `null`, or `{path, max, confirm}`. Today only `salesInvoice`'s `post`
+  has one (`/sales/invoices/post/bulk`, `max` 200).
+- With rows selected in a list, offer the actions that have `bulk`. Disabling rows whose `_meta.actions` lack
+  it is optional: the list rows have no `_meta`, and the server reports each refusal anyway.
+- Ask `bulk.confirm` first, replacing `{count}` yourself (it is the only placeholder).
+- `POST {bulk.path}` with `{"ids": [...]}` (plus `"params"` for an action with a dialog). More than `max`
+  ids is `422 TOO_MANY_IDS`: split, or cap the selection.
+- The answer is `200` with one result per id: show a summary ("8 posted, 2 refused") and each refusal's
+  `error.detail` (or its field `errors` on a 422), then reload the list. Nothing was undone for the ids that
+  passed.
+
+---
+
 ## 2026-12-04 (later): printing invoices and credit notes
 
 Branch `feat/pdf`.
@@ -103,7 +120,8 @@ Branch `feat/client-asks`. `apiVersion` is still 1: everything below adds keys o
 | Infinite scroll | No server change needed | Use `page.hasMore` and `offset`; see the notes. |
 | Saved views | Not planned server-side | Keep them in preferences (`views.<resource>@<companyId>`), as today. |
 | Live refresh | **Dropped** | Remove it from the asks and from Phase 2; lists refresh on demand (F5 / Refresh). |
-| Bulk actions, Printing | Not yet | Printing is being planned (PDFs for reports first, then documents and receipts). |
+| Bulk actions | Done (posting sales invoices) | Read `bulk` on actions; post selected rows; show per-row results. |
+| Printing | Done (reports, lists, invoices) | See the 2026-12-03 and 12-04 entries; receipts come with POS. |
 
 ### Filter patterns: the `like` operator
 

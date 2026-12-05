@@ -45,6 +45,11 @@ public final class LabelKeys {
     return action(resourceKey, action) + ".confirm";
   }
 
+  /** Its confirmation on selected rows (§23.15 B8); {count} is how many. */
+  public static String actionBulkConfirm(String resourceKey, String action) {
+    return action(resourceKey, action) + ".bulkConfirm";
+  }
+
   /** One of its parameters: its own label, else the field label of the same name. */
   public static String[] actionParam(String resourceKey, String action, String param) {
     String[] field = field(resourceKey, param);

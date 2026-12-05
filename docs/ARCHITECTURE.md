@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-04 (§29 step 7, sales invoice PDFs)._
+_Last synced with the code: 2026-12-05 (§23.15 B8, bulk actions)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -16,7 +16,7 @@ _Last synced with the code: 2026-12-04 (§29 step 7, sales invoice PDFs)._
 
 Update this block with every merge. Each line points at its design.
 
-### Where we left off (2026-12-04)
+### Where we left off (2026-12-05)
 
 Everything in "Progress" marked done is merged into `main` and pushed.
 
@@ -26,7 +26,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 - **Desktop client:** `docs/CLIENT_UPDATES.md` lists what it has to pick up (the `like` operator, report `currencyField` and `lookup`, removing `presentation`, list and report exports, PDF previews, `can.print`, the company's print fields and logo tab).
 
 **Client asks still open (§23.15)**
-- **B8 Bulk actions:** scope `bulk`, `{ids}`, one result per id, each in its own transaction; first use: posting sales invoices; then bulk print (§29.6 step 8).
+- ~~B8 Bulk actions~~: done 2026-12-05 (§23.15 B8): posting sales invoices on selected drafts. Bulk print waits for §29 step 8.
 - **C10 Report drill-down**, **C11 field drill-down**, **C12 Navigate** (the ledger entries a posted document made), **C13 work date** (with a company time zone, which also fixes the UTC dates below).
 - **D14 field importance**, **D15 Role Center** (with `POST {path}/count`), **D16 FactBoxes**, **D17 attachments and notes** (needs a file store; the logo's `MEDIUMBLOB` approach doesn't scale to documents).
 - **E POS:** write the stores / registers / sessions / tenders model before inventory, so the client's prototype has something to call; fix the idempotency key's canonical hash first (open gaps below).
@@ -59,8 +59,9 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | Money fields in the entity framework | done 2026-11-29 | §5.4 |
 | Sales invoices and credit notes, posted to the GL | done 2026-11-29 | §28 |
 | Client asks: quick hints, list and report export | done 2026-12-03 | §23.15 |
+| Client asks: bulk actions (posting sales invoices) | done 2026-12-05 | §23.15 B8 |
 | PDFs: reports, lists, company print settings and logo, invoices | done 2026-12-03 / 12-04 | §29 |
-| Client asks: bulk actions, drill-downs, work date, Role Center, attachments, POS | open | §23.15 |
+| Client asks: drill-downs, work date, Role Center, attachments, POS | open | §23.15 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -2182,14 +2183,14 @@ A module with a hand-written orchestrator (`JournalPostingService`) keeps its ow
 - **`GET {path}/new`**: a blank record with the defaults filled in, shaped like `GET` (with `_refs` and `_meta`), for the create form. A document with a number series shows a preview of the next number, marked as a preview (§21).
 - **`POST {path}/calculate`**: takes a draft (any part may be incomplete or invalid), returns it recalculated plus `warnings` (non-blocking, translated) and the `errors` a save would report, without saving anything. The client calls it after edits, debounced. It is the same idea as the scheduler's `/preview` (§17.5).
 - **Per-record capabilities**: `GET` adds `_meta: { "can": { "update": false, "delete": false }, "locked": ["*"], "actions": [{ "name": "reverse", "confirm": "Contrepasser l'écriture JE00000012 ?" }] }` (`confirm`: the question already worded for this record, `null` when the action asks none). Permissions and `DocumentRules` combined: a posted journal entry is entirely locked, and offers `reverse` only to a caller holding `gl.journal.reverse` and only while it isn't reversed.
-- **Actions**: `ResourceAction(name, method, pathSuffix, permission, params, confirm, scope)` in `/meta`, where `scope` is `record` (on one record) or `resource` (on the list, no row, e.g. "Create fiscal year"); `bulk` (on selected rows) is open (§23.15 B8). `params` uses the field format of §23.6, so the client builds the action dialog itself. Examples: `reverse` (`postingDate`, `description`) on journal entries, `close` and `reopen` on periods.
+- **Actions**: `ResourceAction(name, method, pathSuffix, permission, params, confirm, scope)` in `/meta`, where `scope` is `record` (on one record) or `resource` (on the list, no row, e.g. "Create fiscal year"). A record action may also run on selected rows (`bulk`, §23.15 B8). `params` uses the field format of §23.6, so the client builds the action dialog itself. Examples: `reverse` (`postingDate`, `description`) on journal entries, `close` and `reopen` on periods.
 - **Version conflicts**: the `409 VERSION_CONFLICT` body includes the current row, so the client can show what changed and offer "reload" or "apply my changes again".
 
 **As built (step 6):**
 - `platform/web/RecordRules` (`locked`, `canUpdate`, `canDelete`, `defaults`, each given the read's `UnitOfWork`, the caller and the row) registered with `EntityEndpoints.rules(entity, rules)`; implemented by a module's `*Service`, which reads through operations (ArchUnit: only operations touch repositories). Accounts: `AccountService` (`DescribeAccountLocksOperation`: postings lock `accountType` and `isHeading`, sub-accounts lock `isHeading`). Products: `ProductService` (a new product's `currencyId` is the company's base currency). `validateWrite` (since §25) adds rules the fields can't say, checked by the generic create and update before the write (422 with its errors): exchange rates, `ExchangeRateService`. `assignOnCreate` (§26) fills fields a create body left out, in its transaction, as server values: customers' numbers, `CustomerService`.
 - `_meta` (`RecordMeta`) on every single-record answer of `EntityEndpoints` (`GET`, `POST`, `PATCH`, and `EntityEndpoints.read` for hand-written controllers), not on lists. Rules and confirmation texts see the row without `_refs` / `_meta`.
 - Confirmations fill money fields as amounts in their currency, at its decimals at least (`402,41 $`, not the stored `402.4100`), when the currency is the company's or the row's own (2026-11-29, `RecordMeta`). A line's amount in its parent's currency stays a plain number.
-- `ResourceAction` (scope `RECORD` or `RESOURCE`, route, permission, `ActionParam`s, `confirm()`, `when(row -> ...)` for record actions) registered with `EntityEndpoints.action(entity, action)`; described in `/meta` (`actions`, only those the caller holds the permission for) and listed per record in `_meta.actions` when `when` holds. The route is the module's own. `ModuleHost` refuses to start when an action's label, confirmation or parameter label is missing in a language (`ResourceCatalog.missingActionLabels`): actions are declared with the routes, out of `UiLabelsTest`'s reach. Declared: GL `reverse`, `close`, `reopen` (step 9), the users' `setPassword` (§23.12), sales `post` (§28.5).
+- `ResourceAction` (scope `RECORD` or `RESOURCE`, route, permission, `ActionParam`s, `confirm()`, `when(row -> ...)` for record actions) registered with `EntityEndpoints.action(entity, action)`; described in `/meta` (`actions`, only those the caller holds the permission for) and listed per record in `_meta.actions` when `when` holds. The route is the module's own. `ModuleHost` refuses to start when an action's label, confirmation or parameter label is missing in a language (`ResourceCatalog.missingActionLabels`): actions are declared with the routes, out of `UiLabelsTest`'s reach. Declared: GL `reverse`, `close`, `reopen` (step 9), the users' `setPassword` (§23.12), sales `post` (§28.5), also in bulk (§23.15 B8).
 - `GET {path}/new`: every readable field at `Field.defaultValue(...)` (declared: `isEnabled` on every entity, an account's `isHeading` / `manualPosting`), then `RecordRules.defaults`, else null; `_refs`; `"_meta": {"new": true}`. Registered with the `READ` routes, before `{id}`; needs the create permission the catalog knows (generic or declared write), 404 without one. A declared default is only a form's starting value: a create that leaves the field out still gets the database's default.
 - Version conflicts: `ErpException.withCurrent(record)`, sent as `current` (`ApiError`). `EntityEndpoints` attaches it on its own update / delete; hand-written writes call `EntityEndpoints.withCurrent(e, rc, entity, id)` (accounts do).
 
@@ -2272,7 +2273,13 @@ The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on; `
 
 6. **Export** (§23.10): done 2026-12-03, csv and xlsx (fastexcel), pdf since §29. The client sends its list body and visible columns; xlsx is the one for Excel (a French Excel expects `;` and `,` in a CSV).
 7. ~~**Change feed**~~: dropped 2026-12-03 (lists refresh on demand). The design, if it comes back: `GET /events/stream`, SSE relaying `EntityChanged` after commit, company-scoped and permission-filtered; with one instance an in-memory hub is enough.
-8. **Bulk actions** (open): scope `bulk`, `{ids: [...]}`, one result per id (each in its own transaction, so one refusal doesn't undo the rest). First use: posting sales invoices.
+8. **Bulk actions**: done 2026-12-05. A record action declared with `EntityEndpoints.action` also runs on selected rows once the module calls `EntityEndpoints.bulk(routes, entity, action, (rc, id, params) -> ...)`, a handler that runs one id as the single route does, in its own transaction (it calls the same service). `platform/web/BulkActions`:
+   - **Route**: `POST {path}{suffix}/bulk` (`/sales/invoices/post/bulk`), body `{"ids": [...], "params": {...}}` (`params`: what the single route takes as its body; `{}` when absent). Not `{path}/bulk{suffix}`: Javalin takes the first route that matches, and `{path}/{id}{suffix}` matches that with id `bulk`. `ResourceAction` refuses a record suffix of `/bulk`, the only one that could shadow this path.
+   - **Refused whole, before any work**: a body that isn't an object (400 `INVALID_BODY`), the action's permission missing (403), `ids` missing, empty or not positive integers, or `params` not an object (422 `REQUIRED` / `INVALID_VALUE`), more than `BulkActions.MAX_IDS` (200) distinct ids (422 `TOO_MANY_IDS`, `params.max`).
+   - **Then each id on its own**, one after the other, in the order sent, repeats dropped: numbers taken in a series follow that order, and one refusal undoes only its own id. The `when` condition isn't checked first: the service refuses (`ALREADY_POSTED`, `NOT_FOUND` for another company's id) like the single call.
+   - **Answer**: `200 {"results": [{"id", "ok", "error"?}], "summary": {"ok", "failed"}}`, results in the order run. `error` is the problem body the single call would answer (`ErrorTranslator` then `ErrorLocalizer`, `instance` `{path}#{id}`), without `current`; an unexpected exception is that id's `INTERNAL_ERROR`, logged with the request id, and the rest still run. Successes carry no record: the client reloads the list.
+   - **`/meta`**: each action has `bulk`: `{path, max, confirm}` or null. `confirm` is `{resource}.action.{name}.bulkConfirm` with `{count}` left for the client to fill; `ModuleHost` refuses to start when it is missing in a language for a bulk action that confirms.
+   - Synchronous: 200 postings take a few seconds. Should the limit have to grow a lot, run it as a job (§17). Declared: sales `post`. Bulk print (one PDF of several documents, not one result per id) comes with §29 step 8.
 9. **PDFs and printing**: done 2026-12-03/04 (§29 steps 1 to 7). Receipts are thermal only (a receipt model the client prints, with POS).
 
 **Infinite scroll** (asked 2026-12-03): works with no server change. The client asks for the next page while `page.hasMore`, at `offset + limit` (the history tab already does). Two limits: rows added or removed while scrolling shift later pages (a row seen twice or missed; the client drops repeated ids), and a deep `offset` gets slower, since MySQL reads and discards every skipped row (nothing bounds `offset`). If big lists show it, add keyset paging: `page.after` (an opaque cursor of the last row's sort values and id) answered with `page.next`, the sort made unique by appending the id.

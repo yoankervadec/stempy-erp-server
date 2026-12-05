@@ -54,6 +54,7 @@ import io.javalin.http.Context;
  *     "searchable": true (QUERY's "search" works),
  *     "layout": { "derived", "sections", "collections", "summary", "tabs" } (§23.7),
  *     "actions": [{ "name", "label", "scope": "record" | "resource", "method", "path", "confirm",
+ *                   "bulk": null | { "path", "max", "confirm" } (on selected rows, §23.15 B8),
  *                   "params": [like fields] }],
  *     "fields": [{ "name", "label", "type", "ref"?, "values"? [{ "value", "label" }], "required", "unique", "maxLength"?, "min"?, "max"?,
  *                  "scale"? (decimals), "format"?, "currencyField"? ("currencyId", "order.currencyId"),
@@ -470,6 +471,18 @@ public final class MetaRoutes {
       action.put("method", a.method());
       action.put("path", r.path() + (a.scope() == ResourceAction.Scope.RECORD ? "/{id}" : "") + a.suffix());
       action.put("confirm", a.needsConfirmation());
+      // on selected rows (§23.15 B8): where, how many at most, the question with {count} left to fill
+      if (catalog.isBulk(r.key(), a.name())) {
+        Map<String, Object> bulk = new LinkedHashMap<>();
+        bulk.put("path", EntityEndpoints.bulkPath(r.path(), a));
+        bulk.put("max", BulkActions.MAX_IDS);
+        bulk.put("confirm", a.needsConfirmation()
+            ? messages.label(language, a.name(), LabelKeys.actionBulkConfirm(r.key(), a.name()))
+            : null);
+        action.put("bulk", bulk);
+      } else {
+        action.put("bulk", null);
+      }
       List<Map<String, Object>> params = new ArrayList<>();
       for (ActionParam p : a.params()) {
         params.add(param(rc, LabelKeys.actionParam(r.key(), a.name(), p.name()), p));

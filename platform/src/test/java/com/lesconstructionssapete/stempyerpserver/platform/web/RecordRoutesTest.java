@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.platform.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -25,6 +26,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
 import com.lesconstructionssapete.stempyerpserver.platform.query.QueryLimits;
@@ -48,6 +50,8 @@ class RecordRoutesTest {
   private final HttpClient http = HttpClient.newHttpClient();
   private WebServer server;
   private ResourceCatalog catalog;
+  /** What the bulk "archive" handler was given, in order: "id:reason". */
+  private final List<String> archived = new ArrayList<>();
 
   /** A part whose code starts with "L" has a locked name; "Pump" can't be deleted; new ones get a note. */
   private static final RecordRules PART_RULES = new RecordRules() {
@@ -104,6 +108,18 @@ class RecordRoutesTest {
       endpoints.register(routes, "/parts", TestPart.DEF, "inv.part");
       endpoints.rules(TestPart.DEF, PART_RULES);
       endpoints.action(TestPart.DEF, ARCHIVE);
+      // the single route first: the bulk one must still win over {id} = "bulk"
+      routes.post("/parts/{id}/archive", ctx -> ctx.status(299));
+      // id 2 is refused, id 3 fails unexpectedly, the others pass
+      endpoints.bulk(routes, TestPart.DEF, ARCHIVE, (rc, id, params) -> {
+        if (id == 2) {
+          throw new ConflictException("PART_IN_USE", "Part P-2 is in use").param("code", "P-2");
+        }
+        if (id == 3) {
+          throw new IllegalStateException("boom");
+        }
+        archived.add(id + ":" + params.path("reason").asText(""));
+      });
       endpoints.action(TestPart.DEF, ResourceAction.onResource("import").post("/import").permission("inv.part.create"));
       catalog.freeze();
       new MetaRoutes(catalog, checker, MESSAGES).register(routes);
@@ -126,6 +142,15 @@ class RecordRoutesTest {
         "42", DevAuthFilter.PERMISSIONS_HEADER, permissions));
     HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + path))
         .headers(headers.toArray(String[]::new)).GET().build();
+    return http.send(request, HttpResponse.BodyHandlers.ofString());
+  }
+
+  private HttpResponse<String> post(String path, String permissions, String body)
+      throws IOException, InterruptedException {
+    HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + path))
+        .headers(DevAuthFilter.USER_HEADER, "7", DevAuthFilter.COMPANY_HEADER, "42",
+            DevAuthFilter.PERMISSIONS_HEADER, permissions, "Content-Type", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString(body)).build();
     return http.send(request, HttpResponse.BodyHandlers.ofString());
   }
 
@@ -213,6 +238,11 @@ class RecordRoutesTest {
     assertEquals("date", until.get("type").asText());
     assertTrue(until.get("required").asBoolean());
     assertEquals(50, archive.get("params").get(1).get("maxLength").asInt());
+    JsonNode bulk = archive.get("bulk");
+    assertEquals("/parts/archive/bulk", bulk.get("path").asText());
+    assertEquals(BulkActions.MAX_IDS, bulk.get("max").asInt());
+    assertEquals("Archiver {count} pièces ?", bulk.get("confirm").asText());
+    assertTrue(actions.get(1).get("bulk").isNull());
     assertEquals("/parts/import", actions.get(1).get("path").asText());
     assertEquals("resource", actions.get(1).get("scope").asText());
     assertEquals("[]", readerActions.toString());
@@ -226,6 +256,75 @@ class RecordRoutesTest {
     List<String> missing = catalog.missingLabels(Messages.empty());
     assertTrue(missing.contains("fr: part.action.archive.confirm"), missing.toString());
     assertTrue(missing.contains("en: part.action.import"), missing.toString());
+    assertTrue(missing.contains("fr: part.action.archive.bulkConfirm"), missing.toString());
+  }
+
+  // ---- bulk actions (§23.15 B8) ----
+
+  @Test
+  void aBulkActionRunsEachIdOnItsOwnAndSaysHowEachWent() throws Exception {
+    start(part("P-1", "Pump"));
+
+    HttpResponse<String> r = post("/parts/archive/bulk", "inv.part.archive",
+        "{\"ids\": [4, 2, 3, 1, 4], \"params\": {\"reason\": \"old\"}}");
+
+    assertEquals(200, r.statusCode(), r.body());
+    JsonNode body = JSON.readTree(r.body());
+    // in the order sent, repeats dropped; a refusal or a failure doesn't stop the others
+    assertEquals(List.of("4:old", "1:old"), archived);
+    JsonNode results = body.get("results");
+    assertEquals(4, results.size());
+    assertEquals(4, results.get(0).get("id").asLong());
+    assertTrue(results.get(0).get("ok").asBoolean());
+    assertFalse(results.get(0).has("error"));
+    JsonNode refused = results.get(1).get("error");
+    assertFalse(results.get(1).get("ok").asBoolean());
+    assertEquals("PART_IN_USE", refused.get("code").asText());
+    assertEquals(409, refused.get("status").asInt());
+    // translated as the single call would be (French by default)
+    assertEquals("La pièce P-2 est utilisée", refused.get("detail").asText());
+    assertEquals("Conflict", refused.get("title").asText());
+    JsonNode failed = results.get(2).get("error");
+    assertEquals("INTERNAL_ERROR", failed.get("code").asText());
+    assertFalse(failed.get("detail").asText().contains("boom"));
+    assertTrue(results.get(3).get("ok").asBoolean());
+    assertEquals(2, body.get("summary").get("ok").asInt());
+    assertEquals(2, body.get("summary").get("failed").asInt());
+  }
+
+  @Test
+  void aBulkRequestIsRefusedWholeBeforeAnyWork() throws Exception {
+    start(part("P-1", "Pump"));
+
+    assertEquals(403, post("/parts/archive/bulk", "inv.part.read", "{\"ids\": [1]}").statusCode());
+    assertEquals(422, post("/parts/archive/bulk", "inv.part.archive", "{\"ids\": []}").statusCode());
+    assertEquals(422, post("/parts/archive/bulk", "inv.part.archive", "{\"ids\": [1, \"x\"]}").statusCode());
+    assertEquals(422, post("/parts/archive/bulk", "inv.part.archive", "{\"ids\": [1], \"params\": 3}")
+        .statusCode());
+    assertEquals(400, post("/parts/archive/bulk", "inv.part.archive", "[1]").statusCode());
+    StringBuilder tooMany = new StringBuilder("{\"ids\": [1");
+    for (int i = 2; i <= BulkActions.MAX_IDS + 1; i++) {
+      tooMany.append(',').append(i);
+    }
+    HttpResponse<String> r = post("/parts/archive/bulk", "inv.part.archive", tooMany.append("]}").toString());
+    assertEquals(422, r.statusCode());
+    assertTrue(r.body().contains("TOO_MANY_IDS"), r.body());
+    assertEquals(List.of(), archived);
+  }
+
+  @Test
+  void onlyADeclaredRecordActionRunsInBulk() {
+    var catalog = new ResourceCatalog();
+    catalog.enterModule("inventory");
+    catalog.add("/parts", TestPart.DEF, "inv.part", Set.of(Action.READ));
+    var undeclared = ResourceAction.onRecord("archive").post("/archive").permission("inv.part.archive");
+    var onResource = ResourceAction.onResource("import").post("/import").permission("inv.part.create");
+    catalog.action(TestPart.DEF, onResource);
+
+    assertThrows(IllegalStateException.class, () -> catalog.bulk(TestPart.DEF, undeclared));
+    assertThrows(IllegalStateException.class, () -> catalog.bulk(TestPart.DEF, onResource));
+    // {path}/{id}/bulk would shadow {path}{suffix}/bulk
+    assertThrows(IllegalArgumentException.class, () -> ResourceAction.onRecord("x").post("/bulk"));
   }
 
   private static JsonNode resource(JsonNode meta, String key) {

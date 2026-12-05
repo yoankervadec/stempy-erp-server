@@ -36,7 +36,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
 /**
  * Sales (docs/ARCHITECTURE.md §28): invoices at /sales/invoices, drafts on
- * the document routes and POST /sales/invoices/{id}/post (the "post" action),
+ * the document routes and POST /sales/invoices/{id}/post (the "post" action,
+ * also on selected drafts at POST /sales/invoices/post/bulk),
  * and the posting setup at /sales/setup, a document whose lines are the
  * revenue accounts per product category. Last in AllModules: it uses the
  * customers, items, tax, company and gl modules' APIs.
@@ -119,6 +120,9 @@ public class SalesModule implements ERPModule {
         new MarkInvoicePostedOperation(repository, serviceRegistry.get(AuditLog.class)),
         new FindInvoiceOperation(repository), new ApplyCreditOperation(repository, serviceRegistry.get(AuditLog.class)));
     new SalesInvoiceController(posting, documents, invoices).register(routes, INVOICES_PATH);
+    // on selected drafts (§23.15 B8): POST /sales/invoices/post/bulk, each invoice as it stands, in its own
+    // transaction, numbered in the order sent
+    entities.bulk(routes, SalesInvoice.DEF, POST, (rc, id, params) -> posting.post(rc, id, null));
     // printing (docs/ARCHITECTURE.md §29.4): GET /sales/invoices/{id}/pdf, invoices and credit notes alike
     entities.print(routes, INVOICES_PATH, SalesInvoice.DEF, INVOICE + ".read",
         new SalesInvoicePrintService(documents, invoices, customers, serviceRegistry.get(UnitOfWorkFactory.class)));
