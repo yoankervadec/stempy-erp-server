@@ -111,6 +111,11 @@ public final class LabelKeys {
     return report(reportKey) + ".figure." + figure;
   }
 
+  /** A Role Center cue's label ("cue.salesDraftInvoices", §23.15 D15). */
+  public static String cue(String cueKey) {
+    return "cue." + cueKey;
+  }
+
   /** An audit action ("CREATED", "POSTED"). */
   public static String auditAction(String action) {
     return "audit.action." + action;

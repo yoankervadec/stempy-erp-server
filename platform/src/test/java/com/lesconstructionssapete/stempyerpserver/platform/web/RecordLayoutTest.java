@@ -65,4 +65,20 @@ class RecordLayoutTest {
         .section("general", 1, TestPart.CODE).section("general", 1, TestPart.NAME));
     assertThrows(IllegalArgumentException.class, () -> RecordLayout.of(TestPart.DEF).tab("attachments"));
   }
+
+  @Test
+  void importanceIsOnSectionFieldsOnceAndStandardByDefault() {
+    RecordLayout layout = RecordLayout.of(TestPart.DEF)
+        .section("general", 2, TestPart.CODE, TestPart.NAME, TestPart.NOTE)
+        .promoted(TestPart.CODE).additional(TestPart.NOTE);
+
+    assertEquals(RecordLayout.Importance.PROMOTED, layout.importance(TestPart.CODE));
+    assertEquals(RecordLayout.Importance.STANDARD, layout.importance(TestPart.NAME));
+    assertEquals(RecordLayout.Importance.ADDITIONAL, layout.importance(TestPart.NOTE));
+    // a field in no section, or marked twice
+    assertThrows(IllegalArgumentException.class, () -> RecordLayout.of(TestPart.DEF)
+        .section("general", 2, TestPart.CODE).promoted(TestPart.NAME));
+    assertThrows(IllegalArgumentException.class, () -> RecordLayout.of(TestPart.DEF)
+        .section("general", 2, TestPart.CODE).promoted(TestPart.CODE).additional(TestPart.CODE));
+  }
 }

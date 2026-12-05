@@ -53,6 +53,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.ExceptionMapper;
 import com.lesconstructionssapete.stempyerpserver.platform.web.HealthChecks;
 import com.lesconstructionssapete.stempyerpserver.platform.web.HealthRoutes;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.web.HomeRoutes;
 import com.lesconstructionssapete.stempyerpserver.platform.web.MetaRoutes;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceCatalog;
 import com.lesconstructionssapete.stempyerpserver.platform.web.WebServer;
@@ -289,9 +290,10 @@ public final class ModuleHost {
       }
       List<String> badLinks = catalog.checkLinks();
       if (!badLinks.isEmpty()) {
-        throw new IllegalStateException("Drill-downs that lead nowhere (§23.15 C10):\n" + String.join("\n", badLinks));
+        throw new IllegalStateException("Drill-downs or cues that lead nowhere (§23.15 C10, D15):\n" + String.join("\n", badLinks));
       }
       new MetaRoutes(catalog, s.get(PermissionChecker.class), messages).register(routes);
+      new HomeRoutes(catalog, s.get(PermissionChecker.class), messages, s.get(EntityEndpoints.class)).register(routes);
     });
     return server;
   }

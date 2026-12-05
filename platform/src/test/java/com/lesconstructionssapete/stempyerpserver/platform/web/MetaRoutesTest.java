@@ -89,6 +89,8 @@ class MetaRoutesTest {
       endpoints.layout(TestStock.DEF, RecordLayout.of(TestStock.DEF)
           .section("general", 2, TestStock.PART_ID, TestStock.STATUS, TestStock.QUANTITY)
           .section("value", 1, TestStock.VALUE)
+          .promoted(TestStock.STATUS, TestStock.VALUE)
+          .additional(TestStock.QUANTITY)
           .summary(TestStock.VALUE)
           .customTab("moves", "note", "quantity"));
       endpoints.action(TestStock.DEF, ResourceAction.onRecord("lock").post("/lock").permission("inv.stock.manage")
@@ -421,6 +423,13 @@ class MetaRoutesTest {
     // the test texts have no section.general: the humanized name
     assertEquals("General", withValue.get("sections").get(0).get("label").asText());
     assertEquals("[\"value\"]", withValue.get("summary").toString());
+    // importance (§23.15 D14): subsets of the section's fields, every field still listed in "fields"
+    JsonNode general = withValue.get("sections").get(0);
+    assertEquals("[\"partId\",\"status\",\"quantity\"]", general.get("fields").toString());
+    assertEquals("[\"status\"]", general.get("promoted").toString());
+    assertEquals("[\"quantity\"]", general.get("additional").toString());
+    assertEquals("[\"value\"]", withValue.get("sections").get(1).get("promoted").toString());
+    assertEquals("[]", withValue.get("sections").get(1).get("additional").toString());
     // the value needs stock.value.read: its section and the summary go
     assertEquals(1, without.get("sections").size());
     assertEquals("[]", without.get("summary").toString());

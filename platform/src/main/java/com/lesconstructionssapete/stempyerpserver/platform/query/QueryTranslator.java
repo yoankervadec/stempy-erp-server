@@ -76,34 +76,7 @@ public final class QueryTranslator {
   public <E> SQLQuery<E> translate(EntityDefinition<E> root, QuerySpec spec, long companyId, FieldAccess access,
       boolean lookAhead) {
     Build<E> b = new Build<>(root, access, companyId);
-
-    // 1. Server-owned predicates come first and are never client-controlled.
-    StringBuilder where = new StringBuilder();
-    if (root.companyColumn() != null) {
-      where.append("t0.").append(root.companyColumn()).append(" = ?");
-      b.whereBinds.add(new Bind(FieldType.LONG, companyId));
-    } else {
-      where.append("TRUE");
-    }
-    if (root.softDeleteColumn() != null) {
-      where.append(" AND t0.").append(root.softDeleteColumn()).append(" IS NULL");
-    }
-
-    // 2. Client filter, then the quick search (title starts with OR subtitle contains).
-    if (spec.where() != null) {
-      where.append(" AND ").append(b.render(spec.where()));
-    }
-    if (spec.search() != null) {
-      List<FilterNode> any = new ArrayList<>();
-      for (SearchField sf : searchFields(root, access)) {
-        any.add(new FilterNode.Condition(sf.field().name(), sf.op(), spec.search()));
-      }
-      if (any.isEmpty()) {
-        b.errors.add(new FieldError("search", "NOT_SEARCHABLE", root.name() + " has no text title to search in"));
-      } else {
-        where.append(" AND ").append(b.render(any.size() == 1 ? any.get(0) : new FilterNode.Or(any)));
-      }
-    }
+    StringBuilder where = where(b, root, spec);
 
     // 3. Client sort (else the entity's declared default order, on what the caller can read), then the id as a
     // deterministic tiebreaker.
@@ -157,6 +130,61 @@ public final class QueryTranslator {
     binds.add(new Bind(FieldType.LONG, (long) Math.max(0, spec.offset())));
 
     return new SQLQuery<>(root, sql.toString(), binds, selected, visible);
+  }
+
+  /**
+   * How many rows the list would show (docs/ARCHITECTURE.md §23.15 D15): the
+   * same FROM and WHERE ("where", "search"; sort and page ignored), counted
+   * up to {@code cap + 1} rows, so a count never reads a whole large table.
+   * To-many filters are EXISTS and to-one ones LEFT JOINs, so no row is
+   * counted twice. The query answers one number: the rows found, at most
+   * {@code cap + 1}.
+   */
+  public <E> SQLQuery<E> count(EntityDefinition<E> root, QuerySpec spec, long companyId, FieldAccess access,
+      int cap) {
+    Build<E> b = new Build<>(root, access, companyId);
+    StringBuilder where = where(b, root, spec);
+    if (!b.errors.isEmpty()) {
+      throw new ValidationFailedException("Validation failed", b.errors);
+    }
+    String sql = "SELECT COUNT(*) FROM (SELECT 1 FROM " + root.table() + " t0" + b.joins + " WHERE " + where
+        + " LIMIT ?) counted";
+    List<Bind> binds = new ArrayList<>(b.joinBinds);
+    binds.addAll(b.whereBinds);
+    binds.add(new Bind(FieldType.LONG, (long) cap + 1));
+    return new SQLQuery<>(root, sql, binds, List.of(), List.of());
+  }
+
+  /** The WHERE clause: the company and soft delete first (never the client's), then the filter and search. */
+  private <E> StringBuilder where(Build<E> b, EntityDefinition<E> root, QuerySpec spec) {
+    // 1. Server-owned predicates come first and are never client-controlled.
+    StringBuilder where = new StringBuilder();
+    if (root.companyColumn() != null) {
+      where.append("t0.").append(root.companyColumn()).append(" = ?");
+      b.whereBinds.add(new Bind(FieldType.LONG, b.companyId));
+    } else {
+      where.append("TRUE");
+    }
+    if (root.softDeleteColumn() != null) {
+      where.append(" AND t0.").append(root.softDeleteColumn()).append(" IS NULL");
+    }
+
+    // 2. Client filter, then the quick search (title starts with OR subtitle contains).
+    if (spec.where() != null) {
+      where.append(" AND ").append(b.render(spec.where()));
+    }
+    if (spec.search() != null) {
+      List<FilterNode> any = new ArrayList<>();
+      for (SearchField sf : searchFields(root, b.access)) {
+        any.add(new FilterNode.Condition(sf.field().name(), sf.op(), spec.search()));
+      }
+      if (any.isEmpty()) {
+        b.errors.add(new FieldError("search", "NOT_SEARCHABLE", root.name() + " has no text title to search in"));
+      } else {
+        where.append(" AND ").append(b.render(any.size() == 1 ? any.get(0) : new FilterNode.Or(any)));
+      }
+    }
+    return where;
   }
 
   /**

@@ -11,9 +11,12 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.BadRequestExcep
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.IdempotencyKey;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ActionParam;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Cue;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonBodies;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Link;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordLayout;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContexts;
@@ -69,6 +72,9 @@ public class JournalController {
     // entries posted by documents (§23.15 C12): each document's Navigate lists its own, and an entry's
     // source number opens the document
     entities.entries(JournalEntry.DEF, JournalEntry.SOURCE_TYPE, JournalEntry.SOURCE_ID, JournalEntry.SOURCE_NO);
+    // Role Center (§23.15 D15): what was posted this month
+    entities.cue(Cue.of("glEntriesThisMonth", Link.toList(JournalEntry.DEF.name()).where(
+        JournalEntry.POSTING_DATE.name(), Operator.GREATER_THAN_OR_EQUALS, Link.startOfMonth())));
     entities.layout(JournalEntry.DEF, RecordLayout.of(JournalEntry.DEF)
         .section("general", 2, JournalEntry.ENTRY_NO, JournalEntry.POSTING_DATE, JournalEntry.PERIOD_ID,
             JournalEntry.TOTAL, JournalEntry.DESCRIPTION)

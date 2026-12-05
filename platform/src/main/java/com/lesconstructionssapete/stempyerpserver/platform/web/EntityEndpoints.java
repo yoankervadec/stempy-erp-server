@@ -79,6 +79,7 @@ import io.javalin.http.Handler;
  * crud.register(routes, "/masterdata/products", Product.DEF, "masterdata.product");
  *
  * QUERY  /masterdata/products        search (QuerySpecParser body)    masterdata.product.read    200 page, hasMore
+ * QUERY  /masterdata/products/count  how many rows (same body)        masterdata.product.read    200 count, more
  * GET    /masterdata/products/{id}   one row                          masterdata.product.read    200 row
  * POST   /masterdata/products        create { field: value }          masterdata.product.create  201 row
  * PATCH  /masterdata/products/{id}   update { version, field: value } masterdata.product.update  200 row
@@ -217,6 +218,7 @@ public final class EntityEndpoints {
     if (allowed.contains(Action.READ)) {
       routes.query(path, query(entity, Action.READ.permission(permissionPrefix)));
       routes.query(path + "/export", export(entity, Action.READ.permission(permissionPrefix)));
+      routes.query(path + "/count", count(entity, Action.READ.permission(permissionPrefix)));
       routes.get(path + "/new", newRecord(entity)); // before {id}, so "new" is never taken for an id
       routes.get(one, get(entity, Action.READ.permission(permissionPrefix)));
       routes.get(one + "/history", history(entity, Action.READ.permission(permissionPrefix)));
@@ -266,6 +268,7 @@ public final class EntityEndpoints {
   public <E> void registerQuery(Routes routes, String path, EntityDefinition<E> entity, String permissionPrefix) {
     routes.query(path, query(entity, Action.READ.permission(permissionPrefix)));
     routes.query(path + "/export", export(entity, Action.READ.permission(permissionPrefix)));
+    routes.query(path + "/count", count(entity, Action.READ.permission(permissionPrefix)));
     catalog.add(path, entity, permissionPrefix, Set.of(Action.READ));
   }
 
@@ -501,6 +504,15 @@ public final class EntityEndpoints {
   }
 
   /**
+   * A Role Center cue (docs/ARCHITECTURE.md §23.15 D15): GET /home counts its
+   * list for whoever can read it. Its target is checked with the other links
+   * once every module has registered.
+   */
+  public void cue(Cue cue) {
+    catalog.cue(cue);
+  }
+
+  /**
    * Lets a record action declared with {@link #action} run on selected rows
    * (docs/ARCHITECTURE.md §23.15 B8): registers POST {path}{suffix}/bulk,
    * which runs {@code handler} once per id, each in its own transaction (the
@@ -545,6 +557,36 @@ public final class EntityEndpoints {
       });
       ctx.json(page);
     };
+  }
+
+  /** Rows a count counts at most; past it, "more" (§23.15 D15). */
+  public static final int MAX_COUNT = 10_000;
+
+  /** A count's answer: {@code count} rows, or at least that many when {@code more}. */
+  public record Count(long count, boolean more) {
+  }
+
+  /**
+   * QUERY {path}/count (docs/ARCHITECTURE.md §23.15 D15): how many rows the
+   * list would show, with the list's own body ("where", "search"; "sort" and
+   * "page" are ignored). Lists have no total; this gives one to a cue, a
+   * Navigate line or a filtered list's header. At most MAX_COUNT, then
+   * "more".
+   */
+  public <E> Handler count(EntityDefinition<E> entity, String permission) {
+    permissions.requireDeclared(permission);
+    return ctx -> {
+      RequestContext rc = authorize(ctx, permission);
+      QuerySpec spec = parser.parse(ctx.body().isBlank() ? Map.of() : JsonBodies.read(ctx, BODY_TYPE.getType()));
+      ctx.json(count(rc, entity, spec));
+    };
+  }
+
+  /** How many rows of {@code entity} match {@code spec} for this caller (read permission not checked here). */
+  public <E> Count count(RequestContext rc, EntityDefinition<E> entity, QuerySpec spec) {
+    SQLQuery<E> query = translator.count(entity, spec, rc.companyId(), access(rc), MAX_COUNT);
+    long n = uowFactory.executeReadOnly(uow -> queries.count(uow, query));
+    return n > MAX_COUNT ? new Count(MAX_COUNT, true) : new Count(n, false);
   }
 
   /** Rows an export reads per query, all in one read-only transaction (one consistent snapshot). */

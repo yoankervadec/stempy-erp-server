@@ -272,3 +272,14 @@ error.CREDIT_PLACE_MISMATCH:
   fr: La facture {invoiceNo} a été fournie en {placeOfSupply}
 error.CREDIT_EXCEEDS_INVOICE:
   fr: Plus que les {remaining} qui restent à créditer sur la facture {invoiceNo}
+
+# Role Center cues (§23.15 D15)
+cue.salesDraftInvoices:
+  en: Draft invoices
+  fr: Factures brouillons
+cue.salesDraftCreditNotes:
+  en: Draft credit notes
+  fr: Notes de crédit brouillons
+cue.salesInvoicesThisMonth:
+  en: Invoices this month
+  fr: Factures du mois

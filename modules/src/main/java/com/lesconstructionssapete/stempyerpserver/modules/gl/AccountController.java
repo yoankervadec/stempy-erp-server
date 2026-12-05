@@ -48,6 +48,7 @@ public class AccountController {
         .section("general", 2, Account.ACCOUNT_NO, Account.NAME, Account.ACCOUNT_TYPE, Account.PARENT_ID,
             Account.DESCRIPTION)
         .section("posting", 3, Account.IS_HEADING, Account.MANUAL_POSTING, Account.IS_ENABLED)
+        .promoted(Account.ACCOUNT_TYPE)
         .collection(Account.CHILDREN_REL, c -> c
             .columns(Account.ACCOUNT_NO, Account.NAME, Account.ACCOUNT_TYPE, Account.IS_ENABLED))
         .tab(RecordLayout.HISTORY));

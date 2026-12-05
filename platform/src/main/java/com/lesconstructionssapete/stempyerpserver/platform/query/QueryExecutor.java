@@ -34,6 +34,22 @@ public final class QueryExecutor {
     }
   }
 
+  /** The single number a count query answers (QueryTranslator.count). */
+  public long count(UnitOfWork uow, SQLQuery<?> query) {
+    try (PreparedStatement ps = uow.connection().prepareStatement(query.sql())) {
+      int index = 1;
+      for (Bind bind : query.binds()) {
+        bind.apply(ps, index++);
+      }
+      try (ResultSet rs = ps.executeQuery()) {
+        rs.next();
+        return rs.getLong(1);
+      }
+    } catch (SQLException e) {
+      throw new DataAccessException(e);
+    }
+  }
+
   /** Entities as API maps containing only the fields the user may read. */
   public <E> List<Map<String, Object>> listAsMaps(UnitOfWork uow, SQLQuery<E> query) {
     List<Map<String, Object>> out = new ArrayList<>();

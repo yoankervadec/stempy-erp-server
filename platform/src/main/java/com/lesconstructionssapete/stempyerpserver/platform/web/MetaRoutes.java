@@ -55,7 +55,9 @@ import io.javalin.http.Context;
  *     "printBulk": null | { "path": "{path}/pdf/bulk", "max" } (several records in one PDF, §29.8),
  *     "title": "productNo", "subtitle": "name", "listColumns": [...], "defaultSort": [{ "field", "dir" }],
  *     "searchable": true (QUERY's "search" works),
- *     "layout": { "derived", "sections", "collections", "summary", "tabs" } (§23.7),
+ *     "layout": { "derived", "sections", "collections", "summary", "tabs" } (§23.7; a section is
+ *                 { "name", "label", "columns", "fields", "promoted", "additional" }, the last two
+ *                 subsets of "fields" by importance, §23.15 D14),
  *     "actions": [{ "name", "label", "scope": "record" | "resource", "method", "path", "confirm",
  *                   "bulk": null | { "path", "max", "confirm" } (on selected rows, §23.15 B8),
  *                   "params": [like fields] }],
@@ -437,6 +439,8 @@ public final class MetaRoutes {
       section.put("label", messages.label(language, s.name(), LabelKeys.section(r.key(), s.name())));
       section.put("columns", s.columns());
       section.put("fields", names);
+      section.put("promoted", importance(layout, s, RecordLayout.Importance.PROMOTED, access));
+      section.put("additional", importance(layout, s, RecordLayout.Importance.ADDITIONAL, access));
       sections.add(section);
     }
     List<Map<String, Object>> collections = new ArrayList<>();
@@ -498,6 +502,12 @@ public final class MetaRoutes {
     return target.entity().fields().stream().filter(f -> f.column().equals(fk) && !f.isInternal()).findFirst()
         .<Map<String, Object>>map(f -> pair("resource", target.key(), "field", f.name()))
         .orElse(null);
+  }
+
+  /** The section's readable fields of this importance, in the section's order (§23.15 D14). */
+  private static List<String> importance(RecordLayout layout, RecordLayout.Section s,
+      RecordLayout.Importance level, FieldAccess access) {
+    return readableNames(s.fields().stream().filter(f -> layout.importance(f) == level).toList(), access);
   }
 
   private static List<String> readableNames(List<Field<?, ?>> fields, FieldAccess access) {
