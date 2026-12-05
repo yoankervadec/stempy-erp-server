@@ -520,6 +520,9 @@ public final class MetaRoutes {
     }
     out.put("required", p.isRequired());
     out.put("secret", p.isSecret());
+    if (p.defaultsToWorkDate()) {
+      out.put("default", "workDate");
+    }
     putIfSet(out, "maxLength", p.maxLength());
     putIfSet(out, "min", p.min());
     putIfSet(out, "max", p.max());

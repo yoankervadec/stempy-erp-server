@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.platform.scheduler.internal;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -169,7 +170,7 @@ final class JobRunner {
     }
     long companyId = company == null ? 0 : company;
     if (claim.trigger() != TriggerType.MANUAL) {
-      return new RequestContext(requestId, systemActor.userId(), companyId, allPermissions);
+      return dated(new RequestContext(requestId, systemActor.userId(), companyId, allPermissions), false);
     }
     long user = claim.requestedBy();
     if (company == null) {
@@ -177,7 +178,22 @@ final class JobRunner {
     }
     Set<String> permissions = companyAccess.permissions(user, company)
         .orElseThrow(() -> new SetupException("Requesting user " + user + " can no longer work in company " + company));
-    return new RequestContext(requestId, user, companyId, permissions);
+    return dated(new RequestContext(requestId, user, companyId, permissions), true);
+  }
+
+  /**
+   * A company's run dates things in the company's zone (§23.15 C13), its
+   * moments in the requester's (manual) or the company's (scheduled). No
+   * work date: that belongs to a session.
+   */
+  private RequestContext dated(RequestContext rc, boolean asRequester) {
+    if (rc.companyId() == 0) {
+      return rc;
+    }
+    return companyAccess.zones(rc.userId(), rc.companyId())
+        .map(z -> new RequestContext(rc.requestId(), rc.userId(), rc.companyId(), rc.permissions(), rc.language(),
+            z.company(), asRequester ? z.user() : z.company(), LocalDate.now(z.company()), null))
+        .orElse(rc);
   }
 
   private static JsonNode parameters(JobType type, Claim claim) {

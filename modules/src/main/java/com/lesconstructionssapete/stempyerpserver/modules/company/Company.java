@@ -64,6 +64,15 @@ public class Company {
       "defaultLanguage", "default_language", Company::defaultLanguage, Company::setDefaultLanguage)
       .required().pattern(LANGUAGE_PATTERN).filterable();
 
+  /**
+   * What day it is for the company's documents and postings, and how moments
+   * are shown to users who chose no zone of their own (§23.15 C13): an IANA
+   * region id, checked by CompanySettingsRules.
+   */
+  public static final Field<Company, String> TIME_ZONE = DEF.string(
+      "timeZone", "time_zone", Company::timeZone, Company::setTimeZone)
+      .required().maxLength(50).filterable();
+
   /** The name printed on documents ("Les Constructions Sapete inc."); null: the description. */
   public static final Field<Company, String> LEGAL_NAME = DEF.string(
       "legalName", "legal_name", Company::legalName, Company::setLegalName)
@@ -141,6 +150,7 @@ public class Company {
   private String description;
   private String baseCurrencyCode;
   private String defaultLanguage;
+  private String timeZone;
   private boolean enabled;
   private String legalName;
   private String email;
@@ -204,6 +214,14 @@ public class Company {
 
   public void setDefaultLanguage(String defaultLanguage) {
     this.defaultLanguage = defaultLanguage;
+  }
+
+  public String timeZone() {
+    return timeZone;
+  }
+
+  public void setTimeZone(String timeZone) {
+    this.timeZone = timeZone;
   }
 
   public boolean isEnabled() {

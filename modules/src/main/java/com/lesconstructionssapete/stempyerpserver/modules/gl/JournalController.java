@@ -49,7 +49,7 @@ public class JournalController {
   /** Reverse an entry not yet reversed and not itself a reversal (§22.5). */
   static final ResourceAction REVERSE = ResourceAction.onRecord("reverse").post("/reverse")
       .permission(JournalService.REVERSE)
-      .param(ActionParam.date("postingDate").required())
+      .param(ActionParam.date("postingDate").required().defaultWorkDate())
       .param(ActionParam.string("description").maxLength(255))
       .confirm()
       .when(row -> row.get("reversedById") == null && row.get("reversalOfId") == null);

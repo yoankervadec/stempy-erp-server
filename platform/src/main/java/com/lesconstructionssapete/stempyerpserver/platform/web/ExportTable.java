@@ -1,5 +1,9 @@
 package com.lesconstructionssapete.stempyerpserver.platform.web;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 
 import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldType;
@@ -42,5 +46,28 @@ record ExportTable(String title, List<Entry> preamble, List<Column> columns, Lis
     static Line plain(List<Object> values) {
       return new Line(values, 0, false);
     }
+
+    Line inZone(ZoneId zone) {
+      List<Object> out = new ArrayList<>(values.size());
+      values.forEach(v -> out.add(local(v, zone)));
+      return new Line(out, level, bold);
+    }
+  }
+
+  /**
+   * The same table with every moment (Instant) as the date and time it was in
+   * {@code zone}, the reader's (§23.15 C13): what a csv or xlsx shows.
+   */
+  ExportTable inZone(ZoneId zone) {
+    List<Entry> entries = new ArrayList<>(preamble.size());
+    preamble.forEach(e -> entries.add(new Entry(e.label(), local(e.value(), zone), e.kind())));
+    List<Line> lines = new ArrayList<>(rows.size());
+    rows.forEach(l -> lines.add(l.inZone(zone)));
+    return new ExportTable(title, entries, columns, lines, totals == null ? null : totals.inZone(zone), yes, no,
+        currency);
+  }
+
+  private static Object local(Object value, ZoneId zone) {
+    return value instanceof Instant i ? LocalDateTime.ofInstant(i, zone) : value;
   }
 }

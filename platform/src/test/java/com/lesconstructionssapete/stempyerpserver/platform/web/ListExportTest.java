@@ -9,6 +9,8 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,8 +75,12 @@ class ListExportTest {
   }
 
   private ExportFile export(Language language, ExportFormat kind, List<Map<String, Object>> rows) {
+    return export(language, kind, rows, ZoneOffset.UTC);
+  }
+
+  private ExportFile export(Language language, ExportFormat kind, List<Map<String, Object>> rows, ZoneId zone) {
     return new ListExport(messages, language, "part", List.of(CODE, AMOUNT, QUANTITY, ENABLED, DAY, AT, STATUS,
-        PART_ID)).write(kind, rows, LocalDate.of(2026, 12, 3));
+        PART_ID), zone).write(kind, rows, LocalDate.of(2026, 12, 3));
   }
 
   @Test
@@ -96,6 +102,17 @@ class ListExportTest {
         lines[3]);
     assertEquals("Part 2026-12-03.csv", file.fileName());
     assertEquals("text/csv; charset=utf-8", file.contentType());
+  }
+
+  @Test
+  void timestampsAreWrittenInTheReadersZoneWhichTheColumnNames() {
+    String text = new String(export(Language.FR, ExportFormat.CSV, List.of(row("A-1", "1", true)),
+        ZoneId.of("America/Toronto")).bytes(), StandardCharsets.UTF_8);
+
+    String[] lines = text.substring(1).split("\r\n");
+    assertTrue(lines[0].contains(",At (America/Toronto),"), lines[0]);
+    // 23:45 UTC on 3 December is 18:45 in Toronto (EST, UTC-5)
+    assertTrue(lines[1].contains(",2026-12-03 18:45:06,"), lines[1]);
   }
 
   @Test
@@ -141,7 +158,7 @@ class ListExportTest {
   @Test
   void aListPdfsTableHasTheResourcesNameAndItsDetails() {
     var details = List.of(new ExportTable.Entry("Recherche", "bolt", null));
-    ListExport export = new ListExport(messages, Language.FR, "part", List.of(CODE, AMOUNT));
+    ListExport export = new ListExport(messages, Language.FR, "part", List.of(CODE, AMOUNT), ZoneOffset.UTC);
     ExportTable titled = export.table(List.of(row("A-1", "1", true)), true, details);
     ExportTable plain = export.table(List.of(row("A-1", "1", true)), false, details);
 

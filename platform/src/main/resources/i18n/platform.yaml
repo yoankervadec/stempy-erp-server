@@ -134,6 +134,10 @@ error.TOO_MANY_IDS:
 error.NOTHING_TO_PRINT:
   fr: Aucun des enregistrements choisis ne peut être imprimé
 
+# Time zones and the work date (§23.15 C13): companies and users
+error.UNKNOWN_TIME_ZONE:
+  fr: n'est pas un fuseau horaire reconnu, comme America/Toronto
+
 # Searching (QUERY)
 error.INVALID_FILTER:
   fr: Filtre invalide
@@ -167,7 +171,7 @@ pdf.page:
 pdf.of:
   en: of
   fr: de
-# "Sapete inc. · imprimé le 2026-12-03 14:05 UTC par Yoan"
+# "Sapete inc. · imprimé le 2026-12-03 14:05 HNE par Yoan" (in the reader's time zone, §23.15 C13)
 pdf.printed:
   en: printed
   fr: imprimé le

@@ -17,6 +17,9 @@ company.field.baseCurrencyCode:
 company.field.defaultLanguage:
   en: Default language
   fr: Langue par défaut
+company.field.timeZone:
+  en: Time zone
+  fr: Fuseau horaire
 company.field.legalName:
   en: Legal name
   fr: Raison sociale

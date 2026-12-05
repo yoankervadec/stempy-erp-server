@@ -7,6 +7,7 @@ import java.util.Set;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ListUserCompaniesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.LoadEffectivePermissionsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ResolveLanguageOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ResolveTimeZonesOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
 import com.lesconstructionssapete.stempyerpserver.platform.security.CompanyAccess;
@@ -22,13 +23,22 @@ public class CompanyAccessService implements CompanyAccess {
   private final LoadEffectivePermissionsOperation loadPermissions;
   private final ListUserCompaniesOperation listCompanies;
   private final ResolveLanguageOperation resolveLanguage;
+  private final ResolveTimeZonesOperation resolveTimeZones;
 
   public CompanyAccessService(UnitOfWorkFactory uowFactory, LoadEffectivePermissionsOperation loadPermissions,
-      ListUserCompaniesOperation listCompanies, ResolveLanguageOperation resolveLanguage) {
+      ListUserCompaniesOperation listCompanies, ResolveLanguageOperation resolveLanguage,
+      ResolveTimeZonesOperation resolveTimeZones) {
     this.uowFactory = uowFactory;
     this.loadPermissions = loadPermissions;
     this.listCompanies = listCompanies;
     this.resolveLanguage = resolveLanguage;
+    this.resolveTimeZones = resolveTimeZones;
+  }
+
+  @Override
+  public Optional<Zones> zones(long userId, long companyId) {
+    return uowFactory.executeReadOnly(
+        uow -> resolveTimeZones.execute(uow, new ResolveTimeZonesOperation.Input(userId, companyId)));
   }
 
   @Override

@@ -1,7 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Currency;
@@ -81,24 +80,21 @@ public class SalesInvoiceService implements DocumentRules {
   private final CustomersApi customers;
   private final ItemsApi items;
   private final TaxApi taxes;
-  private final Clock clock;
   private final FindInvoiceOperation findInvoice;
 
-  public SalesInvoiceService(CustomersApi customers, ItemsApi items, TaxApi taxes, Clock clock,
-      FindInvoiceOperation findInvoice) {
+  public SalesInvoiceService(CustomersApi customers, ItemsApi items, TaxApi taxes, FindInvoiceOperation findInvoice) {
     this.customers = customers;
     this.items = items;
     this.taxes = taxes;
-    this.clock = clock;
     this.findInvoice = findInvoice;
   }
 
   // ---- record rules ----
 
-  /** A new invoice is dated today (UTC: see §28.11). */
+  /** A new invoice is dated the work date: the session's, else the company's today (§23.15 C13). */
   @Override
   public Map<String, Object> defaults(UnitOfWork uow, RequestContext rc) {
-    return Map.of(SalesInvoice.INVOICE_DATE.name(), LocalDate.now(clock));
+    return Map.of(SalesInvoice.INVOICE_DATE.name(), rc.workDate());
   }
 
   @Override

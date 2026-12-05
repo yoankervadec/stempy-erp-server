@@ -34,6 +34,6 @@ public class SessionService implements SessionAuthenticator {
     }
     var now = clock.instant(); // whole seconds, see UsersModule
     return uowFactory.execute(uow -> resolveSession.execute(uow, new ResolveSessionOperation.Input(token, now)))
-        .map(s -> new Principal(s.userId()));
+        .map(s -> new Principal(s.userId(), s.workDate()));
   }
 }

@@ -272,7 +272,8 @@ public final class ModuleHost {
     ServiceRegistry s = services();
     var health = new HealthChecks().add("database",
         () -> uowFactory.executeReadOnly(uow -> Jdbc.queryFirst(uow, "SELECT 1", rs -> rs.getInt(1))));
-    var authFilter = new AuthFilter(s.get(SessionAuthenticator.class), s.get(CompanyAccess.class));
+    var authFilter = new AuthFilter(s.get(SessionAuthenticator.class), s.get(CompanyAccess.class),
+        Clock.systemUTC());
     var server = new WebServer(config, new ExceptionMapper(new ErrorTranslator(), messages), authFilter::handle);
     server.start(routes -> {
       HealthRoutes.register(routes, health);

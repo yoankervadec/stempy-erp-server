@@ -6,6 +6,26 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
+## 2026-12-05 (evening): work date and time zones
+
+Branch `feat/work-date`. The contract is in API_GUIDE.md, `GET` / `PATCH /auth/me`.
+
+- **`GET /auth/me`** now has `timeZone`, `today` and `workDate` (null unless set); `user.timeZone` is the
+  user's own choice (null: the company's). Login's `user` has `timeZone` too.
+- **Show timestamps in `timeZone`**, not the machine's: the API's instants stay UTC (`...Z`).
+- **Work date**: offer "Set work date" (a date picker, and "Today" sending `null`) through
+  `PATCH /auth/me {"workDate": "2026-11-30"}`. While `workDate` is set, show it in the status bar or a
+  banner, like NAV. It is per session: a new login starts at today.
+- **Dialog defaults**: an action or report parameter with `"default": "workDate"` in `/meta` starts at
+  `workDate ?? today` from `/auth/me` (today: GL Reverse's posting date, the GL reports' "to"). `GET /new` of a
+  sales invoice already fills `invoiceDate` with it.
+- **User settings**: a time zone picker (`PATCH /auth/me {"timeZone": "America/Vancouver"}`, `null` to follow the
+  company), next to the language. IANA region ids; an invalid one is `422 UNKNOWN_TIME_ZONE` on `timeZone`.
+- **Company settings**: the generic record screen shows the new `timeZone` field (general section); a picker
+  over IANA regions would be friendlier than a text box.
+
+---
+
 ## 2026-12-05 (later): bulk print
 
 Branch `feat/bulk-print`. The contract is in API_GUIDE.md, under the sales invoice PDF.
@@ -137,6 +157,7 @@ Branch `feat/client-asks`. `apiVersion` is still 1: everything below adds keys o
 | Saved views | Not planned server-side | Keep them in preferences (`views.<resource>@<companyId>`), as today. |
 | Live refresh | **Dropped** | Remove it from the asks and from Phase 2; lists refresh on demand (F5 / Refresh). |
 | Bulk actions | Done (posting sales invoices) | Read `bulk` on actions; post selected rows; show per-row results. |
+| Work date | Done (with company and user time zones) | Set and show the work date; fill `"default": "workDate"` params; show timestamps in `/auth/me` `timeZone`. |
 | Printing | Done (reports, lists, invoices, bulk print) | See the 2026-12-03, 12-04 and 12-05 entries; receipts come with POS. |
 
 ### Filter patterns: the `like` operator

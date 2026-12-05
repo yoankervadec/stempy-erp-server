@@ -1,6 +1,8 @@
 package com.lesconstructionssapete.stempyerpserver.platform.web;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -29,12 +31,16 @@ final class ListExport {
   private final Language language;
   private final String resourceKey;
   private final List<? extends Field<?, ?>> columns;
+  private final ZoneId zone;
 
-  ListExport(Messages messages, Language language, String resourceKey, List<? extends Field<?, ?>> columns) {
+  /** @param zone the reader's: timestamps are written as they were there, the column says which (§23.15 C13) */
+  ListExport(Messages messages, Language language, String resourceKey, List<? extends Field<?, ?>> columns,
+      ZoneId zone) {
     this.messages = messages;
     this.language = language;
     this.resourceKey = resourceKey;
     this.columns = List.copyOf(columns);
+    this.zone = zone;
   }
 
   /** As csv or xlsx (TableWriter): the table without a title, its header on the first line. */
@@ -42,7 +48,7 @@ final class ListExport {
     ExportTable table = table(rows, false, List.of());
     String title = title();
     return new ExportFile(ExportFile.name(title, today, format), format.contentType,
-        TableWriter.write(format, table, title));
+        TableWriter.write(format, table, title, zone));
   }
 
   /** The resource's name: the file's, and a PDF's title. */
@@ -81,7 +87,8 @@ final class ListExport {
 
   private String header(Field<?, ?> f) {
     String label = messages.label(language, f.name(), LabelKeys.field(resourceKey, f.name()));
-    return f.type() == FieldType.INSTANT ? label + " (UTC)" : label;
+    return f.type() == FieldType.INSTANT ? label + " (" + (zone.equals(ZoneOffset.UTC) ? "UTC" : zone.getId()) + ")"
+        : label;
   }
 
   /**

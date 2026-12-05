@@ -1,5 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.platform.security;
 
+import java.time.LocalDate;
 import java.util.Optional;
 
 /**
@@ -19,6 +20,14 @@ public interface SessionAuthenticator {
    */
   Optional<Principal> authenticate(String token);
 
-  record Principal(long userId) {
+  /**
+   * @param workDate the session's work date (§23.15 C13); null: it follows
+   *                 the company's today
+   */
+  record Principal(long userId, LocalDate workDate) {
+
+    public Principal(long userId) {
+      this(userId, null);
+    }
   }
 }

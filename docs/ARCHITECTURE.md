@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-05 (§29.8, bulk print)._
+_Last synced with the code: 2026-12-05 (§23.15 C13, time zones and the work date)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -21,13 +21,13 @@ Update this block with every merge. Each line points at its design.
 Everything in "Progress" marked done is merged into `main` and pushed.
 
 **Operations (no code)**
-- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24.
+- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24 and V25.
 - **Turn PDFs on in staging:** move the VM to t4g.medium, set `COMPOSE_PROFILES=pdf` in the server's `.env`, push (DEPLOYMENT.md section 9). Until then every PDF is `503 PDF_UNAVAILABLE`.
 - **Desktop client:** `docs/CLIENT_UPDATES.md` lists what it has to pick up (the `like` operator, report `currencyField` and `lookup`, removing `presentation`, list and report exports, PDF previews, `can.print`, the company's print fields and logo tab).
 
 **Client asks still open (§23.15)**
 - ~~B8 Bulk actions~~: done 2026-12-05 (§23.15 B8): posting sales invoices on selected drafts; bulk print (§29.8).
-- **C10 Report drill-down**, **C11 field drill-down**, **C12 Navigate** (the ledger entries a posted document made), **C13 work date** (with a company time zone, which also fixes the UTC dates below).
+- **C10 Report drill-down**, **C11 field drill-down**, **C12 Navigate** (the ledger entries a posted document made). ~~C13 work date~~: done 2026-12-05, with company and user time zones (§23.15 C13).
 - **D14 field importance**, **D15 Role Center** (with `POST {path}/count`), **D16 FactBoxes**, **D17 attachments and notes** (needs a file store; the logo's `MEDIUMBLOB` approach doesn't scale to documents).
 - **E POS:** write the stores / registers / sessions / tenders model before inventory, so the client's prototype has something to call; fix the idempotency key's canonical hash first (open gaps below).
 - Dropped: **B7 change feed** (lists refresh on demand). Not needed yet: **keyset paging** for infinite scroll (§23.15), only if big lists get slow.
@@ -35,7 +35,6 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 **PDFs (§29), after step 8**
 - **Step 9:** the receipt model for thermal printing (with POS; no PDF receipts), emailing documents as PDF or HTML through the outbox (§18).
 - **A list PDF doesn't write out its filter** ("Filtrée : Oui" only): a readable form of nested and / or conditions, in the user's language.
-- **Timestamps print in UTC** ("imprimé le ... UTC") until the company has a time zone (C13).
 - Later, as data: per-company document templates. If request size matters: subset the fonts to Latin (§29.7).
 
 **Modules**
@@ -60,9 +59,10 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | Sales invoices and credit notes, posted to the GL | done 2026-11-29 | §28 |
 | Client asks: quick hints, list and report export | done 2026-12-03 | §23.15 |
 | Client asks: bulk actions (posting sales invoices) | done 2026-12-05 | §23.15 B8 |
+| Client asks: work date, company and user time zones | done 2026-12-05 | §23.15 C13 |
 | PDFs: reports, lists, company print settings and logo, invoices | done 2026-12-03 / 12-04 | §29 |
 | PDFs: bulk print of selected documents | done 2026-12-05 | §29.8 |
-| Client asks: drill-downs, work date, Role Center, attachments, POS | open | §23.15 |
+| Client asks: drill-downs, Role Center, attachments, POS | open | §23.15 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -1042,7 +1042,7 @@ The session identifies only the _user_. The client says which company each reque
 
 Why not a "switch company" endpoint that changes the session: two windows share one session token, so switching in one would silently change the company the other writes to. Per-request selection makes "compare company 1 and company 2 side by side" safe.
 
-`/auth/login` returns `companies` + `defaultCompanyId` so the client can pick; `/auth/me` returns the request's company and its sorted permissions.
+`/auth/login` returns `companies` + `defaultCompanyId` so the client can pick; `/auth/me` returns the request's company and its sorted permissions, and since §23.15 C13 the time zone moments are shown in, the company's `today` and the session's `workDate`.
 
 ### 16.8 Request flow
 
@@ -2290,7 +2290,15 @@ The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on; `
 10. **Report drill-down**: per report column (or row), the report or list to open and the params to pass from the row, e.g. `glTrialBalance` row -> `glAccountLedger` with `accountNo`, `from`, `to`.
 11. **Field drill-down**: per field in `/meta`, `drillDown: {resource, filter}`, the filter built from the row (an amount -> the ledger lines behind it).
 12. **Navigate**: `GET {path}/{id}/entries`, the ledger entries a posted document created, grouped by resource. Sales invoices first (their journal entry), then each posting module.
-13. **Work date**: a per-session work date (`PATCH /auth/me` or a preference) used by `GET /new` as the posting-date default. Also fixes the evening-in-UTC date (§28.11) if it brings a company time zone.
+13. **Work date and time zones**: done 2026-12-05 (V25). Two zones, kept apart: **business dates are the company's**, **moments are shown in the user's**.
+   - **Company time zone**: `companies.time_zone` (`NOT NULL DEFAULT 'America/Toronto'`), the `timeZone` field of `company` (§25.2), refused unless an IANA region (`shared.TimeZones.isRegion`: no fixed offset, `Etc/...` or legacy id; `UNKNOWN_TIME_ZONE`). It says what day it is for documents and postings.
+   - **User time zone**: `users.time_zone`, NULL for the company's; `PATCH /auth/me {"timeZone"}`, audited like the language (`user`, `UPDATED`, field `timeZone`). It says how moments are shown to that user: "imprimé le 2026-12-05 14:05 HNE" on every PDF (`PdfFormats`, the zone's abbreviation in the page's language after a no-break space), timestamp cells and their header (`At (America/Toronto)`) in a csv or xlsx (`ExportTable.inZone`), the date in an export's or a PDF's file name.
+   - **Work date**: `user_sessions.work_date`, NULL for today; `PATCH /auth/me {"workDate"}`, not audited. Per session, as in NAV: it ends at logout, and the user's other sessions keep today. It only changes defaults; posting into a closed or missing period is still refused by the GL.
+   - **`RequestContext`** gains `companyZone`, `zone` (the user's, else the company's), `today` (the clock read in the company's zone when the request starts) and `chosenWorkDate`; `workDate()` is the chosen one, else today. `AuthFilter` fills them: the zones from `CompanyAccess.zones` (cached with the language in `CachedCompanyAccess`, emptied when a user changes theirs or a company's `timeZone` changes), the work date from the session row it already reads (`SessionAuthenticator.Principal.workDate`). The older constructors give UTC and no work date (tests, event deliveries); `JobRunner` gives a company's run its zones (a scheduled run shows moments in the company's).
+   - **Defaults that use the work date**: a new sales invoice's `invoiceDate` (`GET /new`), and date parameters declared `ActionParam.date(...).defaultWorkDate()`, which `/meta` describes as `"default": "workDate"` for the client to fill from `GET /auth/me` (a date in `/meta` would go stale): GL `reverse.postingDate`, the GL reports' `to`.
+   - **Unchanged**: the database and the JSON API keep UTC instants (`2026-12-05T19:05:00Z`), which the client shows in `timeZone`.
+   - Not done: an allowed posting window per user or company (NAV's "Allow posting from / to"); new schedules still default to `America/Toronto`, not the company's zone.
+   - Tests: `AuthFilterTest` (a fixed clock at 02:30 UTC on 6 December: today is the 5th in Toronto; zones; a session's work date), `TimeZonesTest`, `PdfPagesTest` (HNE / HAE / EST), `ListExportTest` (a timestamp and its header in Toronto), `RecordRoutesTest` (`"default": "workDate"`), `TimeZoneRoutesMySqlTest` (`/auth/me`, a user's own zone and the company's day, `PATCH` rules and translated errors, a work date per session and gone after logout, audit), `CompanyRoutesMySqlTest` (a company's zone checked and used at once), `SalesInvoiceDraftMySqlTest` (`/new` dated the work date, else the company's today).
 
 **D. Larger, after the above**
 
@@ -2382,6 +2390,7 @@ After `masterdata.currencies` in `AllModules` (rates point at currencies), befor
 | `code`, `baseCurrencyCode`, `isEnabled`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy` | read-only |
 | `description` | max 255 |
 | `defaultLanguage` | `fr` or `en`: what the server writes in for users who chose no language of their own |
+| `timeZone` | an IANA region (`America/Toronto`, the default): the company's day for documents and postings, and how moments are shown to users who chose no zone of their own (V25, §23.15 C13); `UNKNOWN_TIME_ZONE` otherwise |
 | `legalName`, `phone`, `email`, address (`addressLine1`, `addressLine2`, `city`, `provinceCode`, `postalCode`, `countryCode`), `gstNumber`, `qstNumber` | print settings (V24, §29.4): optional; a Canadian address checked as a customer's (`shared.CanadianAddress`, `CompanySettingsRules`); GST `[0-9]{9} ?RT ?[0-9]{4}`, QST `[0-9]{10} ?TQ ?[0-9]{4}` |
 
 **Logo** (V24, `company_logos`, one row per company, its own table so the settings' reads never load it): `GET` / `PUT` / `DELETE /company/companies/{id}/logo` (`CompanyLogoController`, `CompanyLogoService`). PNG or JPEG, at most 500 KB and 4,000 pixels a side; the declared type must match the file's signature, the size in pixels is read from the header before anything is decoded (a small file claiming a huge image is refused cheaply), then it must decode whole. Audited on the company as a change of `logo` (type and size, never the bytes). `CompanyHeaderService` (the platform's `CompanyHeaders`) gives PDFs the legal name, the logo, the address lines, contacts and tax numbers.
@@ -2678,7 +2687,6 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 - **No ship-to address, payment terms or salesperson**, and no dimensions on the entry (a store or project per invoice comes when a screen needs it).
 - **No exports**: a place of supply outside Canada has no tax rules (`TAX_RULE_NOT_FOUND`) until zero-rated exports are seeded.
 - **No discount percentages, no tax-included prices** (§19.1).
-- **`GET /new` dates an invoice today in UTC**: in the evening in Quebec that is already tomorrow. A company time zone would fix it (§23.15 C13).
 - **Changing a draft's customer keeps its currency and place of supply** (they are only filled when empty): the client clears them, or the user corrects them.
 - **A top-level error's params aren't in the error body** (only field errors carry theirs): `SALES_SETUP_INCOMPLETE` names the missing accounts in its message only. Exposing `params` on `ApiError` would let the client point at the setup's fields.
 - **No "credit this invoice" form**: a credit note's lines are typed (or copied by the client); copying an invoice's lines into a draft credit note would be `GET /sales/invoices/{id}/credit-note`.
@@ -2708,7 +2716,7 @@ Reports and lists are generic, like the xlsx export: the server already knows th
 - **Chromium, in its own container, through Gotenberg** (`gotenberg/gotenberg:9.12-chromium`: Chromium only, no LibreOffice; amd64 and arm64, so the t4g VM runs it). Gotenberg wraps headless Chromium in an HTTP API (`POST /forms/chromium/convert/html`, multipart: `index.html` plus its assets) and handles the browser's processes, restarts and timeouts, so the app only makes an HTTP call. Full CSS (flexbox, grid, `@page`), and documents render as the client would show them. Chosen over openhtmltopdf (in-JVM, CSS 2.1 only) for layout freedom; the cost is a second container and more RAM.
 - **The app builds HTML; Gotenberg only renders.** `platform/pdf`: `PdfRenderer` (interface) with `GotenbergRenderer` (`java.net.http`, no new dependency), so tests use a fake renderer and check the HTML, and another renderer could replace it. Every request sends the page and what it uses (fonts, the logo) as files: Chromium never fetches anything over the network (Gotenberg's URL deny-list stays on), so a value in a document can't make it load a URL.
 - **Fonts are embedded**: Noto Sans Regular and Bold, **static** TTF files (SIL Open Font License, about 620 KB each), shipped in the jar and sent with each page, so a PDF doesn't depend on the container's fonts. Not the variable font: Chromium embeds it as Type 3 glyphs (§29.7).
-- **Values are formatted on the server**, in the PDF's language: `1 234,50 $` in French, `$1,234.50` in English (`NumberFormat` for fr-CA / en-CA), dates per template. Timestamps in UTC until the company has a time zone (§23.15 C13). Every value is HTML-escaped by the builder or the template engine.
+- **Values are formatted on the server**, in the PDF's language: `1 234,50 $` in French, `$1,234.50` in English (`NumberFormat` for fr-CA / en-CA), dates per template. Moments in the reader's time zone, with its abbreviation (§23.15 C13). Every value is HTML-escaped by the builder or the template engine.
 - **Language: the user's, overridable.** A PDF is in the caller's language unless the request says `?language=fr|en` (e.g. an English invoice for an English customer, picked in the print dialog). Not the customer's language automatically.
 - **A logo per company**: a PNG or JPEG, at most 500 KB, stored in the database (`company_logos`, a `MEDIUMBLOB` beside the settings row, so backups and the staging copy carry it). Uploaded and removed through the company routes (§25.2); sent to Gotenberg as a file with each page.
 - **Receipts are thermal only.** No PDF receipts. The server answers a structured receipt (`GET {path}/{id}/receipt`: lines, taxes, tenders, change, header and footer texts, formatted and translated) and the client's main process prints it as ESC/POS (its Phase 4).
@@ -2759,7 +2767,7 @@ Report.of("glTrialBalance", "/gl/reports/trial-balance")
 1. **Spike**: done 2026-12-03 (§29.7). Gotenberg is in `compose.dev.yaml`.
 2. **Reports own their data** (§29.2) and get csv / xlsx export; GL moves. Done 2026-12-03.
 3. **`platform/pdf`**. Done 2026-12-03:
-   - `PdfRenderer` (`render(PdfDocument) -> byte[]`), `PdfDocument` (the page's HTML and its files by name; names checked, no `index.html`), `GotenbergRenderer` (the JDK's `HttpClient`, a multipart POST to `/forms/chromium/convert/html` with `preferCssPageSize`; at most `pdf.maxConcurrent` in flight, a fair semaphore waited on within `pdf.timeout`), `PdfSettings` (`PDF_URL`, `pdf.timeout` PT30S, `pdf.maxConcurrent` 2), `PdfPages` (the shared frame: `pdf/page.html`, fonts in `pdf/fonts/` with their OFL licence; `template(resource)` compiles and caches the callers' templates, partials resolved in `pdf/`), `PdfFormats` (money, numbers, long and short dates, UTC timestamps, per language).
+   - `PdfRenderer` (`render(PdfDocument) -> byte[]`), `PdfDocument` (the page's HTML and its files by name; names checked, no `index.html`), `GotenbergRenderer` (the JDK's `HttpClient`, a multipart POST to `/forms/chromium/convert/html` with `preferCssPageSize`; at most `pdf.maxConcurrent` in flight, a fair semaphore waited on within `pdf.timeout`), `PdfSettings` (`PDF_URL`, `pdf.timeout` PT30S, `pdf.maxConcurrent` 2), `PdfPages` (the shared frame: `pdf/page.html`, fonts in `pdf/fonts/` with their OFL licence; `template(resource)` compiles and caches the callers' templates, partials resolved in `pdf/`), `PdfFormats` (money, numbers, long and short dates, timestamps in the reader's zone since §23.15 C13, per language).
    - **Errors:** `ErrorCategory.UNAVAILABLE` (503) and `ServiceUnavailableException`; anything that goes wrong talking to Gotenberg (down, busy past the timeout, a refusal, an answer that isn't a PDF) is `503 PDF_UNAVAILABLE`, logged with Gotenberg's status and the start of its answer, never the page.
    - **Wiring:** `ModuleHost.configurePdf(PdfSettings)` before `start()`; Main calls it, the MySQL test stack too (`PDF_URL` from `.env`). Without it (CLI commands), `PdfRenderer.unconfigured()` answers 503.
    - **Safe running texts:** the margin boxes' texts are CSS strings built by `PdfPages.cssString` (quotes and backslashes escaped; `< > & ; { }` and controls as CSS escapes), so a report title can't close the style element. Every other value goes through JMustache.

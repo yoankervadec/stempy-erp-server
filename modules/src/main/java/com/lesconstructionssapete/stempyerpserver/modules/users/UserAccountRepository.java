@@ -39,10 +39,14 @@ public class UserAccountRepository {
   public record Languages(String user, String company) {
   }
 
+  /** A user's own time zone (null: none chosen) and a company's (§23.15 C13). */
+  public record TimeZoneIds(String user, String company) {
+  }
+
   /** Latest non-deleted credential of the user with this user number. */
   public Optional<LoginCandidate> findLoginCandidate(UnitOfWork uow, String userNo) {
     return Jdbc.queryFirst(uow, """
-        SELECT u.id, u.user_no, u.name, u.language, cr.password_hash,
+        SELECT u.id, u.user_no, u.name, u.language, u.time_zone, cr.password_hash,
                (u.is_enabled AND u.deleted_at IS NULL AND cr.is_enabled AND EXISTS (
                   SELECT 1 FROM user_companies uc JOIN companies c ON c.id = uc.company_id
                   WHERE uc.user_id = u.id AND uc.is_enabled AND c.is_enabled)) AS active
@@ -56,7 +60,7 @@ public class UserAccountRepository {
   }
 
   public Optional<UserProfile> findProfile(UnitOfWork uow, long userId) {
-    return Jdbc.queryFirst(uow, "SELECT id, user_no, name, language FROM users WHERE id = ? AND deleted_at IS NULL",
+    return Jdbc.queryFirst(uow, "SELECT id, user_no, name, language, time_zone FROM users WHERE id = ? AND deleted_at IS NULL",
         UserAccountRepository::profile, userId);
   }
 
@@ -125,6 +129,27 @@ public class UserAccountRepository {
         language, now, userId);
   }
 
+  /** The user's own time zone and the company's; empty if the user or the company doesn't exist. */
+  public Optional<TimeZoneIds> findTimeZones(UnitOfWork uow, long userId, long companyId) {
+    return Jdbc.queryFirst(uow, """
+        SELECT u.time_zone, c.time_zone AS company_time_zone
+        FROM users u JOIN companies c ON c.id = ?
+        WHERE u.id = ? AND u.deleted_at IS NULL""",
+        rs -> new TimeZoneIds(rs.getString("time_zone"), rs.getString("company_time_zone")), companyId, userId);
+  }
+
+  /** As findLanguageForUpdate, for the user's own time zone. */
+  public Optional<Optional<String>> findTimeZoneForUpdate(UnitOfWork uow, long userId) {
+    return Jdbc.queryFirst(uow, "SELECT time_zone FROM users WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
+        rs -> Optional.ofNullable(rs.getString("time_zone")), userId);
+  }
+
+  /** The user is their own updater: only they change their time zone. */
+  public void setTimeZone(UnitOfWork uow, long userId, String timeZone, Instant now) {
+    Jdbc.update(uow, "UPDATE users SET time_zone = ?, updated_at = ?, updated_by = id WHERE id = ?",
+        timeZone, now, userId);
+  }
+
   /** The current credential of a live, enabled user. */
   public Optional<Credential> findCredential(UnitOfWork uow, long userId) {
     return Jdbc.queryFirst(uow, CREDENTIAL_SQL, UserAccountRepository::credential, userId);
@@ -156,7 +181,7 @@ public class UserAccountRepository {
 
   private static UserProfile profile(ResultSet rs) throws SQLException {
     return new UserProfile(rs.getLong("id"), rs.getString("user_no"), rs.getString("name"),
-        rs.getString("language"));
+        rs.getString("language"), rs.getString("time_zone"));
   }
 
   // ---- account administration ----

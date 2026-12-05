@@ -107,7 +107,7 @@ public class SalesModule implements ERPModule {
     TaxApi taxes = serviceRegistry.get(TaxApi.class);
     Document invoices = Document.of(SalesInvoice.DEF)
         .collection(SalesInvoice.LINES_REL)
-        .rules(new SalesInvoiceService(customers, items, taxes, clock, new FindInvoiceOperation(repository)));
+        .rules(new SalesInvoiceService(customers, items, taxes, new FindInvoiceOperation(repository)));
     documents.register(routes, INVOICES_PATH, invoices, INVOICE);
 
     // posting (§28.5): the action, then its route, answering with the posted invoice

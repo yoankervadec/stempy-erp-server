@@ -66,7 +66,7 @@ final class PdfExport {
   /** What a document's page is printed with (DocumentPrint): the language, formats, company, who and when. */
   DocumentPrint.Context context(RequestContext rc, Language language, Instant now) {
     Who who = who(rc);
-    return new DocumentPrint.Context(language, new PdfFormats(language), messages, support.pages(), who.company(),
+    return new DocumentPrint.Context(language, new PdfFormats(language, rc.zone()), messages, support.pages(), who.company(),
         who.user(), now);
   }
 
@@ -92,7 +92,7 @@ final class PdfExport {
           "more than " + MAX_ROWS + " rows for a PDF; filter, or export as xlsx", Map.of("max", MAX_ROWS));
     }
     Language language = rc.language();
-    PdfFormats formats = new PdfFormats(language);
+    PdfFormats formats = new PdfFormats(language, rc.zone());
 
     Who who = who(rc);
     String company = who.company() == null ? null : who.company().name();

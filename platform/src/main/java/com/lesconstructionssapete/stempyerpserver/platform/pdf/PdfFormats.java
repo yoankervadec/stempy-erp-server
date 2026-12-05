@@ -5,7 +5,7 @@ import java.math.RoundingMode;
 import java.text.NumberFormat;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
@@ -18,20 +18,29 @@ import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
  * Numbers and dates as a printed page shows them, in its language
  * (docs/ARCHITECTURE.md §29.1): {@code 1 234,50 $} / {@code $1,234.50},
  * {@code 3 décembre 2026} / {@code December 3, 2026}. Spaces inside a value
- * are no-break spaces, so an amount never wraps. Timestamps are UTC until the
- * company has a time zone.
+ * are no-break spaces, so an amount never wraps. Moments are shown in the
+ * reader's time zone, with its abbreviation (§23.15 C13).
  */
 public final class PdfFormats {
 
   private static final DateTimeFormatter ISO_DATE = DateTimeFormatter.ISO_LOCAL_DATE;
-  private static final DateTimeFormatter TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
-
   private final Locale locale;
   private final DateTimeFormatter longDate;
+  private final DateTimeFormatter timestamp;
 
+  /** Moments in UTC. */
   public PdfFormats(Language language) {
+    this(language, ZoneOffset.UTC);
+  }
+
+  /** @param zone the reader's, for moments ("printed at") */
+  public PdfFormats(Language language, ZoneId zone) {
     this.locale = language.locale();
     this.longDate = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale);
+    // the UTC offset would print as "Z"; the UTC region prints "UTC"
+    // a no-break space: the zone never wraps away from the time
+    this.timestamp = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm\u00a0zzz", locale)
+        .withZone(zone.equals(ZoneOffset.UTC) ? ZoneId.of("UTC") : zone);
   }
 
   /** An amount with its currency, at the currency's decimals: {@code -1 234,50 $}, {@code 1 234,50 $ US}. */
@@ -83,8 +92,8 @@ public final class PdfFormats {
     return date == null ? "" : ISO_DATE.format(date);
   }
 
-  /** {@code 2026-12-03 14:05 UTC}. */
+  /** {@code 2026-12-03 14:05 HNE} (fr), {@code 2026-12-03 14:05 EST} (en), in the reader's zone. */
   public String timestamp(Instant instant) {
-    return instant == null ? "" : TIMESTAMP.format(LocalDateTime.ofInstant(instant, ZoneOffset.UTC)) + " UTC";
+    return instant == null ? "" : timestamp.format(instant);
   }
 }

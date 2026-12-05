@@ -10,7 +10,6 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceCatalog.R
 import java.net.URI;
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -321,11 +320,11 @@ public final class EntityEndpoints {
       ExportFormat format = ExportFormat.require(ctx.queryParam("format"), ExportFormat.REPORT);
       ReportParams params = ReportParams.from(ctx, report);
       JsonNode answer = REPORT_JSON.valueToTree(report.source().answer(rc, params));
-      ReportExport export = new ReportExport(messages, rc.language(), report);
+      ReportExport export = new ReportExport(messages, rc.language(), report, rc.zone());
       if (format == ExportFormat.PDF) {
-        pdfExport().write(rc, export.table(params, answer), today(), clock.instant()).send(ctx);
+        pdfExport().write(rc, export.table(params, answer), today(rc), clock.instant()).send(ctx);
       } else {
-        export.write(format, params, answer, today()).send(ctx);
+        export.write(format, params, answer, today(rc)).send(ctx);
       }
       LOG.info("export {} of report {} for user {} in company {}", format.extension, report.key(), rc.userId(),
           rc.companyId());
@@ -414,7 +413,7 @@ public final class EntityEndpoints {
           + " selected records can be printed");
     }
     String title = pdfs.size() == 1 ? firstTitle
-        : messages.label(language, entity.name(), LabelKeys.resource(entity.name())) + " " + today();
+        : messages.label(language, entity.name(), LabelKeys.resource(entity.name())) + " " + today(rc);
     new ExportFile(pdfFileName(title), ExportFormat.PDF.contentType,
         PdfMerger.merge(pdfs)).send(ctx, "true".equalsIgnoreCase(ctx.queryParam("download")));
     LOG.info("print {} {} of {} {} for user {} in company {}", pdfs.size(), entity.name(), ids.size(),
@@ -549,20 +548,21 @@ public final class EntityEndpoints {
       List<Map<String, Object>> rows = uowFactory.executeReadOnly(uow -> exportRows(uow, entity, spec, rc, access,
           max, pdf ? "format" : "where"));
       Resource resource = catalog.forEntity(entity).orElseThrow(() -> notFound(entity));
-      ListExport export = new ListExport(messages, rc.language(), resource.key(), columns);
+      ListExport export = new ListExport(messages, rc.language(), resource.key(), columns, rc.zone());
       if (pdf) {
-        pdfExport().write(rc, export.table(rows, true, listDetails(rc.language(), spec, rows.size())), today(),
+        pdfExport().write(rc, export.table(rows, true, listDetails(rc.language(), spec, rows.size())), today(rc),
             clock.instant()).send(ctx);
       } else {
-        export.write(format, rows, today()).send(ctx);
+        export.write(format, rows, today(rc)).send(ctx);
       }
       LOG.info("export {} {} rows of {} for user {} in company {}", format.extension, rows.size(), resource.key(),
           rc.userId(), rc.companyId());
     };
   }
 
-  private LocalDate today() {
-    return LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
+  /** The reader's day, for a file's name: the same day as its "printed at" (§23.15 C13). */
+  private LocalDate today(RequestContext rc) {
+    return LocalDate.ofInstant(clock.instant(), rc.zone());
   }
 
   /** A list PDF's details: the search typed, whether a filter applies, how many rows. */

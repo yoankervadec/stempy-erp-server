@@ -27,9 +27,12 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.operations.Purge
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.PutPreferenceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ResolveLanguageOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ResolveSessionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ResolveTimeZonesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.RevokeSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetLanguageOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetPasswordOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetTimeZoneOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetWorkDateOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SnapshotAccessOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.UpdateMemberOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.UpdateRoleOperation;
@@ -129,7 +132,7 @@ public class UsersModule implements ERPModule {
     var resolveLanguage = new ResolveLanguageOperation(accounts);
     var companyAccess = new CachedCompanyAccess(
         new CompanyAccessService(uowFactory, new LoadEffectivePermissionsOperation(access, permissions), listCompanies,
-            resolveLanguage),
+            resolveLanguage, new ResolveTimeZonesOperation(accounts)),
         settings.permissionCacheTtl(), clock);
 
     authService = new AuthService(uowFactory, settings, hasher, new CredentialVerifier(hasher),
@@ -140,7 +143,8 @@ public class UsersModule implements ERPModule {
         new SetPasswordOperation(accounts, sessions, audit),
         new GetUserProfileOperation(accounts),
         listCompanies, resolveLanguage, new SetLanguageOperation(accounts, audit), companyAccess,
-        new FindCredentialOperation(accounts), new ChangeOwnPasswordOperation(accounts, sessions, audit));
+        new FindCredentialOperation(accounts), new ChangeOwnPasswordOperation(accounts, sessions, audit),
+        new SetTimeZoneOperation(accounts, audit), new SetWorkDateOperation(sessions));
     var preferences = new PreferenceRepository();
     preferencesService = new PreferencesService(uowFactory, clock, new ListPreferencesOperation(preferences),
         new PutPreferenceOperation(preferences, PreferencesService.MAX_KEYS), new DeletePreferenceOperation(preferences));
