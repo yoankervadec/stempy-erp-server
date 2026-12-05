@@ -295,6 +295,9 @@ report.glAccountLedger.column.entryNo:
 report.glAccountLedger.column.description:
   en: Description
   fr: Description
+report.glAccountLedger.column.sourceNo:
+  en: Source document
+  fr: Document d'origine
 report.glAccountLedger.column.debit:
   en: Debit
   fr: Débit

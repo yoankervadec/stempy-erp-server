@@ -436,6 +436,84 @@ class SalesInvoicePostingMySqlTest {
     assertTrue(post.get("bulk").get("confirm").asText().contains("{count}"));
   }
 
+  // ---- drill-downs and Navigate (docs/ARCHITECTURE.md §23.15 C10 to C12) ----
+
+  private static final com.fasterxml.jackson.databind.ObjectMapper LINK_JSON =
+      com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory.newObjectMapper();
+
+  /** A link value filled in as the client does: from the row, else the constant. */
+  private static Object filled(JsonNode value, java.util.Map<String, Object> row) {
+    if (value.has("row")) {
+      return row.get(value.get("row").asText());
+    }
+    return LINK_JSON.convertValue(value.get("value"), Object.class);
+  }
+
+  /** The resource's entry in /meta. */
+  private static JsonNode resourceMeta(String key) throws Exception {
+    for (JsonNode r : ok(200, send("GET", "/meta", null, admin)).get("resources")) {
+      if (r.get("key").asText().equals(key)) {
+        return r;
+      }
+    }
+    throw new AssertionError("no resource " + key);
+  }
+
+  @Test
+  void anInvoicesNavigateListsTheEntriesItPostedReversalsIncluded() throws Exception {
+    long id = quebecDraft();
+    JsonNode inv = ok(200, post(id, null, admin));
+    long entry = inv.get("journalEntryId").asLong();
+
+    // the link /meta gives, filled in from the invoice as the client does, then run as a list query
+    JsonNode navigate = resourceMeta("salesInvoice").get("navigate");
+    assertEquals(1, navigate.size());
+    assertEquals("Écritures de journal", navigate.get(0).get("label").asText());
+    JsonNode link = navigate.get(0).get("link");
+    assertEquals("glJournalEntry", link.get("list").asText());
+    List<java.util.Map<String, Object>> conditions = new ArrayList<>();
+    for (JsonNode c : link.get("where").get("and")) {
+      conditions.add(java.util.Map.of("field", c.get("field").asText(), "op", c.get("op").asText(),
+          "value", filled(c.get("value"), java.util.Map.of("id", id))));
+    }
+    String query = LINK_JSON.writeValueAsString(java.util.Map.of("where", java.util.Map.of("and", conditions)));
+    JsonNode posted = ok(200, send("QUERY", "/gl/journal-entries", query, admin)).get("data");
+    assertEquals(1, posted.size());
+    assertEquals(entry, posted.get(0).get("id").asLong());
+
+    // a reversal keeps its document: Navigate shows both
+    ok(201, send("POST", "/gl/journal-entries/" + entry + "/reverse", "{\"postingDate\": \"" + DATE + "\"}", admin));
+    assertEquals(2, ok(200, send("QUERY", "/gl/journal-entries", query, admin)).get("data").size());
+  }
+
+  @Test
+  void anEntrysSourceNumberAndALedgerLineOpenTheInvoice() throws Exception {
+    long id = quebecDraft();
+    String number = ok(200, post(id, null, admin)).get("invoiceNo").asText();
+
+    // the entry's sourceNo field opens the document whatever its type
+    JsonNode sourceNo = null;
+    for (JsonNode f : resourceMeta("glJournalEntry").get("fields")) {
+      if (f.get("name").asText().equals("sourceNo")) {
+        sourceNo = f.get("drillDown");
+      }
+    }
+    assertEquals("{\"record\":{\"by\":{\"row\":\"sourceType\"},\"resources\":{\"sales.invoice\":\"salesInvoice\","
+        + "\"sales.credit-note\":\"salesInvoice\"}},\"id\":{\"row\":\"sourceId\"}}", sourceNo.toString());
+
+    // the receivables ledger: the invoice's line carries what the link reads
+    JsonNode lines = ok(200, send("GET", "/gl/reports/account-ledger?accountNo=1200&from=2026-01-01&to=2026-12-31",
+        null, admin)).get("lines");
+    JsonNode line = null;
+    for (JsonNode l : lines) {
+      if (number.equals(l.get("sourceNo").asText())) {
+        line = l;
+      }
+    }
+    assertEquals("sales.invoice", line.get("sourceType").asText());
+    assertEquals(id, line.get("sourceId").asLong());
+  }
+
   // ---- printing (docs/ARCHITECTURE.md §29.4) ----
 
   /** The page an invoice prints, built directly (Chromium compresses a PDF's text, so a test reads the HTML). */

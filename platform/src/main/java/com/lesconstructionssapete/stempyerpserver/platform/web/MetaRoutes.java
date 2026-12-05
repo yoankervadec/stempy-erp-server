@@ -45,7 +45,9 @@ import io.javalin.http.Context;
  *   "screens": [{ "key", "label", "module", "path", "can": { name: true|false },
  *                 "texts": { name: label }, "values": { list: [{ "value", "label" }] } }],
  *   "reports": [{ "key", "label", "module", "method", "path", "params", "figures", "rows", "level", "emphasis",
- *                 "columns": [{ "path", "label", "type", "scale"?, "format"?, "currencyField"?, "values"?, "total" }],
+ *                 "drillDown" (a link or null, §23.15 C10),
+ *                 "columns": [{ "path", "label", "type", "scale"?, "format"?, "currencyField"?, "values"?, "total",
+ *                               "drillDown" }],
  *                 "totals", "export": ["csv", "xlsx", "pdf"] }] (a report's "currencyField" is a path from the
  *                 answer's root to a currency code; "export": the formats of GET {path}/export),
  *   "resources": [{ "key": "product", "label", "labelOne", "module": "masterdata.items", "path": "/masterdata/products",
@@ -57,12 +59,19 @@ import io.javalin.http.Context;
  *     "actions": [{ "name", "label", "scope": "record" | "resource", "method", "path", "confirm",
  *                   "bulk": null | { "path", "max", "confirm" } (on selected rows, §23.15 B8),
  *                   "params": [like fields] }],
+ *     "navigate": [{ "label", "link" }] (a document's entries, §23.15 C12),
  *     "fields": [{ "name", "label", "type", "ref"?, "values"? [{ "value", "label" }], "required", "unique", "maxLength"?, "min"?, "max"?,
+ *                  "drillDown"? (a link, §23.15 C11),
  *                  "scale"? (decimals), "format"?, "currencyField"? ("currencyId", "order.currencyId"),
  *                  "rounded"? (money with at most its currency's decimals),
  *                  "quickEntry"? (false: Enter skips it; true: a multi-line text Enter stops on),
  *                  "filterable", "sortable", "operators"?, "writable": { "create", "update" } }] }] }
  * </pre>
+ *
+ * A link (§23.15 C10 to C12; Link) is one of {"report", "params": {name: value}},
+ * {"record": key, "id": value}, {"record": {"by": value, "resources": {documentType: key}}, "id": value}
+ * or {"list": key, "where": {"and": [{"field", "op", "value"}]}}, plus "unless": a boolean row path
+ * that switches it off. A value is {"row": path}, {"param": name} or {"value": x}.
  *
  * Only resources the caller can read are listed, and only fields they can
  * read. A field is writable on create (update) when the caller can create
@@ -236,6 +245,8 @@ public final class MetaRoutes {
     out.put("rows", r.rows());
     out.put("level", r.level());
     out.put("emphasis", r.emphasis());
+    // where a row leads (§23.15 C10); null: nowhere, or a target the caller can't read
+    out.put("drillDown", r.rowDrillDown() == null ? null : link(rc, r.rowDrillDown()).orElse(null));
     List<Map<String, Object>> columns = new ArrayList<>();
     for (Report.Column c : r.columns()) {
       Map<String, Object> column = new LinkedHashMap<>();
@@ -262,6 +273,8 @@ public final class MetaRoutes {
         column.put("values", values);
       }
       column.put("total", c.total());
+      Link drill = r.columnDrillDowns().get(c.path());
+      column.put("drillDown", drill == null ? null : link(rc, drill).orElse(null));
       columns.add(column);
     }
     out.put("columns", columns);
@@ -289,8 +302,15 @@ public final class MetaRoutes {
     EntityDefinition<?> entity = r.entity();
     List<? extends Field<?, ?>> readable = entity.readableFields(access);
     List<Map<String, Object>> fields = new ArrayList<>();
+    Map<String, Link> drillDowns = catalog.drillDowns(r.key());
     for (Field<?, ?> f : readable) {
-      fields.add(field(rc, r.key(), entity, f, access, create, update));
+      Map<String, Object> field = field(rc, r.key(), entity, f, access, create, update);
+      // where the value leads (§23.15 C11), only when it leads somewhere the caller can go
+      Link drill = drillDowns.get(f.name());
+      if (drill != null) {
+        link(rc, drill).ifPresent(l -> field.put("drillDown", l));
+      }
+      fields.add(field);
     }
     Language language = rc.language();
     Map<String, Object> out = new LinkedHashMap<>();
@@ -317,7 +337,83 @@ public final class MetaRoutes {
     out.put("fields", fields);
     out.put("layout", described);
     out.put("actions", actions(rc, r));
+    out.put("navigate", navigate(rc, r));
     return out;
+  }
+
+  // ---- drill-downs and Navigate (§23.15 C10 to C12) ----
+
+  /** A document's Navigate: each entries resource the caller can read, by its name, with the list of its entries. */
+  private List<Map<String, Object>> navigate(RequestContext rc, Resource r) {
+    List<Map<String, Object>> out = new ArrayList<>();
+    for (ResourceCatalog.Navigate n : catalog.navigate(r.key())) {
+      link(rc, n.link()).ifPresent(l -> out.add(pair("label",
+          messages.label(rc.language(), n.resourceKey(), LabelKeys.resource(n.resourceKey())), "link", l)));
+    }
+    return out;
+  }
+
+  /**
+   * A link as this caller may follow it, or empty when its target is one they
+   * can't read; a source link keeps the document types they can open.
+   * Values are {"row": path}, {"param": name} or {"value": x} for the client
+   * to fill in.
+   */
+  private Optional<Map<String, Object>> link(RequestContext rc, Link link) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    switch (link.kind()) {
+      case REPORT -> {
+        Optional<ResourceCatalog.DeclaredReport> target = catalog.findReport(link.target());
+        if (target.isEmpty() || !permissions.has(rc, target.get().report().permission())) {
+          return Optional.empty();
+        }
+        out.put("report", link.target());
+        Map<String, Object> params = new LinkedHashMap<>();
+        link.params().forEach((name, value) -> params.put(name, value.json()));
+        out.put("params", params);
+      }
+      case RECORD -> {
+        if (!readable(rc, link.target())) {
+          return Optional.empty();
+        }
+        out.put("record", link.target());
+        out.put("id", link.id().json());
+      }
+      case SOURCE -> {
+        Map<String, Object> resources = new LinkedHashMap<>();
+        catalog.sources().forEach((type, key) -> {
+          if (readable(rc, key)) {
+            resources.put(type, key);
+          }
+        });
+        if (resources.isEmpty()) {
+          return Optional.empty();
+        }
+        out.put("record", pair("by", link.type().json(), "resources", resources));
+        out.put("id", link.id().json());
+      }
+      case LIST -> {
+        if (!readable(rc, link.target())) {
+          return Optional.empty();
+        }
+        out.put("list", link.target());
+        List<Map<String, Object>> conditions = new ArrayList<>();
+        for (Link.Condition c : link.where()) {
+          Map<String, Object> condition = new LinkedHashMap<>();
+          condition.put("field", c.field());
+          condition.put("op", c.op().wire());
+          condition.put("value", c.value().json());
+          conditions.add(condition);
+        }
+        out.put("where", Map.of("and", conditions));
+      }
+    }
+    putIfSet(out, "unless", link.unless());
+    return Optional.of(out);
+  }
+
+  private boolean readable(RequestContext rc, String resourceKey) {
+    return catalog.find(resourceKey).filter(target -> can(rc, target, Action.READ)).isPresent();
   }
 
   // ---- layouts (§23.7) ----

@@ -27,7 +27,7 @@ public class ReportRepository {
 
   /** One line of an account's ledger. */
   public record LedgerRow(long entryId, String entryNo, int lineNo, LocalDate postingDate, String description,
-      String sourceType, String sourceNo, BigDecimal debit, BigDecimal credit, Long dimensionSetId) {
+      String sourceType, Long sourceId, String sourceNo, BigDecimal debit, BigDecimal credit, Long dimensionSetId) {
   }
 
   /** Every account of the company, disabled ones included (they may hold balances). */
@@ -96,14 +96,14 @@ public class ReportRepository {
     params.addAll(List.of(companyId, accountId, from, to, limit));
     return Jdbc.queryList(uow, """
         SELECT j.id, j.entry_no, l.line_no, l.posting_date, COALESCE(l.description, j.description), j.source_type,
-               j.source_no, l.debit, l.credit, l.dimension_set_id
+               j.source_id, j.source_no, l.debit, l.credit, l.dimension_set_id
           FROM gl_journal_lines l JOIN gl_journal_entries j ON j.id = l.entry_id""" + join + " " + """
          WHERE l.company_id = ? AND l.account_id = ? AND l.posting_date BETWEEN ? AND ?
          ORDER BY l.posting_date, j.id, l.line_no
          LIMIT ?""",
         rs -> new LedgerRow(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getObject(4, LocalDate.class),
-            rs.getString(5), rs.getString(6), rs.getString(7), rs.getBigDecimal(8), rs.getBigDecimal(9),
-            rs.getObject(10, Long.class)),
+            rs.getString(5), rs.getString(6), rs.getObject(7, Long.class), rs.getString(8), rs.getBigDecimal(9),
+            rs.getBigDecimal(10), rs.getObject(11, Long.class)),
         params.toArray());
   }
 

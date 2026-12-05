@@ -112,6 +112,9 @@ public class SalesModule implements ERPModule {
 
     // posting (§28.5): the action, then its route, answering with the posted invoice
     entities.action(SalesInvoice.DEF, POST);
+    // invoices and credit notes post journal entries of these types (§23.15 C12): a Navigate on each, and an
+    // entry's source number opens it
+    entities.source(SalesInvoice.DEF, SalesPostingService.DOCUMENT_TYPE, SalesPostingService.CREDIT_NOTE_TYPE);
     var posting = new SalesPostingService(serviceRegistry.get(UnitOfWorkFactory.class),
         serviceRegistry.get(PermissionChecker.class), customers, items, taxes, serviceRegistry.get(CompanyApi.class),
         serviceRegistry.get(CurrencyResolver.class), serviceRegistry.get(GeneralLedgerApi.class),

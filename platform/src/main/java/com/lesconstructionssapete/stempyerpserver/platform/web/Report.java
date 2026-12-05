@@ -1,7 +1,10 @@
 package com.lesconstructionssapete.stempyerpserver.platform.web;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldType;
@@ -68,6 +71,8 @@ public final class Report {
   private String totals;
   private String currency;
   private Source source;
+  private Link rowDrillDown;
+  private final Map<String, Link> columnDrillDowns = new LinkedHashMap<>();
 
   private Report(String key, String path) {
     if (key == null || !key.matches("[a-z][A-Za-z0-9]*")) {
@@ -138,6 +143,24 @@ public final class Report {
     return this;
   }
 
+  /**
+   * Where the last column's cell leads (§23.15 C10): a report, a record, a
+   * list. Its {@code Link.param} values are this report's parameters.
+   */
+  public Report drillDown(Link link) {
+    if (columns.isEmpty()) {
+      throw new IllegalStateException(key + ": drillDown() follows a column; rowDrillDown() for the row");
+    }
+    columnDrillDowns.put(columns.get(columns.size() - 1).path(), Objects.requireNonNull(link, "link"));
+    return this;
+  }
+
+  /** Where a row leads when the user opens it (double-click, Enter), §23.15 C10. */
+  public Report rowDrillDown(Link link) {
+    this.rowDrillDown = Objects.requireNonNull(link, "link");
+    return this;
+  }
+
   /** A value of the whole answer, shown above the rows. */
   public Report figure(String figurePath, FieldType<?> type, Format format) {
     requirePath(figurePath);
@@ -174,6 +197,16 @@ public final class Report {
       throw new IllegalStateException("Report " + key + " needs a permission, rows, at least one column and data(...)");
     }
     params.forEach(p -> p.checkLookup("Report " + key, params));
+  }
+
+  /** Null when a row leads nowhere. */
+  public Link rowDrillDown() {
+    return rowDrillDown;
+  }
+
+  /** Each column's drill-down, by column path. */
+  public Map<String, Link> columnDrillDowns() {
+    return Collections.unmodifiableMap(columnDrillDowns);
   }
 
   public String key() {

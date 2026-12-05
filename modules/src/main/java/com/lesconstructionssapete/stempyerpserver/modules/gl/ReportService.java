@@ -177,7 +177,7 @@ public class ReportService {
       Map<String, String> dims = r.dimensionSetId() == null ? Map.of()
           : sets.computeIfAbsent(r.dimensionSetId(), id -> new LinkedHashMap<>(dimensions.describeSet(id)));
       lines.add(new AccountLedgerView.Line(r.entryId(), r.entryNo(), r.lineNo(), r.postingDate(), r.description(),
-          r.sourceType(), r.sourceNo(), scaled(r.debit(), digits), scaled(r.credit(), digits),
+          r.sourceType(), r.sourceId(), r.sourceNo(), scaled(r.debit(), digits), scaled(r.credit(), digits),
           scaled(balance, digits), dims));
     }
     return new AccountLedgerView(account.id(), account.accountNo(), account.name(), account.type(), from, to,

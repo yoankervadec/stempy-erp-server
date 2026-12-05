@@ -416,6 +416,48 @@ class GlReportsMySqlTest {
     assertEquals("[\"csv\",\"xlsx\",\"pdf\"]", reports.get(0).get("export").toString());
   }
 
+  /** The report's entry in /meta as {@code token} sees it. */
+  private static JsonNode reportMeta(String key, String token) throws Exception {
+    for (JsonNode r : ok(200, call("GET", "/meta", null, token)).get("reports")) {
+      if (r.get("key").asText().equals(key)) {
+        return r;
+      }
+    }
+    throw new AssertionError("no report " + key);
+  }
+
+  @Test
+  void aTrialBalanceRowAndItsAmountsOpenTheAccountLedger() throws Exception {
+    JsonNode tb = reportMeta("glTrialBalance", reporter);
+
+    String ledger = "{\"report\":\"glAccountLedger\",\"params\":{\"accountNo\":{\"row\":\"accountNo\"},"
+        + "\"from\":{\"param\":\"from\"},\"to\":{\"param\":\"to\"},\"dimension\":{\"param\":\"dimension\"},"
+        + "\"value\":{\"param\":\"value\"}},\"unless\":\"isHeading\"}";
+    assertEquals(ledger, tb.get("drillDown").toString());
+    for (JsonNode c : tb.get("columns")) {
+      boolean amount = c.get("path").asText().startsWith("amounts.");
+      assertEquals(amount ? ledger : "null", c.get("drillDown").toString(), c.get("path").asText());
+    }
+  }
+
+  @Test
+  void aLedgerLineOpensItsEntryForThoseWhoMayReadIt() throws Exception {
+    JsonNode forAdmin = reportMeta("glAccountLedger", admin);
+    JsonNode forReporter = reportMeta("glAccountLedger", reporter);
+
+    assertEquals("{\"record\":\"glJournalEntry\",\"id\":{\"row\":\"entryId\"}}",
+        forAdmin.get("drillDown").toString());
+    assertTrue(forReporter.get("drillDown").isNull()); // gl.report.read only: no journal entries
+    JsonNode sourceNo = null;
+    for (JsonNode c : forAdmin.get("columns")) {
+      if (c.get("path").asText().equals("sourceNo")) {
+        sourceNo = c.get("drillDown");
+      }
+    }
+    assertEquals("{\"row\":\"sourceType\"}", sourceNo.get("record").get("by").toString());
+    assertEquals("{\"row\":\"sourceId\"}", sourceNo.get("id").toString());
+  }
+
   @Test
   void aTrialBalancePdfComesFromTheSameReport() throws Exception {
     assumeGotenberg();
