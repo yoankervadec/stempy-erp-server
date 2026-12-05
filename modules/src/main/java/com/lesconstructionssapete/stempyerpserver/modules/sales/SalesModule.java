@@ -18,6 +18,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.CurrencyResolver;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
@@ -27,9 +28,11 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTyp
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Cue;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Link;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordLayout;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceAction;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
@@ -115,6 +118,14 @@ public class SalesModule implements ERPModule {
     // invoices and credit notes post journal entries of these types (§23.15 C12): a Navigate on each, and an
     // entry's source number opens it
     entities.source(SalesInvoice.DEF, SalesPostingService.DOCUMENT_TYPE, SalesPostingService.CREDIT_NOTE_TYPE);
+    // the Role Center's sales cues (§23.15 D15), for whoever can read invoices
+    entities.cue(Cue.of("salesDraftInvoices", invoicesOf(InvoiceKind.INVOICE)
+        .where(SalesInvoice.STATUS.name(), Operator.EQUALS, Link.value(InvoiceStatus.DRAFT.name()))));
+    entities.cue(Cue.of("salesDraftCreditNotes", invoicesOf(InvoiceKind.CREDIT_NOTE)
+        .where(SalesInvoice.STATUS.name(), Operator.EQUALS, Link.value(InvoiceStatus.DRAFT.name()))));
+    entities.cue(Cue.of("salesInvoicesThisMonth", invoicesOf(InvoiceKind.INVOICE)
+        .where(SalesInvoice.STATUS.name(), Operator.EQUALS, Link.value(InvoiceStatus.POSTED.name()))
+        .where(SalesInvoice.INVOICE_DATE.name(), Operator.GREATER_THAN_OR_EQUALS, Link.startOfMonth())));
     var posting = new SalesPostingService(serviceRegistry.get(UnitOfWorkFactory.class),
         serviceRegistry.get(PermissionChecker.class), customers, items, taxes, serviceRegistry.get(CompanyApi.class),
         serviceRegistry.get(CurrencyResolver.class), serviceRegistry.get(GeneralLedgerApi.class),
@@ -140,6 +151,11 @@ public class SalesModule implements ERPModule {
             SalesInvoice.BILL_TO_ADDRESS_LINE2, SalesInvoice.BILL_TO_CITY, SalesInvoice.BILL_TO_PROVINCE_CODE,
             SalesInvoice.BILL_TO_POSTAL_CODE, SalesInvoice.BILL_TO_COUNTRY_CODE)
         .section("notes", 1, SalesInvoice.NOTES)
+        // what a collapsed section still shows, and what waits behind "Show more" (§23.15 D14)
+        .promoted(SalesInvoice.CUSTOMER_ID, SalesInvoice.INVOICE_DATE, SalesInvoice.STATUS)
+        .additional(SalesInvoice.CUSTOMER_REFERENCE, SalesInvoice.EXCHANGE_RATE,
+            SalesInvoice.BILL_TO_ADDRESS_LINE1, SalesInvoice.BILL_TO_ADDRESS_LINE2, SalesInvoice.BILL_TO_CITY,
+            SalesInvoice.BILL_TO_PROVINCE_CODE, SalesInvoice.BILL_TO_POSTAL_CODE, SalesInvoice.BILL_TO_COUNTRY_CODE)
         .collection(SalesInvoice.LINES_REL, c -> c
             .columns(SalesInvoiceLine.PRODUCT_ID, SalesInvoiceLine.DESCRIPTION, SalesInvoiceLine.QUANTITY,
                 SalesInvoiceLine.UNIT_OF_MEASURE_ID, SalesInvoiceLine.UNIT_PRICE, SalesInvoiceLine.TAX_CATEGORY_CODE,
@@ -161,5 +177,11 @@ public class SalesModule implements ERPModule {
         .collection(SalesSetup.CATEGORY_ACCOUNTS_REL, c -> c
             .columns(SalesCategoryAccount.PRODUCT_CATEGORY_ID, SalesCategoryAccount.REVENUE_ACCOUNT_ID).editable())
         .tab(RecordLayout.HISTORY));
+  }
+
+  /** The list of invoices, or of credit notes. */
+  private static Link invoicesOf(InvoiceKind kind) {
+    return Link.toList(SalesInvoice.DEF.name()).where(SalesInvoice.KIND.name(), Operator.EQUALS,
+        Link.value(kind.name()));
   }
 }

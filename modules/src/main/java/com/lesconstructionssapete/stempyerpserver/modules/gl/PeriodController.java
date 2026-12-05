@@ -7,9 +7,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lesconstructionssapete.stempyerpserver.platform.error.BadRequestException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Cue;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonBodies;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Link;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContexts;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceAction;
@@ -64,6 +67,9 @@ public class PeriodController {
     routes.get("/gl/fiscal-years/new", entities.newRecord(FiscalYear.DEF));
     routes.get("/gl/fiscal-years/{id}", entities.get(FiscalYear.DEF, PeriodService.READ));
     entities.registerQuery(routes, "/gl/periods", Period.DEF, "gl.period");
+    // Role Center (§23.15 D15): periods still open to posting
+    entities.cue(Cue.of("glOpenPeriods", Link.toList(Period.DEF.name())
+        .where(Period.STATUS.name(), Operator.EQUALS, Link.value(PeriodStatus.OPEN.name()))));
     entities.action(Period.DEF, CLOSE);
     entities.action(Period.DEF, REOPEN);
 

@@ -33,7 +33,10 @@ public final class Link {
     REPORT, RECORD, SOURCE, LIST
   }
 
-  /** A value: from the clicked row ("row"), the report's parameters ("param"), or a constant ("value"). */
+  /**
+   * A value: from the clicked row ("row"), the report's parameters ("param"),
+   * a constant ("value"), or a date the server fills in ("relative", cues).
+   */
   public sealed interface Value {
 
     /** As /meta writes it: {"row": path}, {"param": name}, {"value": x}. */
@@ -78,6 +81,32 @@ public final class Link {
     }
   }
 
+  /**
+   * A date the server fills in when it answers (docs/ARCHITECTURE.md §23.15
+   * D15): the company's today, or the first day of its month. Only a cue's
+   * link (Cue) takes one: the server resolves it before the client sees it.
+   */
+  public record Relative(String name) implements Value {
+    public static final String TODAY = "today";
+    public static final String START_OF_MONTH = "startOfMonth";
+
+    public Relative {
+      if (!TODAY.equals(name) && !START_OF_MONTH.equals(name)) {
+        throw new IllegalArgumentException("Unknown relative date " + name);
+      }
+    }
+
+    /** Its date, from the company's today. */
+    public java.time.LocalDate resolve(java.time.LocalDate today) {
+      return name.equals(TODAY) ? today : today.withDayOfMonth(1);
+    }
+
+    @Override
+    public Map<String, Object> json() {
+      return Map.of("relative", name);
+    }
+  }
+
   /** One condition of a list link; the conditions are and-ed. */
   public record Condition(String field, Operator op, Value value) {
   }
@@ -107,6 +136,16 @@ public final class Link {
 
   public static Value value(Object value) {
     return new Constant(value);
+  }
+
+  /** The company's today, filled in by the server (cues only). */
+  public static Value today() {
+    return new Relative(Relative.TODAY);
+  }
+
+  /** The first day of the company's current month, filled in by the server (cues only). */
+  public static Value startOfMonth() {
+    return new Relative(Relative.START_OF_MONTH);
   }
 
   /** Opens a report with parameters ({@link #param(String, Value)}); those not given start empty. */
@@ -190,8 +229,12 @@ public final class Link {
     return unless;
   }
 
-  /** Every parameter value it reads ({"param": name}), to check against its report's. */
-  List<String> paramNames() {
+  /** Whether it holds a relative date, which only a cue's link may. */
+  boolean hasRelative() {
+    return values().stream().anyMatch(Relative.class::isInstance);
+  }
+
+  private List<Value> values() {
     List<Value> values = new ArrayList<>(params.values());
     where.forEach(c -> values.add(c.value()));
     if (id != null) {
@@ -200,6 +243,11 @@ public final class Link {
     if (type != null) {
       values.add(type);
     }
-    return values.stream().filter(Param.class::isInstance).map(v -> ((Param) v).name()).toList();
+    return values;
+  }
+
+  /** Every parameter value it reads ({"param": name}), to check against its report's. */
+  List<String> paramNames() {
+    return values().stream().filter(Param.class::isInstance).map(v -> ((Param) v).name()).toList();
   }
 }

@@ -190,4 +190,43 @@ class QueryTranslatorTest {
 
     assertEquals(List.of(42L, 11L, 0L), q.binds().stream().map(Bind::value).toList());
   }
+
+  // ---- counts (§23.15 D15) ----
+
+  @Test
+  void aCountUsesTheListsWhereIgnoresItsSortAndPageAndStopsPastItsCap() {
+    QuerySpec spec = parser.parse(Map.of(
+        "where", Map.of("field", "name", "op", "equals", "value", "abc"),
+        "sort", List.of(Map.of("field", "name", "dir", "desc")),
+        "page", Map.of("limit", 5, "offset", 10)));
+
+    SQLQuery<TestWidget> q = translator.count(TestWidget.DEF, spec, 42L, FieldAccess.ALLOW_ALL, 100);
+
+    assertEquals("SELECT COUNT(*) FROM (SELECT 1 FROM widget t0 WHERE t0.company_id = ? AND t0.name = ?"
+        + " LIMIT ?) counted", q.sql());
+    assertEquals(List.of(42L, "abc", 101L), q.binds().stream().map(Bind::value).toList());
+  }
+
+  @Test
+  void aCountThroughAToManyRelationIsAnExistsSoNoRowCountsTwice() {
+    QuerySpec spec = parser.parse(Map.of("where", Map.of("field", "stock.status", "op", "equals",
+        "value", "AVAILABLE"), "search", "bo"));
+
+    SQLQuery<TestPart> q = translator.count(TestPart.DEF, spec, 42L, FieldAccess.ALLOW_ALL, 10);
+
+    // the filter on stock is an EXISTS, not a JOIN: a part with two stock rows counts once; no ORDER BY
+    assertEquals("SELECT COUNT(*) FROM (SELECT 1 FROM parts t0 WHERE t0.company_id = ? AND t0.deleted_at IS NULL"
+        + " AND EXISTS (SELECT 1 FROM stock t1 WHERE t1.part_id = t0.id AND t1.company_id = ?"
+        + " AND t1.deleted_at IS NULL AND t1.status = ?)"
+        + " AND (t0.code LIKE ? ESCAPE '!' OR t0.name LIKE ? ESCAPE '!') LIMIT ?) counted", q.sql());
+    assertEquals(11L, q.binds().get(q.binds().size() - 1).value());
+  }
+
+  @Test
+  void aCountRefusesWhatTheListRefuses() {
+    QuerySpec spec = parser.parse(Map.of("where", Map.of("field", "nope", "op", "equals", "value", 1)));
+
+    assertThrows(ValidationFailedException.class,
+        () -> translator.count(TestWidget.DEF, spec, 42L, FieldAccess.ALLOW_ALL, 10));
+  }
 }

@@ -77,6 +77,10 @@ public final class ResourceCatalog {
   public record DeclaredReport(String module, Report report) {
   }
 
+  /** A Role Center cue and the module that declared it (§23.15 D15). */
+  public record DeclaredCue(String module, Cue cue) {
+  }
+
   /** A screen and the module that declared it. */
   public record DeclaredScreen(String module, Screen screen) {
   }
@@ -84,6 +88,7 @@ public final class ResourceCatalog {
   private final Map<String, Resource> byKey = new LinkedHashMap<>();
   private final Map<String, DeclaredReport> reports = new LinkedHashMap<>();
   private final Map<String, DeclaredScreen> screens = new LinkedHashMap<>();
+  private final Map<String, DeclaredCue> cues = new LinkedHashMap<>();
   /**
    * A resource whose rows are entries posted by documents (§23.15 C12): the
    * fields holding the document's type, id and number.
@@ -221,6 +226,22 @@ public final class ResourceCatalog {
     return Collections.unmodifiableCollection(screens.values());
   }
 
+  /** From EntityEndpoints.cue(). */
+  synchronized void cue(Cue cue) {
+    requireOpen();
+    if (module == null) {
+      throw new IllegalStateException("No module is registering routes; call enterModule() first");
+    }
+    if (cues.putIfAbsent(cue.key(), new DeclaredCue(module, cue)) != null) {
+      throw new IllegalStateException("Cue " + cue.key() + " is declared twice");
+    }
+  }
+
+  /** In declaration order (module order, then each module's own). */
+  public Collection<DeclaredCue> cues() {
+    return Collections.unmodifiableCollection(cues.values());
+  }
+
   /** From EntityEndpoints.action(). */
   synchronized void action(EntityDefinition<?> entity, ResourceAction action) {
     Resource r = existing(entity);
@@ -348,10 +369,20 @@ public final class ResourceCatalog {
       drillDowns(r.key()).forEach((field, link) ->
           checkLink("resource " + r.key() + " field " + field, link, List.of(), problems));
     }
+    for (DeclaredCue d : cues.values()) {
+      checkLink("cue " + d.cue().key(), d.cue().link(), List.of(), problems, true);
+    }
     return problems;
   }
 
   private void checkLink(String where, Link link, List<String> params, List<String> problems) {
+    checkLink(where, link, params, problems, false);
+  }
+
+  private void checkLink(String where, Link link, List<String> params, List<String> problems, boolean cue) {
+    if (!cue && link.hasRelative()) {
+      problems.add(where + ": a relative date is for cues only (the client can't fill it in)");
+    }
     for (String p : link.paramNames()) {
       if (!params.contains(p)) {
         problems.add(where + ": no parameter " + p + " to take a value from");
@@ -453,6 +484,9 @@ public final class ResourceCatalog {
             missing));
         r.figures().forEach(f -> check(texts, new String[] { LabelKeys.reportFigure(r.key(), f.path()) }, language,
             missing));
+      }
+      for (DeclaredCue d : cues.values()) {
+        check(texts, new String[] { LabelKeys.cue(d.cue().key()) }, language, missing);
       }
       for (DeclaredScreen d : screens.values()) {
         Screen sc = d.screen();

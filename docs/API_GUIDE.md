@@ -424,6 +424,8 @@ A deleted record still has its name, with `"deleted": true`. A reference you can
 
 Errors in the body are `422` with per-path codes, e.g. `UNKNOWN_FIELD`, `NOT_FILTERABLE`, `NOT_SORTABLE`, `UNKNOWN_OPERATOR`, `INVALID_VALUE`, `TOO_DEEP`, `TOO_MANY_CONDITIONS`.
 
+**Count**: `QUERY {base}/count` with the list's own body (`where`, `search`; `sort` and `page` are ignored) answers how many rows the list would show: `{"count": 42, "more": false}`. Same permission and errors as the list. It stops at 10,000: `{"count": 10000, "more": true}` means at least that many (show "10 000+"). Use it for a filtered list's header or a Navigate line's count.
+
 **Export**: `QUERY {base}/export?format=csv`, `?format=xlsx` or `?format=pdf`, with the list's own body (`where`, `sort`, `search`; `page` is ignored: every matching row) and `columns`, the field names to export in that order (at most 100; default: the list's `listColumns`). Same permission as the list. The answer is the file: `Content-Disposition: attachment; filename="..."` (also `filename*` in UTF-8, e.g. `Produits 2026-12-03.xlsx`), exposed to the browser by CORS.
 - Headers are the fields' labels, values as a list shows them, in your language: a reference is its record's title (`HW`, not `1`), an enum value its label. Timestamps are in your time zone (`GET /auth/me` `timeZone`), which the header names: `Créé le (America/Toronto)`.
 - `xlsx`: one sheet, numbers, dates and booleans as real cells (decimals at their scale, money with thousands grouping), a frozen bold header with filters. Opens right in any Excel, whatever its language.
@@ -824,7 +826,7 @@ If-None-Match: "<etag>"    (optional: 304 when nothing changed)
 - **`writable`**: whether a form may send the field when creating / updating: you can do the action, the field isn't server-managed (`id`, `version`, `createdAt`...) or immutable (on update), and you hold its write permission, if it has one. The server checks again on every write.
 - **`type`**: `string`, `integer`, `decimal`, `boolean`, `date`, `timestamp`, `enum` (with `values`), or `reference` (with `ref`, the target resource's `key`) for a foreign key whose target you can read. A foreign key to something you can't read is a plain `integer`.
 - **`searchable`**: `QUERY`'s `"search"` works for this resource (§6).
-- **`layout`**: how one record is laid out. `sections` (header fields by name, on `columns` columns), `collections` (tables of child rows: `columns` described like fields, `footerSums`, `editable`; `source: {resource, field}` says where the rows are: `QUERY` that resource where `field` equals the record's id), `summary` (read-only totals), `tabs` (`[{ name, label, custom, texts }]`: `history` is built in; a `custom` tab is one the client builds itself, with the words it shows in `texts`, such as a role's `permissions` tab: `{ "permission": "Permission", "description": "Description" }`). `derived: true` when the resource declares none (its own fields, then created / updated, then one table per child resource).
+- **`layout`**: how one record is laid out. `sections` (header fields by name, on `columns` columns), `collections` (tables of child rows: `columns` described like fields, `footerSums`, `editable`; `source: {resource, field}` says where the rows are: `QUERY` that resource where `field` equals the record's id), `summary` (read-only totals), `tabs` (`[{ name, label, custom, texts }]`: `history` is built in; a `custom` tab is one the client builds itself, with the words it shows in `texts`, such as a role's `permissions` tab: `{ "permission": "Permission", "description": "Description" }`). `derived: true` when the resource declares none (its own fields, then created / updated, then one table per child resource). Each section also has `promoted` and `additional`, subsets of its `fields` by importance (NAV's): show `promoted` ones in the section's header while it is collapsed, hide `additional` ones behind "Show more"; the others are standard. Both are `[]` when nothing is marked.
 - **`reports`** (top level, and per menu group): the reports you may run, for one generic report page: `params` (the form, described like fields), `figures` (values of the whole answer, shown above the rows: an account's opening and closing), `rows` (where the rows are in the answer), `columns` (`path` into a row such as `amounts.closing`, `label`, `type`, `format`, `total`: the path of its total in `totals`), `level` (a row's indentation, e.g. the chart's depth), `emphasis` (a row field marking rows to show in bold: headings). A string parameter that names a record may have `lookup: {resource, field, where}`: offer a picker of that resource (`QUERY`) and put the chosen row's `field` in the parameter (the account ledger's `accountNo`, the dimension `code`, the value `code`). `where` narrows the picker: each `{field, value}` is an `equals` filter, each `{field, param}` an `equals` on another parameter's current value (dimension values: `dimension.code` = the `dimension` parameter), left out while that parameter is empty. Without `lookup` (the caller can't read the resource), a text box. Money columns and figures may have `currencyField`: unlike a field's, it is a path **from the answer's root** to an ISO currency **code** (`"currency": "CAD"` in both GL reports), the same for every row; without it, the company's currency. Run it with `GET {path}?param=value...`. `drillDown` on the report (a row opened: double-click, Enter) and on each column (that cell clicked) is a **link** (below) or `null`.
 - **`actions`**: what the resource does besides create / update / delete, among those you hold the permission for: `name`, `label`, `scope` (`record`: on one record, see its `_meta.actions`; `resource`: on the list), `method`, `path` (`{id}` to fill in), `confirm` (ask first), `params` (described like fields: the action's dialog; `secret: true` on a value to mask and never keep, such as a password), `bulk` (null, or `{path, max, confirm}` when a record action also runs on selected rows: see below).
 - **`fields[].drillDown`** (only when there is one): where the field's value leads, a **link**. Today: a journal entry's `sourceNo` opens the document that posted it. A `reference` field needs none: open its record as always.
@@ -863,6 +865,24 @@ Each value is `{"row": path}` (a field of the clicked row, record or report row;
 - **`ETag`**: send it back in `If-None-Match` and the answer is `304` with no body until your permissions, the company or the server's resources change.
 
 ---
+
+## 11b. Role Center (`GET /home`)
+
+The caller's home page: cues, each a filtered list and how many rows it holds right now. Not cached (unlike `/meta`): fetch it when the home page opens or refreshes.
+
+```json
+{ "today": "2026-12-05",
+  "groups": [ { "module": "sales", "label": "Ventes", "cues": [
+    { "key": "salesDraftInvoices", "label": "Factures brouillons", "count": 2, "more": false,
+      "link": { "list": "salesInvoice", "where": { "and": [
+        { "field": "kind", "op": "equals", "value": { "value": "INVOICE" } },
+        { "field": "status", "op": "equals", "value": { "value": "DRAFT" } } ] } } } ] } ] }
+```
+
+- Only cues whose list you can read are listed, grouped by module in the menu's order. Today: sales (draft invoices, draft credit notes, invoices posted this month) and GL (entries this month, open periods).
+- `link` is a list link (as in `/meta`) with every value already filled in: "this month" is `invoiceDate >= 2026-12-01`, from the company's today. Opening it shows exactly the rows counted.
+- `more: true`: at least `count` (10,000) rows. `count: null`: that cue couldn't be counted (logged on the server); show it without a number.
+- `key` is stable: keep a user's hidden or reordered cues in their preferences.
 
 ## 12. Users, roles and access
 

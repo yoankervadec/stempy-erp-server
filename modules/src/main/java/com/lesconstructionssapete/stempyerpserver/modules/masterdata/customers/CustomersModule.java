@@ -79,6 +79,7 @@ public class CustomersModule implements ERPModule {
             Customer.PROVINCE_CODE, Customer.POSTAL_CODE, Customer.COUNTRY_CODE)
         .section("billing", 2, Customer.CURRENCY_ID, Customer.CREDIT_LIMIT)
         .section("notes", 1, Customer.NOTES)
+        .promoted(Customer.NAME, Customer.PHONE)
         .tab(RecordLayout.HISTORY));
   }
 }

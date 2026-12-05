@@ -20,7 +20,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
  *
  * <pre>
  * RecordLayout.of(SalesOrder.DEF)
- *     .section("general", 2, NUMBER, CUSTOMER_ID, ORDER_DATE, STATUS)
+ *     .section("general", 2, NUMBER, CUSTOMER_ID, ORDER_DATE, STATUS, CUSTOMER_REFERENCE)
+ *     .promoted(CUSTOMER_ID, ORDER_DATE).additional(CUSTOMER_REFERENCE)
  *     .collection(SalesOrder.LINES_REL, c -> c
  *         .columns(SalesOrderLine.PRODUCT_ID, SalesOrderLine.QUANTITY, SalesOrderLine.LINE_AMOUNT)
  *         .footerSum(SalesOrderLine.LINE_AMOUNT)
@@ -40,6 +41,16 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
  * start when one is missing.
  */
 public final class RecordLayout {
+
+  /**
+   * How much a section field matters (docs/ARCHITECTURE.md §23.15 D14), as
+   * NAV's Importance: PROMOTED shows in the section's header while it is
+   * collapsed, ADDITIONAL hides behind "Show more", STANDARD (the default)
+   * shows when the section is open.
+   */
+  public enum Importance {
+    PROMOTED, STANDARD, ADDITIONAL
+  }
 
   /** The record's change history (needs audit.history.read). */
   public static final String HISTORY = "history";
@@ -109,6 +120,7 @@ public final class RecordLayout {
   private final List<Field<?, ?>> summary = new ArrayList<>();
   private final List<String> tabs = new ArrayList<>();
   private final Map<String, List<String>> customTabs = new LinkedHashMap<>();
+  private final Map<Field<?, ?>, Importance> importance = new LinkedHashMap<>();
 
   private RecordLayout(EntityDefinition<?> entity) {
     this.entity = Objects.requireNonNull(entity, "entity");
@@ -132,6 +144,36 @@ public final class RecordLayout {
     }
     sections.add(new Section(name, columns, List.copyOf(own)));
     return this;
+  }
+
+  /** Fields, already in a section, shown in its header while it is collapsed. */
+  public RecordLayout promoted(Field<?, ?>... fields) {
+    return importance(Importance.PROMOTED, fields);
+  }
+
+  /** Fields, already in a section, hidden behind "Show more". */
+  public RecordLayout additional(Field<?, ?>... fields) {
+    return importance(Importance.ADDITIONAL, fields);
+  }
+
+  private RecordLayout importance(Importance level, Field<?, ?>... fields) {
+    for (Field<?, ?> f : fields) {
+      if (f == null || sections.stream().noneMatch(s -> s.fields().contains(f))) {
+        throw new IllegalArgumentException(entity.name() + ": " + level.name().toLowerCase(java.util.Locale.ROOT)
+            + " field " + (f == null ? "null" : f.name()) + " is in none of its sections");
+      }
+      Importance before = importance.putIfAbsent(f, level);
+      if (before != null) {
+        throw new IllegalArgumentException(entity.name() + ": " + f.name() + " is already "
+            + before.name().toLowerCase(java.util.Locale.ROOT));
+      }
+    }
+    return this;
+  }
+
+  /** A section field's importance; STANDARD unless marked. */
+  public Importance importance(Field<?, ?> field) {
+    return importance.getOrDefault(field, Importance.STANDARD);
   }
 
   public RecordLayout collection(Relation<?, ?> relation, Consumer<CollectionBuilder> configure) {

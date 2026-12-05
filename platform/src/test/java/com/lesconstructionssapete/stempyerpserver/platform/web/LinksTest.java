@@ -188,4 +188,55 @@ class LinksTest {
     assertThrows(IllegalStateException.class,
         () -> Report.of("r", "/r").drillDown(Link.toRecord("part", Link.row("id"))));
   }
+
+  // ---- cues (§23.15 D15) ----
+
+  @Test
+  void aCuesLinkIsCheckedLikeTheOthersAndRelativeDatesAreForCuesOnly() {
+    var c = new ResourceCatalog();
+    c.enterModule("inventory");
+    c.add("/parts", TestPart.DEF, "inv.part", Set.of(Action.READ));
+    c.cue(Cue.of("namedParts", Link.toList("part").where("name", Operator.IS_NULL, Link.value(false))));
+    c.cue(Cue.of("lostParts", Link.toList("widget").where("name", Operator.EQUALS, Link.value("x"))));
+    c.cue(Cue.of("badField", Link.toList("part").where("nope", Operator.EQUALS, Link.today())));
+    c.drillDown(TestPart.DEF, TestPart.NOTE, Link.toList("part").where("code", Operator.EQUALS, Link.today()));
+    c.freeze();
+
+    assertEquals(List.of(
+        "resource part field note: a relative date is for cues only (the client can't fill it in)",
+        "cue lostParts: no resource widget",
+        "cue badField: part.nope can't be filtered with EQUALS"), c.checkLinks());
+    assertEquals(List.of("namedParts", "lostParts", "badField"),
+        c.cues().stream().map(d -> d.cue().key()).toList());
+    assertEquals("inventory", c.cues().iterator().next().module());
+  }
+
+  @Test
+  void aCueCountsAListOfConstantsAndRelativeDatesOnceByKeyAndHasALabel() {
+    // a list, with values the server can fill in: no row, no report parameter, no unless
+    assertThrows(IllegalArgumentException.class, () -> Cue.of("a", Link.toRecord("part", Link.value(1))));
+    assertThrows(IllegalArgumentException.class,
+        () -> Cue.of("a", Link.toList("part").where("code", Operator.EQUALS, Link.row("code"))));
+    assertThrows(IllegalArgumentException.class,
+        () -> Cue.of("a", Link.toList("part").where("code", Operator.EQUALS, Link.param("code"))));
+    assertThrows(IllegalArgumentException.class, () -> Cue.of("a", Link.toList("part").unless("isTotal")));
+    assertThrows(IllegalArgumentException.class, () -> Cue.of("Not a key", Link.toList("part")));
+    assertThrows(IllegalArgumentException.class, () -> new Link.Relative("yesterday"));
+
+    var c = new ResourceCatalog();
+    c.enterModule("inventory");
+    c.cue(Cue.of("parts", Link.toList("part")));
+    assertThrows(IllegalStateException.class, () -> c.cue(Cue.of("parts", Link.toList("part"))));
+    c.freeze();
+    assertTrue(c.missingLabels(Messages.empty()).contains("en: cue.parts"), c.missingLabels(Messages.empty())
+        .toString());
+  }
+
+  @Test
+  void relativeDatesComeFromTheCompanysToday() {
+    var today = java.time.LocalDate.of(2026, 12, 5);
+    assertEquals(today, ((Link.Relative) Link.today()).resolve(today));
+    assertEquals(java.time.LocalDate.of(2026, 12, 1), ((Link.Relative) Link.startOfMonth()).resolve(today));
+    assertEquals("{\"relative\":\"startOfMonth\"}", JSON.valueToTree(Link.startOfMonth().json()).toString());
+  }
 }

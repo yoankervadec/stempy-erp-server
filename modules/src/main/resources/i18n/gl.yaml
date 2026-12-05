@@ -390,3 +390,11 @@ error.CANNOT_REVERSE_A_REVERSAL:
   fr: Une contrepassation ne peut pas être contrepassée
 error.BEFORE_FROM:
   fr: doit être égale ou postérieure à la date de début
+
+# Role Center cues (§23.15 D15)
+cue.glEntriesThisMonth:
+  en: Entries this month
+  fr: Écritures du mois
+cue.glOpenPeriods:
+  en: Open periods
+  fr: Périodes ouvertes

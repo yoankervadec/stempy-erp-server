@@ -128,6 +128,7 @@ public final class DocumentEndpoints {
     String one = path + "/{id}";
     routes.query(path, entities.query(header, read));
     routes.query(path + "/export", entities.export(header, read));
+    routes.query(path + "/count", entities.count(header, read));
     routes.get(path + "/new", newDocument(document, create));
     routes.post(path + "/calculate", calculate(document, create, false));
     routes.get(one, get(document, read));

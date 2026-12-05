@@ -6,6 +6,21 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
+## 2026-12-05 (late): field importance, counts, Role Center
+
+Branch `feat/role-center`. The contracts are in API_GUIDE.md: section 6 (count), section 11 (`layout`), section 11b (`/home`).
+
+- **Field importance (D14)**: each layout section has `promoted` and `additional` besides `fields` (which is
+  unchanged). Collapsed sections show their promoted fields in the header; additional fields go behind
+  "Show more". Today: sales invoices, customers, accounts.
+- **Counts (D15)**: `QUERY {path}/count` on every list, with the list's body: `{"count", "more"}` (at most
+  10,000, then `more`). Use it for Navigate lines ("Écritures de journal (2)") and a filtered list's total.
+- **Role Center (D15)**: `GET /home` gives the cues the user can read, by module, each with its count and
+  a ready-to-run list link (dates already filled in). Clicking a cue opens that list with the link's filter.
+  Hiding and ordering cues is a user preference keyed by the cue's `key`. No KPIs or shortcuts yet.
+
+---
+
 ## 2026-12-05 (night): drill-downs and Navigate
 
 Branch `feat/drill-down`. The contract is in API_GUIDE.md, "Links" under `/meta`.
