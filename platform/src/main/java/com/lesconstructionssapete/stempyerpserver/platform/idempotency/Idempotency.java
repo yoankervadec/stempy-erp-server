@@ -6,9 +6,14 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
@@ -24,7 +29,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.JobType;
  * <pre>
  * long id = uowFactory.execute(uow -&gt; {
  *   if (key != null) {
- *     Optional&lt;String&gt; done = idempotency.begin(uow, key, Idempotency.hash(body.toString()));
+ *     Optional&lt;String&gt; done = idempotency.begin(uow, key, Idempotency.hash(body));
  *     if (done.isPresent()) {
  *       return Long.parseLong(done.get());        // a retry: what the first request created
  *     }
@@ -89,13 +94,65 @@ public final class Idempotency {
     repository.setResult(uow, key, result);
   }
 
-  /** SHA-256 (hex) of a request's canonical text, e.g. its parsed JSON body's toString(). */
-  public static String hash(String canonical) {
+  /**
+   * SHA-256 (hex) of a request body's canonical form ({@link #canonical}), so
+   * a retry that serializes the same body differently (keys in another order,
+   * other spacing, {@code 10.50} for {@code 10.5}) is still the same request.
+   * A null body hashes like JSON {@code null}.
+   */
+  public static String hash(JsonNode body) {
     try {
       return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-          .digest(canonical.getBytes(StandardCharsets.UTF_8)));
+          .digest(canonical(body).getBytes(StandardCharsets.UTF_8)));
     } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException("SHA-256 is missing from this JVM", e);
+    }
+  }
+
+  /**
+   * Compact JSON with every object's keys sorted (by UTF-16 code units),
+   * arrays in their order, and numbers by value ({@code 1.50}, {@code 1.5}
+   * and {@code 15e-1} are all {@code 1.5}; {@code 100} and {@code 1e2} are
+   * {@code 1E+2}). Strings are compared as they are, so the amounts this API
+   * takes as strings ({@code "10.50"}) still differ from {@code "10.5"}.
+   */
+  static String canonical(JsonNode node) {
+    StringBuilder out = new StringBuilder();
+    write(node, out);
+    return out.toString();
+  }
+
+  private static void write(JsonNode node, StringBuilder out) {
+    if (node == null || node.isNull() || node.isMissingNode()) {
+      out.append("null");
+    } else if (node.isObject()) {
+      List<String> names = new ArrayList<>();
+      node.fieldNames().forEachRemaining(names::add);
+      names.sort(null);
+      out.append('{');
+      for (int i = 0; i < names.size(); i++) {
+        if (i > 0) {
+          out.append(',');
+        }
+        out.append(TextNode.valueOf(names.get(i)).toString()).append(':');
+        write(node.get(names.get(i)), out);
+      }
+      out.append('}');
+    } else if (node.isArray()) {
+      out.append('[');
+      for (int i = 0; i < node.size(); i++) {
+        if (i > 0) {
+          out.append(',');
+        }
+        write(node.get(i), out);
+      }
+      out.append(']');
+    } else if (node.isNumber() && !(node.isFloatingPointNumber() && !Double.isFinite(node.doubleValue())
+        && !node.isBigDecimal())) {
+      // toString, not toPlainString: 1e999999999 must not become a billion digits.
+      out.append(node.decimalValue().stripTrailingZeros().toString());
+    } else {
+      out.append(node.toString());
     }
   }
 
