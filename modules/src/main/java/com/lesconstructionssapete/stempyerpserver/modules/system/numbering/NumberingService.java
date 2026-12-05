@@ -34,6 +34,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.NumberPatte
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.UserDirectory;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RowMeta;
 
 /**
  * The numbering admin API's rules (orchestrator), docs/ARCHITECTURE.md §21.7.
@@ -115,12 +116,12 @@ public class NumberingService {
     permissions.require(rc, READ);
     var input = new ListSeriesOperation.Input(rc.companyId(), documentType, page.limit(), page.offset());
     List<SeriesView> rows = uowFactory.executeReadOnly(uow -> listSeries.execute(uow, input)).stream()
-        .map(this::view).toList();
+        .map(s -> view(rc, s)).toList();
     return new Listing<>(rows, page);
   }
 
   public SeriesView getSeries(RequestContext rc, long id) {
-    return view(visibleSeries(rc, id));
+    return view(rc, visibleSeries(rc, id));
   }
 
   public SeriesView createSeries(RequestContext rc, JsonNode body) {
@@ -255,11 +256,21 @@ public class NumberingService {
 
   // ---- views ----
 
-  private SeriesView view(StoredSeries s) {
+  private SeriesView view(RequestContext rc, StoredSeries s) {
     SeriesFields f = s.fields();
     return new SeriesView(s.id(), s.version(), s.documentType(), types.find(s.documentType()).isPresent(), f.code(),
         f.description(), f.pattern(), f.mode(), f.startValue(), f.isDefault(), f.isEnabled(), s.used(),
-        s.createdAt(), s.createdBy(), s.updatedAt(), s.updatedBy());
+        s.createdAt(), s.createdBy(), s.updatedAt(), s.updatedBy(), meta(rc, s));
+  }
+
+  /** What the caller may do with this series, by the checks its routes make; what a used series locks. */
+  private RowMeta meta(RequestContext rc, StoredSeries s) {
+    boolean manage = permissions.has(rc, MANAGE);
+    Map<String, Boolean> can = new LinkedHashMap<>();
+    can.put("update", manage);
+    can.put("setNext", manage);
+    can.put("history", permissions.has(rc, AuditLog.READ_PERMISSION));
+    return new RowMeta(can, s.used() ? List.of("pattern", "mode", "startValue") : List.of());
   }
 
   private static CounterView view(StoredCounter c, Optional<NumberPattern> pattern) {

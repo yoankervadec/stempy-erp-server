@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -43,6 +44,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionCh
 import com.lesconstructionssapete.stempyerpserver.platform.security.UserDirectory;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RowMeta;
 
 /**
  * The scheduling admin API's rules (orchestrator).
@@ -163,12 +165,12 @@ public class SchedulingService {
         page.offset());
     Instant now = clock.instant();
     List<ScheduleView> rows = uowFactory.executeReadOnly(uow -> listSchedules.execute(uow, input)).stream()
-        .map(s -> view(s, now)).toList();
+        .map(s -> view(rc, s, now)).toList();
     return new Listing<>(rows, page);
   }
 
   public ScheduleView getSchedule(RequestContext rc, long id) {
-    return view(visibleSchedule(rc, id), clock.instant());
+    return view(rc, visibleSchedule(rc, id), clock.instant());
   }
 
   public ScheduleView createSchedule(RequestContext rc, JsonNode body) {
@@ -391,7 +393,7 @@ public class SchedulingService {
     return new PreviewView(timeZone, times);
   }
 
-  private ScheduleView view(StoredSchedule s, Instant now) {
+  private ScheduleView view(RequestContext rc, StoredSchedule s, Instant now) {
     ScheduleFields f = s.fields();
     String runningOn = s.lockedBy() != null && s.lockedUntil() != null && s.lockedUntil().isAfter(now)
         ? s.lockedBy()
@@ -400,14 +402,44 @@ public class SchedulingService {
         f.jobKey(), scheduler.jobType(f.jobKey()).isPresent(), f.name(), f.description(), f.scheduleType(),
         f.cronExpression(), f.interval(), f.timeZone(), parseOrNull(f.parameters()), f.enabled(), f.startAt(),
         f.endAt(), f.misfirePolicy(), f.misfireThresholdSeconds(), f.timeoutSeconds(), f.maxRetries(),
-        f.retryBackoffSeconds(), s.nextRunAt(), s.lastRunAt(), s.lastStatus(), s.retryAttempt(), runningOn,
-        s.createdAt(), s.createdBy(), s.updatedAt(), s.updatedBy());
+        f.retryBackoffSeconds(), s.nextRunAt(), s.lastRunAt(), s.lastStatus(), failed(s.lastStatus()),
+        s.retryAttempt(), runningOn, s.createdAt(), s.createdBy(), s.updatedAt(), s.updatedBy(), meta(rc, s));
+  }
+
+  /**
+   * What the caller may do with this schedule, by the checks its routes make:
+   * the scope's permission (system for install-wide ones) and the job's own;
+   * "run" also needs the job on this server; "history" audit.history.read.
+   */
+  private RowMeta meta(RequestContext rc, StoredSchedule s) {
+    Optional<JobType> type = scheduler.jobType(s.fields().jobKey());
+    boolean job = type.map(t -> t.permission() == null || permissions.has(rc, t.permission())).orElse(true);
+    boolean change = job && permissions.has(rc, s.isSystem() ? SYSTEM : MANAGE);
+    Map<String, Boolean> can = new LinkedHashMap<>();
+    can.put("update", change);
+    can.put("delete", change);
+    can.put("run", job && type.isPresent() && permissions.has(rc, s.isSystem() ? SYSTEM : RUN));
+    can.put("history", permissions.has(rc, AuditLog.READ_PERMISSION));
+    return new RowMeta(can, List.of());
+  }
+
+  /** A stored last_status that names a failure; an unknown name (another version's) isn't one. */
+  private static boolean failed(String status) {
+    if (status == null) {
+      return false;
+    }
+    try {
+      return RunStatus.valueOf(status).isFailure();
+    } catch (IllegalArgumentException e) {
+      return false;
+    }
   }
 
   private RunView view(RequestContext rc, StoredRun r) {
     String detail = permissions.has(rc, SYSTEM) ? r.errorDetail() : null; // stack traces are for administrators
     return new RunView(r.id(), r.scheduleId(), r.companyId() == null ? ScheduleScope.SYSTEM : ScheduleScope.COMPANY,
-        r.jobKey(), r.trigger(), r.requestedBy(), parseOrNull(r.parametersOverride()), r.status(), r.attempt(),
+        r.jobKey(), r.trigger(), r.requestedBy(), parseOrNull(r.parametersOverride()), r.status(),
+        r.status().isFinished(), r.status().isFailure(), r.attempt(),
         r.scheduledFor(), r.createdAt(), r.startedAt(), r.finishedAt(), r.durationMs(), r.instanceId(),
         r.resultSummary(), r.errorMessage(), detail);
   }

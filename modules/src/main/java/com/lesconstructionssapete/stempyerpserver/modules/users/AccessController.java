@@ -16,6 +16,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContexts;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceAction;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Screen;
+import com.lesconstructionssapete.stempyerpserver.platform.web.ScreenField;
 
 import io.javalin.http.Context;
 
@@ -65,10 +66,24 @@ public class AccessController {
    * The members screen (§23.12): not an entity, so the client builds it from
    * these texts and the GET / PUT /access/members routes.
    */
+  /**
+   * The company's members (§23.12). A member's fields: MemberView, and the
+   * parts PUT {userId} replaces (isEnabled, roles by code, overrides as
+   * permission -> GRANT / DENY); a PUT also adds a user who isn't a member yet.
+   */
   static final Screen MEMBERS_SCREEN = Screen.of("member", MEMBERS).permission(MembershipService.READ)
       .capability("manage", MembershipService.MANAGE)
-      .texts("userNo", "name", "userEnabled", "isEnabled", "roles", "overrides", "permissions", "permission", "effect")
-      .values("effect", "GRANT", "DENY");
+      .values("effect", "GRANT", "DENY")
+      .fields("member",
+          ScreenField.string("userNo").readOnly(),
+          ScreenField.string("name").readOnly(),
+          ScreenField.bool("userEnabled").readOnly(),
+          ScreenField.bool("isEnabled"),
+          ScreenField.string("roles").multiple().lookup(() -> Role.DEF, "code"),
+          ScreenField.map("overrides", "effect"), // keys: GET /access/permissions
+          ScreenField.string("permissions").multiple().readOnly())
+      .writableWith("member", "manage")
+      .texts("permission", "effect"); // the overrides table's columns
 
   private final UserAccountService users;
   private final RoleService roles;

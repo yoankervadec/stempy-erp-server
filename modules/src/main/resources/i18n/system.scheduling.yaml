@@ -84,6 +84,9 @@ screen.schedule.text.runningOn:
   fr: En cours sur
 
 # a run
+screen.schedule.text.scheduleId:
+  en: Schedule
+  fr: Planification
 screen.schedule.text.trigger:
   en: Started by
   fr: Déclenchement
@@ -125,6 +128,9 @@ screen.schedule.text.errorDetail:
   fr: Détails de l'erreur
 
 # a job type
+screen.schedule.text.key:
+  en: Job
+  fr: Tâche
 screen.schedule.text.permission:
   en: Permission needed
   fr: Permission requise

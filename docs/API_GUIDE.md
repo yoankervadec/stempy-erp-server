@@ -459,7 +459,8 @@ Permissions: `scheduler.schedule.read`, `scheduler.schedule.manage`, `scheduler.
 **For the client's screen**, `/meta` has a `schedule` screen (§11, `screens`) in the menu group `system.scheduling`, shown to holders of `scheduler.schedule.read` or `scheduler.system.manage`:
 
 - `can`: `manage`, `run`, `system` (install-wide schedules, stack traces of failed runs), `history` (`audit.history.read`, for a schedule's history).
-- `texts`: a label for every field of a schedule, a run and a job type, by its API name (`nextRunAt`, `misfirePolicy`, `trigger`, `errorDetail`...), and the headings and buttons `schedules`, `runs`, `jobTypes`, `preview`, `nextRuns`, `runNow`, `runNowConfirm` (the question before "run now"), `jobNotRegistered` (for a schedule whose `jobRegistered` is false).
+- `fields` (§11, `screens`): `schedule` (the form and the list's columns; writable with `manage` or `system`; `scope` on create only; `cronExpression` and `interval` each `visibleWhen` its `scheduleType`), `runNow` (the "run now" body, writable with `run` or `system`), `run` and `jobType` (read-only).
+- `texts`: the fields' labels, and the headings and buttons `schedules`, `runs`, `jobTypes`, `preview`, `nextRuns`, `runNow`, `runNowConfirm` (the question before "run now"), `jobNotRegistered` (for a schedule whose `jobRegistered` is false).
 - `values`: `scope` (`COMPANY`, `SYSTEM`), `jobScope` (a job type's `scope`: `SYSTEM`, `COMPANY`, `ANY`), `scheduleType`, `misfirePolicy`, `status` (a run's `status` and a schedule's `lastStatus`), `trigger`, and `job`: the name of every job type on this server, by `jobKey`. Show those names; a job type's `description` stays English.
 
 A job type may also name a **permission of its own** (`permission` in `GET /scheduler/job-types`). Creating, changing, deleting or running a schedule of that job then needs it too. Scheduled runs act as the `SYSTEM` user with every permission, so this check is what stops anyone from scheduling work they could not do themselves.
@@ -484,9 +485,9 @@ A job type may also name a **permission of its own** (`permission` in `GET /sche
 | `timeoutSeconds` | int | optional (default: the job type's, else `scheduler.defaultTimeout`) | 1 to 604800; past it the run is interrupted, `TIMED_OUT` |
 | `maxRetries`, `retryBackoffSeconds` | int | optional (0, 60) | 0 to 20; 1 to 86400. A failed run is retried after backoff × 2^n, capped at 1 hour |
 
-Returned only (sending one gives `READ_ONLY`): `id`, `version`, `jobRegistered` (false: no such job type on this server), `nextRunAt`, `lastRunAt`, `lastStatus`, `retryAttempt`, `runningOn` (the server instance running it now), `createdAt`, `createdBy`, `updatedAt`, `updatedBy`.
+Returned only (sending one gives `READ_ONLY`): `id`, `version`, `jobRegistered` (false: no such job type on this server), `nextRunAt`, `lastRunAt`, `lastStatus`, `lastFailed` (the last run ended badly: `FAILED`, `TIMED_OUT` or `ABANDONED`), `retryAttempt`, `runningOn` (the server instance running it now), `createdAt`, `createdBy`, `updatedAt`, `updatedBy`, and `_meta`: what you may do with this schedule, `{"can": {"update", "delete", "run", "history"}, "locked": []}`. `can` follows the same checks as the routes: the scope's permission (`system` for install-wide ones), the job's own permission, the job on this server (to run it), `audit.history.read`. Lists carry it on every row.
 
-On `PATCH`, a field left out keeps its value and `null` clears it. To switch a schedule from `CRON` to `INTERVAL`, send `"cronExpression": null` with the new `interval`. Every problem comes back in one `422`, with codes such as `INVALID_CRON`, `INVALID_TIME_ZONE`, `NOT_ALLOWED`, `UNKNOWN_JOB`, `NOT_ALLOWED_FOR_JOB`, `ALREADY_EXISTS`, `OUT_OF_RANGE`.
+On `PATCH`, a field left out keeps its value and `null` clears it. Switching a schedule from `CRON` to `INTERVAL` clears its `cronExpression` when you leave it out (and the reverse for `interval`); sending a value for the one the new type doesn't use is `NOT_ALLOWED`. Every problem comes back in one `422`, with codes such as `INVALID_CRON`, `INVALID_TIME_ZONE`, `NOT_ALLOWED`, `UNKNOWN_JOB`, `NOT_ALLOWED_FOR_JOB`, `ALREADY_EXISTS`, `OUT_OF_RANGE`.
 
 **Cron expressions**: five fields, `minute hour day-of-month month day-of-week`.
 
@@ -518,7 +519,7 @@ POST /scheduler/schedules
 
 ### Runs
 
-A run is one execution: `trigger` is `SCHEDULE`, `RETRY` or `MANUAL`; `status` goes `QUEUED` (manual, waiting) → `RUNNING` → `SUCCEEDED`, `FAILED`, `TIMED_OUT` or `ABANDONED` (its server stopped). `SKIPPED` is a missed fire under `misfirePolicy: SKIP`, or a queued run whose schedule was deleted. A run also carries `resultSummary` and `errorMessage`. `errorDetail` (the stack trace) is shown only to holders of `scheduler.system.manage`.
+A run is one execution: `trigger` is `SCHEDULE`, `RETRY` or `MANUAL`; `status` goes `QUEUED` (manual, waiting) → `RUNNING` → `SUCCEEDED`, `FAILED`, `TIMED_OUT` or `ABANDONED` (its server stopped). `SKIPPED` is a missed fire under `misfirePolicy: SKIP`, or a queued run whose schedule was deleted. `isFinished` is false while it is `QUEUED` or `RUNNING`; `isFailure` is true for `FAILED`, `TIMED_OUT` and `ABANDONED`. A run also carries `resultSummary` and `errorMessage`. `errorDetail` (the stack trace) is shown only to holders of `scheduler.system.manage`.
 
 **Run now** (`POST /scheduler/schedules/{id}/runs`) queues a run that acts **as you**. In a company it gets your own permissions there, checked again when it starts, and `requestedBy` records you. It works on a disabled schedule too, to try a job before turning it on, and it does not change the regular schedule. One queued run per schedule at a time: a second request gets `409 RUN_ALREADY_QUEUED`. If the schedule is running at that moment, the queued run starts when that run ends. Poll `GET /scheduler/runs/{id}` (the `Location` header) to see the outcome.
 
@@ -555,7 +556,8 @@ Permissions: `numbering.series.read` and `numbering.series.manage`, on **the req
 **For the client's screen**, `/meta` has a `numberSeries` screen (§11, `screens`) in the menu group `system.numbering`, shown to holders of `numbering.series.read`:
 
 - `can`: `manage` (create and change series, set the next number), `history` (`audit.history.read`, for a series' history).
-- `texts`: a label for every field of a series, a counter and a document type, by its API name (`pattern`, `startValue`, `nextNumber`, `gaplessRequired`...), and the headings and buttons `seriesList`, `counters`, `documentTypes`, `setNext`, `noCounters` (a series with no counter yet), `typeNotRegistered` (a series whose `typeRegistered` is false), `frozenWhenUsed` (why pattern, mode and start value are read-only on a `used` series).
+- `fields` (§11, `screens`): `series` (writable with `manage`; `documentType` and `code` on create only; a used series' `_meta.locked` says what else is fixed), `setNext` (the "set the next number" body), `counter` and `documentType` (read-only).
+- `texts`: the fields' labels, and the headings and buttons `seriesList`, `counters`, `documentTypes`, `setNext`, `noCounters` (a series with no counter yet), `typeNotRegistered` (a series whose `typeRegistered` is false), `frozenWhenUsed` (why pattern, mode and start value are read-only on a `used` series).
 - `values`: `mode` (`GAPLESS`, `GAPS_ALLOWED`), `documentType`: the name of every document type on this server, by key, and `parameter`: the name of every parameter a type declares (`STORE_NO`), present only when some type has one (none today). Show those names; a document type's `description` stays English.
 
 ### Patterns
@@ -586,7 +588,7 @@ Only the parameters the document type declares may appear. A pattern is at most 
 | `isDefault` | boolean | optional | the series used when a caller doesn't name one. On create, left out: `true` if the type has no default yet. Making a series the default takes the flag off the old one. It can't be set to `false`: make another series the default instead (`CANNOT_UNSET`) |
 | `isEnabled` | boolean | optional (default `true`) | a disabled series gives no numbers (`409 NUMBER_SERIES_NOT_FOUND` to the caller) |
 
-Returned only: `id`, `version`, `typeRegistered` (false: no module on this server declares the type), `used` (it has a counter), `createdAt`, `createdBy` (`null`: created by the server, see below), `updatedAt`, `updatedBy`.
+Returned only: `id`, `version`, `typeRegistered` (false: no module on this server declares the type), `used` (it has a counter), `createdAt`, `createdBy` (`null`: created by the server, see below), `updatedAt`, `updatedBy`, and `_meta`: `{"can": {"update", "setNext", "history"}, "locked": [...]}`, with `locked` `["pattern", "mode", "startValue"]` once the series is used. Lists carry it on every row.
 
 - **A used series keeps its shape.** Once it has a counter, `pattern`, `mode` and `startValue` can't change (`409 NUMBER_SERIES_IN_USE`). To change the format, create a new series and make it the default.
 - **Built-in default.** A company with no default series for a type gets the type's own default (e.g. `CO`) on the first number. It then shows up here with `createdBy: null`. A disabled default is never replaced.
@@ -864,7 +866,7 @@ Each value is `{"row": path}` (a field of the clicked row, record or report row;
 ```
 
 `error` is what the single call would have answered for that id (translated, with `errors` on a 422). One refusal doesn't undo the others: show the failures with their message and reload the list.
-- **`screens`** (top level, and per menu group): screens the client builds itself, for what is neither a resource nor a report, among those you may see. Each has `key`, `label`, `module`, `path` (where its routes start), `can` (what you may do there, such as `manage`), `texts` (every word it shows, by name) and `values` (labelled value lists). A screen's permission may be one of several: you see it if you hold any. Today there are three: `member`, the company's members (§12), `schedule`, the scheduler (§7), and `numberSeries`, document numbering (§8):
+- **`screens`** (top level, and per menu group): screens the client builds itself, for what is neither a resource nor a report, among those you may see. Each has `key`, `label`, `module`, `path` (where its routes start), `can` (what you may do there, such as `manage`), `texts` (every word it shows, by name) and `values` (labelled value lists). A screen's permission may be one of several: you see it if you hold any. **`fields`**: the screen's records by group (`{"schedule": [field...], "run": [...]}`), each field shaped like a resource's (§11): `name`, `label`, `type`, `values` (labelled), `required`, `maxLength` / `min` / `max` when set, `writable {create, update}` (for you: the screen gives each group to some of its capabilities), plus `multiple: true` (a list of such values), `lookup` (a picker, as for report parameters) and `visibleWhen: {field, values}` (shown and sent only while that field of the group has one of those values; `required` applies while shown). Types are those of resources, plus `json` (an object edited as such) and `map` (an object whose values are among `values`). Rows the screen's routes answer with carry `_meta` like records: `can` (what you may do with that row) and `locked` (fields fixed in its state). Today there are three: `member`, the company's members (§12), `schedule`, the scheduler (§7), and `numberSeries`, document numbering (§8):
 
   ```json
   { "key": "member", "label": "Accès à l'entreprise", "module": "users", "path": "/access/members",
@@ -959,6 +961,8 @@ A password is 8 to 256 characters. Setting it ends the user's sessions. The `SYS
   "permissions": ["gl.account.read", "gl.journal.post", "gl.journal.read"]
 }
 ```
+
+In `/meta`, the `member` screen describes these fields (`fields.member`): `isEnabled`, `roles` (`multiple`, a `lookup` on `role.code`) and `overrides` (`map` of `GRANT` / `DENY`, keyed by the permissions of `GET /access/permissions`) are writable with `manage`; `userNo`, `name`, `userEnabled` and `permissions` are shown only.
 
 `permissions` is what the roles and overrides give in this company now (empty while the user or the membership is disabled). In `PUT`, each part you send **replaces** what is stored, and the parts you leave out stay as they are: `{"roles": []}` removes every role, `{"overrides": {}}` removes every override, `{"isEnabled": false}` takes the company away without forgetting the roles. A user who isn't a member yet becomes one (enabled unless you send `isEnabled: false`), and a company they gain becomes their default if they had none.
 
