@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-05 (§5, fields filterable and sortable by default)._
+_Last synced with the code: 2026-12-05 (§5, fields filterable and sortable by default; §22.1, canonical idempotency hash)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -31,7 +31,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 - ~~D14 field importance~~, ~~D15 Role Center~~ (cues and `QUERY {path}/count`): done 2026-12-05 (§23.15 D14, D15). Shortcuts: not planned (the menu has them).
 - ~~D16 FactBoxes~~ with base-currency sales figures and the first KPI: done 2026-12-05 (§23.15 D16).
 - **D17 attachments and notes** (needs a file store; the logo's `MEDIUMBLOB` approach doesn't scale to documents).
-- **E POS:** write the stores / registers / sessions / tenders model before inventory, so the client's prototype has something to call; fix the idempotency key's canonical hash first (open gaps below).
+- **E POS:** write the stores / registers / sessions / tenders model before inventory, so the client's prototype has something to call (the idempotency hash it needed is canonical since 2026-12-05, §22.1).
 - Dropped: **B7 change feed** (lists refresh on demand). Not needed yet: **keyset paging** for infinite scroll (§23.15), only if big lists get slow.
 
 **PDFs (§29), after step 8**
@@ -80,7 +80,6 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 Each section also ends with its own "Known gaps and limits": §5.4, §16.15, §17.9, §18.8, §19.5, §20.8, §21.11, §22.11, §23.14, §24.4, §25.6, §26.4, §27.4, §28.11.
 
 - **Login throttling** keys failures on user + client IP. Behind Caddy the IP is now the real one (`server.behindProxy=true`, taken from `X-Forwarded-For`). Still missing: a per-user cap independent of IP, and recording the failure before the hash check so parallel attempts can't exceed the limit.
-- **Idempotency keys hash `body.toString()`** (`Idempotency.java`): the same body with keys in another order is `IDEMPOTENCY_KEY_REUSED`. Hash a canonical form before clients depend on it (POS needs it).
 - **Only with several instances:** the in-memory login throttle (`LoginThrottle`), the per-instance permission cache (`CachedCompanyAccess`; the `assign-role` CLI never invalidates the running server's), the `MAX(id)+1` SYSTEM user insert (`UserAccountRepository`).
 - **Hand-written GL lookups by id** filter on `company_id` in SQL, so another company's row is never returned or changed. A locking read can still wait on another company's locked row with that id (InnoDB locks the row before checking the condition); harmless, and short.
 - **A database `CHECK` that fails is a 500**: MySQL's 3819 isn't mapped by `ErrorTranslator` (1062 and 1452 are, §5.3). The rules catch what the checks guard, so it only shows a bug.
@@ -871,7 +870,7 @@ Decide these early; they are painful to retrofit.
 - [x] **Audit trail** in `audit_log`, in the writing transaction: generic writes through `EntityChanged` (old and new values), roles, memberships, passwords and schedules explicitly; per-record history with field masking (§20).
 - [x] **RBAC** through `PermissionChecker` only: roles + per-user GRANT/DENY overrides, per company (§16).
 - [x] **Document numbering** per company / document type, gapless or gaps allowed per series, with its admin API (§21).
-- [x] **Idempotency keys** on POSTs that create financial documents (`platform.idempotency`, §22.1; first user: manual journal entries). Hash a canonical body before clients depend on it (Status, open gaps).
+- [x] **Idempotency keys** on POSTs that create financial documents (`platform.idempotency`, §22.1; first user: manual journal entries). The body is hashed in a canonical form (done 2026-12-05, §22.1).
 - [x] **Optimistic locking** (`version` column) on mutable entities; enforced by `WriteBuilder` / `WriteExecutor` (version in the PATCH body, `?version=` on DELETE).
 - [x] **Error format:** RFC 7807 everywhere (`ApiError` via `ExceptionMapper`).
 - [ ] **Observability:** request id in MDC and printed on every log line (logback); basic metrics (Micrometer) still to do.
@@ -1785,8 +1784,8 @@ modules/gl/
 - **Configurable dimensions** (your choice over fixed columns): a company defines its own dimensions (`STORE`, `PROJECT`, `DEPARTMENT`...) and their values, as data. A line carries a set of (dimension, value) pairs. See §22.3.
 - **One posting path.** Manual entries over HTTP and entries from other modules (`GeneralLedgerApi.post(uow, ...)` in the caller's transaction) go through the same validation and the same tables. An entry records its source (`MANUAL`, or e.g. `sales.invoice` + the document id and number).
 - **Idempotency for manual posting.** `POST /gl/journal-entries` honours an `Idempotency-Key` header, so a client retrying after a timeout can't post twice (the §12 checklist item). Built as `platform/idempotency` (`Idempotency`, in the ServiceRegistry), reusable by later document POSTs:
-  - The key row (company, user, scope, key, SHA-256 of the body, result) is written **in the document's transaction** (`begin` / `complete`). Key and document commit or roll back together, so there is no "in progress" state to get stuck in. A concurrent request with the same key waits on the row's unique key, then replays the first result (after a commit) or runs (after a rollback).
-  - A replay answers with the entry the first request posted, as it is now, with `Idempotent-Replayed: true`. The same key with a different body is `409 IDEMPOTENCY_KEY_REUSED`. A refused request (422, 409) leaves no key behind.
+  - The key row (company, user, scope, key, SHA-256 of the body's canonical form, result) is written **in the document's transaction** (`begin` / `complete`). Key and document commit or roll back together, so there is no "in progress" state to get stuck in. A concurrent request with the same key waits on the row's unique key, then replays the first result (after a commit) or runs (after a rollback).
+  - A replay answers with the entry the first request posted, as it is now, with `Idempotent-Replayed: true`. The same key with a different body is `409 IDEMPOTENCY_KEY_REUSED`. "Different" is judged on `Idempotency.hash(JsonNode)`'s canonical form (2026-12-05): object keys sorted, no whitespace, arrays in order, numbers by value (`1.50` = `1.5` = `15e-1`; written with `BigDecimal.toString`, so a huge exponent stays short). Strings are compared as sent, so `"10.50"` and `"10.5"` still differ. A refused request (422, 409) leaves no key behind.
   - Keys are kept 7 days (`idempotency.prune`, daily 04:15).
 
 ### 22.2 Accounts
@@ -2344,7 +2343,7 @@ The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on; `
    - Tests: `FactBoxesTest` (declarations, `/meta` per permission, hidden and figures-only reports, figure drill-downs, a KPI on `/home` with filled dates, startup checks), `SalesStatisticsMySqlTest` (base amounts equal the entry's receivables, V26's backfill gives the same, a customer's figures across USD and CAD and two years, a period's, the KPI equal to its report, the FactBoxes run as the client does, none without invoice access).
 17. **Attachments and notes**: the `ATTACHMENTS` / `NOTES` tabs of §23.7, with a file store and upload route (none exists yet).
 
-**E. POS** (after inventory and payments): stores and registers; register sessions (open with float, drop, count, close, X / Z); tenders; a POS sale endpoint taking an `Idempotency-Key` (fix the canonical-body hash first, Status: open gaps); barcode lookup; PIN sign-in per register; manager override (one action, a supervisor's PIN, audited). The client plans a throwaway prototype during its Phase 2 to settle this design: write the stores / registers / sessions / tenders model here before inventory is built, so the prototype has something to call.
+**E. POS** (after inventory and payments): stores and registers; register sessions (open with float, drop, count, close, X / Z); tenders; a POS sale endpoint taking an `Idempotency-Key` (the body hash is canonical since 2026-12-05, §22.1); barcode lookup; PIN sign-in per register; manager override (one action, a supervisor's PIN, audited). The client plans a throwaway prototype during its Phase 2 to settle this design: write the stores / registers / sessions / tenders model here before inventory is built, so the prototype has something to call.
 
 **Client-only, nothing to build here:** saved views (preferences), multi-window, deep links, copy, focus, offline (never: always online). The GL manual journal entry stays a client override until its body moves to the generic document form (§23.13 step 9).
 

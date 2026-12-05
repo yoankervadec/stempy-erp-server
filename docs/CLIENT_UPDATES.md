@@ -6,7 +6,11 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-05 (latest): every field filterable and sortable
+## 2026-12-05 (latest): every field filterable and sortable; idempotency keys
+
+- **`Idempotency-Key` retries** (`POST /gl/journal-entries`, and the POS sale later): a retry no longer has to
+  send byte-identical JSON. Key order, spacing and number formatting (`1.5` / `1.50`) don't matter; array
+  order and string values still do. Safe to rebuild the body from state when retrying.
 
 - **`/meta`**: `filterable` and `sortable` are now true on almost every field (with `operators`), the standard
   ones included (`version`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`); `deletedAt` is neither.

@@ -387,6 +387,19 @@ class GlJournalMySqlTest {
   }
 
   @Test
+  void aRetryWithItsKeysInAnotherOrderIsTheSameRequest() throws Exception {
+    HttpResponse<String> first = post(entry("2026-01-10", "4000", "10", "{}"), "key-1");
+    String reordered = """
+        {"lines":[{"dimensions":{},"description":"Expense","debit":"10","accountNo":"4000"},
+          {"credit":"10","accountNo":"1010"}],"description":"Test entry","postingDate":"2026-01-10"}""";
+    HttpResponse<String> second = post(reordered, "key-1");
+    assertEquals(201, second.statusCode(), second.body());
+    assertEquals(MySqlTestStack.json(first).get("id"), MySqlTestStack.json(second).get("id"));
+    assertEquals("true", second.headers().firstValue("Idempotent-Replayed").orElseThrow());
+    assertEquals(1, count("SELECT COUNT(*) FROM gl_journal_entries"));
+  }
+
+  @Test
   void aKeyIsForOneRequest() throws Exception {
     post(entry("2026-01-10", "4000", "10", "{}"), "key-1");
     rejected(409, "IDEMPOTENCY_KEY_REUSED", post(entry("2026-01-10", "4000", "99", "{}"), "key-1"));

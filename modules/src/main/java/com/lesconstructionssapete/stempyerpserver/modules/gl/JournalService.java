@@ -87,7 +87,7 @@ public class JournalService {
     permissions.require(rc, POST);
     var request = JournalForm.manualEntry(body);
     IdempotencyKey key = IdempotencyKey.fromHeader(rc.companyId(), rc.userId(), POST_SCOPE, idempotencyHeader);
-    String hash = Idempotency.hash(body.toString());
+    String hash = Idempotency.hash(body);
     boolean[] replayed = { false };
     long id = uowFactory.execute(uow -> {
       if (key != null) {
