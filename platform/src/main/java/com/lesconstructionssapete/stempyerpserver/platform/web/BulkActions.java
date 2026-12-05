@@ -86,10 +86,23 @@ public final class BulkActions {
   }
 
   static Request parse(Context ctx) {
-    JsonNode body = JsonBodies.read(ctx, JsonNode.class);
-    if (!body.isObject()) {
-      throw new BadRequestException("INVALID_BODY", "Expected {\"ids\": [...], \"params\": {...}}");
+    JsonNode body = object(ctx, "{\"ids\": [...], \"params\": {...}}");
+    List<Long> ids = ids(body, MAX_IDS);
+    JsonNode params = body.get("params");
+    if (params == null || params.isNull()) {
+      params = JsonNodeFactory.instance.objectNode();
+    } else if (!params.isObject()) {
+      throw ValidationFailedException.field("params", "INVALID_VALUE", "params is an object");
     }
+    return new Request(ids, params);
+  }
+
+  /**
+   * The body's "ids": at least one, positive whole numbers, repeats dropped
+   * (order kept), at most {@code max} (422 TOO_MANY_IDS, params.max). Shared
+   * with bulk print.
+   */
+  static List<Long> ids(JsonNode body, int max) {
     JsonNode ids = body.get("ids");
     if (ids == null || !ids.isArray() || ids.isEmpty()) {
       throw ValidationFailedException.field("ids", "REQUIRED", "at least one id is needed");
@@ -101,17 +114,20 @@ public final class BulkActions {
       }
       unique.add(id.asLong());
     }
-    if (unique.size() > MAX_IDS) {
-      throw ValidationFailedException.field("ids", "TOO_MANY_IDS", "at most " + MAX_IDS + " ids at a time",
-          Map.of("max", MAX_IDS));
+    if (unique.size() > max) {
+      throw ValidationFailedException.field("ids", "TOO_MANY_IDS", "at most " + max + " ids at a time",
+          Map.of("max", max));
     }
-    JsonNode params = body.get("params");
-    if (params == null || params.isNull()) {
-      params = JsonNodeFactory.instance.objectNode();
-    } else if (!params.isObject()) {
-      throw ValidationFailedException.field("params", "INVALID_VALUE", "params is an object");
+    return List.copyOf(unique);
+  }
+
+  /** The body as a JSON object; 400 INVALID_BODY otherwise. */
+  static JsonNode object(Context ctx, String expected) {
+    JsonNode body = JsonBodies.read(ctx, JsonNode.class);
+    if (!body.isObject()) {
+      throw new BadRequestException("INVALID_BODY", "Expected " + expected);
     }
-    return new Request(List.copyOf(unique), params);
+    return body;
   }
 
   List<Result> run(RequestContext rc, String path, Request request, BulkHandler run) {

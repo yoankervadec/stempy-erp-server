@@ -39,6 +39,7 @@
         <dotenv.version>3.2.0</dotenv.version>
         <fastexcel.version>0.20.3</fastexcel.version>
         <jmustache.version>1.17</jmustache.version>
+        <pdfbox.version>3.0.8</pdfbox.version>
         <jackson.version>2.17.2</jackson.version>
         <slf4j.version>2.0.20</slf4j.version>
         <logback.version>1.5.18</logback.version>
@@ -105,6 +106,12 @@
                 <groupId>com.samskivert</groupId>
                 <artifactId>jmustache</artifactId>
                 <version>${jmustache.version}</version>
+            </dependency>
+            <!-- Joining documents into one PDF for bulk print (platform.pdf.PdfMerger, docs/ARCHITECTURE.md §29.8) -->
+            <dependency>
+                <groupId>org.apache.pdfbox</groupId>
+                <artifactId>pdfbox</artifactId>
+                <version>${pdfbox.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.slf4j</groupId>

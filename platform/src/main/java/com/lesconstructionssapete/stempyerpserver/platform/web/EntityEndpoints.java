@@ -3,6 +3,8 @@ package com.lesconstructionssapete.stempyerpserver.platform.web;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ErpException;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfMerger;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ErrorCategory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.FieldError;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceCatalog.Resource;
 import java.net.URI;
@@ -332,32 +334,105 @@ public final class EntityEndpoints {
 
   private volatile PdfExport.Support pdf;
 
+  /** Documents per bulk print: rendered one after the other (~0.3 s each, more on a small VM). */
+  public static final int MAX_PRINT_IDS = 30;
+
+  /** A bulk print's ids left out, with why: "13:NOT_FOUND, 14:NOT_FOUND" (§29.8). */
+  public static final String SKIPPED_HEADER = "X-Skipped-Ids";
+
+  /** Refusals that leave one document out of a bulk print; anything else fails it whole. */
+  private static final Set<ErrorCategory> SKIPPABLE = EnumSet.of(ErrorCategory.NOT_FOUND, ErrorCategory.FORBIDDEN,
+      ErrorCategory.CONFLICT, ErrorCategory.VALIDATION);
+
   /**
    * GET {path}/{id}/pdf (docs/ARCHITECTURE.md §29.4): the record printed by
    * {@code print}, with the read {@code permission}. In the caller's language
    * unless ?language=fr|en asks for another (an English customer's invoice);
    * inline (a preview opens it) unless ?download=true. /meta says can.print
    * on the resource.
+   *
+   * <p>
+   * Also POST {path}/pdf/bulk (§29.8), {"ids": [...], "language"?: "en"}, the
+   * same ?download: one PDF of the documents in the order sent, each rendered
+   * on its own (its own page numbers), then joined (PdfMerger). One the caller
+   * can't print (gone, not theirs, refused by its own rules) is left out and
+   * named in X-Skipped-Ids; none left is 404 NOTHING_TO_PRINT. A renderer
+   * outage (503) or a bug (500) fails it whole. At most MAX_PRINT_IDS.
    */
   public void print(Routes routes, String path, EntityDefinition<?> entity, String permission, DocumentPrint print) {
     permissions.requireDeclared(permission);
     catalog.printable(entity);
+    // before {id}/pdf is irrelevant: different methods; ResourceAction reserves the "/pdf" record suffix
+    routes.post(path + "/pdf/bulk", ctx -> printBulk(ctx, entity, permission, print));
     routes.get(path + "/{id}/pdf", ctx -> {
       RequestContext rc = authorize(ctx, permission);
       long id = idParam(ctx, entity);
-      Language language = rc.language();
-      String asked = ctx.queryParam("language");
-      if (asked != null && !asked.isBlank()) {
-        language = Language.fromCode(asked.strip()).orElseThrow(() -> ValidationFailedException.field("language",
-            "INVALID_VALUE", "must be one of fr, en"));
-      }
+      Language language = printLanguage(rc, ctx.queryParam("language"));
       PdfExport export = pdfExport();
       DocumentPrint.Printed printed = print.print(rc, id, export.context(rc, language, clock.instant()));
       byte[] pdf = export.render(printed.page());
-      new ExportFile(printed.fileTitle().replaceAll("[\\\\/:*?\"<>|]", " ").strip() + ".pdf",
+      new ExportFile(pdfFileName(printed.fileTitle()),
           ExportFormat.PDF.contentType, pdf).send(ctx, "true".equalsIgnoreCase(ctx.queryParam("download")));
       LOG.info("print {} {} for user {} in company {}", entity.name(), id, rc.userId(), rc.companyId());
     });
+  }
+
+  private void printBulk(Context ctx, EntityDefinition<?> entity, String permission, DocumentPrint print) {
+    RequestContext rc = authorize(ctx, permission);
+    JsonNode body = BulkActions.object(ctx, "{\"ids\": [...], \"language\": \"fr\"}");
+    List<Long> ids = BulkActions.ids(body, MAX_PRINT_IDS);
+    JsonNode asked = body.get("language");
+    if (asked != null && !asked.isNull() && !asked.isTextual()) {
+      throw ValidationFailedException.field("language", "INVALID_VALUE", "must be one of fr, en");
+    }
+    Language language = printLanguage(rc, asked == null || asked.isNull() ? null : asked.asText());
+    PdfExport export = pdfExport();
+    DocumentPrint.Context context = export.context(rc, language, clock.instant());
+    List<byte[]> pdfs = new ArrayList<>();
+    String firstTitle = null;
+    List<String> skipped = new ArrayList<>();
+    for (long id : ids) {
+      DocumentPrint.Printed printed;
+      try {
+        printed = print.print(rc, id, context);
+      } catch (ErpException e) {
+        if (!SKIPPABLE.contains(e.category())) {
+          throw e;
+        }
+        skipped.add(id + ":" + e.code());
+        continue;
+      }
+      // rendering is outside the try: a renderer outage fails the whole print
+      pdfs.add(export.render(printed.page()));
+      firstTitle = firstTitle == null ? printed.fileTitle() : firstTitle;
+    }
+    if (!skipped.isEmpty()) {
+      ctx.header(SKIPPED_HEADER, String.join(", ", skipped));
+    }
+    if (pdfs.isEmpty()) {
+      throw new ResourceNotFoundException("NOTHING_TO_PRINT", "None of the " + ids.size()
+          + " selected records can be printed");
+    }
+    String title = pdfs.size() == 1 ? firstTitle
+        : messages.label(language, entity.name(), LabelKeys.resource(entity.name())) + " " + today();
+    new ExportFile(pdfFileName(title), ExportFormat.PDF.contentType,
+        PdfMerger.merge(pdfs)).send(ctx, "true".equalsIgnoreCase(ctx.queryParam("download")));
+    LOG.info("print {} {} of {} {} for user {} in company {}", pdfs.size(), entity.name(), ids.size(),
+        skipped.isEmpty() ? "" : "(skipped " + skipped + ")", rc.userId(), rc.companyId());
+  }
+
+  /** A title as a file name: no characters a file system refuses. */
+  private static String pdfFileName(String title) {
+    return title.replaceAll("[\\\\/:*?\"<>|]", " ").strip() + ".pdf";
+  }
+
+  /** The caller's language, or the one asked for (?language= or "language"): fr or en, else 422. */
+  private static Language printLanguage(RequestContext rc, String asked) {
+    if (asked == null || asked.isBlank()) {
+      return rc.language();
+    }
+    return Language.fromCode(asked.strip()).orElseThrow(() -> ValidationFailedException.field("language",
+        "INVALID_VALUE", "must be one of fr, en"));
   }
 
   /**

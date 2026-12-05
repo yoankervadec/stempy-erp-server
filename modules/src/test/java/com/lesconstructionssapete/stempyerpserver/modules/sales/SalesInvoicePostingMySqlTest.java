@@ -503,6 +503,48 @@ class SalesInvoicePostingMySqlTest {
     assertEquals(422, send("GET", INVOICES + "/" + id + "/pdf?language=de", null, admin).statusCode());
     assertEquals(404, send("GET", INVOICES + "/999999/pdf", null, admin).statusCode());
 
+    assumeGotenberg();
+
+    HttpResponse<byte[]> pdf = stack.sendForBytes("GET", INVOICES + "/" + id + "/pdf", null, clerk);
+    assertEquals(200, pdf.statusCode(), new String(pdf.body()));
+    assertEquals("application/pdf", pdf.headers().firstValue("Content-Type").orElseThrow());
+    String disposition = pdf.headers().firstValue("Content-Disposition").orElseThrow();
+    assertTrue(disposition.startsWith("inline; filename=\"Facture " + number + ".pdf\""), disposition);
+    assertTrue(new String(pdf.body(), 0, 5, java.nio.charset.StandardCharsets.ISO_8859_1).equals("%PDF-"));
+
+    String english = stack.sendForBytes("GET", INVOICES + "/" + id + "/pdf?language=en&download=true", null, admin)
+        .headers().firstValue("Content-Disposition").orElseThrow();
+    assertTrue(english.startsWith("attachment; filename=\"Invoice " + number + ".pdf\""), english);
+  }
+
+  @Test
+  void selectedInvoicesPrintAsOnePdfEachWithItsOwnPages() throws Exception {
+    long first = quebecDraft();
+    long second = quebecDraft();
+    ok(200, post(second, null, admin));
+    assumeGotenberg();
+
+    HttpResponse<byte[]> pdf = stack.sendForBytes("POST", INVOICES + "/pdf/bulk",
+        "{\"ids\": [%d, 999999, %d]}".formatted(second, first), clerk);
+
+    assertEquals(200, pdf.statusCode(), new String(pdf.body()));
+    assertEquals("application/pdf", pdf.headers().firstValue("Content-Type").orElseThrow());
+    assertEquals("999999:NOT_FOUND", pdf.headers().firstValue("X-Skipped-Ids").orElseThrow());
+    String disposition = pdf.headers().firstValue("Content-Disposition").orElseThrow();
+    assertTrue(disposition.startsWith("inline; filename=\"Factures de vente "), disposition);
+    // the posted invoice then the draft, each a page of its own (a short invoice is one page)
+    try (var doc = org.apache.pdfbox.Loader.loadPDF(pdf.body())) {
+      assertEquals(2, doc.getNumberOfPages());
+      var text = new org.apache.pdfbox.text.PDFTextStripper();
+      text.setStartPage(2);
+      text.setEndPage(2);
+      assertTrue(text.getText(doc).contains("BROUILLON"), "the draft is second");
+    }
+    assertEquals(404, send("POST", INVOICES + "/pdf/bulk", "{\"ids\": [999999]}", admin).statusCode());
+  }
+
+  /** The PDF tests need the dev Gotenberg (./dev deps up); skipped without it unless -Dtests.requirePdf=true. */
+  private static void assumeGotenberg() {
     String url = System.getenv().getOrDefault("PDF_URL", "http://127.0.0.1:3000");
     boolean up;
     try {
@@ -516,16 +558,5 @@ class SalesInvoicePostingMySqlTest {
       throw new IllegalStateException("Gotenberg is required (tests.requirePdf) but not reachable at " + url);
     }
     org.junit.jupiter.api.Assumptions.assumeTrue(up, "Gotenberg not reachable at " + url);
-
-    HttpResponse<byte[]> pdf = stack.sendForBytes("GET", INVOICES + "/" + id + "/pdf", null, clerk);
-    assertEquals(200, pdf.statusCode(), new String(pdf.body()));
-    assertEquals("application/pdf", pdf.headers().firstValue("Content-Type").orElseThrow());
-    String disposition = pdf.headers().firstValue("Content-Disposition").orElseThrow();
-    assertTrue(disposition.startsWith("inline; filename=\"Facture " + number + ".pdf\""), disposition);
-    assertTrue(new String(pdf.body(), 0, 5, java.nio.charset.StandardCharsets.ISO_8859_1).equals("%PDF-"));
-
-    String english = stack.sendForBytes("GET", INVOICES + "/" + id + "/pdf?language=en&download=true", null, admin)
-        .headers().firstValue("Content-Disposition").orElseThrow();
-    assertTrue(english.startsWith("attachment; filename=\"Invoice " + number + ".pdf\""), english);
   }
 }

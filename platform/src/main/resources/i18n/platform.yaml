@@ -131,6 +131,8 @@ error.INVALID_BODY:
   fr: Le corps de la requête n'a pas la forme attendue
 error.TOO_MANY_IDS:
   fr: ne peut pas dépasser {max} enregistrements à la fois
+error.NOTHING_TO_PRINT:
+  fr: Aucun des enregistrements choisis ne peut être imprimé
 
 # Searching (QUERY)
 error.INVALID_FILTER:

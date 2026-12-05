@@ -50,6 +50,7 @@ import io.javalin.http.Context;
  *                 answer's root to a currency code; "export": the formats of GET {path}/export),
  *   "resources": [{ "key": "product", "label", "labelOne", "module": "masterdata.items", "path": "/masterdata/products",
  *     "can": { "read", "create", "update", "delete", "history", "print" (GET {path}/{id}/pdf) }, "idField": "id", "versionField": "version",
+ *     "printBulk": null | { "path": "{path}/pdf/bulk", "max" } (several records in one PDF, §29.8),
  *     "title": "productNo", "subtitle": "name", "listColumns": [...], "defaultSort": [{ "field", "dir" }],
  *     "searchable": true (QUERY's "search" works),
  *     "layout": { "derived", "sections", "collections", "summary", "tabs" } (§23.7),
@@ -298,6 +299,10 @@ public final class MetaRoutes {
     out.put("labelOne", messages.label(language, r.key(), LabelKeys.resourceOne(r.key()), LabelKeys.resource(r.key())));
     out.put("module", r.module());
     out.put("path", r.path());
+    // several records in one PDF (§29.8): where, and how many at most
+    out.put("printBulk", catalog.isPrintable(r)
+        ? Map.of("path", r.path() + "/pdf/bulk", "max", EntityEndpoints.MAX_PRINT_IDS)
+        : null);
     out.put("can", can);
     out.put("idField", entity.id().name());
     out.put("versionField", entity.versionField() == null ? null : entity.versionField().name());

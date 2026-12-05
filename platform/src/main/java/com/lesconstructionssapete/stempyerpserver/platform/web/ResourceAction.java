@@ -74,9 +74,10 @@ public final class ResourceAction {
     if (suffix == null || !suffix.matches("(/[a-z][a-z0-9-]*)+")) {
       throw new IllegalArgumentException(name + ": path suffix like \"/reverse\" expected, got " + suffix);
     }
-    if (scope == Scope.RECORD && suffix.equals("/bulk")) {
-      // {path}/{id}/bulk would take {path}{suffix}/bulk, where actions run on selected rows
-      throw new IllegalArgumentException(name + ": \"/bulk\" is reserved for actions on selected rows");
+    if (scope == Scope.RECORD && (suffix.equals("/bulk") || suffix.equals("/pdf"))) {
+      // {path}/{id}/bulk would take {path}{suffix}/bulk, where actions run on selected rows, and
+      // {path}/pdf/bulk is bulk print (§29.8)
+      throw new IllegalArgumentException(name + ": \"" + suffix + "\" is reserved (bulk actions, printing)");
     }
     this.method = method;
     this.suffix = suffix;
