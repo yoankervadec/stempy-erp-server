@@ -27,11 +27,11 @@ public class Product extends StandardEntity {
 
   public static final Field<Product, String> PRODUCT_NO = DEF.string(
       "productNo", "product_no", Product::productNo, Product::setProductNo)
-      .required().unique().maxLength(50).filterable().sortable();
+      .required().unique().maxLength(50);
 
   public static final Field<Product, String> NAME = DEF.string(
       "name", "name", Product::name, Product::setName)
-      .required().maxLength(255).filterable().sortable();
+      .required().maxLength(255);
 
   public static final Field<Product, Long> UNIT_OF_MEASURE_ID = DEF.integer(
       "unitOfMeasureId", "unit_of_measure_id", Product::unitOfMeasureId, Product::setUnitOfMeasureId)
@@ -39,7 +39,7 @@ public class Product extends StandardEntity {
 
   public static final Field<Product, BigDecimal> UNIT_AMOUNT = DEF.decimal(
       "unitAmount", "unit_amount", Product::unitAmount, Product::setUnitAmount)
-      .required().min("0").filterable().sortable();
+      .required().min("0");
 
   public static final Field<Product, Long> CURRENCY_ID = DEF.integer(
       "currencyId", "currency_id", Product::currencyId, Product::setCurrencyId)
@@ -47,7 +47,7 @@ public class Product extends StandardEntity {
 
   public static final Field<Product, Long> PRODUCT_CATEGORY_ID = DEF.integer(
       "productCategoryId", "product_category_id", Product::productCategoryId, Product::setProductCategoryId)
-      .required().filterable();
+      .required();
 
   /**
    * The tax category its sales lines start from (docs/ARCHITECTURE.md §28.3):
@@ -56,7 +56,7 @@ public class Product extends StandardEntity {
    */
   public static final Field<Product, String> TAX_CATEGORY_CODE = DEF.string(
       "taxCategoryCode", "tax_category_code", Product::taxCategoryCode, Product::setTaxCategoryCode)
-      .maxLength(50).filterable();
+      .maxLength(50);
 
   /** The unit the product is sold in; filters like "unitOfMeasure.code". */
   public static final Relation<Product, UnitOfMeasure> UNIT_OF_MEASURE_REL = DEF.manyToOne(
@@ -71,8 +71,7 @@ public class Product extends StandardEntity {
       "category", () -> ProductCategory.DEF, "product_category_id");
 
   public static final Field<Product, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", Product::isEnabled, Product::setEnabled)
-      .filterable();
+      "isEnabled", "is_enabled", Product::isEnabled, Product::setEnabled);
 
   /** UI hints (docs/ARCHITECTURE.md §23.4). unit_amount is DECIMAL(19, 4). */
   static {

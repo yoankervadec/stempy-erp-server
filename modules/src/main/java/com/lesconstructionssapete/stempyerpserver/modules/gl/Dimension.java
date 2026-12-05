@@ -23,15 +23,14 @@ public class Dimension extends StandardEntity {
 
   public static final Field<Dimension, String> CODE = DEF.string(
       "code", "code", Dimension::code, Dimension::setCode)
-      .required().unique().immutable().maxLength(20).pattern(CODE_PATTERN).filterable().sortable();
+      .required().unique().immutable().maxLength(20).pattern(CODE_PATTERN);
 
   public static final Field<Dimension, String> NAME = DEF.string(
       "name", "name", Dimension::name, Dimension::setName)
-      .required().maxLength(100).filterable().sortable();
+      .required().maxLength(100);
 
   public static final Field<Dimension, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", Dimension::isEnabled, Dimension::setEnabled)
-      .filterable();
+      "isEnabled", "is_enabled", Dimension::isEnabled, Dimension::setEnabled);
 
   /** The dimension's values (its page's table; filters like "values.code"). */
   public static final Relation<Dimension, DimensionValue> VALUES_REL = DEF.oneToMany(

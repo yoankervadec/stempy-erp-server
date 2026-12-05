@@ -18,11 +18,11 @@ public final class SalesCategoryAccount extends StandardEntity {
       "sales_category_accounts", SalesCategoryAccount::new);
 
   public static final Field<SalesCategoryAccount, Long> SETUP_ID = DEF.integer("setupId", "setup_id",
-      a -> a.setupId, (a, v) -> a.setupId = v).required().immutable().filterable();
+      a -> a.setupId, (a, v) -> a.setupId = v).required().immutable();
   public static final Field<SalesCategoryAccount, Long> PRODUCT_CATEGORY_ID = DEF.integer("productCategoryId",
-      "product_category_id", a -> a.productCategoryId, (a, v) -> a.productCategoryId = v).required().filterable();
+      "product_category_id", a -> a.productCategoryId, (a, v) -> a.productCategoryId = v).required();
   public static final Field<SalesCategoryAccount, Long> REVENUE_ACCOUNT_ID = DEF.integer("revenueAccountId",
-      "revenue_account_id", a -> a.revenueAccountId, (a, v) -> a.revenueAccountId = v).required().filterable();
+      "revenue_account_id", a -> a.revenueAccountId, (a, v) -> a.revenueAccountId = v).required();
 
   public static final Relation<SalesCategoryAccount, SalesSetup> SETUP_REL = DEF.manyToOne("setup",
       () -> SalesSetup.DEF, "setup_id");

@@ -30,16 +30,15 @@ public class User extends StandardEntity {
       "user", "users", User::new);
 
   public static final Field<User, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", User::isEnabled, User::setEnabled)
-      .filterable();
+      "isEnabled", "is_enabled", User::isEnabled, User::setEnabled);
 
   public static final Field<User, String> USER_NO = DEF.string(
       "userNo", "user_no", User::userNo, User::setUserNo)
-      .required().unique().immutable().maxLength(50).pattern(USER_NO_PATTERN).filterable().sortable();
+      .required().unique().immutable().maxLength(50).pattern(USER_NO_PATTERN);
 
   public static final Field<User, String> NAME = DEF.string(
       "name", "name", User::name, User::setName)
-      .required().maxLength(255).filterable().sortable();
+      .required().maxLength(255);
 
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {

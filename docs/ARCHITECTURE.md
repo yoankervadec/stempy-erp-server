@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-05 (§23.12, screen fields and per-row `_meta`)._
+_Last synced with the code: 2026-12-05 (§5, fields filterable and sortable by default)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -551,7 +551,7 @@ public class Product extends StandardEntity {     // id, companyId, version, cre
 
   public static final Field<Product, String> NAME = DEF.string(
       "name", "name", Product::name, Product::setName)
-      .filterable().sortable();
+      .required().maxLength(255);                   // filterable and sortable unless it says otherwise
 
   public static final Relation<Product, ProductCategory> CATEGORY_REL = DEF.manyToOne(
       "category", () -> ProductCategory.DEF, "product_category_id");
@@ -571,7 +571,8 @@ Conventions:
 - The constant **must** be `public static final EntityDefinition<...> DEF`; `EntityRegistry.registerAll(Product.class, ...)` reads it.
 - API names are camelCase, columns are snake_case; both are validated.
 - Standard columns on business tables: `id`, `company_id`, `version`, `created_at`, `created_by`, `updated_at`, `updated_by`, `deleted_at`. They come from `StandardEntity`; don't redeclare them.
-- Field options: `required`, `filterable`, `sortable`, `readOnly`, `internal`, `maxLength`, `min/max`, `pattern`, read/write permissions; `money(...)` and `rounded()` for amounts (§5.4). `Field.validate` reports through `platform.error.Validation`, so entity checks and hand-written checks use the same codes.
+- **Every field is filterable and sortable** unless it opts out with `notFilterable()` / `notSortable()` (since 2026-12-05; before, each had to opt in). `internal()` fields never are, and of the standard fields only `deletedAt` opts out (a query only sees live rows). The id and version are filterable and sortable too.
+- Field options: `required`, `notFilterable`, `notSortable`, `readOnly`, `internal`, `maxLength`, `min/max`, `pattern`, read/write permissions; `money(...)` and `rounded()` for amounts (§5.4). `Field.validate` reports through `platform.error.Validation`, so entity checks and hand-written checks use the same codes.
 
 ### 5.2 Querying
 
@@ -1996,7 +1997,7 @@ All optional, all with a default:
 | Hint | Default | Used for |
 | --- | --- | --- |
 | `DEF.titleField(f)`, `subtitleField(f)` | first `unique()` string field, else `id`; no subtitle | Pickers, reference cells, modal titles, breadcrumbs |
-| `DEF.listColumns(...)` | readable fields that are filterable or sortable, except the id and version | Columns shown by default |
+| `DEF.listColumns(...)` | readable fields except the housekeeping ones (`EntityDefinition.isHousekeeping`: id, version, audit and soft-delete columns) | Columns shown by default |
 | `DEF.defaultSort(...)` | `id` descending | First load of a list |
 | `Field.references(() -> T.DEF)` | the target of a `manyToOne` whose foreign key is the field's column | Reference pickers, `_refs` (§23.10) |
 | `Field.scale(n)` | 2 for decimals, display only | Input step and display; when declared, also a rule (`TOO_MANY_DECIMALS`) |
@@ -2007,7 +2008,7 @@ All optional, all with a default:
 
 **As built (step 3):**
 - Types in `platform/entity`: `Format` (`MONEY`, `PERCENT`, `MULTILINE`), `SortKey` (`asc(f)`, `desc(f)`). Entities declare their hints in a `static { ... }` block after their fields, since a hint names fields declared after it (`UNIT_AMOUNT.scale(4).money(CURRENCY_ID)`).
-- Mistakes fail at startup: a hint naming another entity's field or an internal one, a sort key that isn't `sortable()`, a format or scale on the wrong type (`scale`, `money`, `percent` need decimals; `multiline` a string; `references` an integer), a currency field of another entity, a `references(...)` target that isn't registered.
+- Mistakes fail at startup: a hint naming another entity's field or an internal one, a sort key that is `notSortable()`, a format or scale on the wrong type (`scale`, `money`, `percent` need decimals; `multiline` a string; `references` an integer), a currency field of another entity, a `references(...)` target that isn't registered.
 - **A declared scale is enforced**: a value with more decimals is refused (`TOO_MANY_DECIMALS`, trailing zeros don't count) instead of being rounded by the database. Declare it to match the column (`products.unit_amount` is `DECIMAL(19, 4)`: `scale(4)`). Without a declaration, clients show 2 decimals and nothing is checked.
 - `GET /meta` adds per resource `title`, `subtitle` (or `null`), `listColumns`, `defaultSort` (`[{field, dir}]`), and per field `scale` (decimals), `format`, `currencyField` (a path, §5.4), `rounded`. A hint naming a field the caller can't read is dropped: the title falls back to the id, an empty order to id descending, empty declared columns to the defaults.
 - The client opens every record in a modal (`presentation` was removed 2026-12-03, §23.15 A5).
@@ -2219,7 +2220,7 @@ A module with a hand-written orchestrator (`JournalPostingService`) keeps its ow
 - **As built (step 5):**
   - `_refs` by `platform/web/ReferenceTitles`, for `QUERY`, `GET` and the generic writes' answers (`EntityEndpoints.row`, so hand-written controllers answering through `EntityEndpoints.read` get it too). A reference is what `/meta` calls one (`ResourceCatalog.referenceOf`: `Field.references(...)` or a many-to-one foreign key) and only when the caller can read the target resource. One `SELECT id, title[, subtitle] ... WHERE company = ? AND id IN (...)` per target entity per page (500 ids per statement), soft-deleted targets included and marked `"deleted": true`. The target's title and subtitle follow its hints and the caller's field permissions (an unreadable title is the id). Rows with no nameable reference have no `_refs` key.
   - `hasMore` through `QueryTranslator.translate(..., lookAhead = true)`: `LIMIT n + 1`, the extra row dropped. The generic history pages the same way. Hand-written list routes (scheduler, numbering, journal entries) don't have it yet.
-  - `search`: in `QuerySpec`, applied by `QueryTranslator` as `(title LIKE 'text%' OR subtitle LIKE '%text%')` after `where`, on the fields `QueryTranslator.searchFields` allows: a string title / subtitle the caller can read and that is `filterable()`. None: `422 NOT_SEARCHABLE`. `/meta` says `searchable` per resource with the same rule.
+  - `search`: in `QuerySpec`, applied by `QueryTranslator` as `(title LIKE 'text%' OR subtitle LIKE '%text%')` after `where`, on the fields `QueryTranslator.searchFields` allows: a string title / subtitle the caller can read and that isn't `notFilterable()`. None: `422 NOT_SEARCHABLE`. `/meta` says `searchable` per resource with the same rule.
   - CORS by `platform/web/CorsFilter` (before authentication), origins from `server.cors.origins` (`WebServerConfig.corsOrigins`; `*` and trailing slashes refused at startup). No `Allow-Credentials`: the token travels in `Authorization`. The recommended desktop setup needs none of it: serve the renderer from a custom protocol (`app://stempy`) and list that origin, or call from the main process.
 - **Export** (built 2026-12-03, §23.15 B6): `QUERY {path}/export?format=csv|xlsx|pdf` with the list's own body plus `columns`, translated headers and values, at most 50,000 rows (`TOO_MANY_ROWS`; 5,000 for pdf, §29.6 step 5). Registered next to every generic `QUERY` (`EntityEndpoints.register` / `registerQuery`, `DocumentEndpoints`); read in chunks of 1,000 in one read-only transaction (one snapshot), built in memory by `ListExport` (xlsx through fastexcel), then sent. Not streamed: at this cap a file is a few MB, and the connection goes back to the pool before the client reads.
 - Saved views are the client's, in the user's preferences (`views.<resource>@<companyId>`, §27). A shared view (one user's view offered to a role) would bring a table back. Bulk actions and the dropped change feed: §23.15.

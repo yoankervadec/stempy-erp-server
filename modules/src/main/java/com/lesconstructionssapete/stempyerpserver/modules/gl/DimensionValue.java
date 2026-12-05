@@ -24,7 +24,7 @@ public class DimensionValue extends StandardEntity {
 
   public static final Field<DimensionValue, Long> DIMENSION_ID = DEF.integer(
       "dimensionId", "dimension_id", DimensionValue::dimensionId, DimensionValue::setDimensionId)
-      .required().immutable().filterable().sortable();
+      .required().immutable();
 
   /** Lets clients filter and sort on the dimension, e.g. "dimension.code". */
   public static final Relation<DimensionValue, Dimension> DIMENSION_REL = DEF.manyToOne(
@@ -32,15 +32,14 @@ public class DimensionValue extends StandardEntity {
 
   public static final Field<DimensionValue, String> CODE = DEF.string(
       "code", "code", DimensionValue::code, DimensionValue::setCode)
-      .required().immutable().maxLength(50).pattern(CODE_PATTERN).filterable().sortable();
+      .required().immutable().maxLength(50).pattern(CODE_PATTERN);
 
   public static final Field<DimensionValue, String> NAME = DEF.string(
       "name", "name", DimensionValue::name, DimensionValue::setName)
-      .required().maxLength(100).filterable().sortable();
+      .required().maxLength(100);
 
   public static final Field<DimensionValue, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", DimensionValue::isEnabled, DimensionValue::setEnabled)
-      .filterable();
+      "isEnabled", "is_enabled", DimensionValue::isEnabled, DimensionValue::setEnabled);
 
   /**
    * UI hints (docs/ARCHITECTURE.md §23.4). The code is unique within its

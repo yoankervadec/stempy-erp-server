@@ -15,11 +15,11 @@ public final class TestOrderLine extends StandardEntity {
       "test_order_lines", TestOrderLine::new);
 
   public static final Field<TestOrderLine, Long> ORDER_ID = DEF.integer("orderId", "order_id", l -> l.orderId,
-      (l, v) -> l.orderId = v).required().immutable().filterable();
+      (l, v) -> l.orderId = v).required().immutable();
   public static final Relation<TestOrderLine, TestOrder> ORDER_REL = DEF.manyToOne("order", () -> TestOrder.DEF,
       "order_id");
   public static final Field<TestOrderLine, Long> LINE_NO = DEF.integer("lineNo", "line_no", l -> l.lineNo,
-      (l, v) -> l.lineNo = v).readOnly().sortable();
+      (l, v) -> l.lineNo = v).readOnly();
   public static final Field<TestOrderLine, String> DESCRIPTION = DEF.string("description", "description",
       l -> l.description, (l, v) -> l.description = v).maxLength(100);
   public static final Field<TestOrderLine, BigDecimal> QUANTITY = DEF.decimal("quantity", "quantity",

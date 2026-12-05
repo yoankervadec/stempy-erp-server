@@ -23,9 +23,9 @@ public final class FiscalYear {
   public static final Field<FiscalYear, Long> COMPANY_ID = DEF.companyId(y -> y.companyId,
       (y, v) -> y.companyId = v);
   public static final Field<FiscalYear, LocalDate> START_DATE = DEF.date("startDate", "start_date",
-      y -> y.startDate, (y, v) -> y.startDate = v).required().immutable().filterable().sortable();
+      y -> y.startDate, (y, v) -> y.startDate = v).required().immutable();
   public static final Field<FiscalYear, LocalDate> END_DATE = DEF.date("endDate", "end_date", y -> y.endDate,
-      (y, v) -> y.endDate = v).readOnly().filterable().sortable();
+      (y, v) -> y.endDate = v).readOnly();
   public static final Field<FiscalYear, Instant> CREATED_AT = DEF.instant("createdAt", "created_at",
       y -> y.createdAt, (y, v) -> y.createdAt = v).readOnly();
   public static final Field<FiscalYear, Long> CREATED_BY = DEF.integer("createdBy", "created_by", y -> y.createdBy,
@@ -36,7 +36,8 @@ public final class FiscalYear {
       "fiscal_year_id");
 
   static {
-    DEF.titleField(START_DATE).subtitleField(END_DATE).defaultSort(SortKey.desc(START_DATE));
+    DEF.titleField(START_DATE).subtitleField(END_DATE).listColumns(START_DATE, END_DATE)
+        .defaultSort(SortKey.desc(START_DATE));
   }
 
   private Long id;

@@ -20,23 +20,22 @@ public class Account extends StandardEntity {
 
   public static final Field<Account, String> ACCOUNT_NO = DEF.string(
       "accountNo", "account_no", Account::accountNo, Account::setAccountNo)
-      .required().unique().maxLength(20).filterable().sortable();
+      .required().unique().maxLength(20);
 
   public static final Field<Account, String> NAME = DEF.string(
       "name", "name", Account::name, Account::setName)
-      .required().maxLength(100).filterable().sortable();
+      .required().maxLength(100);
 
   public static final Field<Account, String> DESCRIPTION = DEF.string(
       "description", "description", Account::description, Account::setDescription)
-      .maxLength(255).filterable();
+      .maxLength(255);
 
   public static final Field<Account, AccountType> ACCOUNT_TYPE = DEF.enumeration(
       "accountType", "account_type", AccountType.class, Account::accountType, Account::setAccountType)
-      .required().filterable().sortable();
+      .required();
 
   public static final Field<Account, Long> PARENT_ID = DEF.integer(
-      "parentId", "parent_id", Account::parentId, Account::setParentId)
-      .filterable();
+      "parentId", "parent_id", Account::parentId, Account::setParentId);
 
   /** Lets clients filter and sort on the heading, e.g. "parent.accountNo". */
   public static final Relation<Account, Account> PARENT_REL = DEF.manyToOne("parent", () -> Account.DEF, "parent_id");
@@ -46,16 +45,13 @@ public class Account extends StandardEntity {
       "parent_id");
 
   public static final Field<Account, Boolean> IS_HEADING = DEF.bool(
-      "isHeading", "is_heading", Account::isHeading, Account::setHeading)
-      .filterable();
+      "isHeading", "is_heading", Account::isHeading, Account::setHeading);
 
   public static final Field<Account, Boolean> MANUAL_POSTING = DEF.bool(
-      "manualPosting", "manual_posting", Account::manualPosting, Account::setManualPosting)
-      .filterable();
+      "manualPosting", "manual_posting", Account::manualPosting, Account::setManualPosting);
 
   public static final Field<Account, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", Account::isEnabled, Account::setEnabled)
-      .filterable();
+      "isEnabled", "is_enabled", Account::isEnabled, Account::setEnabled);
 
   /** UI hints (docs/ARCHITECTURE.md §23.4): the chart in number order; a new account's values (AccountForm's). */
   static {

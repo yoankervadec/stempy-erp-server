@@ -244,7 +244,7 @@ class ItemRoutesMySqlTest {
 
   @Test
   void nonFilterableFieldIs422() throws Exception {
-    HttpResponse<String> r = query("/masterdata/products", where("currencyId", "equals", "1"), 1);
+    HttpResponse<String> r = query("/masterdata/products", where("deletedAt", "equals", "\"2026-01-01T00:00:00Z\""), 1);
     assertEquals(422, r.statusCode(), r.body());
     assertEquals("NOT_FILTERABLE", MySqlTestStack.json(r).get("errors").get(0).get("code").asText());
   }

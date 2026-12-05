@@ -9,11 +9,11 @@ public final class TestEntry {
 
   public static final Field<TestEntry, Long> ID = DEF.id("id", e -> e.id, (e, v) -> e.id = v);
   public static final Field<TestEntry, String> SOURCE_TYPE = DEF.string("sourceType", "source_type",
-      e -> e.sourceType, (e, v) -> e.sourceType = v).filterable();
+      e -> e.sourceType, (e, v) -> e.sourceType = v);
   public static final Field<TestEntry, Long> SOURCE_ID = DEF.integer("sourceId", "source_id", e -> e.sourceId,
-      (e, v) -> e.sourceId = v).filterable();
+      (e, v) -> e.sourceId = v);
   public static final Field<TestEntry, String> SOURCE_NO = DEF.string("sourceNo", "source_no", e -> e.sourceNo,
-      (e, v) -> e.sourceNo = v);
+      (e, v) -> e.sourceNo = v).notFilterable();
 
   public Long id;
   public String sourceType;

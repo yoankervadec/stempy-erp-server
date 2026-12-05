@@ -17,10 +17,10 @@ public final class TestStock extends StandardEntity {
   public static final EntityDefinition<TestStock> DEF = StandardEntity.define("stock", "stock", TestStock::new);
 
   public static final Field<TestStock, Long> PART_ID = DEF.integer("partId", "part_id", s -> s.partId,
-      (s, v) -> s.partId = v).required().filterable();
+      (s, v) -> s.partId = v).required();
   public static final Relation<TestStock, TestPart> PART_REL = DEF.manyToOne("part", () -> TestPart.DEF, "part_id");
   public static final Field<TestStock, Status> STATUS = DEF.enumeration("status", "status", Status.class,
-      s -> s.status, (s, v) -> s.status = v).filterable().sortable();
+      s -> s.status, (s, v) -> s.status = v);
   public static final Field<TestStock, BigDecimal> QUANTITY = DEF.decimal("quantity", "quantity",
       s -> s.quantity, (s, v) -> s.quantity = v).min("0").max("100000").scale(3);
   public static final Field<TestStock, Long> CURRENCY_ID = DEF.integer("currencyId", "currency_id",

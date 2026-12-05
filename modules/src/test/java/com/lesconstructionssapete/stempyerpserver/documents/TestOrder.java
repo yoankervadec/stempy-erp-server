@@ -20,13 +20,13 @@ public final class TestOrder extends StandardEntity {
       TestOrder::new);
 
   public static final Field<TestOrder, String> ORDER_NO = DEF.string("orderNo", "order_no", o -> o.orderNo,
-      (o, v) -> o.orderNo = v).required().unique().maxLength(20).filterable().sortable();
+      (o, v) -> o.orderNo = v).required().unique().maxLength(20);
   public static final Field<TestOrder, String> CUSTOMER = DEF.string("customer", "customer", o -> o.customer,
-      (o, v) -> o.customer = v).maxLength(100).filterable();
+      (o, v) -> o.customer = v).maxLength(100);
   public static final Field<TestOrder, Status> STATUS = DEF.enumeration("status", "status", Status.class,
-      o -> o.status, (o, v) -> o.status = v).filterable().defaultValue(Status.DRAFT);
+      o -> o.status, (o, v) -> o.status = v).defaultValue(Status.DRAFT);
   public static final Field<TestOrder, Long> CURRENCY_ID = DEF.integer("currencyId", "currency_id",
-      o -> o.currencyId, (o, v) -> o.currencyId = v).required().filterable();
+      o -> o.currencyId, (o, v) -> o.currencyId = v).required();
   public static final Relation<TestOrder, Currency> CURRENCY_REL = DEF.manyToOne("currency", () -> Currency.DEF,
       "currency_id");
   public static final Field<TestOrder, BigDecimal> TOTAL = DEF.decimal("total", "total", o -> o.total,

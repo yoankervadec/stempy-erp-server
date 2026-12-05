@@ -621,7 +621,7 @@ public final class MetaRoutes {
       List<Field<?, ?>> columns = new ArrayList<>(child.listColumns());
       if (columns.isEmpty()) {
         for (Field<?, ?> f : child.fields()) {
-          if (!f.isInternal() && !f.isId() && !f.isVersion() && (f.isFilterable() || f.isSortable())) {
+          if (!f.isInternal() && !child.isHousekeeping(f)) {
             columns.add(f);
           }
         }
@@ -796,7 +796,7 @@ public final class MetaRoutes {
     if (!declared.isEmpty()) {
       return declared;
     }
-    return readable.stream().filter(f -> !f.isId() && !f.isVersion() && (f.isFilterable() || f.isSortable()))
+    return readable.stream().filter(f -> !entity.isHousekeeping(f))
         .map(Field::name).toList();
   }
 
