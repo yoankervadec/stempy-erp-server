@@ -6,6 +6,22 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
+## 2026-12-05 (later): bulk print
+
+Branch `feat/bulk-print`. The contract is in API_GUIDE.md, under the sales invoice PDF.
+
+- `/meta` resources now have `printBulk`: `null`, or `{path, max}` (today `salesInvoice`:
+  `/sales/invoices/pdf/bulk`, `max` 30).
+- With rows selected in a list whose resource has `printBulk`, offer **Print**: `POST {printBulk.path}` with
+  `{"ids": [...]}` (and `"language"` from the print dialog, as for one document), `?download=true` for Save.
+  The answer is one PDF; show it in the preview window like a single document.
+- Read the `X-Skipped-Ids` header (exposed by CORS): when present, say which rows weren't printed
+  (`13:NOT_FOUND`: deleted since the list loaded) and reload the list. `404 NOTHING_TO_PRINT`: none could be.
+- More than `max` ids is `422 TOO_MANY_IDS`: cap the selection or print in batches. It takes about a third of
+  a second per document, so show progress for a big selection.
+
+---
+
 ## 2026-12-05: bulk actions (posting selected invoices)
 
 Branch `feat/bulk-actions`. The contract is in API_GUIDE.md, "Actions on selected rows".
@@ -121,7 +137,7 @@ Branch `feat/client-asks`. `apiVersion` is still 1: everything below adds keys o
 | Saved views | Not planned server-side | Keep them in preferences (`views.<resource>@<companyId>`), as today. |
 | Live refresh | **Dropped** | Remove it from the asks and from Phase 2; lists refresh on demand (F5 / Refresh). |
 | Bulk actions | Done (posting sales invoices) | Read `bulk` on actions; post selected rows; show per-row results. |
-| Printing | Done (reports, lists, invoices) | See the 2026-12-03 and 12-04 entries; receipts come with POS. |
+| Printing | Done (reports, lists, invoices, bulk print) | See the 2026-12-03, 12-04 and 12-05 entries; receipts come with POS. |
 
 ### Filter patterns: the `like` operator
 

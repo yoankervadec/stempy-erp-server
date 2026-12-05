@@ -4,9 +4,9 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-05 (§23.15 B8, bulk actions)._
+_Last synced with the code: 2026-12-05 (§29.8, bulk print)._
 
-**Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
+**Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
 **Contents:** [Status and to-dos](#status-and-to-dos) · 1 Principles · 2 Layout · 3 Platform · 4 Modules · 5 Entities and queries · 6 `shared` · 7 Layer rules · 8 Code skeletons · 9 Events · 10 Testing · 11 ArchUnit · 12 Checklist · 13 GL essentials · 16 Users and permissions · 17 Scheduler · 18 Outbox · 19 Tax · 20 Audit · 21 Numbering · 22 General ledger · 23 Server-driven UI · 24 Currencies and units · 25 Company · 26 Customers · 27 Preferences · 28 Sales invoices · 29 PDFs
 
@@ -26,14 +26,14 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 - **Desktop client:** `docs/CLIENT_UPDATES.md` lists what it has to pick up (the `like` operator, report `currencyField` and `lookup`, removing `presentation`, list and report exports, PDF previews, `can.print`, the company's print fields and logo tab).
 
 **Client asks still open (§23.15)**
-- ~~B8 Bulk actions~~: done 2026-12-05 (§23.15 B8): posting sales invoices on selected drafts. Bulk print waits for §29 step 8.
+- ~~B8 Bulk actions~~: done 2026-12-05 (§23.15 B8): posting sales invoices on selected drafts; bulk print (§29.8).
 - **C10 Report drill-down**, **C11 field drill-down**, **C12 Navigate** (the ledger entries a posted document made), **C13 work date** (with a company time zone, which also fixes the UTC dates below).
 - **D14 field importance**, **D15 Role Center** (with `POST {path}/count`), **D16 FactBoxes**, **D17 attachments and notes** (needs a file store; the logo's `MEDIUMBLOB` approach doesn't scale to documents).
 - **E POS:** write the stores / registers / sessions / tenders model before inventory, so the client's prototype has something to call; fix the idempotency key's canonical hash first (open gaps below).
 - Dropped: **B7 change feed** (lists refresh on demand). Not needed yet: **keyset paging** for infinite scroll (§23.15), only if big lists get slow.
 
-**PDFs (§29), after step 7**
-- **Step 8:** the receipt model for thermal printing (with POS; no PDF receipts), emailing documents as PDF or HTML through the outbox (§18), bulk print (with B8).
+**PDFs (§29), after step 8**
+- **Step 9:** the receipt model for thermal printing (with POS; no PDF receipts), emailing documents as PDF or HTML through the outbox (§18).
 - **A list PDF doesn't write out its filter** ("Filtrée : Oui" only): a readable form of nested and / or conditions, in the user's language.
 - **Timestamps print in UTC** ("imprimé le ... UTC") until the company has a time zone (C13).
 - Later, as data: per-company document templates. If request size matters: subset the fonts to Latin (§29.7).
@@ -61,6 +61,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | Client asks: quick hints, list and report export | done 2026-12-03 | §23.15 |
 | Client asks: bulk actions (posting sales invoices) | done 2026-12-05 | §23.15 B8 |
 | PDFs: reports, lists, company print settings and logo, invoices | done 2026-12-03 / 12-04 | §29 |
+| PDFs: bulk print of selected documents | done 2026-12-05 | §29.8 |
 | Client asks: drill-downs, work date, Role Center, attachments, POS | open | §23.15 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
@@ -2279,7 +2280,7 @@ The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on; `
    - **Then each id on its own**, one after the other, in the order sent, repeats dropped: numbers taken in a series follow that order, and one refusal undoes only its own id. The `when` condition isn't checked first: the service refuses (`ALREADY_POSTED`, `NOT_FOUND` for another company's id) like the single call.
    - **Answer**: `200 {"results": [{"id", "ok", "error"?}], "summary": {"ok", "failed"}}`, results in the order run. `error` is the problem body the single call would answer (`ErrorTranslator` then `ErrorLocalizer`, `instance` `{path}#{id}`), without `current`; an unexpected exception is that id's `INTERNAL_ERROR`, logged with the request id, and the rest still run. Successes carry no record: the client reloads the list.
    - **`/meta`**: each action has `bulk`: `{path, max, confirm}` or null. `confirm` is `{resource}.action.{name}.bulkConfirm` with `{count}` left for the client to fill; `ModuleHost` refuses to start when it is missing in a language for a bulk action that confirms.
-   - Synchronous: 200 postings take a few seconds. Should the limit have to grow a lot, run it as a job (§17). Declared: sales `post`. Bulk print (one PDF of several documents, not one result per id) comes with §29 step 8.
+   - Synchronous: 200 postings take a few seconds. Should the limit have to grow a lot, run it as a job (§17). Declared: sales `post`. Bulk print is a route of its own (one PDF, not one result per id): §29.8.
 9. **PDFs and printing**: done 2026-12-03/04 (§29 steps 1 to 7). Receipts are thermal only (a receipt model the client prints, with POS).
 
 **Infinite scroll** (asked 2026-12-03): works with no server change. The client asks for the next page while `page.hasMore`, at `offset + limit` (the history tab already does). Two limits: rows added or removed while scrolling shift later pages (a row seen twice or missed; the client drops repeated ids), and a deep `offset` gets slower, since MySQL reads and discards every skipped row (nothing bounds `offset`). If big lists show it, add keyset paging: `page.after` (an opaque cursor of the last row's sort values and id) answered with `page.next`, the sort made unique by appending the id.
@@ -2689,7 +2690,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 
 ## 29. PDF documents and printing
 
-_Status: steps 1 to 7 built 2026-12-03/04 (spike, report data and export, `platform/pdf`, report PDF, list PDF, company print settings and logo, invoice and credit note PDF); step 8 and the loose ends are open (Status). Decided with the user 2026-12-03: Chromium in a container, PDFs in the user's language (overridable), a logo per company, receipts on thermal printers only, emailing documents (PDF or HTML) later._
+_Status: steps 1 to 8 built 2026-12-03/05 (spike, report data and export, `platform/pdf`, report PDF, list PDF, company print settings and logo, invoice and credit note PDF, bulk print); step 9 and the loose ends are open (Status). Decided with the user 2026-12-03: Chromium in a container, PDFs in the user's language (overridable), a logo per company, receipts on thermal printers only, emailing documents (PDF or HTML) later._
 
 PDFs come from three places, through one renderer:
 
@@ -2770,7 +2771,8 @@ Report.of("glTrialBalance", "/gl/reports/trial-balance")
    - `GET {path}/{id}/pdf`: the read permission, `?language=fr|en`, inline unless `?download=true`. The shared page gained `companyLines` (address, contacts, tax numbers under the name) and a `watermark` (fixed, faint, behind the content: on every page).
    - Sales: `SalesInvoicePrintService` with `pdf/sales-invoice.html` (module resources): the document as `GET` shows it (`DocumentEndpoints.read`), the bill-to frozen at posting or, on a draft, the customer's current one (`CustomersApi`); taxes printed only when not zero; `BROUILLON` / `ANNULÉE` watermarks. Labels are the fields' own (`salesInvoice.field.*`, enum labels for the title).
    - Tests: `SalesInvoicePostingMySqlTest` builds the page of a posted invoice and of a draft (title, details, company lines, watermark, the body's bill-to, lines, taxes and total, in French and English) and renders one through the route (inline and download names, `?language`, 404, 422, `can.print`).
-8. **Open** (Status): the receipt model for thermal printing (with POS, §23.15 E), emailing documents as PDF or HTML through the outbox (§18), bulk print with bulk actions (§23.15 B8); writing a list PDF's filter out; timestamps in the company's time zone.
+8. **Bulk print** (§29.8). Done 2026-12-05: `POST {path}/pdf/bulk` on every printable resource, PDFBox to join the documents.
+9. **Open** (Status): the receipt model for thermal printing (with POS, §23.15 E), emailing documents as PDF or HTML through the outbox (§18); writing a list PDF's filter out; timestamps in the company's time zone.
 
 ### 29.7 Spike results (2026-12-03)
 
@@ -2790,3 +2792,13 @@ Gotenberg `9.12-chromium` (Chromium 156) in `compose.dev.yaml`, a French trial b
 - **Template engine:** JMustache 1.17 (released 2026-12-03). Mustache.java's last release is from July 2024; JTE and Pebble put logic in templates and JTE needs a compile step.
 - Not tried: landscape (`@page { size: Letter landscape }`, standard CSS) and the invoice layout, both in their own steps.
 
+### 29.8 Bulk print
+
+Several selected documents in one PDF, to print or send at once (§23.15 B8). Done 2026-12-05.
+
+- **Route:** `EntityEndpoints.print(...)` also registers `POST {path}/pdf/bulk` for the same `DocumentPrint` and read permission, so every printable resource has it. Body `{"ids": [...], "language"?: "fr" | "en"}` (ids checked as for bulk actions: `BulkActions.ids`), `?download=true` as for one document. `/meta` says `printBulk: {path, max}` on the resource (null when it doesn't print). `ResourceAction` refuses a record action suffix of `/pdf`, whose bulk path would be this one.
+- **Each document on its own, then joined.** One HTML of several documents would number its pages across all of them ("Page 7 de 30") and couldn't change the running texts per document, so each is rendered as `GET {path}/{id}/pdf` renders it, then `platform/pdf/PdfMerger` joins them in the order sent. **In the JVM with Apache PDFBox** (`org.apache.pdfbox:pdfbox` 3.0.8, Apache 2.0, about 3 MB with fontbox and pdfbox-io; it brings commons-logging, which finds SLF4J on its own): the Gotenberg image is Chromium only (no PDF engines) and its PDF-manipulation routes stay off (§29.7), and a merge of a few dozen short documents takes milliseconds in memory.
+- **One after the other**, never in parallel: a bulk print holds at most one of the instance's `pdf.maxConcurrent` slots, so single prints keep working while it runs. About 0.3 s per invoice on the dev machine, more on the t4g VM, hence `EntityEndpoints.MAX_PRINT_IDS` = 30 (`422 TOO_MANY_IDS`, `params.max`).
+- **What can't be printed is left out**, not the whole print: a document the print refuses as not found, forbidden, in conflict or invalid (gone since the list loaded, another company's) is skipped and named in `X-Skipped-Ids: 13:NOT_FOUND, 14:NOT_FOUND` (exposed by CORS). None left: `404 NOTHING_TO_PRINT`, with the same header. A renderer outage (`503 PDF_UNAVAILABLE`) or a bug (500) fails the whole print: rendering is outside the skip.
+- **File name:** one document printed keeps its own (`Facture INV-000123.pdf`); several are the resource's name and the day (`Factures de vente 2026-12-05.pdf`).
+- **Tests:** `PdfMergerTest` (order and pages kept, one document as is, a non-PDF a bug), `BulkPrintRoutesTest` (a fake renderer making real PDFs: order, repeats, skipped ids and the header, 404, 503 and 500 failing whole, refusals before printing, `/meta`), and `SalesInvoicePostingMySqlTest` through the real Gotenberg (two invoices in one PDF, the draft second, a missing id skipped).
