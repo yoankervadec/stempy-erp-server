@@ -21,11 +21,13 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.Scheduler;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.security.UserDirectory;
+import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
 /**
  * Administration of the scheduler: job types, schedules (scheduled_jobs),
- * manual runs and run history, under /scheduler. The scheduler itself is
+ * manual runs and run history, under /scheduler, described for the client by
+ * a screen (SchedulingScreen, §23.12). The scheduler itself is
  * platform code (platform.scheduler); this module only edits its tables and
  * checks who may.
  *
@@ -77,5 +79,8 @@ public class SchedulingModule implements ERPModule {
   @Override
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
     new SchedulingController(service).register(routes);
+    // jobs were registered in the phase before, so the screen can name them all
+    serviceRegistry.get(EntityEndpoints.class)
+        .screen(SchedulingScreen.of(serviceRegistry.get(Scheduler.class).jobTypes()));
   }
 }

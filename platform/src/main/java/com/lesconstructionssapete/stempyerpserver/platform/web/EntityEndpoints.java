@@ -299,7 +299,7 @@ public final class EntityEndpoints {
   /** Describes a screen for GET /meta (docs/ARCHITECTURE.md §23.12); the module serves its routes. */
   public void screen(Screen screen) {
     screen.check();
-    permissions.requireDeclared(screen.permission());
+    screen.permissions().forEach(permissions::requireDeclared);
     screen.capabilities().values().forEach(permissions::requireDeclared);
     catalog.screen(screen);
   }

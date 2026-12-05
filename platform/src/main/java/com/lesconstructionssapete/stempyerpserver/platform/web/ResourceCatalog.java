@@ -567,6 +567,7 @@ public final class ResourceCatalog {
       for (DeclaredScreen d : screens.values()) {
         Screen sc = d.screen();
         check(texts, new String[] { LabelKeys.screen(sc.key()) }, language, missing);
+        check(texts, new String[] { LabelKeys.module(d.module()) }, language, missing); // its menu group
         sc.texts().forEach(t -> check(texts, LabelKeys.screenText(sc.key(), t), language, missing));
         sc.values().forEach((list, codes) -> codes.forEach(code -> check(texts,
             new String[] { LabelKeys.screenValue(sc.key(), list, code) }, language, missing)));

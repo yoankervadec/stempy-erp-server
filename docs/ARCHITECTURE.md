@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-05 (§23.15 D16, FactBoxes, sales statistics and KPIs)._
+_Last synced with the code: 2026-12-05 (§23.12, the scheduler's screen)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -23,7 +23,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 **Operations (no code)**
 - **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24 to V26.
 - **Turn PDFs on in staging:** move the VM to t4g.medium, set `COMPOSE_PROFILES=pdf` in the server's `.env`, push (DEPLOYMENT.md section 9). Until then every PDF is `503 PDF_UNAVAILABLE`.
-- **Desktop client:** `docs/CLIENT_UPDATES.md` lists what it has to pick up (the `like` operator, report `currencyField` and `lookup`, removing `presentation`, list and report exports, PDF previews, `can.print`, the company's print fields and logo tab).
+- **Desktop client:** `docs/CLIENT_UPDATES.md` lists what it has to pick up (the scheduler's screen, the `like` operator, report `currencyField` and `lookup`, removing `presentation`, list and report exports, PDF previews, `can.print`, the company's print fields and logo tab).
 
 **Client asks still open (§23.15)**
 - ~~B8 Bulk actions~~: done 2026-12-05 (§23.15 B8): posting sales invoices on selected drafts; bulk print (§29.8).
@@ -67,6 +67,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | PDFs: bulk print of selected documents | done 2026-12-05 | §29.8 |
 | Client asks: field importance, counts, Role Center cues | done 2026-12-05 | §23.15 D14, D15 |
 | Client asks: FactBoxes, sales statistics, KPIs | done 2026-12-05 | §23.15 D16 |
+| Scheduler screen in `/meta` | done 2026-12-05 | §17.5, §23.12 |
 | Client asks: attachments, POS | open | §23.15 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
@@ -1241,6 +1242,8 @@ Module `modules/system/scheduling` (`SchedulingModule`), routes under `/schedule
 
 On top of these, the job type's own `permission`, if any. The module edits the tables with its own repository; it never touches the engine (`platform.scheduler.internal`, enforced by ArchUnit).
 
+**For the client** (2026-12-05): the module declares a screen (§23.12), `SchedulingScreen`, key `schedule`, path `/scheduler`, seen with `scheduler.schedule.read` or `scheduler.system.manage`. Capabilities `manage`, `run`, `system`, `history` (`audit.history.read`); texts for every field of `ScheduleView`, `RunView` and `JobTypeView` plus headings and buttons; value lists for the enums the API returns and `job`, one entry per registered job type. Job types are registered in phase 4, before routes, so the list is complete. **A new job type needs its name** under `screen.schedule.value.job.<key>`, in both languages, in the bundle of the module that registers it (the platform's jobs are in `system.scheduling.yaml`), or the server won't start. A test module registering jobs ships one too (`test-jobs.yaml` in the modules' test resources).
+
 ### 17.6 Settings (`application.properties`)
 
 | Key | Default | Meaning |
@@ -1269,6 +1272,8 @@ public void registerJobs(Scheduler scheduler, ServiceRegistry services) {
 }
 ```
 
+- Name it for the scheduler's screen in the module's bundle, or the server won't start (§17.5):
+  `screen.schedule.value.job.sales.daily-summary: {en: Daily sales summary, fr: Résumé quotidien des ventes}`.
 - Long loops call `ctx.throwIfCancelled()` between batches; `ctx.setResultSummary("42 invoices sent")` shows up in the history.
 - A job that should exist on every install declares `.withDefaultSchedule(DefaultSchedule.cron(...))`. It is inserted on first start if no row (even a deleted one) uses the key, and never overwritten.
 - Built in: `scheduler.prune-runs` (platform, daily 03:30), `outbox.prune` (platform, daily 03:45, §18), `audit.prune` (platform, daily 04:00, §20), `idempotency.prune` (platform, daily 04:15, §22.1) and `users.purge-expired-sessions` (hourly at :15), all SYSTEM-only.
@@ -2069,7 +2074,7 @@ French separators are no-break spaces, so an amount never wraps. A text whose pa
 - **History labels:** the generic history (`GET {path}/{id}/history`) adds `actionLabel` and `labels` (field name to label) to each item. `changes` is unchanged.
 - **Completeness test** (`UiLabelsTest`, over `AllModules`): for every entity a module registers (a resource or not yet), its singular and plural labels, every non-internal field and every enum value have an English and a French text; every module with entities has its menu label; both languages have the same label keys; no `error.*` / `status.*` has an `en` text. A missing translation fails the build.
 
-**As built (step 4):** as above. Not translated yet (they arrive with the screens that show them): permission descriptions (`PermissionRegistry`), document types (§21), job types, report headers (§23.11, step 9). Codes whose English message names values pass them as params, and their French templates use them (2026-11-26). A few stay generic where the value isn't useful to a person (`NOT_FOUND`: "Enregistrement introuvable" rather than "product 5 not found"; `COMPANY_ACCESS_DENIED` without the company id).
+**As built (step 4):** as above. Not translated yet (they arrive with the screens that show them): permission descriptions (`PermissionRegistry`), document types (§21), job type descriptions (their names are, through the scheduler's screen, §17.5), report headers (§23.11, step 9). Codes whose English message names values pass them as params, and their French templates use them (2026-11-26). A few stay generic where the value isn't useful to a person (`NOT_FOUND`: "Enregistrement introuvable" rather than "product 5 not found"; `COMPANY_ACCESS_DENIED` without the company id).
 
 ### 23.6 `GET /meta`
 
@@ -2230,7 +2235,7 @@ The client gets one generic report page with export (csv, xlsx, pdf: §29). The 
 
 The client asked for these once it built the access screens (§16.15). Each fills the same gap: something the client must build by hand, but whose words and permissions should still come from the server.
 
-- **Screens** (`platform/web/Screen`, declared with `EntityEndpoints.screen(...)`): for something that is neither an entity nor a report. A screen has a key, a path where its routes start, a permission to see it, named capabilities (`"can": {"manage": true}`), the texts it shows and its value lists. `/meta` has a top-level `screens` list and each menu group a `screens` list, holding only the screens the caller may see. Labels: `screen.<key>`, `.text.<name>` (else `field.<name>`), `.value.<list>.<VALUE>`, all part of the startup check. First one: `member`, the company's members (`/access/members`). The routes stay hand-written; the screen only describes.
+- **Screens** (`platform/web/Screen`, declared with `EntityEndpoints.screen(...)`): for something that is neither an entity nor a report. A screen has a key, a path where its routes start, a permission to see it (or several, any one of which will do: since 2026-12-05), named capabilities (`"can": {"manage": true}`), the texts it shows and its value lists. `/meta` has a top-level `screens` list and each menu group a `screens` list, holding only the screens the caller may see. Labels: `screen.<key>`, `.text.<name>` (else `field.<name>`), `.value.<list>.<VALUE>`, all part of the startup check, with the menu label of the screen's module (`module.<name>`). First one: `member`, the company's members (`/access/members`); then `schedule`, the scheduler (§17.5). The routes stay hand-written; the screen only describes.
   - Decided 2026-11-28 over a read-only entity on a SQL view of `user_companies`. A membership has no id, its roles and overrides are rows of two other tables, and its audit entries are on `user`. So a generic resource would have given a list without the parts that matter and a history that doesn't match.
 - **Custom tabs** (`RecordLayout.customTab(name, texts...)`): a tab on a generic record page whose content the client builds itself: a role's permissions. In `layout.tabs`, each tab is `{name, label, custom, texts}`. A built-in tab (`history`) is `custom: false` with no texts. Labels: `<resource>.tab.<name>` (else `tab.<name>`) and `<resource>.tab.<name>.<text>` (else `field.<text>`).
 - **Secret parameters** (`ActionParam.secret()`, strings only): every parameter in `/meta` has `"secret": true|false`, and the client masks a secret one. First use: the password of a user's `setPassword` action.

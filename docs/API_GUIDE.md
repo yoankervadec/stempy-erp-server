@@ -456,6 +456,12 @@ Recurring jobs ("every 15 minutes", "daily at 07:00", "first Monday of the month
 
 Permissions: `scheduler.schedule.read`, `scheduler.schedule.manage`, `scheduler.schedule.run` act on **the request's company**. `scheduler.system.manage` (`system` above) covers **install-wide** schedules (scope `SYSTEM`, e.g. the server's own housekeeping). Without it they are invisible (`404`). Lists default to `limit` 50 (max 500).
 
+**For the client's screen**, `/meta` has a `schedule` screen (§11, `screens`) in the menu group `system.scheduling`, shown to holders of `scheduler.schedule.read` or `scheduler.system.manage`:
+
+- `can`: `manage`, `run`, `system` (install-wide schedules, stack traces of failed runs), `history` (`audit.history.read`, for a schedule's history).
+- `texts`: a label for every field of a schedule, a run and a job type, by its API name (`nextRunAt`, `misfirePolicy`, `trigger`, `errorDetail`...), and the headings and buttons `schedules`, `runs`, `jobTypes`, `preview`, `nextRuns`, `runNow`, `runNowConfirm` (the question before "run now"), `jobNotRegistered` (for a schedule whose `jobRegistered` is false).
+- `values`: `scope` (`COMPANY`, `SYSTEM`), `jobScope` (a job type's `scope`: `SYSTEM`, `COMPANY`, `ANY`), `scheduleType`, `misfirePolicy`, `status` (a run's `status` and a schedule's `lastStatus`), `trigger`, and `job`: the name of every job type on this server, by `jobKey`. Show those names; a job type's `description` stays English.
+
 A job type may also name a **permission of its own** (`permission` in `GET /scheduler/job-types`). Creating, changing, deleting or running a schedule of that job then needs it too. Scheduled runs act as the `SYSTEM` user with every permission, so this check is what stops anyone from scheduling work they could not do themselves.
 
 ### Schedule fields
@@ -852,7 +858,7 @@ Each value is `{"row": path}` (a field of the clicked row, record or report row;
 ```
 
 `error` is what the single call would have answered for that id (translated, with `errors` on a 422). One refusal doesn't undo the others: show the failures with their message and reload the list.
-- **`screens`** (top level, and per menu group): screens the client builds itself, for what is neither a resource nor a report, among those you may see. Each has `key`, `label`, `module`, `path` (where its routes start), `can` (what you may do there, such as `manage`), `texts` (every word it shows, by name) and `values` (labelled value lists). Today there is one: `member`, the company's members (§12):
+- **`screens`** (top level, and per menu group): screens the client builds itself, for what is neither a resource nor a report, among those you may see. Each has `key`, `label`, `module`, `path` (where its routes start), `can` (what you may do there, such as `manage`), `texts` (every word it shows, by name) and `values` (labelled value lists). A screen's permission may be one of several: you see it if you hold any. Today there are two: `member`, the company's members (§12), and `schedule`, the scheduler (§7):
 
   ```json
   { "key": "member", "label": "Accès à l'entreprise", "module": "users", "path": "/access/members",

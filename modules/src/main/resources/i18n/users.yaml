@@ -77,6 +77,11 @@ screen.member.value.effect.DENY:
   en: Denied
   fr: Refusée
 
+# the scheduler's screen names each job type (system.scheduling, SchedulingScreen)
+screen.schedule.value.job.users.purge-expired-sessions:
+  en: Delete expired sessions
+  fr: Supprimer les sessions expirées
+
 audit.action.PASSWORD_CHANGED:
   en: Password changed
   fr: Changement du mot de passe
