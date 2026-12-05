@@ -1,0 +1,20 @@
+# Test-only texts of DocumentNumbersMySqlTest's module: the number series screen names every
+# declared document type and parameter (docs/ARCHITECTURE.md §23.12).
+screen.numberSeries.value.documentType.test.invoice:
+  en: Test invoices
+  fr: Factures d'essai
+screen.numberSeries.value.documentType.test.order:
+  en: Test customer orders
+  fr: Commandes clients d'essai
+screen.numberSeries.value.documentType.test.receipt:
+  en: Test receipts
+  fr: Reçus d'essai
+screen.numberSeries.value.documentType.test.manual:
+  en: Test documents with no default series
+  fr: Documents d'essai sans série par défaut
+screen.numberSeries.value.parameter.STORE_NO:
+  en: Store
+  fr: Magasin
+screen.numberSeries.value.parameter.TERMINAL_NO:
+  en: Terminal
+  fr: Terminal

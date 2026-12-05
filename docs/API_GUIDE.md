@@ -552,6 +552,12 @@ Declared document types: `gl.journal-entry` (`JE{SEQ:8}`), `masterdata.customer`
 
 Permissions: `numbering.series.read` and `numbering.series.manage`, on **the request's company**. Another company's series is `404`. Series are never deleted: set `isEnabled` to `false`.
 
+**For the client's screen**, `/meta` has a `numberSeries` screen (§11, `screens`) in the menu group `system.numbering`, shown to holders of `numbering.series.read`:
+
+- `can`: `manage` (create and change series, set the next number), `history` (`audit.history.read`, for a series' history).
+- `texts`: a label for every field of a series, a counter and a document type, by its API name (`pattern`, `startValue`, `nextNumber`, `gaplessRequired`...), and the headings and buttons `seriesList`, `counters`, `documentTypes`, `setNext`, `noCounters` (a series with no counter yet), `typeNotRegistered` (a series whose `typeRegistered` is false), `frozenWhenUsed` (why pattern, mode and start value are read-only on a `used` series).
+- `values`: `mode` (`GAPLESS`, `GAPS_ALLOWED`), `documentType`: the name of every document type on this server, by key, and `parameter`: the name of every parameter a type declares (`STORE_NO`), present only when some type has one (none today). Show those names; a document type's `description` stays English.
+
 ### Patterns
 
 | Token | Means |
@@ -858,7 +864,7 @@ Each value is `{"row": path}` (a field of the clicked row, record or report row;
 ```
 
 `error` is what the single call would have answered for that id (translated, with `errors` on a 422). One refusal doesn't undo the others: show the failures with their message and reload the list.
-- **`screens`** (top level, and per menu group): screens the client builds itself, for what is neither a resource nor a report, among those you may see. Each has `key`, `label`, `module`, `path` (where its routes start), `can` (what you may do there, such as `manage`), `texts` (every word it shows, by name) and `values` (labelled value lists). A screen's permission may be one of several: you see it if you hold any. Today there are two: `member`, the company's members (§12), and `schedule`, the scheduler (§7):
+- **`screens`** (top level, and per menu group): screens the client builds itself, for what is neither a resource nor a report, among those you may see. Each has `key`, `label`, `module`, `path` (where its routes start), `can` (what you may do there, such as `manage`), `texts` (every word it shows, by name) and `values` (labelled value lists). A screen's permission may be one of several: you see it if you hold any. Today there are three: `member`, the company's members (§12), `schedule`, the scheduler (§7), and `numberSeries`, document numbering (§8):
 
   ```json
   { "key": "member", "label": "Accès à l'entreprise", "module": "users", "path": "/access/members",

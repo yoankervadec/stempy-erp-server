@@ -2,6 +2,8 @@ package com.lesconstructionssapete.stempyerpserver.modules.system.numbering;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.http.HttpResponse;
@@ -175,6 +177,54 @@ class NumberingRoutesMySqlTest {
 
   private static NumberRequest order(String store, String terminal) {
     return NumberRequest.of(ACME, ORDER).param("STORE_NO", store).param("TERMINAL_NO", terminal);
+  }
+
+  // ---- the client's screen (§23.12) ----
+
+  private static JsonNode numberingScreen(String token) throws Exception {
+    for (JsonNode screen : ok(200, call("GET", "/meta", null, token)).get("screens")) {
+      if (screen.get("key").asText().equals("numberSeries")) {
+        return screen;
+      }
+    }
+    return null;
+  }
+
+  private static String value(JsonNode screen, String list, String code) {
+    for (JsonNode v : screen.get("values").get(list)) {
+      if (v.get("value").asText().equals(code)) {
+        return v.get("label").asText();
+      }
+    }
+    return null;
+  }
+
+  @Test
+  void metaDescribesTheNumberSeriesScreen() throws Exception {
+    JsonNode screen = numberingScreen(reader);
+    assertNotNull(screen);
+    assertEquals("Séries de numéros", screen.get("label").asText()); // ACME's language: French by default
+    assertEquals("system.numbering", screen.get("module").asText());
+    assertEquals("/numbering", screen.get("path").asText());
+    assertEquals("{\"manage\":false,\"history\":false}", screen.get("can").toString());
+    assertEquals("Prochain numéro", screen.get("texts").get("nextNumber").asText());
+    assertEquals("Code", screen.get("texts").get("code").asText()); // the shared field.code
+    assertEquals("Sans trous", value(screen, "mode", "GAPLESS"));
+    // every declared document type is named, the modules' and this test's own, and its parameters
+    assertEquals("Factures de vente", value(screen, "documentType", "sales.invoice"));
+    assertEquals("Écritures de journal", value(screen, "documentType", "gl.journal-entry"));
+    assertEquals("Commandes clients d'essai", value(screen, "documentType", "test.order"));
+    assertEquals("Magasin", value(screen, "parameter", "STORE_NO"));
+    for (JsonNode group : ok(200, call("GET", "/meta", null, reader)).get("menu")) {
+      if (group.get("module").asText().equals("system.numbering")) {
+        assertEquals("Séries de numéros", group.get("label").asText());
+        assertEquals("[\"numberSeries\"]", group.get("screens").toString());
+      }
+    }
+
+    assertTrue(numberingScreen(manager).get("can").get("manage").asBoolean());
+    assertTrue(numberingScreen(admin).get("can").get("history").asBoolean());
+    assertNull(numberingScreen(nobody));
   }
 
   // ---- document types ----
