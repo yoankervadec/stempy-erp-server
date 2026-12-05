@@ -17,16 +17,15 @@ public class ProductCategory extends StandardEntity {
       "productCategory", "product_categories", ProductCategory::new);
 
   public static final Field<ProductCategory, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", ProductCategory::isEnabled, ProductCategory::setEnabled)
-      .filterable();
+      "isEnabled", "is_enabled", ProductCategory::isEnabled, ProductCategory::setEnabled);
 
   public static final Field<ProductCategory, String> CODE = DEF.string(
       "code", "code", ProductCategory::code, ProductCategory::setCode)
-      .required().unique().maxLength(50).filterable().sortable();
+      .required().unique().maxLength(50);
 
   public static final Field<ProductCategory, String> DESCRIPTION = DEF.string(
       "description", "description", ProductCategory::description, ProductCategory::setDescription)
-      .required().maxLength(255).filterable().sortable();
+      .required().maxLength(255);
 
   /** The category's products: filters like "products.productNo", the products table of its page. */
   public static final Relation<ProductCategory, Product> PRODUCTS_REL = DEF.oneToMany(

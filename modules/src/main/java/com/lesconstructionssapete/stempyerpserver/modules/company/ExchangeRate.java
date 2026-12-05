@@ -32,16 +32,16 @@ public class ExchangeRate extends StandardEntity {
   /** Fixed once created: a rate of another currency is another rate. */
   public static final Field<ExchangeRate, Long> CURRENCY_ID = DEF.integer(
       "currencyId", "currency_id", ExchangeRate::currencyId, ExchangeRate::setCurrencyId)
-      .required().immutable().filterable();
+      .required().immutable();
 
   public static final Field<ExchangeRate, LocalDate> STARTING_DATE = DEF.date(
       "startingDate", "starting_date", ExchangeRate::startingDate, ExchangeRate::setStartingDate)
-      .required().filterable().sortable();
+      .required();
 
   /** Units of the base currency for one unit of the currency; above zero. */
   public static final Field<ExchangeRate, BigDecimal> RATE = DEF.decimal(
       "rate", "rate", ExchangeRate::rate, ExchangeRate::setRate)
-      .required().min("0.0000000001").filterable().sortable();
+      .required().min("0.0000000001");
 
   /** Filters and sorts like "currency.code". */
   public static final Relation<ExchangeRate, Currency> CURRENCY_REL = DEF.manyToOne(

@@ -180,7 +180,7 @@ public class EntityDefinition<E> {
 
   /**
    * The columns a list shows at first, in order. Default: the readable fields
-   * that are filterable or sortable, except the id and version.
+   * except the housekeeping ones (isHousekeeping).
    */
   @SafeVarargs
   public final EntityDefinition<E> listColumns(Field<E, ?>... fields) {
@@ -311,6 +311,19 @@ public class EntityDefinition<E> {
 
   public Field<E, Long> id() {
     return idField;
+  }
+
+  /**
+   * The id, the version, the audit columns and the soft-delete column: kept by
+   * the server, left out of a list's default columns.
+   */
+  public boolean isHousekeeping(Field<?, ?> f) {
+    if (f.isId() || f.isVersion()) {
+      return true;
+    }
+    String c = f.column();
+    return c.equals(softDeleteColumn) || c.equals(createdAtColumn) || c.equals(createdByColumn)
+        || c.equals(updatedAtColumn) || c.equals(updatedByColumn);
   }
 
   /** Null when the entity has no optimistic locking. */

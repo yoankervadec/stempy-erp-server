@@ -56,12 +56,15 @@ public abstract class StandardEntity {
       def.companyId(StandardEntity::companyId, StandardEntity::setCompanyId);
     }
     def.version("version", StandardEntity::version, StandardEntity::setVersion);
-    // Server-managed: clients read them, never write them.
+    // Server-managed: clients read them, never write them. Filterable and
+    // sortable like every field, except deletedAt: a query only ever sees
+    // live rows, where it is null.
     def.instant("createdAt", "created_at", StandardEntity::createdAt, StandardEntity::setCreatedAt).readOnly();
     def.integer("createdBy", "created_by", StandardEntity::createdBy, StandardEntity::setCreatedBy).readOnly();
     def.instant("updatedAt", "updated_at", StandardEntity::updatedAt, StandardEntity::setUpdatedAt).readOnly();
     def.integer("updatedBy", "updated_by", StandardEntity::updatedBy, StandardEntity::setUpdatedBy).readOnly();
-    def.instant("deletedAt", "deleted_at", StandardEntity::deletedAt, StandardEntity::setDeletedAt).readOnly();
+    def.instant("deletedAt", "deleted_at", StandardEntity::deletedAt, StandardEntity::setDeletedAt).readOnly()
+        .notFilterable().notSortable();
     return def;
   }
 

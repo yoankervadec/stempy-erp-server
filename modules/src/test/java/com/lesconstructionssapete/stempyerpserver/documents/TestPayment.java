@@ -14,7 +14,7 @@ public final class TestPayment extends StandardEntity {
       TestPayment::new);
 
   public static final Field<TestPayment, Long> ORDER_ID = DEF.integer("orderId", "order_id", p -> p.orderId,
-      (p, v) -> p.orderId = v).required().immutable().filterable();
+      (p, v) -> p.orderId = v).required().immutable();
   public static final Relation<TestPayment, TestOrder> ORDER_REL = DEF.manyToOne("order", () -> TestOrder.DEF,
       "order_id");
   public static final Field<TestPayment, BigDecimal> AMOUNT = DEF.decimal("amount", "amount", p -> p.amount,

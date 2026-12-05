@@ -24,24 +24,22 @@ public class Role extends StandardEntity {
 
   public static final Field<Role, String> CODE = DEF.string(
       "code", "code", Role::code, Role::setCode)
-      .required().unique().immutable().maxLength(50).pattern(CODE_PATTERN).filterable().sortable();
+      .required().unique().immutable().maxLength(50).pattern(CODE_PATTERN);
 
   public static final Field<Role, String> NAME = DEF.string(
       "name", "name", Role::name, Role::setName)
-      .required().maxLength(255).filterable().sortable();
+      .required().maxLength(255);
 
   public static final Field<Role, String> DESCRIPTION = DEF.string(
       "description", "description", Role::description, Role::setDescription)
-      .maxLength(255).filterable();
+      .maxLength(255);
 
   /** Every permission the code declares, including those added by later releases. */
   public static final Field<Role, Boolean> ALL_PERMISSIONS = DEF.bool(
-      "allPermissions", "all_permissions", Role::allPermissions, Role::setAllPermissions)
-      .filterable();
+      "allPermissions", "all_permissions", Role::allPermissions, Role::setAllPermissions);
 
   public static final Field<Role, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", Role::isEnabled, Role::setEnabled)
-      .filterable();
+      "isEnabled", "is_enabled", Role::isEnabled, Role::setEnabled);
 
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {

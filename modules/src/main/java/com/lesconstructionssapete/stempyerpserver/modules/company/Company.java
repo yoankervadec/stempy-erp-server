@@ -48,21 +48,21 @@ public class Company {
 
   public static final Field<Company, String> CODE = DEF.string(
       "code", "code", Company::code, Company::setCode)
-      .readOnly().filterable().sortable();
+      .readOnly();
 
   public static final Field<Company, String> DESCRIPTION = DEF.string(
       "description", "description", Company::description, Company::setDescription)
-      .maxLength(255).filterable().sortable();
+      .maxLength(255);
 
   /** ISO 4217, e.g. CAD: what every amount of the company is in, unless it says otherwise. */
   public static final Field<Company, String> BASE_CURRENCY_CODE = DEF.string(
       "baseCurrencyCode", "base_currency_code", Company::baseCurrencyCode, Company::setBaseCurrencyCode)
-      .readOnly().filterable();
+      .readOnly();
 
   /** What the server writes in for users who chose no language of their own. */
   public static final Field<Company, String> DEFAULT_LANGUAGE = DEF.string(
       "defaultLanguage", "default_language", Company::defaultLanguage, Company::setDefaultLanguage)
-      .required().pattern(LANGUAGE_PATTERN).filterable();
+      .required().pattern(LANGUAGE_PATTERN);
 
   /**
    * What day it is for the company's documents and postings, and how moments
@@ -71,7 +71,7 @@ public class Company {
    */
   public static final Field<Company, String> TIME_ZONE = DEF.string(
       "timeZone", "time_zone", Company::timeZone, Company::setTimeZone)
-      .required().maxLength(50).filterable();
+      .required().maxLength(50);
 
   /** The name printed on documents ("Les Constructions Sapete inc."); null: the description. */
   public static final Field<Company, String> LEGAL_NAME = DEF.string(

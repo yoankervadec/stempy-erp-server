@@ -42,27 +42,27 @@ public class Customer extends StandardEntity {
    */
   public static final Field<Customer, String> CUSTOMER_NO = DEF.string(
       "customerNo", "customer_no", Customer::customerNo, Customer::setCustomerNo)
-      .unique().immutable().maxLength(20).pattern("\\S(.*\\S)?").filterable().sortable();
+      .unique().immutable().maxLength(20).pattern("\\S(.*\\S)?");
 
   public static final Field<Customer, String> NAME = DEF.string(
       "name", "name", Customer::name, Customer::setName)
-      .required().maxLength(100).filterable().sortable();
+      .required().maxLength(100);
 
   public static final Field<Customer, String> CONTACT_NAME = DEF.string(
       "contactName", "contact_name", Customer::contactName, Customer::setContactName)
-      .maxLength(100).filterable().sortable();
+      .maxLength(100);
 
   public static final Field<Customer, String> EMAIL = DEF.string(
       "email", "email", Customer::email, Customer::setEmail)
-      .maxLength(254).pattern("[^@\\s]+@[^@\\s]+\\.[^@\\s]+").filterable().sortable();
+      .maxLength(254).pattern("[^@\\s]+@[^@\\s]+\\.[^@\\s]+");
 
   public static final Field<Customer, String> PHONE = DEF.string(
       "phone", "phone", Customer::phone, Customer::setPhone)
-      .maxLength(30).pattern("[0-9+()\\-. ]*(x|ext\\.? ?)?[0-9]*").filterable();
+      .maxLength(30).pattern("[0-9+()\\-. ]*(x|ext\\.? ?)?[0-9]*");
 
   public static final Field<Customer, String> ADDRESS_LINE1 = DEF.string(
       "addressLine1", "address_line1", Customer::addressLine1, Customer::setAddressLine1)
-      .maxLength(100).filterable();
+      .maxLength(100);
 
   public static final Field<Customer, String> ADDRESS_LINE2 = DEF.string(
       "addressLine2", "address_line2", Customer::addressLine2, Customer::setAddressLine2)
@@ -70,42 +70,41 @@ public class Customer extends StandardEntity {
 
   public static final Field<Customer, String> CITY = DEF.string(
       "city", "city", Customer::city, Customer::setCity)
-      .maxLength(50).filterable().sortable();
+      .maxLength(50);
 
   /** ISO 3166-2 without the country: QC, ON; checked against the country by CustomerService. */
   public static final Field<Customer, String> PROVINCE_CODE = DEF.string(
       "provinceCode", "province_code", Customer::provinceCode, Customer::setProvinceCode)
-      .maxLength(3).pattern("[A-Z0-9]{1,3}").filterable().sortable();
+      .maxLength(3).pattern("[A-Z0-9]{1,3}");
 
   public static final Field<Customer, String> POSTAL_CODE = DEF.string(
       "postalCode", "postal_code", Customer::postalCode, Customer::setPostalCode)
-      .maxLength(20).filterable();
+      .maxLength(20);
 
   public static final Field<Customer, String> COUNTRY_CODE = DEF.string(
       "countryCode", "country_code", Customer::countryCode, Customer::setCountryCode)
-      .required().maxLength(2).pattern(COUNTRY_PATTERN).filterable().sortable();
+      .required().maxLength(2).pattern(COUNTRY_PATTERN);
 
   public static final Field<Customer, Long> CURRENCY_ID = DEF.integer(
       "currencyId", "currency_id", Customer::currencyId, Customer::setCurrencyId)
-      .required().filterable();
+      .required();
 
   /** Null: the company's default language. */
   public static final Field<Customer, String> LANGUAGE = DEF.string(
       "language", "language", Customer::language, Customer::setLanguage)
-      .pattern(LANGUAGE_PATTERN).filterable();
+      .pattern(LANGUAGE_PATTERN);
 
   /** In the company's base currency; null: no limit. */
   public static final Field<Customer, BigDecimal> CREDIT_LIMIT = DEF.decimal(
       "creditLimit", "credit_limit", Customer::creditLimit, Customer::setCreditLimit)
-      .min("0").filterable().sortable();
+      .min("0");
 
   public static final Field<Customer, String> NOTES = DEF.string(
       "notes", "notes", Customer::notes, Customer::setNotes)
       .maxLength(2000);
 
   public static final Field<Customer, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", Customer::isEnabled, Customer::setEnabled)
-      .filterable();
+      "isEnabled", "is_enabled", Customer::isEnabled, Customer::setEnabled);
 
   /** Filters and sorts like "currency.code". */
   public static final Relation<Customer, Currency> CURRENCY_REL = DEF.manyToOne(

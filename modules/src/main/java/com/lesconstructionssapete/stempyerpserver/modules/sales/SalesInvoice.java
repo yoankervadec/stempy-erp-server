@@ -27,46 +27,45 @@ public final class SalesInvoice extends StandardEntity {
       SalesInvoice::new);
 
   public static final Field<SalesInvoice, String> INVOICE_NO = DEF.string("invoiceNo", "invoice_no",
-      i -> i.invoiceNo, (i, v) -> i.invoiceNo = v).readOnly().unique().maxLength(50).filterable().sortable();
+      i -> i.invoiceNo, (i, v) -> i.invoiceNo = v).readOnly().unique().maxLength(50);
   /** INVOICE or CREDIT_NOTE, chosen on creation (the database default: INVOICE). */
   public static final Field<SalesInvoice, InvoiceKind> KIND = DEF.enumeration("kind", "kind", InvoiceKind.class,
-      i -> i.kind, (i, v) -> i.kind = v).immutable().filterable();
+      i -> i.kind, (i, v) -> i.kind = v).immutable();
   public static final Field<SalesInvoice, InvoiceStatus> STATUS = DEF.enumeration("status", "status",
-      InvoiceStatus.class, i -> i.status, (i, v) -> i.status = v).readOnly().filterable();
+      InvoiceStatus.class, i -> i.status, (i, v) -> i.status = v).readOnly();
   public static final Field<SalesInvoice, Long> CUSTOMER_ID = DEF.integer("customerId", "customer_id",
-      i -> i.customerId, (i, v) -> i.customerId = v).required().filterable();
+      i -> i.customerId, (i, v) -> i.customerId = v).required();
   /** A credit note's invoice, when it credits one: a posted invoice of the same customer and currency. */
   public static final Field<SalesInvoice, Long> CREDITED_INVOICE_ID = DEF.integer("creditedInvoiceId",
-      "credited_invoice_id", i -> i.creditedInvoiceId, (i, v) -> i.creditedInvoiceId = v).filterable();
+      "credited_invoice_id", i -> i.creditedInvoiceId, (i, v) -> i.creditedInvoiceId = v);
   public static final Field<SalesInvoice, Long> CURRENCY_ID = DEF.integer("currencyId", "currency_id",
-      i -> i.currencyId, (i, v) -> i.currencyId = v).required().filterable();
+      i -> i.currencyId, (i, v) -> i.currencyId = v).required();
   public static final Field<SalesInvoice, LocalDate> INVOICE_DATE = DEF.date("invoiceDate", "invoice_date",
-      i -> i.invoiceDate, (i, v) -> i.invoiceDate = v).required().filterable().sortable();
+      i -> i.invoiceDate, (i, v) -> i.invoiceDate = v).required();
   public static final Field<SalesInvoice, LocalDate> DUE_DATE = DEF.date("dueDate", "due_date", i -> i.dueDate,
-      (i, v) -> i.dueDate = v).required().filterable().sortable();
+      (i, v) -> i.dueDate = v).required();
   /** Where the supply is made, as the tax rules name it: "CA-QC". */
   public static final Field<SalesInvoice, String> PLACE_OF_SUPPLY = DEF.string("placeOfSupply", "place_of_supply",
-      i -> i.placeOfSupply, (i, v) -> i.placeOfSupply = v).pattern("CA-[A-Z]{2}").maxLength(10).filterable();
+      i -> i.placeOfSupply, (i, v) -> i.placeOfSupply = v).pattern("CA-[A-Z]{2}").maxLength(10);
   public static final Field<SalesInvoice, String> CUSTOMER_REFERENCE = DEF.string("customerReference",
-      "customer_reference", i -> i.customerReference, (i, v) -> i.customerReference = v).maxLength(50)
-      .filterable();
+      "customer_reference", i -> i.customerReference, (i, v) -> i.customerReference = v).maxLength(50);
   public static final Field<SalesInvoice, String> NOTES = DEF.string("notes", "notes", i -> i.notes,
       (i, v) -> i.notes = v).maxLength(2000);
 
   public static final Field<SalesInvoice, BigDecimal> SUBTOTAL = DEF.decimal("subtotal", "subtotal", i -> i.subtotal,
-      (i, v) -> i.subtotal = v).readOnly().sortable();
+      (i, v) -> i.subtotal = v).readOnly();
   public static final Field<SalesInvoice, BigDecimal> GST_AMOUNT = DEF.decimal("gstAmount", "gst_amount", i -> i.gstAmount,
-      (i, v) -> i.gstAmount = v).readOnly().sortable();
+      (i, v) -> i.gstAmount = v).readOnly();
   public static final Field<SalesInvoice, BigDecimal> HST_AMOUNT = DEF.decimal("hstAmount", "hst_amount", i -> i.hstAmount,
-      (i, v) -> i.hstAmount = v).readOnly().sortable();
+      (i, v) -> i.hstAmount = v).readOnly();
   public static final Field<SalesInvoice, BigDecimal> QST_AMOUNT = DEF.decimal("qstAmount", "qst_amount", i -> i.qstAmount,
-      (i, v) -> i.qstAmount = v).readOnly().sortable();
+      (i, v) -> i.qstAmount = v).readOnly();
   public static final Field<SalesInvoice, BigDecimal> PST_AMOUNT = DEF.decimal("pstAmount", "pst_amount", i -> i.pstAmount,
-      (i, v) -> i.pstAmount = v).readOnly().sortable();
+      (i, v) -> i.pstAmount = v).readOnly();
   public static final Field<SalesInvoice, BigDecimal> TAX_TOTAL = DEF.decimal("taxTotal", "tax_total", i -> i.taxTotal,
-      (i, v) -> i.taxTotal = v).readOnly().sortable();
+      (i, v) -> i.taxTotal = v).readOnly();
   public static final Field<SalesInvoice, BigDecimal> TOTAL = DEF.decimal("total", "total", i -> i.total,
-      (i, v) -> i.total = v).readOnly().sortable();
+      (i, v) -> i.total = v).readOnly();
   /** On an invoice: what its posted credit notes credited, at most its total. */
   public static final Field<SalesInvoice, BigDecimal> CREDITED_TOTAL = DEF.decimal("creditedTotal",
       "credited_total", i -> i.creditedTotal, (i, v) -> i.creditedTotal = v).readOnly();
@@ -89,7 +88,7 @@ public final class SalesInvoice extends StandardEntity {
   public static final Field<SalesInvoice, String> BILL_TO_COUNTRY_CODE = DEF.string("billToCountryCode", "bill_to_country_code",
       i -> i.billToCountryCode, (i, v) -> i.billToCountryCode = v).readOnly();
   public static final Field<SalesInvoice, Instant> POSTED_AT = DEF.instant("postedAt", "posted_at",
-      i -> i.postedAt, (i, v) -> i.postedAt = v).readOnly().sortable();
+      i -> i.postedAt, (i, v) -> i.postedAt = v).readOnly();
   public static final Field<SalesInvoice, Long> POSTED_BY = DEF.integer("postedBy", "posted_by", i -> i.postedBy,
       (i, v) -> i.postedBy = v).readOnly();
   public static final Field<SalesInvoice, Long> JOURNAL_ENTRY_ID = DEF.integer("journalEntryId",

@@ -29,8 +29,8 @@ public final class Field<E, V> {
   private final BiConsumer<E, V> setter;
 
   private boolean required;
-  private boolean filterable;
-  private boolean sortable;
+  private boolean filterable = true;
+  private boolean sortable = true;
   private boolean creatable = true;
   private boolean updatable = true;
   private boolean unique;
@@ -71,13 +71,21 @@ public final class Field<E, V> {
     return this;
   }
 
-  public Field<E, V> filterable() {
-    this.filterable = true;
+  /**
+   * Refused in QUERY filters (NOT_FILTERABLE). Every field is filterable
+   * unless it says so.
+   */
+  public Field<E, V> notFilterable() {
+    this.filterable = false;
     return this;
   }
 
-  public Field<E, V> sortable() {
-    this.sortable = true;
+  /**
+   * Refused in QUERY sorts (NOT_SORTABLE). Every field is sortable unless it
+   * says so.
+   */
+  public Field<E, V> notSortable() {
+    this.sortable = false;
     return this;
   }
 
@@ -114,6 +122,8 @@ public final class Field<E, V> {
    */
   public Field<E, V> internal() {
     this.internal = true;
+    this.filterable = false;
+    this.sortable = false;
     this.creatable = false;
     this.updatable = false;
     return this;
@@ -275,8 +285,6 @@ public final class Field<E, V> {
     this.id = true;
     this.creatable = false;
     this.updatable = false;
-    this.filterable = true;
-    this.sortable = true;
     return this;
   }
 

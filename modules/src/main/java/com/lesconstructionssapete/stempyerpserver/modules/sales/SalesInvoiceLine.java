@@ -23,11 +23,11 @@ public final class SalesInvoiceLine extends StandardEntity {
       "sales_invoice_lines", SalesInvoiceLine::new);
 
   public static final Field<SalesInvoiceLine, Long> INVOICE_ID = DEF.integer("invoiceId", "invoice_id",
-      l -> l.invoiceId, (l, v) -> l.invoiceId = v).required().immutable().filterable();
+      l -> l.invoiceId, (l, v) -> l.invoiceId = v).required().immutable();
   public static final Field<SalesInvoiceLine, Long> LINE_NO = DEF.integer("lineNo", "line_no", l -> l.lineNo,
-      (l, v) -> l.lineNo = v).readOnly().sortable();
+      (l, v) -> l.lineNo = v).readOnly();
   public static final Field<SalesInvoiceLine, Long> PRODUCT_ID = DEF.integer("productId", "product_id",
-      l -> l.productId, (l, v) -> l.productId = v).filterable();
+      l -> l.productId, (l, v) -> l.productId = v);
   public static final Field<SalesInvoiceLine, String> DESCRIPTION = DEF.string("description", "description",
       l -> l.description, (l, v) -> l.description = v).required().maxLength(255);
   public static final Field<SalesInvoiceLine, BigDecimal> QUANTITY = DEF.decimal("quantity", "quantity",

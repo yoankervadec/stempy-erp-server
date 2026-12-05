@@ -21,15 +21,15 @@ public final class Period {
   public static final Field<Period, Long> ID = DEF.id("id", p -> p.id, (p, v) -> p.id = v);
   public static final Field<Period, Long> COMPANY_ID = DEF.companyId(p -> p.companyId, (p, v) -> p.companyId = v);
   public static final Field<Period, Long> FISCAL_YEAR_ID = DEF.integer("fiscalYearId", "fiscal_year_id",
-      p -> p.fiscalYearId, (p, v) -> p.fiscalYearId = v).readOnly().filterable();
+      p -> p.fiscalYearId, (p, v) -> p.fiscalYearId = v).readOnly();
   public static final Field<Period, Long> PERIOD_NO = DEF.integer("periodNo", "period_no", p -> p.periodNo,
-      (p, v) -> p.periodNo = v).readOnly().filterable().sortable();
+      (p, v) -> p.periodNo = v).readOnly();
   public static final Field<Period, LocalDate> START_DATE = DEF.date("startDate", "start_date", p -> p.startDate,
-      (p, v) -> p.startDate = v).readOnly().filterable().sortable();
+      (p, v) -> p.startDate = v).readOnly();
   public static final Field<Period, LocalDate> END_DATE = DEF.date("endDate", "end_date", p -> p.endDate,
-      (p, v) -> p.endDate = v).readOnly().filterable().sortable();
+      (p, v) -> p.endDate = v).readOnly();
   public static final Field<Period, PeriodStatus> STATUS = DEF.enumeration("status", "status", PeriodStatus.class,
-      p -> p.status, (p, v) -> p.status = v).readOnly().filterable();
+      p -> p.status, (p, v) -> p.status = v).readOnly();
   public static final Field<Period, Long> VERSION = DEF.version("version", p -> p.version, (p, v) -> p.version = v);
   public static final Field<Period, Instant> STATUS_CHANGED_AT = DEF.instant("statusChangedAt",
       "status_changed_at", p -> p.statusChangedAt, (p, v) -> p.statusChangedAt = v).readOnly();

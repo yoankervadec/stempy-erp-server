@@ -25,15 +25,14 @@ public class UnitOfMeasure extends StandardEntity {
 
   public static final Field<UnitOfMeasure, String> CODE = DEF.string(
       "code", "code", UnitOfMeasure::code, UnitOfMeasure::setCode)
-      .required().unique().maxLength(10).pattern(CODE_PATTERN).filterable().sortable();
+      .required().unique().maxLength(10).pattern(CODE_PATTERN);
 
   public static final Field<UnitOfMeasure, String> DESCRIPTION = DEF.string(
       "description", "description", UnitOfMeasure::description, UnitOfMeasure::setDescription)
-      .required().maxLength(255).filterable().sortable();
+      .required().maxLength(255);
 
   public static final Field<UnitOfMeasure, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", UnitOfMeasure::isEnabled, UnitOfMeasure::setEnabled)
-      .filterable();
+      "isEnabled", "is_enabled", UnitOfMeasure::isEnabled, UnitOfMeasure::setEnabled);
 
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {

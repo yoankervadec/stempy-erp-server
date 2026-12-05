@@ -6,7 +6,19 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-05 (latest yet): screen fields and per-row `_meta`
+## 2026-12-05 (latest): every field filterable and sortable
+
+- **`/meta`**: `filterable` and `sortable` are now true on almost every field (with `operators`), the standard
+  ones included (`version`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`); `deletedAt` is neither.
+  Nothing to change if the client already reads both flags per field; filter pickers and sortable columns
+  just offer more.
+- **Default `listColumns`** no longer follow those flags: readable fields minus the id, version, audit and
+  soft-delete columns. Only GL journal lines get a different default
+  (they now list `debit`, `credit`, `description`, `dimensionSetId` too).
+
+---
+
+## 2026-12-05: screen fields and per-row `_meta`
 
 The contract is in API_GUIDE.md: section 11 (`screens`, `fields`), 7 (scheduler), 8 (numbering), 12 (members).
 What this lets the client drop:

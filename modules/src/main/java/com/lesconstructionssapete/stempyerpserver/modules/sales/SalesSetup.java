@@ -19,17 +19,17 @@ public final class SalesSetup extends StandardEntity {
       SalesSetup::new);
 
   public static final Field<SalesSetup, Long> RECEIVABLES_ACCOUNT_ID = DEF.integer("receivablesAccountId",
-      "receivables_account_id", s -> s.receivablesAccountId, (s, v) -> s.receivablesAccountId = v).filterable();
+      "receivables_account_id", s -> s.receivablesAccountId, (s, v) -> s.receivablesAccountId = v);
   public static final Field<SalesSetup, Long> REVENUE_ACCOUNT_ID = DEF.integer("revenueAccountId",
-      "revenue_account_id", s -> s.revenueAccountId, (s, v) -> s.revenueAccountId = v).filterable();
+      "revenue_account_id", s -> s.revenueAccountId, (s, v) -> s.revenueAccountId = v);
   public static final Field<SalesSetup, Long> GST_ACCOUNT_ID = DEF.integer("gstAccountId", "gst_account_id",
-      s -> s.gstAccountId, (s, v) -> s.gstAccountId = v).filterable();
+      s -> s.gstAccountId, (s, v) -> s.gstAccountId = v);
   public static final Field<SalesSetup, Long> HST_ACCOUNT_ID = DEF.integer("hstAccountId", "hst_account_id",
-      s -> s.hstAccountId, (s, v) -> s.hstAccountId = v).filterable();
+      s -> s.hstAccountId, (s, v) -> s.hstAccountId = v);
   public static final Field<SalesSetup, Long> QST_ACCOUNT_ID = DEF.integer("qstAccountId", "qst_account_id",
-      s -> s.qstAccountId, (s, v) -> s.qstAccountId = v).filterable();
+      s -> s.qstAccountId, (s, v) -> s.qstAccountId = v);
   public static final Field<SalesSetup, Long> PST_ACCOUNT_ID = DEF.integer("pstAccountId", "pst_account_id",
-      s -> s.pstAccountId, (s, v) -> s.pstAccountId = v).filterable();
+      s -> s.pstAccountId, (s, v) -> s.pstAccountId = v);
 
   public static final Relation<SalesSetup, Account> RECEIVABLES_ACCOUNT_REL = DEF.manyToOne("receivablesAccount",
       () -> Account.DEF, "receivables_account_id");

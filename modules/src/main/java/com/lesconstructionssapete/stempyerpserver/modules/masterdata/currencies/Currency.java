@@ -36,15 +36,14 @@ public class Currency extends StandardEntity {
 
   public static final Field<Currency, String> CODE = DEF.string(
       "code", "code", Currency::code, Currency::setCode)
-      .required().unique().immutable().maxLength(3).pattern(CODE_PATTERN).filterable().sortable();
+      .required().unique().immutable().maxLength(3).pattern(CODE_PATTERN);
 
   public static final Field<Currency, String> NAME = DEF.string(
       "name", "name", Currency::name, Currency::setName)
-      .required().maxLength(100).filterable().sortable();
+      .required().maxLength(100);
 
   public static final Field<Currency, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", Currency::isEnabled, Currency::setEnabled)
-      .filterable();
+      "isEnabled", "is_enabled", Currency::isEnabled, Currency::setEnabled);
 
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {

@@ -17,13 +17,13 @@ public final class JournalLine {
   public static final Field<JournalLine, Long> COMPANY_ID = DEF.companyId(l -> l.companyId,
       (l, v) -> l.companyId = v);
   public static final Field<JournalLine, Long> ENTRY_ID = DEF.integer("entryId", "entry_id", l -> l.entryId,
-      (l, v) -> l.entryId = v).readOnly().filterable();
+      (l, v) -> l.entryId = v).readOnly();
   public static final Field<JournalLine, Long> LINE_NO = DEF.integer("lineNo", "line_no", l -> l.lineNo,
-      (l, v) -> l.lineNo = v).readOnly().sortable();
+      (l, v) -> l.lineNo = v).readOnly();
   public static final Field<JournalLine, LocalDate> POSTING_DATE = DEF.date("postingDate", "posting_date",
-      l -> l.postingDate, (l, v) -> l.postingDate = v).readOnly().filterable().sortable();
+      l -> l.postingDate, (l, v) -> l.postingDate = v).readOnly();
   public static final Field<JournalLine, Long> ACCOUNT_ID = DEF.integer("accountId", "account_id",
-      l -> l.accountId, (l, v) -> l.accountId = v).readOnly().filterable();
+      l -> l.accountId, (l, v) -> l.accountId = v).readOnly();
   public static final Field<JournalLine, BigDecimal> DEBIT = DEF.decimal("debit", "debit", l -> l.debit,
       (l, v) -> l.debit = v).readOnly();
   public static final Field<JournalLine, BigDecimal> CREDIT = DEF.decimal("credit", "credit", l -> l.credit,

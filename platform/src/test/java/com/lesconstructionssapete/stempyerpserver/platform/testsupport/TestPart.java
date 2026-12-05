@@ -12,11 +12,11 @@ public final class TestPart extends StandardEntity {
   public static final EntityDefinition<TestPart> DEF = StandardEntity.define("part", "parts", TestPart::new);
 
   public static final Field<TestPart, String> CODE = DEF.string("code", "code", p -> p.code, (p, v) -> p.code = v)
-      .required().unique().immutable().maxLength(10).sortable().filterable();
+      .required().unique().immutable().maxLength(10);
   public static final Field<TestPart, String> NAME = DEF.string("name", "name", p -> p.name, (p, v) -> p.name = v)
-      .required().filterable();
+      .required();
   public static final Field<TestPart, String> NOTE = DEF.string("note", "note", p -> p.note, (p, v) -> p.note = v)
-      .writePermission("part.note.write").multiline().quickEntry(true);
+      .writePermission("part.note.write").multiline().quickEntry(true).notFilterable();
 
   /** The part's stock rows (a layout collection in the tests). */
   public static final Relation<TestPart, TestStock> STOCK_REL = DEF.oneToMany("stock", () -> TestStock.DEF, "part_id");
