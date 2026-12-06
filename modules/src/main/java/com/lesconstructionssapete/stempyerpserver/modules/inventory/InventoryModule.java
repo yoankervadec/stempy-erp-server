@@ -206,7 +206,6 @@ public class InventoryModule implements ERPModule {
         .rules(new InventoryJournalService(items, findPostingLocations, new FindOnHandOperation(ledger),
             findCompanyPolicy));
     documents.register(routes, JOURNALS_PATH, journalDocument, JOURNAL_PERMISSION);
-    crud.action(InventoryJournal.DEF, POST);
     // a journal posts journal entries of its type (§23.15 C12): a Navigate on it, and an entry's source opens it
     crud.source(InventoryJournal.DEF, InventoryJournalPostingService.DOCUMENT_TYPE);
     var posting = new InventoryJournalPostingService(serviceRegistry.get(UnitOfWorkFactory.class),
@@ -214,9 +213,8 @@ public class InventoryModule implements ERPModule {
         serviceRegistry.get(DocumentNumbers.class), clock, new LockJournalOperation(journals),
         new LoadPostingSetupOperation(journals),
         new MarkJournalPostedOperation(journals, serviceRegistry.get(AuditLog.class)));
-    new InventoryJournalController(posting, documents, journalDocument).register(routes, JOURNALS_PATH);
-    // on selected drafts (§23.15 B8): each journal as it stands, in its own transaction, numbered in the order sent
-    crud.bulk(routes, InventoryJournal.DEF, POST, (rc, id, params) -> posting.post(rc, id, null));
+    // the post action, POST /inventory/journals/{id}/post, and on selected drafts .../post/bulk (§23.15 B8)
+    documents.posting(routes, JOURNALS_PATH, journalDocument, POST, posting::post);
     crud.layout(InventoryJournal.DEF, RecordLayout.of(InventoryJournal.DEF)
         .section("general", 2, InventoryJournal.POSTING_DATE, InventoryJournal.DESCRIPTION)
         .section("posting", 2, InventoryJournal.JOURNAL_NO, InventoryJournal.STATUS, InventoryJournal.POSTED_AT,

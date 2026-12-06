@@ -1,5 +1,9 @@
 package com.lesconstructionssapete.stempyerpserver.modules.users;
 
+import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields.bool;
+import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields.requireObject;
+import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields.text;
+
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.Locale;
@@ -11,7 +15,6 @@ import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
-import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
 
 /**
  * Turns the access admin request bodies (users, roles, members) into checked
@@ -242,11 +245,6 @@ final class AccessForms {
     return out;
   }
 
-  private static void requireObject(JsonNode body) {
-    if (body == null || !body.isObject()) {
-      throw new ValidationFailedException("The request body must be a JSON object");
-    }
-  }
 
   private static void unknown(Validation v, String f) {
     v.add(f, READ_ONLY.contains(f) ? "READ_ONLY" : "UNKNOWN_FIELD",
@@ -265,26 +263,5 @@ final class AccessForms {
     return null;
   }
 
-  private static String text(Validation v, String field, JsonNode n, boolean nullable, String current) {
-    if (n.isNull() || (n.isTextual() && n.textValue().isBlank())) {
-      if (!nullable) {
-        v.add(field, "REQUIRED", "is required");
-        return current;
-      }
-      return null;
-    }
-    if (!n.isTextual()) {
-      v.add(field, "INVALID_TYPE", "must be a string");
-      return current;
-    }
-    return n.textValue().strip();
-  }
 
-  private static boolean bool(Validation v, String field, JsonNode n, boolean current) {
-    if (n.isBoolean()) {
-      return n.booleanValue();
-    }
-    v.add(field, "INVALID_TYPE", "must be true or false");
-    return current;
-  }
 }

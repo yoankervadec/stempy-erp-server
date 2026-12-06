@@ -16,13 +16,17 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ErpException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.FieldError;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
@@ -46,6 +50,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 import com.lesconstructionssapete.stempyerpserver.platform.write.MoneyCurrencies;
 import com.lesconstructionssapete.stempyerpserver.platform.write.WriteExecutor;
 
+import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
 
@@ -156,6 +161,67 @@ public final class DocumentEndpoints {
    */
   public Map<String, Object> read(RequestContext rc, Document document, long id) {
     return uowFactory.executeReadOnly(uow -> render(uow, document, id, rc));
+  }
+
+  /** Posts a draft: as the caller last read it ({@code version}), or as it stands (null). */
+  @FunctionalInterface
+  public interface Poster {
+    void post(RequestContext rc, long id, Long version);
+  }
+
+  /** The refusals that mean "what you see is no longer the document": they carry the current one. */
+  private static final Set<String> STALE = Set.of("VERSION_CONFLICT", "ALREADY_POSTED");
+
+  private static final ObjectMapper JSON = JsonMapperFactory.newObjectMapper();
+
+  /**
+   * The record action that posts a draft of a document registered here at
+   * {@code path} (sales invoices §28.5, inventory journals §30.8), all three
+   * ways: offered on its records; POST {path}/{id}{suffix} with an optional
+   * {"version": n}, answering with the document as GET shows it, a 409
+   * VERSION_CONFLICT or ALREADY_POSTED carrying it as it is now ("current"),
+   * for the client's conflict dialog (§23.8, §23.9); and on selected drafts
+   * (EntityEndpoints.bulk, §23.15 B8), each as it stands, in its own
+   * transaction, in the order sent.
+   */
+  public void posting(Routes routes, String path, Document document, ResourceAction action, Poster poster) {
+    EntityDefinition<?> entity = document.header();
+    entities.action(entity, action);
+    routes.post(path + "/{id}" + action.suffix(), ctx -> {
+      RequestContext rc = RequestContexts.require(ctx);
+      long id = idParam(ctx, document);
+      try {
+        poster.post(rc, id, optionalVersion(ctx.body()));
+      } catch (ConflictException e) {
+        if (e.current() == null && STALE.contains(e.code())) {
+          throw e.withCurrent(read(rc, document, id));
+        }
+        throw e;
+      }
+      ctx.json(read(rc, document, id));
+    });
+    entities.bulk(routes, entity, action, (rc, id, params) -> poster.post(rc, id, null));
+  }
+
+  /** The optional {"version": n} of a posting: no body, or no version, posts the document as it stands. */
+  private static Long optionalVersion(String body) {
+    if (body == null || body.isBlank()) {
+      return null;
+    }
+    JsonNode node;
+    try {
+      node = JSON.readTree(body);
+    } catch (JsonProcessingException e) {
+      throw new BadRequestResponse("Request body is not valid JSON for this endpoint");
+    }
+    JsonNode version = node == null ? null : node.get("version");
+    if (version == null || version.isNull()) {
+      return null;
+    }
+    if (!version.isIntegralNumber() || !version.canConvertToLong()) {
+      throw ValidationFailedException.field("version", "INVALID_VALUE", "must be an integer");
+    }
+    return version.asLong();
   }
 
   // ---- handlers ----
@@ -812,14 +878,7 @@ public final class DocumentEndpoints {
   }
 
   private static long idParam(Context ctx, Document document) {
-    try {
-      long id = Long.parseLong(ctx.pathParam("id"));
-      if (id > 0) {
-        return id;
-      }
-    } catch (NumberFormatException ignored) {
-      // fall through
-    }
-    throw new ResourceNotFoundException("NOT_FOUND", document.header().name() + " not found");
+    return RequestParams.id(ctx,
+        () -> new ResourceNotFoundException("NOT_FOUND", document.header().name() + " not found"));
   }
 }

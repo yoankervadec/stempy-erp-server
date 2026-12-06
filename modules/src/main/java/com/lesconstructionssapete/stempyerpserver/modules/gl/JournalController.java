@@ -1,14 +1,10 @@
 package com.lesconstructionssapete.stempyerpserver.modules.gl;
 
-import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
 import java.util.Map;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.lesconstructionssapete.stempyerpserver.platform.error.BadRequestException;
-import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.IdempotencyKey;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ActionParam;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
@@ -21,9 +17,11 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RecordLayout;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContexts;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceAction;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Listing;
+import com.lesconstructionssapete.stempyerpserver.platform.web.PageRequest;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RequestParams;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
-import io.javalin.http.Context;
 
 /**
  * HTTP for journal entries (docs/API_GUIDE.md, "General ledger"):
@@ -42,8 +40,6 @@ public class JournalController {
   public static final String PATH = "/gl/journal-entries";
   public static final String REPLAYED_HEADER = "Idempotent-Replayed";
 
-  private static final int DEFAULT_LIMIT = 50;
-  private static final int MAX_LIMIT = 500;
 
   private static final ObjectMapper JSON = JsonMapperFactory.newObjectMapper();
   private static final TypeReference<Map<String, Object>> MAP = new TypeReference<>() {
@@ -94,27 +90,24 @@ public class JournalController {
       ctx.json(decorated(rc, posted.entry()));
     });
     routes.get(PATH, ctx -> {
-      int limit = intParam(ctx, "limit", DEFAULT_LIMIT, 1, MAX_LIMIT);
-      int offset = intParam(ctx, "offset", 0, 0, Integer.MAX_VALUE);
-      String sourceType = ctx.queryParam("sourceType");
-      ctx.json(Map.of("data", service.listEntries(RequestContexts.require(ctx), dateParam(ctx, "from"),
-          dateParam(ctx, "to"), sourceType == null || sourceType.isBlank() ? null : sourceType.strip(), limit, offset),
-          "page", Map.of("limit", limit, "offset", offset)));
+      PageRequest page = RequestParams.page(ctx);
+      ctx.json(new Listing<>(service.listEntries(RequestContexts.require(ctx), RequestParams.optionalDate(ctx, "from"),
+          RequestParams.optionalDate(ctx, "to"), RequestParams.optionalString(ctx, "sourceType"), page.limit(),
+          page.offset()), page));
     });
     routes.get(PATH + "/{id}", ctx -> {
       RequestContext rc = RequestContexts.require(ctx);
-      ctx.json(decorated(rc, service.getEntry(rc, id(ctx))));
+      ctx.json(decorated(rc, service.getEntry(rc, RequestParams.id(ctx, "Journal entry"))));
     });
     routes.post(PATH + "/{id}/reverse", ctx -> {
       RequestContext rc = RequestContexts.require(ctx);
-      var reversal = service.reverse(rc, id(ctx), JsonBodies.read(ctx, JsonNode.class));
+      var reversal = service.reverse(rc, RequestParams.id(ctx, "Journal entry"), JsonBodies.read(ctx, JsonNode.class));
       ctx.status(201).header("Location", PATH + "/" + reversal.id()).json(decorated(rc, reversal));
     });
     routes.get(PATH + "/{id}/history", ctx -> {
-      int limit = intParam(ctx, "limit", DEFAULT_LIMIT, 1, MAX_LIMIT);
-      int offset = intParam(ctx, "offset", 0, 0, Integer.MAX_VALUE);
-      ctx.json(Map.of("data", service.history(RequestContexts.require(ctx), id(ctx), limit, offset),
-          "page", Map.of("limit", limit, "offset", offset)));
+      PageRequest page = RequestParams.page(ctx);
+      ctx.json(new Listing<>(service.history(RequestContexts.require(ctx), RequestParams.id(ctx, "Journal entry"), page.limit(), page.offset()),
+          page));
     });
   }
 
@@ -124,41 +117,6 @@ public class JournalController {
     return entities.decorate(rc, JournalEntry.DEF, entry, Map.of("lines", JournalLine.DEF));
   }
 
-  /** A non-numeric id can't exist: 404, like a missing one. */
-  private static long id(Context ctx) {
-    String raw = ctx.pathParam("id");
-    try {
-      return Long.parseLong(raw);
-    } catch (NumberFormatException e) {
-      throw new ResourceNotFoundException("NOT_FOUND", "Journal entry " + raw + " not found");
-    }
-  }
 
-  private static LocalDate dateParam(Context ctx, String name) {
-    String raw = ctx.queryParam(name);
-    if (raw == null || raw.isBlank()) {
-      return null;
-    }
-    try {
-      return LocalDate.parse(raw.strip());
-    } catch (DateTimeParseException e) {
-      throw new BadRequestException("INVALID_PARAMETER", name + " must be a date such as 2026-04-30");
-    }
-  }
 
-  private static int intParam(Context ctx, String name, int fallback, int min, int max) {
-    String raw = ctx.queryParam(name);
-    if (raw == null || raw.isBlank()) {
-      return fallback;
-    }
-    try {
-      int value = Integer.parseInt(raw.strip());
-      if (value >= min && value <= max) {
-        return value;
-      }
-    } catch (NumberFormatException e) {
-      // reported below
-    }
-    throw new BadRequestException("INVALID_PARAMETER", name + " must be a whole number from " + min + " to " + max);
-  }
 }

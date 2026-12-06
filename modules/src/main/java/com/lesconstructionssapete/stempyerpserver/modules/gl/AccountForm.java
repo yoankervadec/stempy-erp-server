@@ -1,5 +1,8 @@
 package com.lesconstructionssapete.stempyerpserver.modules.gl;
 
+import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields.bool;
+import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields.text;
+
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.Locale;
@@ -104,28 +107,7 @@ final class AccountForm {
         enabled), version);
   }
 
-  private static String text(Validation v, String field, JsonNode n, boolean nullable, String current) {
-    if (n.isNull() || (n.isTextual() && n.textValue().isBlank())) {
-      if (!nullable) {
-        v.add(field, "REQUIRED", "is required");
-        return current;
-      }
-      return null;
-    }
-    if (!n.isTextual()) {
-      v.add(field, "INVALID_TYPE", "must be a string");
-      return current;
-    }
-    return n.textValue().strip();
-  }
 
-  private static boolean bool(Validation v, String field, JsonNode n, boolean current) {
-    if (n.isBoolean()) {
-      return n.booleanValue();
-    }
-    v.add(field, "INVALID_TYPE", "must be true or false");
-    return current;
-  }
 
   private static AccountType accountType(Validation v, String field, JsonNode n, AccountType current) {
     if (n.isTextual()) {

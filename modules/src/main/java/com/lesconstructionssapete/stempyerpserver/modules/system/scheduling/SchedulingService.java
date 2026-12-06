@@ -43,6 +43,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.schedule.Sc
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.UserDirectory;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Listing;
+import com.lesconstructionssapete.stempyerpserver.platform.web.PageRequest;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RowMeta;
 
@@ -70,18 +72,7 @@ public class SchedulingService {
   public static final String RUN = "scheduler.schedule.run";
   public static final String SYSTEM = "scheduler.system.manage";
 
-  static final int DEFAULT_LIMIT = 50;
-  static final int MAX_LIMIT = 500;
-
   private static final ObjectMapper JSON = JsonMapperFactory.newObjectMapper();
-
-  /** limit / offset of a list request. */
-  public record Page(int limit, int offset) {
-  }
-
-  /** A list and the page it is. */
-  public record Listing<T>(List<T> data, Page page) {
-  }
 
   private final UnitOfWorkFactory uowFactory;
   private final Scheduler scheduler;
@@ -136,7 +127,7 @@ public class SchedulingService {
    * @param scope null: the company's schedules, plus the system ones if the
    *              caller may see them
    */
-  public Listing<ScheduleView> listSchedules(RequestContext rc, ScheduleScope scope, Page page) {
+  public Listing<ScheduleView> listSchedules(RequestContext rc, ScheduleScope scope, PageRequest page) {
     boolean company;
     boolean system;
     if (null == scope) {
@@ -216,7 +207,7 @@ public class SchedulingService {
    * deleted it, and what changed. Visible to whoever may see the schedule and
    * holds audit.history.read.
    */
-  public Listing<Map<String, Object>> scheduleHistory(RequestContext rc, long id, Page page) {
+  public Listing<Map<String, Object>> scheduleHistory(RequestContext rc, long id, PageRequest page) {
     StoredSchedule s = visibleSchedule(rc, id);
     permissions.require(rc, AuditLog.READ_PERMISSION);
     List<Map<String, Object>> items = uowFactory.executeReadOnly(uow -> {
@@ -289,7 +280,7 @@ public class SchedulingService {
     return getRun(rc, runId);
   }
 
-  public Listing<RunView> listRuns(RequestContext rc, Long scheduleId, RunStatus status, Page page) {
+  public Listing<RunView> listRuns(RequestContext rc, Long scheduleId, RunStatus status, PageRequest page) {
     requireAny(rc, READ, SYSTEM);
     boolean company = permissions.has(rc, READ);
     boolean system = permissions.has(rc, SYSTEM);

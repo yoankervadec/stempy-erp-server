@@ -1,14 +1,13 @@
 package com.lesconstructionssapete.stempyerpserver.modules.gl;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints.Action;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonBodies;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContexts;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RequestParams;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
-import io.javalin.http.Context;
 
 /**
  * HTTP for dimensions (docs/API_GUIDE.md, "General ledger"):
@@ -39,18 +38,9 @@ public class DimensionController {
     entities.register(routes, "/gl/dimension-values", DimensionValue.DEF, "gl.dimension", Action.READ,
         Action.CREATE, Action.UPDATE);
     routes.get(AccountController.PATH + "/{id}/dimension-rules", ctx -> ctx.json(service.rules(
-        RequestContexts.require(ctx), id(ctx))));
+        RequestContexts.require(ctx), RequestParams.id(ctx, "Account"))));
     routes.put(AccountController.PATH + "/{id}/dimension-rules", ctx -> ctx.json(service.replaceRules(
-        RequestContexts.require(ctx), id(ctx), JsonBodies.read(ctx, JsonNode.class))));
+        RequestContexts.require(ctx), RequestParams.id(ctx, "Account"), JsonBodies.read(ctx, JsonNode.class))));
   }
 
-  /** A non-numeric id can't exist: 404, like a missing one. */
-  private static long id(Context ctx) {
-    String raw = ctx.pathParam("id");
-    try {
-      return Long.parseLong(raw);
-    } catch (NumberFormatException e) {
-      throw new ResourceNotFoundException("NOT_FOUND", "Account " + raw + " not found");
-    }
-  }
 }

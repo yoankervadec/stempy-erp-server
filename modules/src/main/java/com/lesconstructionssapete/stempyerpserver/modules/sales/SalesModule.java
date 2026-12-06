@@ -119,8 +119,6 @@ public class SalesModule implements ERPModule {
         .rules(new SalesInvoiceService(customers, items, taxes, findInvoice));
     documents.register(routes, INVOICES_PATH, invoices, INVOICE);
 
-    // posting (§28.5): the action, then its route, answering with the posted invoice
-    entities.action(SalesInvoice.DEF, POST);
     // invoices and credit notes post journal entries of these types (§23.15 C12): a Navigate on each, and an
     // entry's source number opens it
     entities.source(SalesInvoice.DEF, SalesPostingService.DOCUMENT_TYPE, SalesPostingService.CREDIT_NOTE_TYPE);
@@ -137,14 +135,13 @@ public class SalesModule implements ERPModule {
         serviceRegistry.get(EventBus.class), clock, new LoadInvoiceForPostingOperation(repository),
         new LoadPostingSetupOperation(repository), new MarkInvoicePostedOperation(repository, audit), findInvoice,
         new ApplyCreditOperation(repository, audit));
-    new SalesInvoiceController(posting, documents, invoices).register(routes, INVOICES_PATH);
+    // posting (§28.5): the action, POST /sales/invoices/{id}/post answering with the posted invoice, and on
+    // selected drafts POST /sales/invoices/post/bulk (§23.15 B8)
+    documents.posting(routes, INVOICES_PATH, invoices, POST, posting::post);
     // statistics in the base currency, FactBoxes, the Role Center's sales KPI (§23.15 D16)
     new SalesStatisticsController(new SalesStatisticsService(uowFactory, permissions, company,
         new LoadSalesStatisticsOperation(repository), new LoadCustomerActivityOperation(repository)), entities)
         .register(routes);
-    // on selected drafts (§23.15 B8): POST /sales/invoices/post/bulk, each invoice as it stands, in its own
-    // transaction, numbered in the order sent
-    entities.bulk(routes, SalesInvoice.DEF, POST, (rc, id, params) -> posting.post(rc, id, null));
     // printing (docs/ARCHITECTURE.md §29.4): GET /sales/invoices/{id}/pdf, invoices and credit notes alike
     entities.print(routes, INVOICES_PATH, SalesInvoice.DEF, INVOICE + ".read",
         new SalesInvoicePrintService(documents, invoices, customers, uowFactory));

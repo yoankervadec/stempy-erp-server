@@ -247,6 +247,9 @@ platform/
 │   ├── JsonMapperFactory.java      Jackson rules: BigDecimal as string, ISO dates, reject unknown props,
 │   │                               reject null primitives and fractional ints.
 │   ├── JsonBodies.java             Read a body; any parse problem -> generic 400 (no input echo).
+│   ├── FormFields.java             A hand-written form's fields: requireObject, text, bool (into a Validation).
+│   ├── RequestParams.java          Hand-written routes' {id} (bad: 404) and query parameters (bad: 400
+│   │                               INVALID_PARAMETER); page(ctx) -> PageRequest, answered as Listing.
 │   ├── EntityEndpoints.java        Generic QUERY / GET / POST / PATCH / DELETE routes from an EntityDefinition
 │   │                               alone (§5.3). register(routes, path, DEF, permissionPrefix). Also hosts
 │   │                               layouts, rules, actions, reports, screens and print declarations (§23, §29).
@@ -812,7 +815,7 @@ Two tiers, one `EventBus`:
 How a posting flows (sales invoices, §28.5):
 
 ```
-SalesInvoiceController
+DocumentEndpoints.posting (POST /sales/invoices/{id}/post)
   -> SalesPostingService (orchestrator, one transaction)
        -> operations: lock, recalculate, load setup, take the number
        -> GeneralLedgerApi.post(uow, ...)                [same transaction: a direct call, not a listener]
@@ -1997,7 +2000,7 @@ Out of scope for this repository, but the contract is designed for it:
 | `ui` | `generic` (default) or `custom` (the client uses an override) |
 
 - `EntityEndpoints.register(...)` records its resource itself, so the generic entities need nothing new.
-- A hand-written write that keeps the entity's body shape on the same path (`AccountController` + `AccountForm`: same `PATH`, same field names) declares it with its own permission: `entities.declareWrite(Account.DEF, CREATE, "gl.account.manage")`. The generic form then works, and the hand-written rules come back as field errors like any other `422`.
+- A hand-written write that keeps the entity's body shape on the same path (`AccountController` + `AccountForm`: same `PATH`, same field names) declares it with its own permission: `entities.declareWrite(Account.DEF, CREATE, "gl.account.manage")`. `entities.writes(routes, PATH, Account.DEF, "gl.account.manage", create, update)` does that for POST and PATCH and registers both routes, answering with the row as GET shows it (accounts, users, roles). The generic form then works, and the hand-written rules come back as field errors like any other `422`.
 - A resource without generic reads (journal entries) is declared in full with `catalog.declare(...)`, naming its routes. That resource's list uses its own `GET` with query parameters, described like a report's (§23.11), until it moves to `QUERY`.
 - `ModuleHost` tells the catalog which module is registering, so modules don't repeat their name.
 
@@ -2568,8 +2571,8 @@ modules/sales/
 ├── SalesInvoiceLine.java         DEF on sales_invoice_lines
 ├── InvoiceStatus.java            DRAFT, POSTED, CANCELLED
 ├── SalesInvoiceService.java      DocumentRules: defaults, calculate (TaxApi), validate, locked
-├── SalesPostingService.java      the "post" action (orchestrator): number, snapshots, GL entry, credit, event
-├── SalesInvoiceController.java   POST /sales/invoices/{id}/post, the one hand-written route
+├── SalesPostingService.java      the "post" action (orchestrator): number, snapshots, GL entry, credit, event;
+│                                 POST /sales/invoices/{id}/post through DocumentEndpoints.posting
 ├── SalesInvoicePrintService.java the invoice and credit note PDF (DocumentPrint, §29.6 step 7)
 ├── InvoiceJournal.java           pure: the invoice's base-currency entry, balanced whatever the rate
 ├── SalesSetup.java               DEF on sales_setup (one row per company): the GL accounts
@@ -2668,7 +2671,7 @@ Action `post`, record scope, permission `sales.invoice.post`, confirmed ("Post i
 The answer is the posted invoice as `GET` shows it.
 
 **As built (step 5, 2026-11-29):**
-- `POST /sales/invoices/{id}/post`, body optional: `{"version": n}` refuses a stale view (`409 VERSION_CONFLICT`), no body posts the invoice as it stands, since the generic action dialog doesn't send a version. `VERSION_CONFLICT` and `ALREADY_POSTED` carry the whole invoice as it is now as `current` (as the document routes' conflicts do, §23.8), read after the refused transaction rolled back (since 2026-11-29, `SalesInvoiceController`). Permission `sales.invoice.post` (its own: a clerk may prepare drafts without posting them). The `post` action is offered on drafts to holders of it, confirmed with the total in the invoice's currency.
+- `POST /sales/invoices/{id}/post`, body optional: `{"version": n}` refuses a stale view (`409 VERSION_CONFLICT`), no body posts the invoice as it stands, since the generic action dialog doesn't send a version. `VERSION_CONFLICT` and `ALREADY_POSTED` carry the whole invoice as it is now as `current` (as the document routes' conflicts do, §23.8), read after the refused transaction rolled back (since 2026-11-29; `DocumentEndpoints.posting` since 2026-12-05, shared with inventory journals). Permission `sales.invoice.post` (its own: a clerk may prepare drafts without posting them). The `post` action is offered on drafts to holders of it, confirmed with the total in the invoice's currency.
 - Document type `sales.invoice`, `gaplessRequired`, default series `INV` with `INV-{SEQ:6}` (`INV-000001`).
 - Order, in one transaction: lock the invoice (`FOR UPDATE`: two posts of one invoice run one after the other, the second gets `ALREADY_POSTED`), then the 422 checks (`NO_LINES`, `PLACE_OF_SUPPLY_REQUIRED`, `CUSTOMER_DISABLED`), then the taxes from `TaxApi` on the stored line amounts (`TAX_RULE_NOT_FOUND` is now a 409), then `TOTAL_NOT_POSITIVE`, then the setup (`SALES_SETUP_INCOMPLETE` names, in its message, only the accounts this invoice needs), then the rate, then the number, then the entry. Everything that can refuse without the GL comes before the number.
 - Revenue: a product's category account when the setup has one, else the default; a free-text line takes the default. Credits on one account are summed, so the entry has one line per account.
@@ -2888,8 +2891,8 @@ modules/inventory/
 ├── InventorySetupService.java    DocumentRules: one per company, postable accounts, types warned
 ├── InventoryJournal.java, InventoryJournalLine.java     DEFs; JournalStatus, JournalLineType
 ├── InventoryJournalService.java  DocumentRules: line checks, negative stock warnings while editing
-├── InventoryJournalPostingService.java  posts a journal: accounts, number, InventoryApi.post, one GL entry
-├── InventoryJournalController.java      POST /inventory/journals/{id}/post
+├── InventoryJournalPostingService.java  posts a journal: accounts, number, InventoryApi.post, one GL entry;
+│                                        POST /inventory/journals/{id}/post through DocumentEndpoints.posting
 ├── StockJournalEntry.java    pure: posted costs to GL lines, merged per account
 ├── InventoryJournalRepository.java      the setup's accounts, journals as posting reads and writes them
 ├── AvailabilityService.java  per product and site: on hand, reserved, available, the ETA of what isn't
