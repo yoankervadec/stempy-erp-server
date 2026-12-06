@@ -1,7 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.company;
 
 import java.time.Clock;
-import java.time.Duration;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.CheckRateDateTakenOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindBaseCurrencyIdOperation;
@@ -12,6 +11,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.company.operations.Fin
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindPrintSettingsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.SaveLogoOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
+import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.CurrencyResolver;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
@@ -52,6 +52,13 @@ public class CompanyModule implements ERPModule {
 
   private final CompanyRepository repository = new CompanyRepository();
   private final FindBaseCurrencyOperation findBaseCurrency = new FindBaseCurrencyOperation(repository);
+  private final FindCurrencyCodeOperation findCurrencyCode = new FindCurrencyCodeOperation(repository);
+  private final FindLogoOperation findLogo = new FindLogoOperation(repository);
+  private final Clock clock;
+
+  public CompanyModule(Clock clock) {
+    this.clock = Timestamps.wholeSeconds(clock);
+  }
 
   @Override
   public String name() {
@@ -74,13 +81,13 @@ public class CompanyModule implements ERPModule {
   @Override
   public void registerServices(ServiceRegistry serviceRegistry) {
     var service = new CompanyApiService(findBaseCurrency, new FindBaseCurrencyIdOperation(repository),
-        new FindExchangeRateOperation(repository), new FindCurrencyCodeOperation(repository));
+        new FindExchangeRateOperation(repository), findCurrencyCode);
     serviceRegistry.register(CompanyApi.class, service);
     // money fields' currencies (docs/ARCHITECTURE.md §5.4): currencies by id, the company's base currency
     serviceRegistry.register(CurrencyResolver.class, service);
     // what printed pages say about the company: name, logo, address, tax numbers (docs/ARCHITECTURE.md §29)
     serviceRegistry.register(CompanyHeaders.class, new CompanyHeaderService(
-        new FindPrintSettingsOperation(repository), new FindLogoOperation(repository)));
+        new FindPrintSettingsOperation(repository), findLogo));
   }
 
   @Override
@@ -111,18 +118,15 @@ public class CompanyModule implements ERPModule {
         .section("address", 2, Company.ADDRESS_LINE1, Company.ADDRESS_LINE2, Company.CITY, Company.PROVINCE_CODE,
             Company.POSTAL_CODE, Company.COUNTRY_CODE)
         // the logo: GET / PUT / DELETE /company/companies/{id}/logo, a screen the client builds
-        .customTab("logo", "upload", "remove", "hint", "none")
-        .tab(RecordLayout.HISTORY));
-    Clock clock = Clock.tick(Clock.systemUTC(), Duration.ofSeconds(1));
+        .customTab("logo", "upload", "remove", "hint", "none"));
     new CompanyLogoController(new CompanyLogoService(serviceRegistry.get(UnitOfWorkFactory.class),
-        serviceRegistry.get(PermissionChecker.class), new FindLogoOperation(repository),
+        serviceRegistry.get(PermissionChecker.class), findLogo,
         new SaveLogoOperation(repository, serviceRegistry.get(AuditLog.class)), clock)).register(routes);
 
     crud.register(routes, "/company/exchange-rates", ExchangeRate.DEF, RATES);
-    crud.rules(ExchangeRate.DEF, new ExchangeRateService(findBaseCurrency,
-        new FindCurrencyCodeOperation(repository), new CheckRateDateTakenOperation(repository)));
+    crud.rules(ExchangeRate.DEF, new ExchangeRateService(findBaseCurrency, findCurrencyCode,
+        new CheckRateDateTakenOperation(repository)));
     crud.layout(ExchangeRate.DEF, RecordLayout.of(ExchangeRate.DEF)
-        .section("general", 3, ExchangeRate.CURRENCY_ID, ExchangeRate.STARTING_DATE, ExchangeRate.RATE)
-        .tab(RecordLayout.HISTORY));
+        .section("general", 3, ExchangeRate.CURRENCY_ID, ExchangeRate.STARTING_DATE, ExchangeRate.RATE));
   }
 }

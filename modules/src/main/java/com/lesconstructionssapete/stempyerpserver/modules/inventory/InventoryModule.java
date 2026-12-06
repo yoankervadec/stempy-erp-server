@@ -1,8 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.inventory;
 
 import java.time.Clock;
-import java.time.Duration;
-import java.util.Objects;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
@@ -28,6 +26,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.P
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.SiteInUseOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
+import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
@@ -35,7 +34,6 @@ import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistr
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentNumbers;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentType;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTypes;
-import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
@@ -97,12 +95,14 @@ public class InventoryModule implements ERPModule {
   private final Clock clock;
   private final LedgerRepository ledger = new LedgerRepository();
   private final InventoryJournalRepository journals = new InventoryJournalRepository();
+  private final InventoryRepository repository = new InventoryRepository();
+  private final FindPostingLocationsOperation findPostingLocations = new FindPostingLocationsOperation(ledger);
+  private final FindCompanyPolicyOperation findCompanyPolicy = new FindCompanyPolicyOperation(ledger);
   private InventoryApi inventory; // built in registerServices, used by registerRoutes
   private AvailabilityService availability; // idem
 
   public InventoryModule(Clock clock) {
-    // Whole seconds: what a DATETIME column stores.
-    this.clock = Clock.tick(Objects.requireNonNull(clock, "clock"), Duration.ofSeconds(1));
+    this.clock = Timestamps.wholeSeconds(clock);
   }
 
   @Override
@@ -114,11 +114,10 @@ public class InventoryModule implements ERPModule {
   public void registerServices(ServiceRegistry serviceRegistry) {
     ItemsApi items = serviceRegistry.get(ItemsApi.class);
     var posting = new InventoryPostingService(items, serviceRegistry.get(CompanyApi.class), clock,
-        new FindPostingLocationsOperation(ledger), new FindEntryCostOperation(ledger), new LockBalanceOperation(ledger),
-        new WriteMovementOperation(ledger), new FindCompanyPolicyOperation(ledger),
-        new LinkJournalEntryOperation(ledger));
+        findPostingLocations, new FindEntryCostOperation(ledger), new LockBalanceOperation(ledger),
+        new WriteMovementOperation(ledger), findCompanyPolicy, new LinkJournalEntryOperation(ledger));
     availability = new AvailabilityService(serviceRegistry.get(UnitOfWorkFactory.class),
-        serviceRegistry.get(PermissionChecker.class), items, new LoadAvailabilityOperation(new InventoryRepository()));
+        serviceRegistry.get(PermissionChecker.class), items, new LoadAvailabilityOperation(repository));
     inventory = new InventoryApiService(posting, availability);
     serviceRegistry.register(InventoryApi.class, inventory);
     var inUse = new ProductInUseOperation(ledger);
@@ -145,8 +144,7 @@ public class InventoryModule implements ERPModule {
   @Override
   public void registerDocumentTypes(DocumentTypes documentTypes) {
     documentTypes.register(DocumentType.of(InventoryJournalPostingService.DOCUMENT_TYPE, "Inventory journals")
-        .gaplessRequired()
-        .withDefaultSeries("IJ", "IJ-{SEQ:6}", Mode.GAPLESS));
+        .withGaplessSeries("IJ", "IJ-{SEQ:6}"));
   }
 
   @Override
@@ -157,8 +155,8 @@ public class InventoryModule implements ERPModule {
 
   @Override
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
-    InventoryRepository repository = new InventoryRepository();
     EntityEndpoints crud = serviceRegistry.get(EntityEndpoints.class);
+    ItemsApi items = serviceRegistry.get(ItemsApi.class);
 
     crud.register(routes, "/inventory/sites", Site.DEF, SITE_PERMISSION);
     crud.rules(Site.DEF, new SiteService(new FindLocationOperation(repository),
@@ -169,8 +167,7 @@ public class InventoryModule implements ERPModule {
             Site.POSTAL_CODE, Site.COUNTRY_CODE)
         .collection(Site.LOCATIONS_REL, c -> c
             .columns(Location.CODE, Location.NAME, Location.PURPOSE, Location.IS_SELLABLE, Location.IS_ENABLED))
-        .promoted(Site.NAME, Site.KIND)
-        .tab(RecordLayout.HISTORY));
+        .promoted(Site.NAME, Site.KIND));
 
     crud.register(routes, "/inventory/locations", Location.DEF, LOCATION_PERMISSION);
     crud.rules(Location.DEF, new LocationService(new IsDefaultLocationOperation(repository),
@@ -178,20 +175,17 @@ public class InventoryModule implements ERPModule {
     crud.layout(Location.DEF, RecordLayout.of(Location.DEF)
         .section("general", 2, Location.CODE, Location.NAME, Location.SITE_ID, Location.PURPOSE,
             Location.IS_ENABLED)
-        .section("stock", 2, Location.IS_SELLABLE, Location.NEGATIVE_POLICY)
-        .tab(RecordLayout.HISTORY));
+        .section("stock", 2, Location.IS_SELLABLE, Location.NEGATIVE_POLICY));
 
     crud.register(routes, "/inventory/product-sites", ProductSite.DEF, PRODUCT_SITE_PERMISSION);
-    crud.rules(ProductSite.DEF, new ProductSiteService(serviceRegistry.get(ItemsApi.class),
-        new ProductSiteExistsOperation(repository), new FindTransferSourcesOperation(repository)));
+    crud.rules(ProductSite.DEF, new ProductSiteService(items, new ProductSiteExistsOperation(repository),
+        new FindTransferSourcesOperation(repository)));
     crud.layout(ProductSite.DEF, RecordLayout.of(ProductSite.DEF)
         .section("general", 2, ProductSite.PRODUCT_ID, ProductSite.SITE_ID)
         .section("replenishment", 2, ProductSite.REPLENISHMENT, ProductSite.REPLENISHED_FROM_SITE_ID,
-            ProductSite.LEAD_TIME_DAYS, ProductSite.EXPECTED_RESTOCK_DATE)
-        .tab(RecordLayout.HISTORY));
+            ProductSite.LEAD_TIME_DAYS, ProductSite.EXPECTED_RESTOCK_DATE));
 
     // the setup (§30.9): a document whose lines are the accounts per product category
-    ItemsApi items = serviceRegistry.get(ItemsApi.class);
     DocumentEndpoints documents = serviceRegistry.get(DocumentEndpoints.class);
     GeneralLedgerApi generalLedger = serviceRegistry.get(GeneralLedgerApi.class);
     documents.register(routes, "/inventory/setup", Document.of(InventorySetup.DEF)
@@ -204,14 +198,13 @@ public class InventoryModule implements ERPModule {
         .collection(InventorySetup.CATEGORY_ACCOUNTS_REL, c -> c
             .columns(InventoryCategoryAccount.PRODUCT_CATEGORY_ID, InventoryCategoryAccount.INVENTORY_ACCOUNT_ID,
                 InventoryCategoryAccount.COGS_ACCOUNT_ID, InventoryCategoryAccount.ADJUSTMENT_ACCOUNT_ID)
-            .editable())
-        .tab(RecordLayout.HISTORY));
+            .editable()));
 
     // journals (§30.8): drafts, then the post action
     Document journalDocument = Document.of(InventoryJournal.DEF)
         .collection(InventoryJournal.LINES_REL)
-        .rules(new InventoryJournalService(items, new FindPostingLocationsOperation(ledger),
-            new FindOnHandOperation(ledger), new FindCompanyPolicyOperation(ledger)));
+        .rules(new InventoryJournalService(items, findPostingLocations, new FindOnHandOperation(ledger),
+            findCompanyPolicy));
     documents.register(routes, JOURNALS_PATH, journalDocument, JOURNAL_PERMISSION);
     crud.action(InventoryJournal.DEF, POST);
     // a journal posts journal entries of its type (§23.15 C12): a Navigate on it, and an entry's source opens it
@@ -235,8 +228,7 @@ public class InventoryModule implements ERPModule {
                 InventoryJournalLine.REASON_CODE, InventoryJournalLine.AMOUNT)
             .footerSum(InventoryJournalLine.AMOUNT)
             .editable())
-        .summary(InventoryJournal.TOTAL_VALUE)
-        .tab(RecordLayout.HISTORY));
+        .summary(InventoryJournal.TOTAL_VALUE));
 
     // availability and the ETA (§30.5, §30.6)
     new AvailabilityController(availability).register(routes);

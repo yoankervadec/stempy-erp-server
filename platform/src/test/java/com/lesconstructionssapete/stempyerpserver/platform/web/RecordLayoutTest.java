@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 import com.lesconstructionssapete.stempyerpserver.platform.testsupport.TestPart;
@@ -18,8 +20,7 @@ class RecordLayoutTest {
     RecordLayout layout = RecordLayout.of(TestPart.DEF)
         .section("general", 2, TestPart.CODE, TestPart.NAME)
         .collection(TestPart.STOCK_REL, c -> c.columns(TestStock.PART_ID, TestStock.QUANTITY)
-            .footerSum(TestStock.QUANTITY).editable().fixedRows())
-        .tab(RecordLayout.HISTORY);
+            .footerSum(TestStock.QUANTITY).editable().fixedRows());
 
     assertEquals("stock", layout.collections().get(0).name());
     assertTrue(layout.collections().get(0).editable());
@@ -63,7 +64,15 @@ class RecordLayoutTest {
         () -> RecordLayout.of(TestPart.DEF).section("general", 1));
     assertThrows(IllegalArgumentException.class, () -> RecordLayout.of(TestPart.DEF)
         .section("general", 1, TestPart.CODE).section("general", 1, TestPart.NAME));
-    assertThrows(IllegalArgumentException.class, () -> RecordLayout.of(TestPart.DEF).tab("attachments"));
+    assertThrows(IllegalArgumentException.class,
+        () -> RecordLayout.of(TestPart.DEF).customTab(RecordLayout.HISTORY));
+  }
+
+  @Test
+  void historyIsTheLastTabUnlessLeftOut() {
+    assertEquals(List.of(RecordLayout.HISTORY), RecordLayout.of(TestPart.DEF).tabs());
+    assertEquals(List.of("logo", RecordLayout.HISTORY), RecordLayout.of(TestPart.DEF).customTab("logo").tabs());
+    assertEquals(List.of("logo"), RecordLayout.of(TestPart.DEF).customTab("logo").withoutHistory().tabs());
   }
 
   @Test

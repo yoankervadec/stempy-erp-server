@@ -83,8 +83,7 @@ public class JournalController {
         .collection(JournalEntry.LINES_REL, c -> c
             .columns(JournalLine.LINE_NO, JournalLine.ACCOUNT_ID, JournalLine.DESCRIPTION, JournalLine.DEBIT,
                 JournalLine.CREDIT)
-            .footerSum(JournalLine.DEBIT, JournalLine.CREDIT))
-        .tab(RecordLayout.HISTORY));
+            .footerSum(JournalLine.DEBIT, JournalLine.CREDIT)));
     routes.post(PATH, ctx -> {
       RequestContext rc = RequestContexts.require(ctx);
       var posted = service.postManual(rc, JsonBodies.read(ctx, JsonNode.class), ctx.header(IdempotencyKey.HEADER));

@@ -195,7 +195,7 @@ platform/
 │   │                               of(...) = dev defaults; withPool/withDriverProperties. toString hides password.
 │   ├── DatabaseMigrator.java       Flyway migrate(DatabaseConfig) from classpath:db/migration, run before the pool is opened.
 │   ├── DataAccessException.java    Unchecked SQLException wrapper; isRetryable() = deadlock / lock wait.
-│   └── Jdbc.java, Timestamps.java  Repository helpers (§6, §8.4).
+│   └── Jdbc.java, Timestamps.java  Repository helpers (§6, §8.4); Timestamps.wholeSeconds(clock) too.
 │
 ├── entity/                         Declarative entity metadata (see §5)
 │   ├── EntityDefinition.java       Table, fields, relations, company scope, soft delete, version, mapper.
@@ -484,8 +484,8 @@ modules/users/
 ├── CredentialVerifier.java          Pure helper (no DB): same error + same timing for every failure.
 ├── EffectivePermissions.java        Pure helper: the §16.5 formula.
 ├── AuthSettings.java                Session/login policy + permission cache TTL; AuthSettings.from(settings)
-│                                    reads auth.*. (UsersModule wraps its Clock with Clock.tick(.., 1s): every
-│                                    time it computes is whole seconds, like a MySQL DATETIME.)
+│                                    reads auth.*. (UsersModule wraps its Clock with Timestamps.wholeSeconds,
+│                                    like every module that writes times: whole seconds, like a MySQL DATETIME.)
 ├── operations/
 │   ├── FindLoginCandidateOperation.java
 │   ├── CreateSessionOperation.java  also prunes the user's dead sessions
@@ -1088,7 +1088,7 @@ The company is resolved **lazily**: routes that need none (`/auth/logout`, prefe
 
 ```
 platform/security/
-├── PermissionRegistry.java        declare(...), declareEntity(prefix, things), freeze(), contains(), all()
+├── PermissionRegistry.java        declare(...), declareEntity(prefix, things[, actions...]), freeze(), contains(), all()
 ├── PermissionChecker.java         require(rc, permission) / has(...) / requireDeclared(permission)
 │                                  THE single choke point. Throws ForbiddenException("PERMISSION_DENIED").
 ├── CompanyAccess.java             interface: permissions(user, company), defaultCompany(user), language(...)
@@ -1628,8 +1628,7 @@ public void registerDocumentTypes(DocumentTypes types) {
       .withParameters("STORE_NO", "TERMINAL_NO")
       .withDefaultSeries("CO", "CO-{STORE_NO:3}{TERMINAL_NO:2}{SEQ:6}", Mode.GAPS_ALLOWED));
   types.register(DocumentType.of("gl.journal-entry", "Journal entries")
-      .gaplessRequired()
-      .withDefaultSeries("JE", "JE{SEQ:8}", Mode.GAPLESS));
+      .withGaplessSeries("JE", "JE{SEQ:8}"));  // gaplessRequired() + a GAPLESS default series
 }
 
 // An operation, with the caller's UnitOfWork, just before inserting the document:
@@ -2156,8 +2155,8 @@ layouts.define(SalesOrder.DEF)
     .collection("payments", Payment.DEF, c -> c
         .columns(PAYMENT_DATE, METHOD, AMOUNT)
         .footerSum(AMOUNT))
-    .summary(SUBTOTAL, TAX_TOTAL, TOTAL)                                    // read-only, server-computed
-    .tab(HISTORY);                                                          // built in; later ATTACHMENTS, NOTES
+    .summary(SUBTOTAL, TAX_TOTAL, TOTAL);                                   // read-only, server-computed
+                                                                            // tabs: custom ones, then HISTORY
 ```
 
 - A **collection** is a child entity reached through a `oneToMany` relation, and its name is the key its rows have in the document body (§23.8). Its columns carry the same field metadata as header fields (types, labels, `writable`, references), so a grid cell uses the same editor as a form input.
@@ -2167,7 +2166,7 @@ layouts.define(SalesOrder.DEF)
 - Layouts are checked when built: every field must belong to its entity, and a collection must go through one of the entity's own one-to-many relations.
 
 **As built (step 7):**
-- `platform/web/RecordLayout` (`of(DEF).section(name, columns, fields...)`, `.collection(oneToManyRelation, c -> c.columns(...).footerSum(...).editable().fixedRows())`, `.summary(...)`, `.tab(RecordLayout.HISTORY)`), registered with `EntityEndpoints.layout(entity, layout)` (no separate registry). Declaring it in the module's route registration keeps `platform/web` out of the entity classes.
+- `platform/web/RecordLayout` (`of(DEF).section(name, columns, fields...)`, `.collection(oneToManyRelation, c -> c.columns(...).footerSum(...).editable().fixedRows())`, `.summary(...)`, `.customTab(name, texts...)`; the HISTORY tab comes last unless `.withoutHistory()`), registered with `EntityEndpoints.layout(entity, layout)` (no separate registry). Declaring it in the module's route registration keeps `platform/web` out of the entity classes.
 - In `/meta`, `resource.layout`: `derived`, `sections` (`name`, `label`, `columns`, `fields` by name; a section left empty by permissions is dropped), `collections` (`name`, `label`, `entity`, `source`, `editable`, `fixedRows`, `columns` described like fields with the child entity's labels, `footerSums`), `summary`, `tabs` (`name`, `label`; history only with `audit.history.read`). A collection whose child is a resource the caller can't read is left out.
 - **Where a collection's rows come from**: a child that is itself a resource has `source: {resource, field}`; the client lists it with `QUERY {that path}` where `field` equals the record's id (products of a category, sub-accounts, a dimension's values). A child that isn't a resource has `source: null`: its rows come in the record itself, which arrives with documents (step 8).
 - Derived layout (`MetaRoutes.derivedLayout`): `general` (the entity's own fields in declaration order), `record` (the created / updated at and by columns), one read-only table per one-to-many relation (the target's list columns), the history tab.

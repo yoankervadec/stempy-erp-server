@@ -1,7 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.platform.module;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -19,6 +18,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditTrail;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
+import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.CurrencyResolver;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
@@ -155,8 +155,7 @@ public final class ModuleHost {
     var checker = new PermissionChecker(permissions);
     registry.register(PermissionRegistry.class, permissions);
     registry.register(PermissionChecker.class, checker);
-    // Whole seconds, like a MySQL DATETIME, so a time written equals the time read back.
-    Clock clock = Clock.tick(Clock.systemUTC(), Duration.ofSeconds(1));
+    Clock clock = Timestamps.wholeSeconds(Clock.systemUTC());
     var auditLog = new AuditLog(JsonMapperFactory.newObjectMapper());
     registry.register(AuditLog.class, auditLog);
     var catalog = new ResourceCatalog();

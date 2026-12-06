@@ -8,6 +8,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints.Action;
+
 /**
  * Every permission the code knows about. Modules declare theirs in
  * ERPModule.registerPermissions; the code is the single source of truth, and
@@ -62,10 +64,24 @@ public final class PermissionRegistry {
    * @param things plural, lowercase, for the descriptions ("products")
    */
   public PermissionRegistry declareEntity(String prefix, String things) {
-    return declare(prefix + ".read", "View " + things)
-        .declare(prefix + ".create", "Create " + things)
-        .declare(prefix + ".update", "Change " + things)
-        .declare(prefix + ".delete", "Delete " + things);
+    return declareEntity(prefix, things, Action.values());
+  }
+
+  /**
+   * Only some of them, matching the actions given to
+   * {@code EntityEndpoints.register}: records that are disabled, never
+   * deleted, take READ, CREATE, UPDATE.
+   */
+  public PermissionRegistry declareEntity(String prefix, String things, Action... actions) {
+    for (Action action : actions) {
+      declare(action.permission(prefix), switch (action) {
+        case READ -> "View ";
+        case CREATE -> "Create ";
+        case UPDATE -> "Change ";
+        case DELETE -> "Delete ";
+      } + things);
+    }
+    return this;
   }
 
   public void freeze() {

@@ -1,8 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.system.numbering;
 
 import java.time.Clock;
-import java.time.Duration;
-import java.util.Objects;
 
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.CreateSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.DeleteSeriesOperation;
@@ -12,6 +10,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.opera
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.SetNextNumberOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.UpdateSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
+import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
@@ -39,8 +38,7 @@ public class NumberingModule implements ERPModule {
   private NumberingService service; // built in registerServices, used by registerRoutes
 
   public NumberingModule(Clock clock) {
-    // Whole seconds: what a DATETIME column stores.
-    this.clock = Clock.tick(Objects.requireNonNull(clock, "clock"), Duration.ofSeconds(1));
+    this.clock = Timestamps.wholeSeconds(clock);
   }
 
   @Override

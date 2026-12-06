@@ -27,8 +27,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
  *         .footerSum(SalesOrderLine.LINE_AMOUNT)
  *         .editable())
  *     .summary(SUBTOTAL, TAX_TOTAL, TOTAL)
- *     .tab(RecordLayout.HISTORY)
  * </pre>
+ *
+ * Every layout ends with the HISTORY tab, after its custom tabs, unless
+ * built {@link #withoutHistory()}.
  *
  * Mistakes fail when the layout is built: a field of another entity, a
  * collection through a relation that isn't this entity's one-to-many, a
@@ -119,6 +121,7 @@ public final class RecordLayout {
   private final List<Collection> collections = new ArrayList<>();
   private final List<Field<?, ?>> summary = new ArrayList<>();
   private final List<String> tabs = new ArrayList<>();
+  private boolean history = true;
   private final Map<String, List<String>> customTabs = new LinkedHashMap<>();
   private final Map<Field<?, ?>, Importance> importance = new LinkedHashMap<>();
 
@@ -204,13 +207,9 @@ public final class RecordLayout {
     return this;
   }
 
-  /** A built-in tab: HISTORY (later attachments, notes). */
-  public RecordLayout tab(String name) {
-    if (!List.of(HISTORY).contains(name)) {
-      throw new IllegalArgumentException("Unknown tab " + name + "; built-in tabs: " + HISTORY);
-    }
-    requireName(name, tabs);
-    tabs.add(name);
+  /** Leaves out the HISTORY tab every layout has otherwise. */
+  public RecordLayout withoutHistory() {
+    history = false;
     return this;
   }
 
@@ -262,8 +261,14 @@ public final class RecordLayout {
     return List.copyOf(summary);
   }
 
+  /** The custom tabs in the order added, then HISTORY unless {@link #withoutHistory()}. */
   public List<String> tabs() {
-    return List.copyOf(tabs);
+    if (!history) {
+      return List.copyOf(tabs);
+    }
+    List<String> all = new ArrayList<>(tabs);
+    all.add(HISTORY);
+    return List.copyOf(all);
   }
 
   private static Field<?, ?> own(EntityDefinition<?> entity, Field<?, ?> f, String what) {

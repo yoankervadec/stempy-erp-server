@@ -50,8 +50,7 @@ public class AccountController {
         .section("posting", 3, Account.IS_HEADING, Account.MANUAL_POSTING, Account.IS_ENABLED)
         .promoted(Account.ACCOUNT_TYPE)
         .collection(Account.CHILDREN_REL, c -> c
-            .columns(Account.ACCOUNT_NO, Account.NAME, Account.ACCOUNT_TYPE, Account.IS_ENABLED))
-        .tab(RecordLayout.HISTORY));
+            .columns(Account.ACCOUNT_NO, Account.NAME, Account.ACCOUNT_TYPE, Account.IS_ENABLED)));
     routes.post(PATH, ctx -> {
       RequestContext rc = RequestContexts.require(ctx);
       long id = service.createAccount(rc, JsonBodies.read(ctx, JsonNode.class));

@@ -100,6 +100,14 @@ public final class DocumentType {
     return new DocumentType(key, description, parameters, true, defaultSeries);
   }
 
+  /**
+   * A type whose series must all be GAPLESS, with a GAPLESS default series:
+   * {@code gaplessRequired().withDefaultSeries(code, pattern, Mode.GAPLESS)}.
+   */
+  public DocumentType withGaplessSeries(String code, String pattern) {
+    return gaplessRequired().withDefaultSeries(code, pattern, Mode.GAPLESS);
+  }
+
   /** The series a company gets on first use, when it has none for this type. */
   public DocumentType withDefaultSeries(String code, String pattern, Mode mode) {
     return new DocumentType(key, description, parameters, gaplessRequired, new DefaultSeries(code, pattern, mode));
