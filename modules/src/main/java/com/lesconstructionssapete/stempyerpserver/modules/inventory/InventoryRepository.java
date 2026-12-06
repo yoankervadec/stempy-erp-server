@@ -1,6 +1,12 @@
 package com.lesconstructionssapete.stempyerpserver.modules.inventory;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -60,5 +66,69 @@ public class InventoryRepository {
     return Jdbc.queryFirst(uow, """
         SELECT 1 FROM sites WHERE default_location_id = ? AND company_id = ? AND deleted_at IS NULL LIMIT 1""",
         rs -> true, locationId, companyId).isPresent();
+  }
+
+  // ---- availability (§30.5, §30.6) ----
+
+  /** A live site of the company. */
+  public record SiteRow(long id, String code, boolean isEnabled) {
+  }
+
+  /** A product's stock at a site: the sums over its enabled sellable live locations. */
+  public record SiteStock(long productId, long siteId, BigDecimal onHand, BigDecimal reserved) {
+  }
+
+  /** A live product site: how the product is replenished at the site. */
+  public record ProductSiteRow(long productId, long siteId, String replenishment, Long fromSiteId,
+      Integer leadTimeDays, LocalDate expectedRestockDate) {
+  }
+
+  /** The company's live sites, by code. */
+  public List<SiteRow> sites(UnitOfWork uow, long companyId) {
+    return Jdbc.queryList(uow, """
+        SELECT id, code, is_enabled FROM sites WHERE company_id = ? AND deleted_at IS NULL ORDER BY code""",
+        rs -> new SiteRow(rs.getLong("id"), rs.getString("code"), rs.getBoolean("is_enabled")), companyId);
+  }
+
+  /** What each product has at each site that holds a balance of it; a site with none is absent. */
+  public List<SiteStock> siteStock(UnitOfWork uow, long companyId, Collection<Long> productIds) {
+    if (productIds.isEmpty()) {
+      return List.of();
+    }
+    List<Object> params = new ArrayList<>();
+    params.add(companyId);
+    params.addAll(productIds);
+    return Jdbc.queryList(uow, """
+        SELECT b.product_id, l.site_id, SUM(b.on_hand) AS on_hand, SUM(b.reserved) AS reserved
+        FROM inventory_balances b JOIN locations l ON l.id = b.location_id
+        WHERE b.company_id = ? AND l.is_sellable AND l.is_enabled AND l.deleted_at IS NULL
+          AND b.product_id IN (""" + marks(productIds.size()) + """
+        )
+        GROUP BY b.product_id, l.site_id""",
+        rs -> new SiteStock(rs.getLong("product_id"), rs.getLong("site_id"), rs.getBigDecimal("on_hand"),
+            rs.getBigDecimal("reserved")),
+        params.toArray());
+  }
+
+  /** The products' live product sites. */
+  public List<ProductSiteRow> productSites(UnitOfWork uow, long companyId, Collection<Long> productIds) {
+    if (productIds.isEmpty()) {
+      return List.of();
+    }
+    List<Object> params = new ArrayList<>();
+    params.add(companyId);
+    params.addAll(productIds);
+    return Jdbc.queryList(uow, """
+        SELECT product_id, site_id, replenishment, replenished_from_site_id, lead_time_days, expected_restock_date
+        FROM product_sites
+        WHERE company_id = ? AND deleted_at IS NULL AND product_id IN (""" + marks(productIds.size()) + ")",
+        rs -> new ProductSiteRow(rs.getLong("product_id"), rs.getLong("site_id"), rs.getString("replenishment"),
+            rs.getObject("replenished_from_site_id", Long.class), rs.getObject("lead_time_days", Integer.class),
+            rs.getObject("expected_restock_date", LocalDate.class)),
+        params.toArray());
+  }
+
+  private static String marks(int n) {
+    return String.join(", ", Collections.nCopies(n, "?"));
   }
 }

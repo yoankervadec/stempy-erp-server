@@ -10,6 +10,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.F
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindOnHandOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindSetupIdOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LinkJournalEntryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LoadAvailabilityOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LoadPostingSetupOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LockJournalOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.MarkJournalPostedOperation;
@@ -70,6 +71,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  * be deleted, and products that moved stock keep their type (registered
  * with ItemsApi).
  *
+ * Step 4: GET /inventory/availability (also InventoryApi.availability, for
+ * the POS): per product and site, on hand, reserved, available, and the ETA
+ * of what isn't (§30.5, §30.6).
+ *
  * Depends on users (created_by / updated_by relations) and masterdata.items
  * (ItemsApi, the Product relation). Will post to the GL
  * (§30.9) and be called by sales (§30.8), so it comes after gl and before
@@ -93,6 +98,7 @@ public class InventoryModule implements ERPModule {
   private final LedgerRepository ledger = new LedgerRepository();
   private final InventoryJournalRepository journals = new InventoryJournalRepository();
   private InventoryApi inventory; // built in registerServices, used by registerRoutes
+  private AvailabilityService availability; // idem
 
   public InventoryModule(Clock clock) {
     // Whole seconds: what a DATETIME column stores.
@@ -107,10 +113,13 @@ public class InventoryModule implements ERPModule {
   @Override
   public void registerServices(ServiceRegistry serviceRegistry) {
     ItemsApi items = serviceRegistry.get(ItemsApi.class);
-    inventory = new InventoryPostingService(items, serviceRegistry.get(CompanyApi.class), clock,
+    var posting = new InventoryPostingService(items, serviceRegistry.get(CompanyApi.class), clock,
         new FindPostingLocationsOperation(ledger), new FindEntryCostOperation(ledger), new LockBalanceOperation(ledger),
         new WriteMovementOperation(ledger), new FindCompanyPolicyOperation(ledger),
         new LinkJournalEntryOperation(ledger));
+    availability = new AvailabilityService(serviceRegistry.get(UnitOfWorkFactory.class),
+        serviceRegistry.get(PermissionChecker.class), items, new LoadAvailabilityOperation(new InventoryRepository()));
+    inventory = new InventoryApiService(posting, availability);
     serviceRegistry.register(InventoryApi.class, inventory);
     var inUse = new ProductInUseOperation(ledger);
     var hasEntries = new ProductHasEntriesOperation(ledger);
@@ -129,7 +138,8 @@ public class InventoryModule implements ERPModule {
         .declareEntity(SETUP_PERMISSION, "the inventory posting setup")
         .declareEntity(JOURNAL_PERMISSION, "inventory journals (drafts: posted ones are never changed or deleted)")
         .declare(InventoryJournalPostingService.POST_PERMISSION,
-            "Post inventory journals: move their stock and record them in the general ledger");
+            "Post inventory journals: move their stock and record them in the general ledger")
+        .declare(AvailabilityService.READ, "See what is available of products at each site, and when more arrives");
   }
 
   @Override
@@ -227,5 +237,8 @@ public class InventoryModule implements ERPModule {
             .editable())
         .summary(InventoryJournal.TOTAL_VALUE)
         .tab(RecordLayout.HISTORY));
+
+    // availability and the ETA (§30.5, §30.6)
+    new AvailabilityController(availability).register(routes);
   }
 }

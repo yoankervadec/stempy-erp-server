@@ -64,6 +64,27 @@ public interface InventoryApi {
    */
   void recordJournalEntry(UnitOfWork uow, long companyId, Collection<Long> entryIds, long journalEntryId);
 
+  /**
+   * What each product has at each site, and when more can be there if that
+   * isn't enough (§30.5, §30.6), read without locks: a POS cart, a product's
+   * page. A site's stock is the sum over its enabled sellable locations;
+   * {@code available} is on hand less reserved, below zero when stock was
+   * sold below zero. The ETA is computed for the asked quantity at the
+   * request's work date. No permission is checked.
+   *
+   * <pre>
+   * Availability a = inventory.availability(uow, rc, AvailabilityRequest.at(storeId)
+   *     .product(drillId, new BigDecimal("2")).product(bitsId, BigDecimal.ONE));
+   * </pre>
+   *
+   * @throws com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException
+   *         {@code products} REQUIRED or TOO_MANY; {@code products[i].productId}
+   *         NOT_FOUND, NOT_AN_INVENTORY_PRODUCT, DUPLICATE_PRODUCT;
+   *         {@code products[i].quantity} as a movement's; {@code siteId}
+   *         NOT_FOUND
+   */
+  Availability availability(UnitOfWork uow, RequestContext rc, AvailabilityRequest request);
+
   /** What a movement is; its sign follows from it, except for a count. */
   enum EntryType {
     /** Opening balance: incoming, at the cost given. */
@@ -186,5 +207,80 @@ public interface InventoryApi {
    * @param onHand what is left at the location, below zero
    */
   record StockWarning(String code, int index, long productId, long locationId, BigDecimal onHand) {
+  }
+
+  // ---- availability ----
+
+  /**
+   * @param siteId   one site; null: every enabled site of the company
+   * @param products each product once, with the quantity wanted (above zero,
+   *                 base unit, at most 4 decimals)
+   */
+  record AvailabilityRequest(Long siteId, List<Ask> products) {
+
+    public AvailabilityRequest {
+      products = List.copyOf(Objects.requireNonNull(products, "products"));
+    }
+
+    /** @param siteId null: every enabled site */
+    public static AvailabilityRequest at(Long siteId) {
+      return new AvailabilityRequest(siteId, List.of());
+    }
+
+    public AvailabilityRequest product(long productId, BigDecimal quantity) {
+      List<Ask> more = new ArrayList<>(products);
+      more.add(new Ask(productId, quantity));
+      return new AvailabilityRequest(siteId, more);
+    }
+  }
+
+  record Ask(long productId, BigDecimal quantity) {
+  }
+
+  /**
+   * @param workDate the date the ETAs start from
+   * @param rows     per product in the request's order, then per site by
+   *                 code
+   */
+  record Availability(LocalDate workDate, List<SiteAvailability> rows) {
+
+    public Availability {
+      rows = List.copyOf(rows);
+    }
+  }
+
+  /**
+   * One product at one site. Quantities in the product's base unit.
+   *
+   * @param quantity    what was asked
+   * @param incoming    on its way to the site: zero until transfers and
+   *                    purchasing exist (§30.11 step 7)
+   * @param isAvailable available covers the quantity
+   * @param eta         when the quantity can be at the site; null when it is
+   *                    available, or when nothing says
+   */
+  record SiteAvailability(long productId, String productNo, long siteId, String siteCode, BigDecimal quantity,
+      BigDecimal onHand, BigDecimal reserved, BigDecimal available, BigDecimal incoming, boolean isAvailable,
+      Eta eta) {
+  }
+
+  /**
+   * @param source       what the date comes from
+   * @param fromSiteId   a TRANSFER: the site the stock comes from
+   * @param fromSiteCode its code
+   */
+  record Eta(LocalDate date, EtaSource source, Long fromSiteId, String fromSiteCode) {
+  }
+
+  /** Where an ETA comes from (§30.6), best first. */
+  enum EtaSource {
+    /** A dated incoming supply: a purchase order, a transfer in transit (not yet built). */
+    SUPPLY,
+    /** Brought from another site: the trip, after that site's own ETA if it is short too. */
+    TRANSFER,
+    /** The expected restock date the user entered for the site. */
+    MANUAL,
+    /** Bought: the work date plus the site's purchase lead time. */
+    LEAD_TIME
   }
 }
