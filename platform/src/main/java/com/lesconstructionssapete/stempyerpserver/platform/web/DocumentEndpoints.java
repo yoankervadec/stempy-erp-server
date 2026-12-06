@@ -163,6 +163,25 @@ public final class DocumentEndpoints {
     return uowFactory.executeReadOnly(uow -> render(uow, document, id, rc));
   }
 
+  /**
+   * Saves a change to a stored document exactly as PATCH {path}/{id} with
+   * {@code body} would (version, merge, calculate, rules, locks, validation,
+   * audit), in the caller's transaction: for a module's own action that edits
+   * a draft (a price change's fill actions, §32.4). A collection sent is the
+   * whole collection: each stored line by its id, with only the fields that
+   * change, and new lines without one. No permission is checked: the action
+   * checked its own. Throws as the PATCH would (VERSION_CONFLICT without
+   * "current", ValidationFailedException, RECORD_LOCKED).
+   */
+  public void update(UnitOfWork uow, RequestContext rc, Document document, long id, Map<String, Object> body) {
+    Prepared p = prepare(uow, rc, document, id, body, true);
+    Set<String> changed = new LinkedHashSet<>(p.parsed().header().keySet());
+    changed.addAll(p.parsed().lines().keySet());
+    entities.enforceRules(uow, document.header(), id, changed, rc, false);
+    p.throwIfInvalid();
+    save(uow, rc, document, p, id);
+  }
+
   /** Posts a draft: as the caller last read it ({@code version}), or as it stands (null). */
   @FunctionalInterface
   public interface Poster {
@@ -170,7 +189,8 @@ public final class DocumentEndpoints {
   }
 
   /** The refusals that mean "what you see is no longer the document": they carry the current one. */
-  private static final Set<String> STALE = Set.of("VERSION_CONFLICT", "ALREADY_POSTED");
+  private static final Set<String> STALE = Set.of("VERSION_CONFLICT", "ALREADY_POSTED", "NOT_A_DRAFT",
+      "NOT_APPROVED");
 
   private static final ObjectMapper JSON = JsonMapperFactory.newObjectMapper();
 
@@ -282,12 +302,7 @@ public final class DocumentEndpoints {
       Map<String, Object> body = JsonBodies.read(ctx, BODY_TYPE.getType());
       try {
         ctx.json(uowFactory.execute(uow -> {
-          Prepared p = prepare(uow, rc, document, id, body, true);
-          Set<String> changed = new LinkedHashSet<>(p.parsed().header().keySet());
-          changed.addAll(p.parsed().lines().keySet());
-          entities.enforceRules(uow, document.header(), id, changed, rc, false);
-          p.throwIfInvalid();
-          save(uow, rc, document, p, id);
+          update(uow, rc, document, id, body);
           return render(uow, document, id, rc);
         }));
       } catch (ErpException e) {

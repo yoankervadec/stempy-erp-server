@@ -40,13 +40,20 @@ public class Product extends StandardEntity {
       "unitOfMeasureId", "unit_of_measure_id", Product::unitOfMeasureId, Product::setUnitOfMeasureId)
       .required();
 
+  /**
+   * The current regular price (docs/ARCHITECTURE.md §32.1): given when the
+   * product is created (its first dated price), then changed only by price
+   * changes (§32.4), which keep it equal to today's regular price. Documents
+   * ask PricingApi for the price on their date.
+   */
   public static final Field<Product, BigDecimal> UNIT_AMOUNT = DEF.decimal(
       "unitAmount", "unit_amount", Product::unitAmount, Product::setUnitAmount)
-      .required().min("0");
+      .required().min("0").immutable();
 
+  /** The currency of every price of the product (§32.1): set when it is created, never changed. */
   public static final Field<Product, Long> CURRENCY_ID = DEF.integer(
       "currencyId", "currency_id", Product::currencyId, Product::setCurrencyId)
-      .required();
+      .required().immutable();
 
   public static final Field<Product, Long> PRODUCT_CATEGORY_ID = DEF.integer(
       "productCategoryId", "product_category_id", Product::productCategoryId, Product::setProductCategoryId)

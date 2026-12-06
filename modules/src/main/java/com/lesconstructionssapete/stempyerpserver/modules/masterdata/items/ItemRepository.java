@@ -1,5 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.masterdata.items;
 
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -22,15 +24,41 @@ public class ItemRepository {
     params.add(companyId);
     params.addAll(ids);
     return Jdbc.queryList(uow, """
-        SELECT id, product_no, name, type, unit_of_measure_id, unit_amount, currency_id, product_category_id,
-               tax_category_code, unit_cost, is_enabled
-        FROM products WHERE company_id = ? AND deleted_at IS NULL AND id IN ("""
+        SELECT p.id, p.product_no, p.name, p.type, p.unit_of_measure_id, p.unit_amount, p.currency_id,
+               cu.code AS currency_code, p.product_category_id, p.tax_category_code, p.unit_cost, p.is_enabled
+        FROM products p JOIN currencies cu ON cu.id = p.currency_id
+        WHERE p.company_id = ? AND p.deleted_at IS NULL AND p.id IN ("""
         + String.join(", ", Collections.nCopies(ids.size(), "?")) + ")",
         rs -> new ProductInfo(rs.getLong("id"), rs.getString("product_no"), rs.getString("name"),
             rs.getLong("unit_of_measure_id"), rs.getBigDecimal("unit_amount"), rs.getLong("currency_id"),
-            rs.getLong("product_category_id"), rs.getString("tax_category_code"), rs.getString("type"),
+            rs.getString("currency_code"), rs.getLong("product_category_id"), rs.getString("tax_category_code"), rs.getString("type"),
             rs.getBigDecimal("unit_cost"), rs.getBoolean("is_enabled")),
         params.toArray());
+  }
+
+  /**
+   * The enabled live products of a category, by product number, at most
+   * {@code limit} of them (a price change takes 1000 lines).
+   */
+  public List<Long> findCategoryProductIds(UnitOfWork uow, long companyId, long categoryId, int limit) {
+    return Jdbc.queryList(uow, """
+        SELECT id FROM products
+        WHERE company_id = ? AND product_category_id = ? AND deleted_at IS NULL AND is_enabled = TRUE
+        ORDER BY product_no LIMIT ?""", rs -> rs.getLong("id"), companyId, categoryId, limit);
+  }
+
+  /** The live product's unit_amount, locked until the caller ends; empty when it isn't one of the company's. */
+  public Optional<BigDecimal> lockUnitAmount(UnitOfWork uow, long companyId, long productId) {
+    return Jdbc.queryFirst(uow, """
+        SELECT unit_amount FROM products WHERE id = ? AND company_id = ? AND deleted_at IS NULL FOR UPDATE""",
+        rs -> rs.getBigDecimal(1), productId, companyId);
+  }
+
+  /** The current price, as a write by the server (version, updated_at / updated_by move on). */
+  public void setUnitAmount(UnitOfWork uow, long productId, BigDecimal unitAmount, Instant at, long userId) {
+    Jdbc.update(uow, """
+        UPDATE products SET unit_amount = ?, updated_at = ?, updated_by = ?, version = version + 1 WHERE id = ?""",
+        unitAmount, at, userId, productId);
   }
 
   /** The currencies row of the company's base currency (companies.base_currency_code), if there is one. */

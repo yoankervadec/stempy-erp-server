@@ -1,7 +1,9 @@
 package com.lesconstructionssapete.stempyerpserver.modules.masterdata.items;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -18,6 +20,13 @@ public interface ItemsApi {
   Map<Long, ProductInfo> products(UnitOfWork uow, long companyId, Collection<Long> ids);
 
   /**
+   * For pricing's fill actions (docs/ARCHITECTURE.md §32.4): the ids of the
+   * category's enabled live products, by product number, at most
+   * {@code limit}; none when the category isn't the company's.
+   */
+  List<Long> productIdsInCategory(UnitOfWork uow, long companyId, long categoryId, int limit);
+
+  /**
    * For a later module that points at products (inventory's entries and
    * product sites): a product such a check finds in use can't be deleted
    * (409 RECORD_LOCKED, and {@code _meta.can.delete} false). Call it while
@@ -32,6 +41,23 @@ public interface ItemsApi {
    */
   void addStockCheck(UsageCheck check);
 
+  /**
+   * For pricing (docs/ARCHITECTURE.md §32.4): sets the product's current
+   * regular price, {@code unitAmount}, when a price change takes effect, and
+   * audits it on the product (UPDATED, with the change's number). The field
+   * is otherwise immutable. False when the product is not a live product of
+   * the company.
+   */
+  boolean setCurrentPrice(UnitOfWork uow, PriceUpdate update);
+
+  /**
+   * @param source what set it, e.g. the price change's number, kept in the
+   *               audit entry
+   */
+  record PriceUpdate(long companyId, long productId, BigDecimal unitAmount, long userId, String requestId,
+      Instant at, String source) {
+  }
+
   /** Whether something of the registering module points at the product, in the caller's transaction. */
   @FunctionalInterface
   interface UsageCheck {
@@ -40,12 +66,13 @@ public interface ItemsApi {
 
   /**
    * @param unitAmount      the price, in {@code currencyId}, 4 decimals
+   * @param currencyCode    that currency's ISO code (CAD)
    * @param taxCategoryCode STANDARD, ZERO_RATED, EXEMPT...
    * @param type            INVENTORY, NON_INVENTORY or SERVICE (docs/ARCHITECTURE.md §30.2)
    * @param unitCost        the fallback cost in the base currency, 6 decimals; null when none was set
    */
   record ProductInfo(long id, String productNo, String name, long unitOfMeasureId, BigDecimal unitAmount,
-      long currencyId, long productCategoryId, String taxCategoryCode, String type, BigDecimal unitCost,
+      long currencyId, String currencyCode, long productCategoryId, String taxCategoryCode, String type, BigDecimal unitCost,
       boolean isEnabled) {
 
     /** Whether the product has stock: only INVENTORY products do. */

@@ -6,7 +6,41 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-05 (latest): deleting a number series
+## 2026-12-06 (latest): filling price changes, shelf labels
+
+- **Two record actions on a draft price change**, in `/meta` with their parameters, so the generic action
+  dialog works: `addCategory` (`productCategoryId`, required) adds the category's enabled products at their
+  current price; `adjustPrices` (`percent`, `ending`, `rounding` `UP`/`NEAREST`/`DOWN`, `productCategoryId`,
+  all optional but a percentage or an ending is needed) sets the new prices. Both answer with the change; send
+  the `version` you hold to get `409 VERSION_CONFLICT` with `current` if someone changed it. Save unsaved
+  edits first: they work on the stored draft.
+- **A line sent without `newPrice`** now starts at its current price instead of failing `REQUIRED`.
+- **Printing a price change gives its shelf labels** (`can.print` on `priceChange`); a draft or a cancelled
+  change answers `409 NOT_APPROVED_YET`, so offer it on approved and applied changes.
+
+---
+
+## 2026-12-06: dated prices and price changes
+
+- **Products: `unitAmount` and `currencyId` are now create-only.** A PATCH with either is `422 READ_ONLY`;
+  `/meta` shows them as not updatable, so a generic form greys them out on an existing product. The price
+  changes through a price change (below); `unitAmount` always shows today's regular price.
+- **Price history**: a new read-only resource `productPrice`, `QUERY /pricing/prices` (filter on `productId`),
+  newest first: `priceType`, `unitPrice`, `startsOn`, `endsOn`, `sourceType` (`INITIAL`, `PRICE_CHANGE`),
+  `sourceId` (the price change). On the product page, a FactBox `prices` lists the 5 latest.
+- **Price changes**: a document at `/pricing/price-changes` (menu group `pricing`), the generic document form
+  works for it. Header `effectiveDate`, `description`; lines `productId`, `newPrice`, and read-only
+  `currentPrice`, `changePercent`, `unitCost`, `marginPercent` filled by `/calculate`. Warnings
+  `DATE_IN_PAST`, `BELOW_COST`, `NO_CHANGE`, `PRODUCT_DISABLED`.
+- **Actions** (in `/meta`, with confirmations and bulk): `approve` on a draft, `cancel` on an approved change.
+  Approving one dated today applies it at once (status `APPLIED`); a later date waits for the job, which
+  runs every 15 minutes. Refusals: `409 NOT_A_DRAFT`, `409 NOT_APPROVED` (both with `current`, like
+  `VERSION_CONFLICT`), `409 CONFLICTING_CHANGE`, `422 effectiveDate: DATE_IN_PAST`.
+- **Sales invoice lines** default to the price on the invoice date: a backdated invoice gets the old price.
+
+---
+
+## 2026-12-05: deleting a number series
 
 - **`DELETE /numbering/series/{id}?version=N`** (`204`), with `manage`: only a series that hasn't issued numbers
   and isn't the default. Each series' `_meta.can` has a new `delete` saying exactly that: show the button

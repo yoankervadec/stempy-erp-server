@@ -1,7 +1,10 @@
 package com.lesconstructionssapete.stempyerpserver.modules.masterdata.items;
 
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindBaseCurrencyOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindCategoryProductsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindProductsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.SetCurrentPriceOperation;
+import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
@@ -49,7 +52,9 @@ public class ItemsModule implements ERPModule {
 
   @Override
   public void registerServices(ServiceRegistry serviceRegistry) {
-    serviceRegistry.register(ItemsApi.class, new ItemsApiService(new FindProductsOperation(repository), usage));
+    serviceRegistry.register(ItemsApi.class, new ItemsApiService(new FindProductsOperation(repository),
+        new FindCategoryProductsOperation(repository),
+        new SetCurrentPriceOperation(repository, serviceRegistry.get(AuditLog.class)), usage));
   }
 
   @Override

@@ -40,6 +40,7 @@
         <fastexcel.version>0.20.3</fastexcel.version>
         <jmustache.version>1.17</jmustache.version>
         <pdfbox.version>3.0.8</pdfbox.version>
+        <zxing.version>3.5.3</zxing.version>
         <jackson.version>2.17.2</jackson.version>
         <slf4j.version>2.0.20</slf4j.version>
         <logback.version>1.5.18</logback.version>
@@ -112,6 +113,13 @@
                 <groupId>org.apache.pdfbox</groupId>
                 <artifactId>pdfbox</artifactId>
                 <version>${pdfbox.version}</version>
+            </dependency>
+            <!-- Tests only: reads the shelf labels' barcodes back (platform.pdf.Code128, docs/ARCHITECTURE.md §32.4) -->
+            <dependency>
+                <groupId>com.google.zxing</groupId>
+                <artifactId>core</artifactId>
+                <version>${zxing.version}</version>
+                <scope>test</scope>
             </dependency>
             <dependency>
                 <groupId>org.slf4j</groupId>
