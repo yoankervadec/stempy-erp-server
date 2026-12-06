@@ -43,6 +43,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 **Modules**
 - Sales loose ends (§28.11): payments and receivables (AR), ship-to, payment terms, discounts, tax-included prices, a "credit this invoice" form, zero-rated exports.
 - **Inventory (§30)**, before the POS: steps 1 to 4 (product fields, sites, locations; the ledger, balances and `InventoryApi.post`; the inventory setup and journal, posting to the GL; availability and the ETA, what the POS calls) done 2026-12-05. The POS can start against `InventoryApi`; step 5 (reservations) comes before POS holds and layaways.
+- **Charges (§31)**, designed 2026-12-05: delivery and assembly fees as service products on lines; assembly prices by category or product, delivery rates by postal code, weight and volume; the 3PL as a vendor. Built with sales orders and the POS cart.
 - Then vendors, purchasing, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7), and `sales` (§28) is the pattern to copy.
 
 ### Progress
@@ -3122,3 +3123,75 @@ How an INVENTORY product is replenished at one site, and what the ETA (§30.6) r
 - **Sites stay**: a site a live product site is at or comes from can't be deleted (`SiteService.canDelete`, with its locations).
 - **As built (2026-12-05, V28)**: routes `/inventory/product-sites` (generic), permissions `inventory.productSite.*`, page sections `general` and `replenishment`; reads products through `ItemsApi.products`. Tests: `ProductSiteRoutesMySqlTest` (defaults, a product at two sites with two lead times, one per site and free again once deleted, inventory products of the company only, transfer sources, loops on create and update, per product, sites in use kept, another company), `ReplenishmentChainTest`.
 - **Known gaps**: a product's page doesn't list its sites yet (the items module can't depend on inventory; a FactBox or a product-side collection declared by inventory, step 9). Since step 2, a product with a live product site can't be deleted (`ItemsApi.addUsageCheck`).
+
+## 31. Charges: delivery and assembly fees
+
+_Status: designed 2026-12-05, not built. Decided with the user 2026-12-05: assembly is priced by product category, with a price per product overriding it; delivery is priced by postal code and may depend on the order's weight or volume; delivery is done by a third-party logistics provider (3PL). To build with sales orders and the POS cart (§28, §23.15 E), not before._
+
+What a customer pays besides the goods: delivering them, assembling them, later installing them. They go on orders, invoices and POS sales as lines, and part of them is added by the document itself.
+
+### 31.1 Decisions this design rests on
+
+- **A fee is a `SERVICE` product** (§30.2): `DELIVERY`, `ASSEMBLY`, later `INSTALL`. A fee line is an ordinary line with a product, so its price, tax and revenue account come from what already exists, and reports group it like any sale. No separate "charges" document or table of lines.
+- **Fees in their own product category** (`FEES`, or one per kind): the sales setup's category accounts (§28.6) send their revenue to their own accounts (delivery revenue, assembly revenue). Lines never carry accounts.
+- **Tax from the fee product's tax category** (`STANDARD` by default). In Quebec a delivery charged by the seller of taxable goods is normally taxable like the goods; to confirm with the accountant before it ships, and a zero-rated export (§28.11) takes its delivery with it.
+- **No stock**: only `INVENTORY` lines move stock (§30.8), so fee lines are skipped by inventory posting without a rule of their own.
+- **Automatic lines stay editable.** A fee the document adds is marked as such and kept in step with what it depends on; the moment the user changes its price or quantity, it becomes an ordinary line and is never recalculated again. Deleting it is allowed (a waived fee), and it doesn't come back unless asked.
+
+Possible today, without code: create the `FEES` category with its revenue account in the sales setup and the service products, and add them to invoices by hand.
+
+### 31.2 Lines (sales orders, invoices, credit notes, POS sales)
+
+| Field | Rules |
+| --- | --- |
+| `forLineNo` | optional: the line this fee is for (the table's assembly). Shown under it on screen, on the PDF and the receipt. Deleting the item deletes its fees; a credit note returning the item offers to credit them |
+| `chargeKind` | read-only: `ASSEMBLY` or `DELIVERY` on a line the document added; null on any other line, and on an added line once the user changed it (§31.1) |
+| `withAssembly` | on an item line whose product has an assembly price (§31.3): the customer wants it assembled. Default false |
+
+`calculate` (§28.4) keeps the added lines in step: an `ASSEMBLY` line per item line with `withAssembly` (quantity = the item's, price from §31.3), one `DELIVERY` line per document with `fulfillment = DELIVERY` (§31.4). Warnings, never refusals, when a price can't be found (`NO_ASSEMBLY_PRICE`, `NO_DELIVERY_RATE`, `NO_WEIGHT`): the user enters the fee by hand.
+
+### 31.3 Assembly prices
+
+`assembly_prices`: `productCategoryId` or `productId` (exactly one), `feeProductId` (a `SERVICE` product, `ASSEMBLY` by default), `unitPrice` (per unit of the item, base currency), standard columns; one live row per category and per product.
+
+- A product's price: its own row, else its category's row, else none (the item can't be ticked `withAssembly`).
+- On a document in another currency, the price converts at the document's rate, as product prices will.
+- A product's page shows the assembly price it gets and where from (its own or its category's).
+
+### 31.4 Delivery fees
+
+**On the header** (orders, invoices, POS sales): `fulfillment` (`PICKUP`, the POS default, or `DELIVERY`), the delivery address (the invoice's `shipTo` section, §28.2) and `deliveryDate`. A `DELIVERY` document needs an address with a postal code.
+
+**On products**: `weight` (kg) and `volume` (m³) per base unit, optional, 4 decimals. A line whose product has neither is counted as zero, with the warning `NO_WEIGHT` naming it.
+
+**Zones and rates** (per company):
+
+| Table | Holds |
+| --- | --- |
+| `delivery_zones` | `code`, `name`, `feeProductId` (`DELIVERY` by default) |
+| `delivery_zone_postal_codes` | `zoneId`, `prefix`: a letter (`G`), a forward sortation area (`H3A`) or a full code (`H3A 1H6`). The longest prefix matching the address wins; one prefix in one zone only |
+| `delivery_rates` | `zoneId`, `basis` (`WEIGHT` or `VOLUME`), `fromValue` (the band starts at this total), `amount` (the band's fee), `amountPerUnit` (optional: added per kg or m³ above `fromValue`) |
+
+The fee: the document's total weight and total volume (sum of quantity x weight / volume over its inventory lines), the zone of the address, the band of each basis the zone has rates for, and the **higher** of the two fees (as carriers charge the greater of real and dimensional weight). A zone with no rate for a basis ignores it. No zone for the address: no fee, `NO_DELIVERY_RATE`.
+
+To settle against the 3PL's rate card before building: whether its bands are by weight, by volume, by "dimensional weight" (volume x a factor, compared with weight), or a mix; and whether a free delivery above an order amount is wanted (a `freeFrom` amount on the zone would do it).
+
+### 31.5 The 3PL
+
+The fee is what the customer pays; what the 3PL bills is a cost, and arrives with **vendors and purchasing** (roadmap): the 3PL is a vendor, its invoices post to a delivery expense account, each of its lines naming the order it delivered when the 3PL's invoice gives it. Then a report compares delivery billed with delivery paid, per order and per zone.
+
+Sending the delivery to the 3PL (the order's address, date, items, weights) is an integration through the outbox (§18), in whatever form the 3PL takes (API, file, email); the order keeps its `carrierReference` and tracking number. Designed once the 3PL and its interface are known. Scheduling trucks, routes and proof of delivery are the 3PL's, not ours.
+
+### 31.6 Implementation order
+
+1. Nothing to build: the `FEES` category, its revenue account and the service products, added by hand (possible now).
+2. With sales orders and the POS cart: `forLineNo`, `chargeKind`, the header's `fulfillment` and delivery date.
+3. Assembly prices (§31.3) and `withAssembly`.
+4. Product weight and volume; delivery zones and rates (§31.4), once the 3PL's rate card is in hand.
+5. With purchasing: the 3PL's invoices against orders, the delivery margin report; then the 3PL integration.
+
+### 31.7 Open questions
+
+- Who assembles: the store before pickup, or the 3PL at the customer's? If the 3PL, assembly is a cost billed by it too (§31.5), and its date follows the delivery.
+- An order delivered in several shipments (a backorder, §30.5): one delivery fee or one per shipment?
+- Is a delivery fee refunded when the goods are returned, in full or never?
