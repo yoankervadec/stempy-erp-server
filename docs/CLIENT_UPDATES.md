@@ -6,7 +6,24 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-06 (latest): discounts, limits and approvals by PIN
+## 2026-12-06 (latest): staff, sales staff and commissions
+
+- **Sales invoices** gain `salesStaffId` on the header (in the `general` section) and on each line (a new line
+  column; null means "the invoice's"), and read-only `staffId` (who posted it, in the `posting` section). A new
+  invoice starts with the user's own sales staff record (`GET /sales/invoices/new`).
+- **Posting** now needs a sales staff member on every line: `422 lines[i].salesStaffId: SALES_STAFF_REQUIRED`
+  or `SALES_STAFF_DISABLED` (`code`). Show them on the line's field, as other posting refusals.
+- **A posted invoice offers `reassignSalesStaff`** (`POST /sales/invoices/{id}/reassign-sales-staff`): a dialog
+  with its two parameters from `/meta` (`salesStaffId`, a lookup; `lineNo`, optional). Answers with the invoice.
+  A posted invoice's `_meta.actions` is no longer empty for holders of `sales.salesStaff.reassign`.
+- **New resources**: `salesStaff` (`/sales/sales-staff`), `commissionPlan` (`/sales/commission-plans`, a document
+  with its `rates` lines, like the sales setup), `commissionEntry` (`/sales/commission-entries`, read only). All
+  generic lists and forms.
+- **Two reports** for the generic report page: `salesCommissions` and `salesByStaff`, each row drilling down.
+
+---
+
+## 2026-12-06: discounts, limits and approvals by PIN
 
 - **Sales invoice lines** gain `discountPercent` or `discountAmount` (one or the other), `discountReasonCode`,
   `priceOverrideReasonCode`, and read-only `listPrice`, `orderDiscountAmount`, `approvedByUserId`; the header

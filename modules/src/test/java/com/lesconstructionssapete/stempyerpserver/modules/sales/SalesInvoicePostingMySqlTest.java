@@ -142,6 +142,9 @@ class SalesInvoicePostingMySqlTest {
         INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by) VALUES
           (1, 1, 'U1', 'Admin', 1, 1), (2, 1, 'U2', 'Clerk', 1, 1)""");
     st.execute("INSERT INTO user_companies (user_id, company_id) VALUES (1, 1), (2, 1)");
+    // each user is sales staff: their new invoices go to them (§33.11)
+    st.execute("INSERT INTO sales_staff (company_id, code, name, user_id, created_by, updated_by) VALUES "
+        + "(1, 'S1', 'Staff 1', 1, 1, 1), (1, 'S2', 'Staff 2', 2, 1, 1)");
     st.execute("INSERT INTO roles (id, code, name) VALUES (11, 'SALES_CLERK', 'Clerk')");
     st.execute("""
         INSERT INTO role_permissions (role_id, permission) VALUES
@@ -243,7 +246,9 @@ class SalesInvoicePostingMySqlTest {
     assertEquals(1, inv.get("postedBy").asLong());
     assertFalse(inv.get("postedAt").isNull());
     assertEquals("[\"*\"]", inv.get("_meta").get("locked").toString());
-    assertEquals("[]", inv.get("_meta").get("actions").toString());
+    // what a posted invoice still offers: moving its lines to other sales staff (§33.11)
+    assertEquals("[{\"name\":\"reassignSalesStaff\",\"confirm\":null}]", inv.get("_meta").get("actions").toString());
+    assertEquals(1, inv.get("staffId").asLong()); // who posted it
 
     // the entry: receivables against sales, labour (its category's account), GST and QST payable
     long entry = inv.get("journalEntryId").asLong();

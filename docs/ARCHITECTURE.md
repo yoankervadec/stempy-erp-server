@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-06 (V33; discounts, reason codes, limits per role and approvals by PIN, §32.9 step 3)._
+_Last synced with the code: 2026-12-06 (V34; staff, sales staff and commissions on sales invoices, §33.11)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -44,7 +44,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 - Sales loose ends (§28.11): payments and receivables (AR), ship-to, payment terms, tax-included prices, a "credit this invoice" form, zero-rated exports.
 - **Inventory (§30)**, before the POS: steps 1 to 4 (product fields, sites, locations; the ledger, balances and `InventoryApi.post`; the inventory setup and journal, posting to the GL; availability and the ETA, what the POS calls) done 2026-12-05. The POS can start against `InventoryApi`; step 5 (reservations) comes before POS holds and layaways.
 - **Charges (§31)**, designed 2026-12-05: delivery and assembly fees as service products on lines; assembly prices by category or product, delivery rates by postal code, weight and volume; the 3PL as a vendor. Built with sales orders and the POS cart.
-- **Prices, discounts (§32) and the POS (§33)**, designed 2026-12-06. Dated prices and price changes built 2026-12-06 (§32.9 steps 1 and 2, V31), with their fill actions and shelf labels; product barcodes (V32); discounts on sales invoices with reason codes, limits per role and approvals by PIN (V33, §32.9 step 3). Next: staff and sales staff, inventory step 6, the POS core; §33.15.
+- **Prices, discounts (§32) and the POS (§33)**, designed 2026-12-06. Dated prices and price changes built 2026-12-06 (§32.9 steps 1 and 2, V31), with their fill actions and shelf labels; product barcodes (V32); discounts on sales invoices with reason codes, limits per role and approvals by PIN (V33, §32.9 step 3); staff, sales staff and commissions on sales invoices (V34, §33.11, §33.15 step 2). Next: inventory step 6, the POS core; §33.15.
 - Then vendors, purchasing, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7), and `sales` (§28) is the pattern to copy.
 
 ### Progress
@@ -355,6 +355,7 @@ platform/src/main/resources/
 | V31 | product_prices (with every product's current price as INITIAL); price changes | §32.9 steps 1 and 2 |
 | V32 | product_barcodes | §32.8 |
 | V33 | reason_codes, discount_limits, users' PINs; discounts on sales invoices and their lines | §32.9 step 3 |
+| V34 | commission_plans and their rates, sales_staff, commission_entries; staff and sales staff on sales invoices and their lines | §33.11 |
 
 All migrations live in `platform`, including tables owned by business modules: one linear Flyway history. Revisit only if modules ever need to ship independently. A legacy MySQL dump can sit beside them as `old_schema.tmp.sql` (git-ignored via `*.tmp.*`).
 
@@ -2745,7 +2746,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 ### 28.11 Known gaps and limits
 
 - **No payments or open items**: receivables are only the GL control account until an AR module consumes `SalesInvoicePosted`.
-- **No ship-to address, payment terms or salesperson**, and no dimensions on the entry (a store or project per invoice comes when a screen needs it).
+- **No ship-to address or payment terms** (the salesperson came with V34: sales staff, §33.11), and no dimensions on the entry (a store or project per invoice comes when a screen needs it).
 - **No exports**: a place of supply outside Canada has no tax rules (`TAX_RULE_NOT_FOUND`) until zero-rated exports are seeded.
 - **No tax-included prices** (§19.1). Discounts: §32.9 step 3.
 - **Changing a draft's customer keeps its currency and place of supply** (they are only filled when empty): the client clears them, or the user corrects them.
@@ -3361,7 +3362,7 @@ Built in layers. The first is enough for most retail; each later kind is a new `
 
 ## 33. Point of sale
 
-_Status: designed 2026-12-06, not built. Decided with the user 2026-12-06: always online, never offline; screens in the existing desktop client; cash and carry sales and customer orders (pickup at any store, or delivery), sourced from one or more locations, with transfers to the pickup store; tenders cash, cheque, card, gift card, store credit; returns and refunds; staff and sales staff on every sales document, and commissions; layaways; no serial numbers or warranties for now; one price across the company (§32). Open: business customers on account, financing, cash in US dollars (§33.16)._
+_Status: designed 2026-12-06; step 2 of §33.15 built 2026-12-06 (V33 discounts, V34 staff, sales staff and commissions on sales invoices), the POS itself not yet. Decided with the user 2026-12-06: always online, never offline; screens in the existing desktop client; cash and carry sales and customer orders (pickup at any store, or delivery), sourced from one or more locations, with transfers to the pickup store; tenders cash, cheque, card, gift card, store credit; returns and refunds; staff and sales staff on every sales document, and commissions; layaways; no serial numbers or warranties for now; one price across the company (§32). Open: business customers on account, financing, cash in US dollars (§33.16)._
 
 The stores' registers: selling, taking payments, returning, and handing over what customers ordered. Module `modules/pos`, after sales in `AllModules`. Customer orders are a `sales` document (§33.8), since the back office takes them too.
 
@@ -3521,6 +3522,18 @@ So a cashier finalizes a sale for a salesperson who helped the customer on the f
 - **Commission entries** are written when an invoice or credit note posts, one per line with a sales staff member (`commission_entries`: sales staff, document line, basis amount, rate, commission), with the rate as it was then. A return writes the negative, so it claws back. An order earns nothing until it is invoiced, so a cancelled order never paid a commission.
 - **Report**: commissions per sales staff member and period, and sales per staff (who rang them up) for the store's figures, with drill-down to the lines (§23.15 C10). Paying them is payroll's, outside the ERP for now.
 
+**As built (2026-12-06, V34)**, on sales invoices and credit notes (orders and the POS reuse it when they come):
+
+- **Sales staff** (`SalesStaff`, `/sales/sales-staff`, generic entity routes, `sales.salesStaff.*`): `code` (`[A-Z0-9][A-Z0-9_-]{0,19}`, create-only, unique), `name`, `userId` (optional, at most one live record per user: `422 userId: ALREADY_EXISTS`), `commissionPlanId` (optional: without one, sales count and earn nothing), `isEnabled`. `store_id` (home store) waits for `pos_stores`.
+- **Commission plans** (`CommissionPlan`, `/sales/commission-plans`, a document with its `rates`, `sales.commissionPlan.*`): `code`, `name`, `basis` (`CommissionBasis`: `NET_SALES` only), `earnedOn` (`CommissionEarnedOn`: `INVOICED` only), `defaultRatePercent` (0 to 100, 4 decimals); each rate (`CommissionPlanRate`) names a `productCategoryId` **or** a `productId` (`RATE_TARGET_REQUIRED`), each once per plan (`DUPLICATE_RATE`), with `ratePercent`. A line's rate: its product's, else its category's, else the default (`Commissions.rate`, pure).
+- **On the invoice**: header `salesStaffId` (editable on a draft) and `staffId` (read-only: the user who posted it; written by posting as `posted_by`). Lines `salesStaffId`: null means "the invoice's"; posting writes on each line the member that applied, so a posted line always names one. A **new** invoice saved without `salesStaffId` gets the creator's own enabled sales staff record, if any (`calculate`, only when the document has no id); `GET /sales/invoices/new` shows it too. A member **newly named** (header or line) must be enabled (`SALES_STAFF_DISABLED`, `code`); one already saved stays. An unknown id is the generic `INVALID_REFERENCE`.
+- **Posting** (`CommissionPostingService`, called by `SalesPostingService`): every line needs an enabled member, its own or the invoice's: `422 lines[i].salesStaffId: SALES_STAFF_REQUIRED` / `SALES_STAFF_DISABLED`, checked with the other refusals before anything is written. Then one `commission_entries` row per line (`CommissionEntry`, kind `POSTING`): the member, the plan, the basis = the line's `lineAmount` converted at the posting's rate and rounded to the base currency **line by line** (so a foreign invoice's bases may differ from the GL's revenue by a cent), the rate, and the commission = basis x rate, rounded. A credit note's basis and commission are negative: a claw-back at the member's rate when it posts (not the rate of the credited invoice: credit note lines are not linked to the invoice's).
+- **Reassigning** a posted invoice or credit note (`POST /sales/invoices/{id}/reassign-sales-staff {"salesStaffId", "lineNo"?, "version"?}`, the record action `reassignSalesStaff`, `sales.salesStaff.reassign`, `CommissionService`): one line, or every line and the header. For each line, what it earned the other members (net, by member) is reversed and the new member earns the same basis at their plan's rate today (kind `REASSIGNMENT`, dated the document's date so the period's figures move); a line with no entries (posted before V34) earns from its amount at the invoice's rate. The amounts never change; the invoice's version moves on; audited `SALES_STAFF_REASSIGNED` with the fields that moved. Refusals: `409 NOT_POSTED` on a draft, `409 VERSION_CONFLICT` (with `current`), `422 salesStaffId: REQUIRED` / `INVALID_REFERENCE` / `SALES_STAFF_DISABLED`, `422 lineNo: UNKNOWN_LINE`. Moving to the member who already has it changes nothing.
+- **Entries** are read-only: `/sales/commission-entries` (`QUERY`, `GET`; `sales.commission.read`), never updated or deleted.
+- **Reports** (`CommissionController`): `salesCommissions` (`/sales/reports/commissions?from&to&salesStaffId`, `sales.commission.read`): per member, net sales (the bases) and commission, with totals, by entry date; a row opens the member's entries for the period. `salesByStaff` (`/sales/reports/sales-by-staff?from&to`, `sales.invoice.read`): per user who posted, invoices, credit notes and net sales in the base currency (from `base_subtotal`); a row opens those documents. Names come from `UserDirectory`.
+- Not built: splitting one line between members, `MARGIN` (needs the cost of goods sold, inventory step 6) and `PAID` (needs payments), the store's default member and the order's (they come with the POS and orders), dated plan rates (an entry keeps the rate it was earned at, which is what history needs).
+- Tests: `SalesCommissionsMySqlTest` (the creator's default, kept when named, none for a user who isn't sales staff; `SALES_STAFF_REQUIRED` and `SALES_STAFF_DISABLED` on save and at posting, a member disabled after the save; the product, category and default rates, a line's own member, free text, a member without a plan; a USD invoice's basis in CAD; a credit note's claw-back; moving one line then the whole invoice, nothing moved twice, the audit; the refusals and the permission; both reports; plans' and members' uniqueness), `CommissionsTest` (rates, bases, rounding). The other sales tests seed a sales staff record per user so their invoices post.
+
 ### 33.12 Permissions
 
 Declared by `pos` and `sales`. Limited actions use §32.7's approval by PIN:
@@ -3569,7 +3582,7 @@ The invoice posts its own entry (as today). The POS posts one entry per complete
 Each step is usable on its own. Prices come first because back office sales need them too.
 
 1. **Prices** (§32.9 steps 1 to 2): dated prices, price changes, shelf labels. Product barcodes.
-2. **Discounts, limits and approvals** (§32.9 step 3) and **staff and sales staff** on sales invoices (`staffId`, `salesStaffId`, §33.11), with commission plans and entries.
+2. **Discounts, limits and approvals** (§32.9 step 3) and **staff and sales staff** on sales invoices (`staffId`, `salesStaffId`, §33.11), with commission plans and entries. **Done 2026-12-06 (V33, V34).**
 3. **Inventory step 6**: sales invoices and credit notes move stock and post COGS.
 4. **POS core**: stores, registers and pairing, sessions, cash movements, X and Z reports; tenders cash, cheque, card (standalone); cash and carry transactions into invoices; receipts; the tenders' GL entries; the customer ledger for sales paid at once.
 5. **Returns**, exchanges, post-voids, price adjustments and past prices.
@@ -3586,7 +3599,7 @@ Each step is usable on its own. Prices come first because back office sales need
 - **Outage procedure**: paper slips and the terminal in standalone mode, then keyed in. Keyed in as ordinary transactions dated that day, or with a "late entry" flag on the session?
 - **Delivery from several sources**: does each source ship to the customer on its own (several deliveries, several fees, §31.7), or is everything first moved to one site and delivered once?
 - **When a delivery is invoiced**: when the 3PL takes the goods, or on its delivery confirmation.
-- **Commissions**: basis (sales or margin), earned when invoiced or paid, splits within a single line.
+- **Commissions**: basis (sales or margin), earned when invoiced or paid, splits within a single line. Built for now (V34): net sales, earned when invoiced, one member per line; `basis` and `earned_on` are columns, so margin and paid can be added without a migration of the plans.
 - **Tax on deposits, and unspent gift card balances (breakage)**: to confirm with the accountant.
 - **Layaway rules**: provincial consumer protection rules on cancellation fees and refunds, before the store's policy is set.
 - **Returns policy defaults** (30 days, 14 for price adjustments, 90 for the lowest price without a receipt): placeholders to confirm.

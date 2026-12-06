@@ -66,10 +66,16 @@ public final class SalesInvoiceLine extends StandardEntity {
   public static final Field<SalesInvoiceLine, Long> APPROVED_BY_USER_ID = DEF.integer("approvedByUserId",
       "approved_by_user_id", l -> l.approvedByUserId, (l, v) -> l.approvedByUserId = v).readOnly();
 
+  /** Who this line is allocated to (§33.11); none: the invoice's. Posting writes the one that applied. */
+  public static final Field<SalesInvoiceLine, Long> SALES_STAFF_ID = DEF.integer("salesStaffId", "sales_staff_id",
+      l -> l.salesStaffId, (l, v) -> l.salesStaffId = v);
+
   public static final Relation<SalesInvoiceLine, SalesInvoice> INVOICE_REL = DEF.manyToOne("invoice",
       () -> SalesInvoice.DEF, "invoice_id");
   public static final Relation<SalesInvoiceLine, Product> PRODUCT_REL = DEF.manyToOne("product",
       () -> Product.DEF, "product_id");
+  public static final Relation<SalesInvoiceLine, SalesStaff> SALES_STAFF_REL = DEF.manyToOne("salesStaff",
+      () -> SalesStaff.DEF, "sales_staff_id");
   public static final Relation<SalesInvoiceLine, UnitOfMeasure> UNIT_OF_MEASURE_REL = DEF.manyToOne(
       "unitOfMeasure", () -> UnitOfMeasure.DEF, "unit_of_measure_id");
 
@@ -102,6 +108,7 @@ public final class SalesInvoiceLine extends StandardEntity {
   private String discountReasonCode;
   private BigDecimal orderDiscountAmount;
   private Long approvedByUserId;
+  private Long salesStaffId;
   private String taxCategoryCode;
   private BigDecimal lineAmount;
   private BigDecimal taxAmount;

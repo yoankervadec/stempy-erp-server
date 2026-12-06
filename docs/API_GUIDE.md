@@ -1363,6 +1363,48 @@ POST /sales/invoices
 - `422 approval: INVALID_APPROVAL`: wrong user number or PIN, or that user can't work in this company. `422 approval: APPROVER_LIMIT_EXCEEDED`: their limit doesn't cover it either. After 5 wrong PINs for one user number in 15 minutes, `429 LOGIN_RATE_LIMITED`.
 - `POST .../calculate` with the same body reports `APPROVAL_REQUIRED` in its `errors`, so the client can ask for the PIN before saving.
 
+## 13f. Sales staff and commissions
+
+Every sales invoice and credit note records two people (docs/ARCHITECTURE.md §33.11): `staffId`, the user who posted it (read-only, set by posting), and `salesStaffId`, the sales staff member the sale is allocated to, for sales figures and commissions.
+
+**Sales staff** (`/sales/sales-staff`, entity routes, permissions `sales.salesStaff.*`): `code` (upper case, create-only), `name`, `userId` (optional, one record per user), `commissionPlanId` (optional), `isEnabled`.
+
+**Commission plans** (`/sales/commission-plans`, a document like the sales setup, permissions `sales.commissionPlan.*`):
+
+```json
+POST /sales/commission-plans
+{ "code": "STD", "name": "Standard", "defaultRatePercent": "2",
+  "rates": [ { "productCategoryId": 3, "ratePercent": "5" }, { "productId": 12, "ratePercent": "8" } ] }
+```
+
+A line earns its product's rate, else its category's, else the default. `basis` is `NET_SALES` (the line's amount after discounts, excluding tax) and `earnedOn` `INVOICED` (when the document posts); no other values yet. Refusals: `rates[i].productCategoryId: RATE_TARGET_REQUIRED` (a category or a product, one of them), `DUPLICATE_RATE`.
+
+**On an invoice** (§13): header `salesStaffId`, and on each line `salesStaffId` (null: the invoice's).
+
+- A new invoice saved without `salesStaffId` goes to the creator's own sales staff record, if they have one (`GET /sales/invoices/new` shows it).
+- Naming a disabled member: `422 SALES_STAFF_DISABLED` on that field. One already saved may stay on the draft.
+- **Posting** needs an enabled member on every line, its own or the invoice's: `422 lines[i].salesStaffId: SALES_STAFF_REQUIRED` or `SALES_STAFF_DISABLED`. Posting writes the member on each line and one commission entry per line, in the base currency. A credit note's entries are negative.
+
+**Moving a posted document** to another member (`sales.salesStaff.reassign`; the record action `reassignSalesStaff` in `_meta.actions`):
+
+```json
+POST /sales/invoices/{id}/reassign-sales-staff
+{ "salesStaffId": 4, "lineNo": 2, "version": 3 }
+```
+
+Without `lineNo`, every line and the header move. Answers with the invoice. The amounts never change: what the lines earned others is reversed and the new member earns it at their own rate. Refusals: `409 NOT_POSTED` (a draft: edit it), `409 VERSION_CONFLICT`, `422 salesStaffId: REQUIRED`, `INVALID_REFERENCE`, `SALES_STAFF_DISABLED`, `422 lineNo: UNKNOWN_LINE`.
+
+**Commission entries** (`/sales/commission-entries`, read only, `sales.commission.read`): `salesStaffId`, `invoiceId`, `lineId`, `entryDate`, `kind` (`POSTING`, `REASSIGNMENT`), `commissionPlanId`, `basisAmount`, `ratePercent`, `commissionAmount`.
+
+**Reports** (§11, `GET` with the parameters, `/export` for CSV or Excel):
+
+| Report | Path | Parameters | Permission |
+| --- | --- | --- | --- |
+| `salesCommissions` | `/sales/reports/commissions` | `from`, `to`, `salesStaffId` (optional) | `sales.commission.read` |
+| `salesByStaff` | `/sales/reports/sales-by-staff` | `from`, `to` | `sales.invoice.read` |
+
+`salesCommissions` gives, per member, the net sales and the commission over the period, with totals. `salesByStaff` gives, per user who posted, the invoices, credit notes and net sales. Both are in the base currency.
+
 ---
 
 ## 14. Optional: a second user and company, to test permissions
