@@ -8,7 +8,7 @@ _Last synced with the code: 2026-12-05 (V30; availability and the ETA, §30.11 s
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
-**Contents:** [Status and to-dos](#status-and-to-dos) · 1 Principles · 2 Layout · 3 Platform · 4 Modules · 5 Entities and queries · 6 `shared` · 7 Layer rules · 8 Code skeletons · 9 Events · 10 Testing · 11 ArchUnit · 12 Checklist · 13 GL essentials · 16 Users and permissions · 17 Scheduler · 18 Outbox · 19 Tax · 20 Audit · 21 Numbering · 22 General ledger · 23 Server-driven UI · 24 Currencies and units · 25 Company · 26 Customers · 27 Preferences · 28 Sales invoices · 29 PDFs
+**Contents:** [Status and to-dos](#status-and-to-dos) · 1 Principles · 2 Layout · 3 Platform · 4 Modules · 5 Entities and queries · 6 `shared` · 7 Layer rules · 8 Code skeletons · 9 Events · 10 Testing · 11 ArchUnit · 12 Checklist · 13 GL essentials · 16 Users and permissions · 17 Scheduler · 18 Outbox · 19 Tax · 20 Audit · 21 Numbering · 22 General ledger · 23 Server-driven UI · 24 Currencies and units · 25 Company · 26 Customers · 27 Preferences · 28 Sales invoices · 29 PDFs · 30 Inventory · 31 Charges · 32 Prices and discounts · 33 Point of sale
 
 ---
 
@@ -31,7 +31,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 - ~~D14 field importance~~, ~~D15 Role Center~~ (cues and `QUERY {path}/count`): done 2026-12-05 (§23.15 D14, D15). Shortcuts: not planned (the menu has them).
 - ~~D16 FactBoxes~~ with base-currency sales figures and the first KPI: done 2026-12-05 (§23.15 D16).
 - **D17 attachments and notes** (needs a file store; the logo's `MEDIUMBLOB` approach doesn't scale to documents).
-- **E POS:** after inventory (decided 2026-12-05): design the stores / registers / sessions / tenders model with inventory's sites and locations (§30.3), build inventory steps 1 to 4 (§30.11), then the POS against `InventoryApi` (the idempotency hash it needed is canonical since 2026-12-05, §22.1).
+- **E POS:** designed 2026-12-06 (§33), with prices and discounts (§32): always online, screens in the desktop client, cash and carry and customer orders, layaways, staff and sales staff on every sale, commissions. Build order in §33.15, open questions in §33.16.
 - Dropped: **B7 change feed** (lists refresh on demand). Not needed yet: **keyset paging** for infinite scroll (§23.15), only if big lists get slow.
 
 **PDFs (§29), after step 8**
@@ -44,6 +44,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 - Sales loose ends (§28.11): payments and receivables (AR), ship-to, payment terms, discounts, tax-included prices, a "credit this invoice" form, zero-rated exports.
 - **Inventory (§30)**, before the POS: steps 1 to 4 (product fields, sites, locations; the ledger, balances and `InventoryApi.post`; the inventory setup and journal, posting to the GL; availability and the ETA, what the POS calls) done 2026-12-05. The POS can start against `InventoryApi`; step 5 (reservations) comes before POS holds and layaways.
 - **Charges (§31)**, designed 2026-12-05: delivery and assembly fees as service products on lines; assembly prices by category or product, delivery rates by postal code, weight and volume; the 3PL as a vendor. Built with sales orders and the POS cart.
+- **Prices, discounts (§32) and the POS (§33)**, designed 2026-12-06: dated prices and price changes first (back office sales need them too), then discounts with limits, staff and sales staff, inventory step 6, the POS core; §33.15.
 - Then vendors, purchasing, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7), and `sales` (§28) is the pattern to copy.
 
 ### Progress
@@ -79,6 +80,8 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | Inventory step 2: the ledger, balances, `InventoryApi.post` | done 2026-12-05 | §30.11 |
 | Inventory step 3: setup, inventory journal, GL | done 2026-12-05 | §30.11 |
 | Inventory step 4: availability and the ETA | done 2026-12-05 | §30.11 |
+| Prices, discounts, promotions: design | designed 2026-12-06 | §32 |
+| Point of sale: design | designed 2026-12-06 | §33 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -2358,7 +2361,7 @@ The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on; `
    - Tests: `FactBoxesTest` (declarations, `/meta` per permission, hidden and figures-only reports, figure drill-downs, a KPI on `/home` with filled dates, startup checks), `SalesStatisticsMySqlTest` (base amounts equal the entry's receivables, V26's backfill gives the same, a customer's figures across USD and CAD and two years, a period's, the KPI equal to its report, the FactBoxes run as the client does, none without invoice access).
 17. **Attachments and notes**: the `ATTACHMENTS` / `NOTES` tabs of §23.7, with a file store and upload route (none exists yet).
 
-**E. POS** (after inventory and payments): stores and registers; register sessions (open with float, drop, count, close, X / Z); tenders; a POS sale endpoint taking an `Idempotency-Key` (the body hash is canonical since 2026-12-05, §22.1); barcode lookup; PIN sign-in per register; manager override (one action, a supervisor's PIN, audited). The client plans a throwaway prototype during its Phase 2 to settle this design: write the stores / registers / sessions / tenders model here before inventory is built, so the prototype has something to call.
+**E. POS** (designed 2026-12-06: §33, with §32 for prices):  stores and registers; register sessions (open with float, drop, count, close, X / Z); tenders; a POS sale endpoint taking an `Idempotency-Key` (the body hash is canonical since 2026-12-05, §22.1); barcode lookup; PIN sign-in per register; manager override (one action, a supervisor's PIN, audited). The client plans a throwaway prototype during its Phase 2 to settle this design: write the stores / registers / sessions / tenders model here before inventory is built, so the prototype has something to call.
 
 **Client-only, nothing to build here:** saved views (preferences), multi-window, deep links, copy, focus, offline (never: always online). The GL manual journal entry stays a client override until its body moves to the generic document form (§23.13 step 9).
 
@@ -3197,3 +3200,344 @@ Sending the delivery to the 3PL (the order's address, date, items, weights) is a
 - Who assembles: the store before pickup, or the 3PL at the customer's? If the 3PL, assembly is a cost billed by it too (§31.5), and its date follows the delivery.
 - An order delivered in several shipments (a backorder, §30.5): one delivery fee or one per shipment?
 - Is a delivery fee refunded when the goods are returned, in full or never?
+
+---
+
+## 32. Prices, discounts and promotions
+
+_Status: designed 2026-12-06, not built. Decided with the user 2026-12-06: one price across the company (no price per store); price changes are prepared ahead and take effect on a date; the price history is kept and the POS can sell at a past price (a manager function), both to honour an old price and to refund a later drop (price adjustment); discounts and promotions with limits per role. Shared by sales invoices, sales orders and the POS (§33)._
+
+What a product sells for on a given day, and what may be taken off it. Module `modules/pricing`, publishing `PricingApi`, after items and before sales in `AllModules`.
+
+### 32.1 Decisions this design rests on
+
+- **Prices with dates, never edited in place.** `product_prices` holds periods: a price, the day it starts, the day it ends. The price on a date is a lookup, so the history is the table itself and "the price on 2026-11-15" is one query. A price is changed by a new period, never by an update.
+- **One price list for the company.** No price per store, per customer group or per quantity yet. Each of those would be one more key on `product_prices` and one more step in the lookup (§32.3), without changing the rest.
+- **Regular price and sale price.** The regular price is the product's own. A sale price comes from a promotion (§32.6) for a while, and the lower of the two wins. Ending a sale needs no second price change.
+- **`products.unitAmount` stays, read-only**: the current regular price, kept by the posting of price changes (§32.4), so lists, exports and the existing sales defaults keep working. Documents ask `PricingApi` from then on.
+- **Prices in the product's currency**, as today (`products.currencyId`). A document in another currency converts at its rate, as §28.3 warns today.
+- **Discounts are before tax.** Tax is computed on the line's net amount (§19), so a discount lowers the tax with it.
+- **Limits are numbers per role**, not only permissions: "up to 10%" is a limit, and above it someone with a higher limit approves at the register (§32.7).
+
+### 32.2 Prices (`product_prices`)
+
+| Column | Rules |
+| --- | --- |
+| `product_id` | the product |
+| `price_type` | `REGULAR`, `SALE` |
+| `unit_price` | in the product's currency, 4 decimals, not rounded (as invoice unit prices, §28.3) |
+| `starts_on` | the first day it applies, in the company's time zone (§23.15 C13) |
+| `ends_on` | the last day, or null: until a later price replaces it |
+| `source_type`, `source_id` | the price change or promotion that wrote it; `INITIAL` for the prices V-next copies from `products.unit_amount` |
+
+- **`REGULAR` periods never overlap** for a product. A new regular price starting on D closes the current one on D - 1. A price change dated in the past is refused (`DATE_IN_PAST`): the history says what was charged, and rewriting it would make returns and price adjustments lie.
+- **`SALE` rows** are written by promotions (§32.6) and may overlap each other (the lowest wins).
+- No standard columns beyond `id`, `company_id` and `created_at/by`: rows are written by postings, never edited (as the GL's).
+
+### 32.3 The price of a product on a date
+
+`PricingApi.price(uow, rc, productId, date)` answers:
+- `regularPrice` and its source;
+- `salePrice` and its promotion, when a sale applies that day and is lower;
+- `unitPrice`: the lower of the two, which a line takes as its default.
+
+`PricingApi.lowestPrice(productId, from, to)` gives the lowest price paid in a range, for returns without a receipt (§33.10). `GET /pricing/products/{id}/prices` lists the history (read permission `pricing.price.read`). A FactBox on the product shows the current price, the next scheduled change and the last ones.
+
+### 32.4 Price changes (`/pricing/price-changes`)
+
+A document, so a batch of new prices is prepared, checked, approved and applied together. Typical uses are a supplier's new price list and a yearly increase.
+
+- Header: `changeNo` (series `PC-{SEQ:6}`), `effectiveDate`, `description`, `status` (`DRAFT`, `APPROVED`, `APPLIED`, `CANCELLED`).
+- Lines: `productId`, `currentPrice` (read-only, at the effective date as things stand), `newPrice`, `changePercent` (read-only), plus `unitCost` and the margin at the new price (read-only, a warning `BELOW_COST`).
+- **Fill** actions on a draft: add a category's products, add the products of a vendor (with purchasing), and apply a percentage or a rounding rule (to .99, to .49) to selected lines.
+- **Approve** (`pricing.price-change.approve`): the change is locked and waits for its date. **Apply** is done by the job `pricing.apply-price-changes` (daily, just after midnight in the company's time zone) or at approval when the date is today. It writes the `REGULAR` periods and `products.unitAmount` in one transaction, then marks the change `APPLIED`. Two approved changes for the same product on the same date are refused at approval (`CONFLICTING_CHANGE`).
+- **Shelf labels**: a printable list of the change's labels (name, price, barcode), from step 9 of §29 (thermal) or a PDF sheet of labels. Printed before the date, so the store can put them up that morning.
+- Audited (`CREATED`, `APPROVED`, `APPLIED`, `CANCELLED`).
+
+### 32.5 Discounts on a line and on a document
+
+Added to every sales document's lines (invoices and credit notes in §28, orders, POS transactions). §28.11's "no discount percentages" is closed by this.
+
+| Field | Rules |
+| --- | --- |
+| `listPrice` | read-only: the price `PricingApi` gave (regular or sale) |
+| `unitPrice` | the price charged before discount. Different from `listPrice` = a **price override**, needs `priceOverrideReasonCode` |
+| `priceDate` | null, or the date the price was taken from (honouring an old price, §33.10). Set by the historical price action only |
+| `discountPercent` / `discountAmount` | one or the other, `discountAmount` per line (not per unit) |
+| `discountReasonCode` | required with a discount |
+| `orderDiscountAmount` | read-only: this line's share of the document's discount |
+| `lineAmount` | `quantity x unitPrice - discount - orderDiscountAmount`, rounded |
+| `approvedByUserId` | read-only: who approved a discount or price above the cashier's limit (§32.7) |
+
+- **A document discount** (header `discountPercent` or `discountAmount`) is spread over the lines in proportion to their amounts, the rounding remainder on the largest line, so each line carries its share. Tax, returns and commissions then read the line alone.
+- Fee lines (§31) take no document discount unless the setup says so.
+- **Reason codes** (`/pricing/reason-codes`): `code`, `name`, `kind` (`DISCOUNT`, `PRICE_OVERRIDE`, `RETURN`, `PAID_OUT`, `NO_SALE`, `VOID`, `PRICE_ADJUSTMENT`). Shared with the POS (§33).
+
+### 32.6 Promotions (`/pricing/promotions`)
+
+Built in layers. The first is enough for most retail; each later kind is a new `kind` with its own rule in the calculation.
+
+1. **`SALE_PRICE`** (first): `name`, `startsOn`, `endsOn`, lines by product or by category, each a fixed price or a percentage off the regular price. Activating it writes its `SALE` periods (§32.2), and ending it early closes them. A product in two active sales gets the lower price.
+2. **Later**: `MIX_MATCH` (3 for $10), `BUY_X_GET_Y`, `THRESHOLD` (spend $500, get $50 off), `COUPON` (a code entered at the register), and loyalty. These are document-level rules evaluated by `calculate`, and produce discount lines marked with their promotion.
+
+### 32.7 Limits and approvals
+
+`discount_limits`, one row per role (roles are install-wide, §16): `maxLineDiscountPercent`, `maxDocumentDiscountPercent`, `mayOverridePrice`, `maxPriceOverridePercent` (below the list price), `maySellBelowCost`, `mayUseHistoricalPrice`, `mayAdjustPrice`. A user's limit is the highest of their roles in the company. No row: no discount at all.
+
+- A change within the user's limit is accepted. One above it is refused with `422 APPROVAL_REQUIRED` (params: what, the limit, the value asked).
+- **Approval**: the same request again with `approval: {userNo, pin}` of a user whose limit covers it in this company. The server checks that user's PIN (throttled as logins, §3.4) and limit, records them in `approvedByUserId`, and audits the action with both users. This is the client's planned "manager override" (§23.15 E): one mechanism for every limited action, discounts and POS actions alike (§33.12).
+- Back office documents use the same limits: a sales invoice with a 30% discount needs the same approval as at the register.
+
+### 32.8 Tables
+
+| Table | Holds |
+| --- | --- |
+| `product_prices` | §32.2; index (company, product, price_type, starts_on) |
+| `price_changes`, `price_change_lines` | §32.4 |
+| `promotions`, `promotion_lines` | §32.6 |
+| `reason_codes` | §32.5 |
+| `discount_limits` | §32.7 (install-wide, one row per role) |
+| `product_barcodes` | `product_id`, `barcode` (unique in the company), `unit_of_measure_id` (a case of 6 scans as 6), `is_primary`. Needed by the POS (§33.4); kept with items, not pricing |
+| User PINs | `users.pin_hash` (PBKDF2, as passwords), set by the user; 4 to 8 digits; used only to approve and to switch cashiers at a register |
+
+### 32.9 Implementation order
+
+1. Dated prices, `PricingApi.price`, the history, `products.unitAmount` read-only, and the migration of current prices to `INITIAL` periods. Sales invoices take their default price from `PricingApi`.
+2. Price changes with approval, the apply job and shelf labels.
+3. Discounts on sales lines, reason codes, limits and approvals with user PINs.
+4. `SALE_PRICE` promotions.
+5. Later kinds of promotions (§32.6, point 2).
+
+---
+
+## 33. Point of sale
+
+_Status: designed 2026-12-06, not built. Decided with the user 2026-12-06: always online, never offline; screens in the existing desktop client; cash and carry sales and customer orders (pickup at any store, or delivery), sourced from one or more locations, with transfers to the pickup store; tenders cash, cheque, card, gift card, store credit; returns and refunds; staff and sales staff on every sales document, and commissions; layaways; no serial numbers or warranties for now; one price across the company (§32). Open: business customers on account, financing, cash in US dollars (§33.16)._
+
+The stores' registers: selling, taking payments, returning, and handing over what customers ordered. Module `modules/pos`, after sales in `AllModules`. Customer orders are a `sales` document (§33.8), since the back office takes them too.
+
+### 33.1 Decisions this design rests on
+
+- **Always online** (decided). The server is the only truth: the register calls it for every step, nothing is kept or replayed on the register. A cart lives on the server (§33.4), so a crashed client loses nothing. A network outage stops the registers. The fallback is procedural: the card terminal in standalone mode, and paper slips keyed in afterwards (§33.16).
+- **The POS has no revenue logic of its own.** Completing a sale creates and posts an ordinary sales invoice, and a return a credit note, in the same transaction (§28, and inventory step 6 for the stock). Revenue, tax, cost of goods sold, statistics, Navigate and commissions then have one source. The POS owns what the back office doesn't have: registers, sessions, the cash drawer, tenders and receipts.
+- **Customer orders are sales orders**, shared with the back office. A payment on an order is a **deposit**, a liability. Revenue and stock leave when the goods do, through an invoice for what was picked up or delivered.
+- **A walk-in customer per store.** A cash and carry sale needs no customer: its invoice is to the store's walk-in customer (a customer like any other, flagged `isWalkIn`). Orders, layaways, store credit and delivery need a real customer.
+- **Payments as a customer ledger.** Deposits, store credit and, later, sales on account all need to know what a customer paid and what it was applied to. This is the "payments and receivables" of §28.11, built minimally here (§33.6).
+- **Cards: the terminal handles the card, we keep the result.** No card number ever reaches the server or the client, which keeps the POS out of most of PCI DSS. First standalone (the cashier keys the amount on the terminal and records the approval), then semi-integrated through the provider's cloud API, which fits a server that is always reachable (§33.5).
+- **Cash is rounded to $0.05** (Canada has no pennies since 2013). Only the cash part of a payment is rounded, and the difference posts to a rounding account. Cards and the documents themselves stay exact.
+- **One mechanism for limits** (§32.7): an action above the user's limit is refused with `APPROVAL_REQUIRED` and repeated with a supervisor's PIN.
+- **Screens in the desktop client** (decided), written for the register: fast, keyboard and scanner first, not the server-driven forms. They call `/pos/...` routes. The server declares the permissions, texts and value lists in `/meta` as usual.
+
+### 33.2 Stores and registers
+
+`pos_stores`: `site_id` (a `STORE` site, §30.3, unique), `code`, `name`, `walk_in_customer_id`, `default_sales_staff_id` (optional), `return_days` (default 30), `price_adjustment_days` (default 14), `minimum_deposit_percent` (orders and layaways), `max_cash_refund` (above it: approval), receipt header and footer texts (both languages), `gl_dimension_value_id` (the store's value of a `STORE` dimension, put on every entry the POS posts, so the GL reports by store, §22), standard columns.
+
+- The site must have a default location (§30.3): it is where cash and carry stock leaves from (`SITE_WITHOUT_DEFAULT_LOCATION` when it has none).
+- A store without a store record is a site no register sells from: warehouses never get one.
+
+`pos_registers`: `store_id`, `code`, `name`, `has_cash_drawer`, `cash_account_id` (the till's GL account), `is_enabled`, standard columns.
+
+- **Which register a computer is**: the client is set up once per computer with its register's code and a pairing secret the server generated (`POST /pos/registers/{id}/pair`, `pos.register.manage`; the hash is stored, the secret shown once). Every POS call names the register, and the server checks the secret, so a laptop at home can't act as a store's till.
+- Hardware (receipt printer, drawer, scanner, customer display) is the client's: the drawer opens through the printer, and the scanner types.
+
+### 33.3 Sessions and cash
+
+A **session** is one drawer from opening to closing. `pos_sessions`: `register_id`, `status` (`OPEN`, `CLOSED`), `opened_at/by`, `opening_float`, `closed_at/by`, and per counted tender the expected and counted amounts, then over or short. At most one `OPEN` session per register.
+
+- **Open** (`pos.session.open`): the cashier counts the float, by denomination or as a total.
+- **Cashiers**: anyone with `pos.sale` signs in on an open session with their user number and PIN and is switched out the same way. Each transaction records its cashier. The session, and so the drawer, has one accountable person: whoever opens and closes it.
+- **Cash movements** (`pos_cash_movements`): `DROP` (to the safe, during the day), `PAID_OUT` (petty expense: an expense account and a reason, `pos.cash.paid-out`), `PAID_IN`, `NO_SALE` (the drawer opened without a sale, reason required, `pos.cash.no-sale`). Each is printed on a slip and counted in the session's expected cash.
+- **X report**: the session so far (sales, returns, by tender, by cashier, movements, expected cash). Any time, changes nothing.
+- **Close** (`pos.session.close`): open carts must be completed, suspended to another session or voided. The cashier enters what was counted per counted tender **before seeing what was expected** (a blind count). Then the **Z report**: expected, counted, over or short per tender. Over or short posts to the over/short account. Cash goes from the till account to the safe account (or stays in the till as the next float). Cheques and card totals go to their clearing accounts as counted (§33.5).
+- A closed session never reopens. A counting mistake found later is a journal entry with a reason.
+- Bank deposits (safe to bank, the processor's card settlement less fees) come with the bank module. Until then they are manual journal entries.
+
+### 33.4 Transactions (the cart)
+
+`pos_transactions`, a document (§23), one per customer at the counter. A transaction may do several things at once, and completing it creates every document they need, in one database transaction:
+
+| Activity | Creates |
+| --- | --- |
+| Products taken now (cash and carry) | a posted sales invoice, stock out at the store's default location |
+| Products brought back (§33.10) | a posted credit note, stock back at its original cost |
+| A new order, or changes to one (§33.8) | a sales order, its reservations, a deposit |
+| Picking up ready order lines | an invoice for them, with the order's deposits applied |
+| A payment on an order or layaway | a deposit on it |
+| Selling or reloading a gift card (§33.7) | a gift card entry (a liability, no tax) |
+| A price adjustment (§33.10) | a posted credit note without stock |
+
+- **Header**: `registerId`, `sessionId`, `staffId` (the cashier who finalizes it, §33.11), `customerId` (null: walk-in), `salesStaffId` (who the sale is allocated to; each line's default, §33.11), `status` (`OPEN`, `SUSPENDED`, `COMPLETED`, `VOIDED`), `receiptNo` (at completion: series per register `{REGISTER}-{SEQ:6}`, gapless, §21), totals, `cashRounding`.
+- **Lines**: `lineKind` (`SALE`, `RETURN`, `ORDER`, `PICKUP`, `GIFT_CARD`, `PRICE_ADJUSTMENT`, `FEE`), `productId` (by barcode, §32.8, or search), `quantity`, the price and discount fields of §32.5, `salesStaffId`, `locationId` (a sale: the default location, or the floor model's `DISPLAY` location), `returnOfLineId`, `orderLineId`, `forLineNo` and `chargeKind` (fees, §31).
+- **Each change is a call** (`PATCH`, `/calculate`, as documents do): prices from `PricingApi`, promotions, limits (§32.7), taxes (the store's province; for a delivery, the delivery address's, as §28), fees (§31), availability warnings (`InventoryApi.availability`, never blocking a sale of what the customer holds: negative stock follows the location's policy, §30.1).
+- **Suspend and resume**: a suspended cart waits for this store's next sessions (a customer who went back to the floor). Voiding an open cart (`pos.transaction.void`, reason) keeps it, audited. Nothing was posted, so nothing is reversed.
+- **Holds**: a line may be held until a time (`holdUntil`). That reserves the stock (inventory step 5, `expires_at`) while the cart is suspended. The expiry job releases it.
+- **Complete** (`POST /pos/transactions/{id}/complete`, `Idempotency-Key`, §22.1): refused unless the payments cover the total (`BALANCE_DUE`, or `CHANGE_NOT_ALLOWED` when a non-cash tender overpays). Then, in one transaction: lock, the receipt number, the documents above through `SalesApi` and `InventoryApi`, the gift card and customer ledger entries, the tenders' GL entry (§33.13), and `COMPLETED`. A retry after a timeout replays the result, so a second click never charges twice.
+- **Post-void**: undoing a completed receipt is a return of the whole receipt (reason `VOID`, approval), not a deletion. Everything posted stays and is reversed by documents.
+
+### 33.5 Tenders and payments
+
+`tender_types` (per company): `code`, `name`, `kind` (`CASH`, `CHEQUE`, `CARD`, `GIFT_CARD`, `STORE_CREDIT`; later `ON_ACCOUNT`, `FINANCING`, `OTHER`), `gl_account_id` (cash: the register's own; cards: a card clearing account; cheques: undeposited cheques; gift cards and store credit: their liability), `is_counted` (at close), `opens_drawer`, `gives_change` (cash only), `may_refund`, `is_enabled`. Card brands (Visa, Mastercard, Interac debit, Amex) are tender types of kind `CARD`, so the Z report and the processor's statement match per brand.
+
+`pos_payments`: `transactionId`, `tenderTypeId`, `amount`, `changeGiven`, `reference` (cheque number and bank; card approval code, last 4 digits, terminal reference; gift card number), `status` (`APPROVED`, `VOIDED`). A payment is added as it is taken (`POST /pos/transactions/{id}/payments`, `Idempotency-Key`), so a split payment (part card, part cash) is several rows. Voiding one before completion is allowed. A card one is voided on the terminal too.
+
+- **Cash**: when cash settles the balance, the amount due is rounded to $0.05. Change is given only in cash.
+- **Cheque**: number and bank required. Above a store limit, approval.
+- **Card, stage 1 (standalone)**: the cashier types the amount on the terminal and records the approval code and last 4 digits. Works with any provider, today.
+- **Card, stage 2 (semi-integrated)**: a `CardTerminal` interface (`purchase`, `refund`, `void`, `status`), one adapter per provider. Providers with a cloud API (Stripe Terminal, Moneris Cloud, Global Payments, Helcim) let the server send the amount to the terminal paired with the register and get the result back, with nothing to install at the register. The adapter is chosen with the provider (§33.16).
+- **Gift card and store credit**: the account's number scanned or typed, its balance locked and checked (§33.7).
+
+### 33.6 The customer ledger (minimal receivables)
+
+`customer_ledger_entries`: `customer_id`, `entry_date`, `entry_type` (`INVOICE`, `CREDIT_NOTE`, `PAYMENT`, `DEPOSIT`, `REFUND`), `amount` (signed: what the customer owes is positive), `open_amount`, the document (`source_type`, `source_id`, `source_no`), `order_id` (a deposit's order), `applied_to_entry_id`.
+
+- A cash and carry sale writes the invoice and its payment, applied to each other: nothing stays open.
+- A deposit stays open on its order until an invoice from that order applies it.
+- **Moving money between orders** (the "voucher" of the first idea): `POST /sales/orders/{id}/deposits/transfer {toOrderId, amount}` (`sales.order.transfer-deposit`), for the same customer or with approval for another. Changing an order doesn't need it: the order is edited and its deposit stays.
+- The full receivables (customer balances, statements, ageing, payments in the back office, sales on account) are §28.11's and come later on this table.
+
+### 33.7 Gift cards and store credit
+
+One model, stored-value accounts, with two kinds:
+
+`stored_value_accounts`: `number` (16 to 19 digits, random, with a check digit; printed as a barcode), `kind` (`GIFT_CARD`, `STORE_CREDIT`), `customer_id` (optional for a gift card; for store credit, required unless printed as a voucher), `balance`, `status` (`INACTIVE`, `ACTIVE`, `BLOCKED`, `CLOSED`), `issued_store_id`, standard columns.
+
+`stored_value_entries`: `account_id`, `entry_type` (`ISSUE`, `RELOAD`, `REDEEM`, `REFUND_TO`, `ADJUST`), `amount`, the transaction or document, `created_at/by`. Append-only. The balance is locked (`FOR UPDATE`) and changed with each entry, as inventory balances (§30.1).
+
+- **No expiry date.** Quebec's and Ontario's consumer protection laws forbid expiry dates on gift cards. A card holds its balance until spent.
+- **Selling one is not a sale**: no tax, no revenue; the amount is a liability (gift cards outstanding). Tax applies to what is bought with it.
+- **Pre-printed cards**: a batch of numbers is imported `INACTIVE` (`pos.gift-card.manage`) and activated by selling them. A card can also be issued with its number printed on the receipt.
+- **Store credit** is what a refund turns into when the customer takes credit instead of money (§33.10). It is the "voucher" of the first idea.
+- Balance check at the register (`pos.gift-card.read`); blocking a lost card registered to a customer; `ADJUST` only with `pos.gift-card.adjust` and a reason.
+- Unspent balances (breakage) are accounted as the accountant says (§33.16).
+
+### 33.8 Customer orders (`sales` module, `/sales/orders`)
+
+A sales order, taken at the register or in the back office.
+
+- **Header**: `orderNo`, `customerId` (required), `storeId` (where it was taken), `staffId`, `salesStaffId` (§33.11), `kind` (`ORDER`, `LAYAWAY`), `fulfillment` (`PICKUP`, `DELIVERY`, §31.4), `pickupSiteId` (any `STORE` site; default the taking store's), the delivery address and `deliveryDate`, `status` (`OPEN`, `PARTLY_READY`, `READY`, `PARTLY_FULFILLED`, `FULFILLED`, `CANCELLED`), totals, `depositTotal` (read-only, from the ledger, §33.6), `balanceDue`.
+- **Lines**: the sales line fields with §32.5's pricing, plus `sourceLocationId`, `promisedDate` (the ETA when the order was taken, §30.6), and quantities `ordered`, `reserved`, `ready`, `fulfilled`, `cancelled`.
+- **Sourcing per line**: the default source is the pickup site's (or for a delivery, the store's) default location when available. Otherwise `calculate` proposes the site with stock nearest by replenishment (§30.13), and the user may choose any location. One order may draw from several locations. Each line reserves at its source (inventory step 5), or against incoming supply as a backorder.
+- **Transfers**: a pickup line sourced at another site needs a transfer to the pickup site (inventory step 7). The order creates the transfer orders, one per source site, and the line becomes `ready` when the transfer is received at the pickup site, its reservation moving with it. A line sourced at the pickup site is ready as soon as it is reserved there.
+- **Ready for pickup**: when the order (or the part the customer accepts to take first) is ready, the customer is notified (email through the outbox, §18; SMS later).
+- **Pickup** happens at the register: a transaction picks the ready lines, the balance is paid, and an invoice is posted for them with the deposits applied. A partial pickup invoices only what leaves.
+- **Delivery**: the lines go to the 3PL (§31.5) from their sources. On delivery confirmation, or when the 3PL takes the goods (a setup choice, §33.16), the lines are invoiced.
+- **Changes**: an open order is edited (lines added, cancelled, re-sourced, re-priced within the user's limits). Cancelling a line releases its reservation. An order that ends overpaid is refunded, turned into store credit, or its deposit transferred (§33.6).
+- **Deposits**: at least the store's `minimum_deposit_percent` of the total, unless approved.
+- **Cancelling the order** (`sales.order.cancel`, reason): releases everything, refunds or credits the deposits. It is not a return: nothing was invoiced.
+
+### 33.9 Layaways
+
+An order of kind `LAYAWAY`: picked up at the taking store, the goods set aside (reserved at the store) until paid in full.
+
+- A first deposit of at least the store's minimum, then payments at the register whenever the customer comes. An optional schedule of due dates.
+- `expiresOn`: after it, the layaway appears on a list (a cue, §23.15 D15) for a manager to extend or cancel. Nothing is cancelled automatically.
+- **Pickup only when `balanceDue` is zero.** Then the invoice, as any pickup.
+- **Cancellation**: the payments refunded, less a cancellation fee (a fee product, §31) when the store's policy has one. Provincial consumer protection rules on layaway fees are to check before setting it (§33.16).
+- Physically setting the goods aside may also move them to a location of the store with purpose `HOLD` (a new purpose: not sellable, no negative stock). The reservation is what counts; the move only tells staff where they are.
+
+### 33.10 Returns, refunds and price adjustments
+
+**With a receipt** (`pos.return`): the receipt is found by its number (a barcode on the receipt), by customer, or by date and amount. Each returned line points at the line sold (`returnOfLineId`):
+- quantity at most what was sold less what was already returned;
+- price: what was actually paid per unit, after its discounts and its share of the document discount (§32.5), with the original tax as calculated then (§19's snapshots);
+- stock: back at its original cost (`appliesToEntryId`, §30), to the location the cashier picks by condition: the store's stock, or its `DEFECTIVE` location;
+- fees: a returned item's assembly fee is credited with it (`forLineNo`). The delivery fee is a policy question (§31.7);
+- past the store's `return_days`: approval.
+
+**Without a receipt** (`pos.return.no-receipt`, approval): the lowest price of the last 90 days (`PricingApi.lowestPrice`), refunded as store credit only.
+
+**How the money goes back**: by default to the tenders paid with, in reverse order. A card goes back to a card (on the terminal), a gift card to its account, cash in cash up to the store's `max_cash_refund` (above: approval). Store credit is always allowed if the customer prefers.
+
+**Exchanges**: a return and a sale in the same transaction. The customer pays or gets back the difference.
+
+**Price adjustment** (a later drop): within the store's `price_adjustment_days` of the sale, if today's price is lower than what was paid, a `PRICE_ADJUSTMENT` line credits the difference per unit still held (a credit note without stock, `pos.price.adjust`), refunded as above.
+
+**A past price** (honouring an ad, a quote or a flyer): the historical price action on a line (`pos.price.historical`, or approval) picks a date, takes `PricingApi.price` on that date, and records `priceDate` and a reason (§32.5).
+
+### 33.11 Staff, sales staff and commissions
+
+Every sales document (invoices, credit notes, orders, POS transactions) records two people (decided with the user 2026-12-06):
+
+| Field | Who | Rules |
+| --- | --- | --- |
+| `staffId` | **who made the sale**: the user who finalized it (the cashier at the register, the clerk who posted it in the back office) | a user; set by the server when the document is completed or posted, read-only. Not `created_by`: a cart started by one cashier and finished by another records the second |
+| `salesStaffId` | **who the sale is allocated to**, for sales figures and commissions | a sales staff member (below); on the header and on each line (default: the header's). Required on posting when the store's setup says so |
+
+So a cashier finalizes a sale for a salesperson who helped the customer on the floor: the cashier is `staffId`, the salesperson `salesStaffId`, and the commission goes to the salesperson. One order can also credit two sales staff, line by line. Closes §28.11's "no salesperson".
+
+- **`sales_staff`** (`/sales/sales-staff`): `code` (what is typed or scanned at the register, e.g. from a badge), `name`, `user_id` (optional: sales staff usually are users, but an outside rep may not be), `store_id` (home store), `commission_plan_id`, `is_enabled`.
+- **Defaults for `salesStaffId`**: the order's, for an order picked up; else the cashier's own sales staff record if they have one; else the store's default. The register asks for it when none applies.
+- **Changing the allocation** after posting (a sale credited to the wrong person) is `sales.sales-staff.reassign`: it moves the commission entries (a negative and a positive), audited, and never touches the posted document's amounts.
+- **`commission_plans`**: `basis` (`NET_SALES`, excluding tax and fees; or `MARGIN`, the net sales less their cost), `earned_on` (`INVOICED`, default; or `PAID`), rates by product category or product (a fee category at 0%).
+- **Commission entries** are written when an invoice or credit note posts, one per line with a sales staff member (`commission_entries`: sales staff, document line, basis amount, rate, commission), with the rate as it was then. A return writes the negative, so it claws back. An order earns nothing until it is invoiced, so a cancelled order never paid a commission.
+- **Report**: commissions per sales staff member and period, and sales per staff (who rang them up) for the store's figures, with drill-down to the lines (§23.15 C10). Paying them is payroll's, outside the ERP for now.
+
+### 33.12 Permissions
+
+Declared by `pos` and `sales`. Limited actions use §32.7's approval by PIN:
+
+| Permission | Allows |
+| --- | --- |
+| `pos.register.manage`, `pos.store.manage` | set up stores and registers, pair a register |
+| `pos.session.open`, `pos.session.close` | open and close a drawer |
+| `pos.sale` | sell on an open session (cashier) |
+| `pos.transaction.void` | void an open cart |
+| `pos.return`, `pos.return.no-receipt`, `pos.return.late` | returns, without receipt, past the window |
+| `pos.refund.cash-over-limit` | cash refunds above the store's limit |
+| `pos.price.historical`, `pos.price.adjust` | a past price; a price adjustment |
+| `pos.cash.paid-out`, `pos.cash.no-sale` | drawer movements |
+| `pos.gift-card.read`, `.manage`, `.adjust` | balances; import and block; adjust |
+| `sales.order.*`, `.cancel`, `.transfer-deposit`, `.deposit-override` | orders and layaways |
+| `pos.report.read` | X and Z reports, sessions, the electronic journal |
+
+Discounts, price overrides and sales below cost are not permissions but limits per role (§32.7).
+
+### 33.13 What posts to the GL
+
+All in the company's base currency, with the store's dimension value (§33.2):
+
+| Event | Debit | Credit |
+| --- | --- | --- |
+| Cash and carry sale | tender accounts (till, card clearing, cheques, gift card liability) | revenue and taxes (the invoice, §28.5); COGS / inventory (inventory step 6) |
+| Return | revenue and taxes; inventory / COGS | tender accounts, or store credit liability |
+| Deposit on an order or layaway | tender accounts | customer deposits (liability) |
+| Order picked up or delivered | customer deposits, and tenders for the balance | revenue and taxes; COGS / inventory |
+| Gift card sold | tender accounts | gift cards outstanding (liability) |
+| Paid out | the expense account | till |
+| Session close | safe (cash dropped and counted), over/short | till |
+| Cash rounding | rounding account or till | till or rounding account |
+
+The invoice posts its own entry (as today). The POS posts one entry per completed transaction for its tenders, so each receipt has its entries in Navigate (§23.15 C12). Should the GL grow too fast with many registers, the tenders' entries could be summarized per session at close instead. That would be a setup choice, not a redesign.
+
+### 33.14 Receipts
+
+- A receipt model (JSON) per completed transaction, printed by the client on the thermal printer (§29's step 9), in the customer's language: store, register, staff (the cashier), sales staff, lines with discounts and the approval marks, taxes with the registration numbers, tenders and change, the receipt number as a barcode, the return policy text.
+- **Gift receipt**: the same without prices. **Reprint**: marked "COPY". **Email** through the outbox, later.
+- The **electronic journal**: every completed and voided transaction, searchable per store, register, session and cashier (`pos.report.read`).
+
+### 33.15 Implementation order
+
+Each step is usable on its own. Prices come first because back office sales need them too.
+
+1. **Prices** (§32.9 steps 1 to 2): dated prices, price changes, shelf labels. Product barcodes.
+2. **Discounts, limits and approvals** (§32.9 step 3) and **staff and sales staff** on sales invoices (`staffId`, `salesStaffId`, §33.11), with commission plans and entries.
+3. **Inventory step 6**: sales invoices and credit notes move stock and post COGS.
+4. **POS core**: stores, registers and pairing, sessions, cash movements, X and Z reports; tenders cash, cheque, card (standalone); cash and carry transactions into invoices; receipts; the tenders' GL entries; the customer ledger for sales paid at once.
+5. **Returns**, exchanges, post-voids, price adjustments and past prices.
+6. **Gift cards and store credit.**
+7. **Inventory step 5 (reservations)**, then **customer orders** picked up at the taking store or delivered from it: deposits, the deposit transfer, pickup and partial invoicing, holds, **layaways**.
+8. **Inventory step 7 (transfers)**: pickup at another store, lines sourced from several locations, the ready notification.
+9. **Sale price promotions** (§32.9 step 4, may move earlier), **fees** (§31.6 steps 2 to 4), the **semi-integrated card terminal**.
+10. Later promotions (§32.6), sales on account, financing.
+
+### 33.16 Open questions
+
+- **Business customers on account**, **financing** (Financeit, a bank), **US cash**: not decided. Each is a tender kind and an account in this design, so none changes the model. Sales on account also needs credit limits and the full receivables (§33.6).
+- **Card provider**: which one, for the rates and its API (§33.5 stage 2).
+- **Outage procedure**: paper slips and the terminal in standalone mode, then keyed in. Keyed in as ordinary transactions dated that day, or with a "late entry" flag on the session?
+- **Delivery from several sources**: does each source ship to the customer on its own (several deliveries, several fees, §31.7), or is everything first moved to one site and delivered once?
+- **When a delivery is invoiced**: when the 3PL takes the goods, or on its delivery confirmation.
+- **Commissions**: whether `salesStaffId` is required on every sale or only optional; basis (sales or margin), earned when invoiced or paid, splits within a single line.
+- **Tax on deposits, and unspent gift card balances (breakage)**: to confirm with the accountant.
+- **Layaway rules**: provincial consumer protection rules on cancellation fees and refunds, before the store's policy is set.
+- **Returns policy defaults** (30 days, 14 for price adjustments, 90 for the lowest price without a receipt): placeholders to confirm.
