@@ -64,6 +64,29 @@ enum.CostingMethod.AVERAGE:
   en: Average
   fr: Coût moyen
 
+# product barcodes (docs/ARCHITECTURE.md §32.8)
+productBarcode:
+  en: Product barcodes
+  fr: Codes-barres de produits
+productBarcode.one:
+  en: Product barcode
+  fr: Code-barres de produit
+productBarcode.field.productId:
+  en: Product
+  fr: Produit
+productBarcode.field.barcode:
+  en: Barcode
+  fr: Code-barres
+productBarcode.field.quantity:
+  en: Units per scan
+  fr: Unités par lecture
+productBarcode.field.isPrimary:
+  en: Primary
+  fr: Principal
+product.collection.barcodes:
+  en: Barcodes
+  fr: Codes-barres
+
 productCategory:
   en: Product categories
   fr: Catégories de produits
@@ -71,5 +94,11 @@ productCategory.one:
   en: Product category
   fr: Catégorie de produits
 
+error.INVALID_CHECK_DIGIT:
+  fr: le dernier chiffre n'est pas la clé de contrôle de ce code (UPC, EAN)
+error.BARCODE_IN_USE:
+  fr: le produit {productNo} a déjà ce code-barres
+error.PRIMARY_REQUIRED:
+  fr: rendez plutôt un autre code-barres du produit principal
 error.UNKNOWN_TAX_CATEGORY:
   fr: Aucune catégorie de taxe active {code}

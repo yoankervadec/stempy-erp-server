@@ -80,7 +80,10 @@ public class PriceChangeLabelsService implements DocumentPrint {
       m.put("name", p.name());
       m.put("productNo", p.productNo());
       m.put("price", f.price((BigDecimal) line.get(PriceChangeLine.NEW_PRICE.name()), p.currencyCode()));
-      m.put("barcode", Code128.svg(p.productNo()).orElse(""));
+      // the primary barcode, which the scanner and the supplier's packaging share; else the product number
+      String code = p.primaryBarcode() != null ? p.primaryBarcode() : p.productNo();
+      m.put("barcode", Code128.svg(code).orElse(""));
+      m.put("code", p.primaryBarcode() == null ? false : p.primaryBarcode());
       m.put("from", from + " " + date);
       labels.add(m);
     }

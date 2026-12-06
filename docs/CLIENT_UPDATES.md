@@ -6,7 +6,20 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-06 (latest): filling price changes, shelf labels
+## 2026-12-06 (latest): product barcodes
+
+- **New resource `productBarcode`** (`/masterdata/product-barcodes`, generic entity routes and forms): `productId`,
+  `barcode` (create-only), `quantity` (units per scan), `isPrimary`. The product page's layout lists them in a
+  `barcodes` collection. Errors to show on the field: `INVALID_CHECK_DIGIT`, `INVALID_FORMAT`, `BARCODE_IN_USE`
+  (`productNo`), `PRIMARY_REQUIRED`. The server moves the primary flag between a product's barcodes itself:
+  reload the list after a save.
+- **`GET /masterdata/products/lookup?code=...`**: what a scanner (which types into the focused field) or a typed
+  code is, by barcode then product number, with `quantity`. For a product picker that accepts a scan.
+- Shelf labels now print the primary barcode when the product has one.
+
+---
+
+## 2026-12-06: filling price changes, shelf labels
 
 - **Two record actions on a draft price change**, in `/meta` with their parameters, so the generic action
   dialog works: `addCategory` (`productCategoryId`, required) adds the category's enabled products at their

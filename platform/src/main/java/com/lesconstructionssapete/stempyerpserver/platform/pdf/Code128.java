@@ -5,10 +5,10 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Code 128 barcodes (code set B: printable ASCII) drawn as SVG, for labels a
- * scanner reads (docs/ARCHITECTURE.md §32.4, shelf labels): start B, the
- * characters, the check symbol (modulo 103), stop, and a quiet zone of 10
- * modules on each side. No library: the symbol table is the standard's.
+ * Code 128 barcodes drawn as SVG, for labels a scanner reads
+ * (docs/ARCHITECTURE.md §32.4, shelf labels): code set B for printable ASCII,
+ * set C for digits; the check symbol (modulo 103), stop, and a quiet zone of
+ * 10 modules on each side. No library: the symbol table is the standard's.
  */
 public final class Code128 {
 
@@ -16,6 +16,9 @@ public final class Code128 {
   static final int QUIET = 10;
 
   private static final int START_B = 104;
+  private static final int START_C = 105;
+  /** In set C: the next symbol is in set B. */
+  private static final int CODE_B = 100;
   private static final int STOP = 106;
   private static final int MAX_LENGTH = 48;
 
@@ -36,21 +39,44 @@ public final class Code128 {
   private Code128() {
   }
 
-  /** The symbols of {@code text}: start B, one per character, the check, stop; empty when it can't be encoded. */
+  /**
+   * The symbols of {@code text}: a start, the data, the check, stop; empty when
+   * it can't be encoded. Digits only (4 or more) use code set C, two digits a
+   * symbol (an odd one out ends in set B), which halves a GTIN's width;
+   * anything else set B, a character a symbol.
+   */
   static Optional<List<Integer>> symbols(String text) {
     if (text == null || text.isEmpty() || text.length() > MAX_LENGTH) {
       return Optional.empty();
     }
-    List<Integer> out = new ArrayList<>();
-    out.add(START_B);
-    int check = START_B;
-    for (int i = 0; i < text.length(); i++) {
-      char c = text.charAt(i);
-      if (c < 32 || c > 126) {
-        return Optional.empty();
+    List<Integer> data = new ArrayList<>();
+    int start;
+    if (text.length() >= 4 && text.chars().allMatch(c -> c >= '0' && c <= '9')) {
+      start = START_C;
+      int pairs = text.length() / 2 * 2;
+      for (int i = 0; i < pairs; i += 2) {
+        data.add(Integer.parseInt(text.substring(i, i + 2)));
       }
-      out.add(c - 32);
-      check += (c - 32) * (i + 1);
+      if (pairs < text.length()) {
+        data.add(CODE_B);
+        data.add(text.charAt(pairs) - 32);
+      }
+    } else {
+      start = START_B;
+      for (int i = 0; i < text.length(); i++) {
+        char c = text.charAt(i);
+        if (c < 32 || c > 126) {
+          return Optional.empty();
+        }
+        data.add(c - 32);
+      }
+    }
+    List<Integer> out = new ArrayList<>();
+    out.add(start);
+    int check = start;
+    for (int i = 0; i < data.size(); i++) {
+      out.add(data.get(i));
+      check += data.get(i) * (i + 1);
     }
     out.add(check % 103);
     out.add(STOP);
