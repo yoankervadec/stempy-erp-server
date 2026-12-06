@@ -253,13 +253,13 @@ error.PRICE_IN_OTHER_CURRENCY:
 error.PLACE_OF_SUPPLY_REQUIRED:
   fr: Le lieu de fourniture est requis pour calculer les taxes
 error.ALREADY_POSTED:
-  fr: La facture est déjà comptabilisée
+  fr: Le document est déjà comptabilisé
 error.TOTAL_NOT_POSITIVE:
   fr: "Le total d'une facture doit être plus grand que zéro : créditez par une note de crédit"
 error.SALES_SETUP_INCOMPLETE:
   fr: "Il manque aux paramètres des ventes les comptes de cette facture : {missing}"
 error.JOURNAL_ENTRY_REFUSED:
-  fr: "Le grand livre a refusé l'écriture de la facture ({problems}) : vérifiez les comptes des paramètres des ventes"
+  fr: "Le grand livre a refusé l'écriture du document ({problems}) : vérifiez les comptes de ses paramètres"
 error.NOT_A_CREDIT_NOTE:
   fr: Seule une note de crédit crédite une facture
 error.INVOICE_NOT_CREDITABLE:

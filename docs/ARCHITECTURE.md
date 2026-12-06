@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-05 (V29, the inventory ledger and balances, §30.11 step 2)._
+_Last synced with the code: 2026-12-05 (V30, the inventory setup and journal, §30.11 step 3)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -21,7 +21,7 @@ Update this block with every merge. Each line points at its design.
 Everything in "Progress" marked done is merged into `main` and pushed.
 
 **Operations (no code)**
-- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24 to V29.
+- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24 to V30.
 - **Turn PDFs on in staging:** move the VM to t4g.medium, set `COMPOSE_PROFILES=pdf` in the server's `.env`, push (DEPLOYMENT.md section 9). Until then every PDF is `503 PDF_UNAVAILABLE`.
 - **Desktop client:** `docs/CLIENT_UPDATES.md` lists what it has to pick up (screen fields and per-row `_meta`, the scheduler's and number series' screens, the `like` operator, report `currencyField` and `lookup`, removing `presentation`, list and report exports, PDF previews, `can.print`, the company's print fields and logo tab).
 
@@ -42,7 +42,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 
 **Modules**
 - Sales loose ends (§28.11): payments and receivables (AR), ship-to, payment terms, discounts, tax-included prices, a "credit this invoice" form, zero-rated exports.
-- **Inventory (§30)**, before the POS: step 1 (product fields, sites, locations) and step 2 (the ledger, balances and `InventoryApi.post`) done 2026-12-05; next, step 3 (the inventory setup and journal, posting to the GL).
+- **Inventory (§30)**, before the POS: steps 1 to 3 (product fields, sites, locations; the ledger, balances and `InventoryApi.post`; the inventory setup and journal, posting to the GL) done 2026-12-05; next, step 4 (availability and the ETA, what the POS calls).
 - Then vendors, purchasing, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7), and `sales` (§28) is the pattern to copy.
 
 ### Progress
@@ -76,6 +76,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | Inventory: design | designed 2026-12-05 | §30 |
 | Inventory step 1: product fields, sites, locations | done 2026-12-05 | §30.11 |
 | Inventory step 2: the ledger, balances, `InventoryApi.post` | done 2026-12-05 | §30.11 |
+| Inventory step 3: setup, inventory journal, GL | done 2026-12-05 | §30.11 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -339,6 +340,7 @@ platform/src/main/resources/
 | V24 | company print settings, company_logos | §25.2 |
 | V28 | products' inventory fields; sites, locations | §30.11 step 1 |
 | V29 | the inventory ledger: entries, value entries, balances | §30.11 step 2 |
+| V30 | the inventory setup; inventory journals | §30.11 step 3 |
 
 All migrations live in `platform`, including tables owned by business modules: one linear Flyway history. Revisit only if modules ever need to ship independently. A legacy MySQL dump can sit beside them as `old_schema.tmp.sql` (git-ignored via `*.tmp.*`).
 
@@ -2860,7 +2862,7 @@ Several selected documents in one PDF, to print or send at once (§23.15 B8). Do
 
 ## 30. Inventory
 
-_Status: designed 2026-12-05; step 1 built 2026-12-05 (V28: product fields, sites, locations); step 2 built 2026-12-05 (V29: the ledger, balances, `InventoryApi.post`). How to call it: docs/API_GUIDE.md §5. Decided with the user 2026-12-05: retail with a few stores and one or more warehouses; a store holds several locations (stock, floor models, defective); negative stock allowed with a warning; cost per (product, location); reservations from the start; inventory before the POS, with sites and locations designed together with the POS stores (§23.15 E)._
+_Status: designed 2026-12-05; step 1 built 2026-12-05 (V28: product fields, sites, locations); step 2 built 2026-12-05 (V29: the ledger, balances, `InventoryApi.post`); step 3 built 2026-12-05 (V30: the setup, the inventory journal, GL postings). How to call it: docs/API_GUIDE.md §5. Decided with the user 2026-12-05: retail with a few stores and one or more warehouses; a store holds several locations (stock, floor models, defective); negative stock allowed with a warning; cost per (product, location); reservations from the start; inventory before the POS, with sites and locations designed together with the POS stores (§23.15 E)._
 
 The quantities and costs of stock: where each product is, how much of it is promised, when more arrives, and what it cost. Module `modules/inventory`, publishing `InventoryApi` (from step 2).
 
@@ -2879,9 +2881,18 @@ modules/inventory/
 ├── InventoryPostingService.java  implements InventoryApi: checks, locks in (product, location) order, costs, writes
 ├── Costing.java              pure: the moving average of one (product, location), stock below zero included
 ├── LedgerRepository.java     entries, value entries, balances; whether a product or location has moved stock
+├── InventorySetup.java, InventoryCategoryAccount.java   DEFs: the setup document and its lines (§30.9)
+├── InventorySetupService.java    DocumentRules: one per company, postable accounts, types warned
+├── InventoryJournal.java, InventoryJournalLine.java     DEFs; JournalStatus, JournalLineType
+├── InventoryJournalService.java  DocumentRules: line checks, negative stock warnings while editing
+├── InventoryJournalPostingService.java  posts a journal: accounts, number, InventoryApi.post, one GL entry
+├── InventoryJournalController.java      POST /inventory/journals/{id}/post
+├── StockJournalEntry.java    pure: posted costs to GL lines, merged per account
+├── InventoryJournalRepository.java      the setup's accounts, journals as posting reads and writes them
 └── operations/               FindLocation, SiteInUse, IsDefaultLocation, ProductSiteExists, FindTransferSources,
                               FindPostingLocations, FindEntryCost, LockBalance, WriteMovement, ProductHasEntries,
-                              ProductInUse, LocationHasEntries
+                              ProductInUse, LocationHasEntries, FindCompanyPolicy, FindOnHand, LinkJournalEntry,
+                              FindSetupId, LoadPostingSetup, LockJournal, MarkJournalPosted
 ```
 
 `AddressRules` (Canadian provinces and postal codes) moved from customers to `modules/common` for sites to share. Sales (§28), the POS and later purchasing move stock through that API, in their own transaction, as they post to the GL (§22.7).
@@ -3043,10 +3054,18 @@ All of them are documents on the platform as built (`DocumentEndpoints`, §23.8)
    - `InventoryApi.post(uow, rc, PostingRequest)`: a date, a source (type, id, number), movements (`EntryType`, product, location, signed quantity, an incoming unit cost, `appliesToEntryId` for a return, the source line). No HTTP route: stock moves through the documents that call it (the inventory journal from step 3). Returns per movement the entry id, the cost (signed, rounded) and the adjustment, plus `NEGATIVE_STOCK` warnings.
    - Order: the request's shape (`movements[i].quantity`: `ZERO`, `MUST_BE_POSITIVE` / `MUST_BE_NEGATIVE` by type, `COUNT` either, 4 decimals; `unitCost` incoming only (`NOT_INCOMING`), 0 or more, 6 decimals); live INVENTORY products of the company (`NOT_FOUND`, `NOT_AN_INVENTORY_PRODUCT`), enabled live locations of the company (`NOT_FOUND`, `LOCATION_DISABLED`), returns (`appliesToEntryId`: `NOT_FOUND`, `ANOTHER_PRODUCT`, `NOT_OUTGOING`; `quantity`: `MORE_THAN_ENTRY`), all as one 422; then the balances, created and locked in (product, location) order; then every movement costed in order (`Costing`, pure), with `409 NO_COST` and `409 INSUFFICIENT_STOCK` (params `product`, `location`, `onHand`, `quantity`) before anything is written; then the rows.
    - Incoming cost: the movement's unit cost, else the entry it brings back (all of it: exactly its cost; part: its share), else the location's average, else the product's `unitCost`, else `NO_COST`. Outgoing: the average; beyond what is on hand, the average or the fallback.
-   - Negative policy: the location's; a location with none warns until the inventory setup (step 3) gives the company's.
+   - Negative policy: the location's; a location with none follows the company's (the inventory setup, step 3; `WARN` without one).
    - `ItemsApi.addUsageCheck` / `addStockCheck` (as customers', §26.4): a product with entries or a live product site can't be deleted (`409 RECORD_LOCKED`), one with entries keeps its `type` (`422 type: LOCKED`). A location with entries can't be deleted. `ItemsApi.ProductInfo` gained `unitCost`. `InventoryModule` takes a `Clock`.
    - Tests: `CostingTest` (the cases, and 20,000 random movements checking value = the sum of the value entries, zero at zero, never below zero with stock left), `InventoryPostingMySqlTest` (costs, emptying, the fallback, returns, below zero with each policy and the adjustment, a refused posting writes nothing, products and locations kept, random postings with the balances compared to the ledger in SQL, two writers on the same products in opposite orders).
-3. Inventory setup and the inventory journal, posting to the GL. Opening balances become possible here.
+3. Inventory setup and the inventory journal, posting to the GL. Opening balances become possible here. **Done 2026-12-05 (V30).**
+
+   **As built (step 3):**
+   - **Setup** at `/inventory/setup`, a document as the sales setup (§28.6): `inventoryAccountId`, `cogsAccountId`, `adjustmentAccountId`, `openingAccountId` (the opening balance account is on the setup, not named on each journal as first planned: one less field to fill, and a company has one), `negativePolicy` (`WARN` by default); lines `categoryAccounts` (`productCategoryId` and each of the three accounts, each optional: empty is the setup's). `409 INVENTORY_SETUP_EXISTS`; `HEADING_ACCOUNT`, `ACCOUNT_DISABLED`, `DUPLICATE_CATEGORY`; warnings `WRONG_ACCOUNT_TYPE` (inventory `ASSET`, COGS and adjustments `EXPENSE`, opening `EQUITY`) and `NOT_A_CONTROL_ACCOUNT` (an inventory account open to manual entries). Permissions `inventory.setup.*`.
+   - **The company's policy**: `InventoryApi.post` reads the setup's `negativePolicy` for a location with none of its own (`WARN` without a setup).
+   - **Journal** at `/inventory/journals` (`inventory.journal.*`, `inventory.journal.post`; series `IJ-{SEQ:6}`, gapless): header `postingDate` (the work date by default), `description`; lines `lineType` (`OPENING`, `ADJUSTMENT`), `productId`, `locationId`, `quantity` (signed), `unitCost` (incoming only), `reasonCode`. Save checks: `NO_LINES`, `NOT_AN_INVENTORY_PRODUCT`, `LOCATION_DISABLED`, `ZERO`, `MUST_BE_POSITIVE` (an opening line), `NOT_INCOMING`; another company's product or location is the generic `INVALID_REFERENCE`. `calculate` warns `NEGATIVE_STOCK` / `INSUFFICIENT_STOCK` on a line that would take stock below zero as things stand. `REVALUATION` lines are not built (a value entry with no quantity, §30.12).
+   - **Posting** (`InventoryJournalPostingService`, one transaction): lock, `ALREADY_POSTED` / `VERSION_CONFLICT` (with `current`), the accounts per line (`409 INVENTORY_SETUP_INCOMPLETE` naming them, before the number), the number, `InventoryApi.post` (its `movements[i]` errors reported as `lines[i]`), one GL entry built by `StockJournalEntry` (each line's cost: inventory against the opening or adjustment account; an adjustment amount: inventory against COGS, which is checked only then), `InventoryApi.recordJournalEntry` on the value entries, then the header (`journalNo`, `totalValue`, `journalEntryId`) and each line's `amount` and `entryId`, audited `POSTED`. A journal that moved no value posts no GL entry. `JOURNAL_ENTRY_REFUSED` as sales. The `post` action, `.../post/bulk`, and the GL entry's source opening the journal (`crud.source`).
+   - Shared French texts `ALREADY_POSTED` and `JOURNAL_ENTRY_REFUSED` now speak of "the document", not "the invoice".
+   - Tests: `InventoryJournalMySqlTest` (opening balances by category and their entry, adjustments both ways, the fill of stock sold below zero to COGS, no entry at no cost, the company's policy blocking and the warnings while editing, the draft's refusals, a posted journal locked and the post permission, the setup's rules and warnings, a company without a setup).
 4. Availability endpoint and `InventoryApi.availability`, with the ETA from the manual date and the lead time. The POS can start calling this.
 5. Reservations (`reserve`, `release`, `consume`, expiry job).
 6. Sales invoices and credit notes move stock and post COGS.
@@ -3062,7 +3081,9 @@ All of them are documents on the platform as built (`DocumentEndpoints`, §23.8)
 - **No lots, serials, variants or bins**: the columns are there, nothing uses them.
 - **No alternate units** (selling by the box, stocking by the piece).
 - **Backdating doesn't recompute averages** (§30.1).
-- **Until step 3**: the posting date isn't checked against an open GL period, and nothing posts to the GL (`journal_entry_id` stays null).
+- **Movements posted without a GL entry**: the posting date is checked against an open period only by the GL entry the caller posts; a journal that moves no value posts none, so its date isn't checked.
+- **No revaluation lines** in the journal yet: a write-down needs a value entry without a quantity, which the ledger (`quantity <> 0`) doesn't take.
+- **Negative stock warnings at posting** aren't shown by the journal: they are shown while editing (`calculate`), and `InventoryApi.post` returns them to callers that show them (the POS).
 - **Returns aren't totalled**: one return can't bring back more than its entry took out, but two returns of the same entry can (each is checked alone). Sales' credit notes already cap what is credited per line (§28.7).
 - **Transfers** (step 7): the API takes `TRANSFER_OUT` and `TRANSFER_IN`, but the caller gives the incoming side its cost; the transfer document will post both in one call.
 

@@ -5,6 +5,14 @@ import java.time.Duration;
 import java.util.Objects;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
+import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindCompanyPolicyOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindOnHandOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindSetupIdOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LinkJournalEntryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LoadPostingSetupOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LockJournalOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.MarkJournalPostedOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindEntryCostOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindLocationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindPostingLocationsOperation;
@@ -18,12 +26,22 @@ import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.F
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.ProductSiteExistsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.SiteInUseOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
+import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentNumbers;
+import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentType;
+import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTypes;
+import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
+import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
+import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordLayout;
+import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceAction;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
 /**
@@ -41,7 +59,14 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  * replenished at a site and its lead time there, for the ETA.
  *
  * Step 2: the ledger and the balances, written only through InventoryApi
- * (§30.4), which this module publishes. Products inventory points at can't
+ * (§30.4), which this module publishes.
+ *
+ * Step 3: the inventory setup at /inventory/setup (a document: the GL
+ * accounts, the company's negative stock policy, accounts per product
+ * category as its lines) and inventory journals at /inventory/journals,
+ * drafts on the document routes, posted by POST /inventory/journals/{id}/post
+ * (the "post" action, also on selected drafts at .../post/bulk): numbered
+ * IJ-000001, stock moved, one GL entry (§30.8, §30.9). Products inventory points at can't
  * be deleted, and products that moved stock keep their type (registered
  * with ItemsApi).
  *
@@ -55,9 +80,19 @@ public class InventoryModule implements ERPModule {
   static final String SITE_PERMISSION = "inventory.site";
   static final String LOCATION_PERMISSION = "inventory.location";
   static final String PRODUCT_SITE_PERMISSION = "inventory.productSite";
+  static final String SETUP_PERMISSION = "inventory.setup";
+  static final String JOURNAL_PERMISSION = "inventory.journal";
+  public static final String JOURNALS_PATH = "/inventory/journals";
+
+  /** Offered on a draft journal to holders of inventory.journal.post. */
+  static final ResourceAction POST = ResourceAction.onRecord("post").post("/post")
+      .permission(InventoryJournalPostingService.POST_PERMISSION).confirm()
+      .when(row -> !InventoryJournalService.posted(row));
 
   private final Clock clock;
   private final LedgerRepository ledger = new LedgerRepository();
+  private final InventoryJournalRepository journals = new InventoryJournalRepository();
+  private InventoryApi inventory; // built in registerServices, used by registerRoutes
 
   public InventoryModule(Clock clock) {
     // Whole seconds: what a DATETIME column stores.
@@ -72,9 +107,11 @@ public class InventoryModule implements ERPModule {
   @Override
   public void registerServices(ServiceRegistry serviceRegistry) {
     ItemsApi items = serviceRegistry.get(ItemsApi.class);
-    serviceRegistry.register(InventoryApi.class, new InventoryPostingService(items,
-        serviceRegistry.get(CompanyApi.class), clock, new FindPostingLocationsOperation(ledger),
-        new FindEntryCostOperation(ledger), new LockBalanceOperation(ledger), new WriteMovementOperation(ledger)));
+    inventory = new InventoryPostingService(items, serviceRegistry.get(CompanyApi.class), clock,
+        new FindPostingLocationsOperation(ledger), new FindEntryCostOperation(ledger), new LockBalanceOperation(ledger),
+        new WriteMovementOperation(ledger), new FindCompanyPolicyOperation(ledger),
+        new LinkJournalEntryOperation(ledger));
+    serviceRegistry.register(InventoryApi.class, inventory);
     var inUse = new ProductInUseOperation(ledger);
     var hasEntries = new ProductHasEntriesOperation(ledger);
     items.addUsageCheck((uow, companyId, productId) ->
@@ -88,12 +125,24 @@ public class InventoryModule implements ERPModule {
     permissions
         .declareEntity(SITE_PERMISSION, "sites")
         .declareEntity(LOCATION_PERMISSION, "locations")
-        .declareEntity(PRODUCT_SITE_PERMISSION, "products by site");
+        .declareEntity(PRODUCT_SITE_PERMISSION, "products by site")
+        .declareEntity(SETUP_PERMISSION, "the inventory posting setup")
+        .declareEntity(JOURNAL_PERMISSION, "inventory journals (drafts: posted ones are never changed or deleted)")
+        .declare(InventoryJournalPostingService.POST_PERMISSION,
+            "Post inventory journals: move their stock and record them in the general ledger");
+  }
+
+  @Override
+  public void registerDocumentTypes(DocumentTypes documentTypes) {
+    documentTypes.register(DocumentType.of(InventoryJournalPostingService.DOCUMENT_TYPE, "Inventory journals")
+        .gaplessRequired()
+        .withDefaultSeries("IJ", "IJ-{SEQ:6}", Mode.GAPLESS));
   }
 
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
-    entityRegistry.registerAll(Site.class, Location.class, ProductSite.class);
+    entityRegistry.registerAll(Site.class, Location.class, ProductSite.class, InventorySetup.class,
+        InventoryCategoryAccount.class, InventoryJournal.class, InventoryJournalLine.class);
   }
 
   @Override
@@ -129,6 +178,54 @@ public class InventoryModule implements ERPModule {
         .section("general", 2, ProductSite.PRODUCT_ID, ProductSite.SITE_ID)
         .section("replenishment", 2, ProductSite.REPLENISHMENT, ProductSite.REPLENISHED_FROM_SITE_ID,
             ProductSite.LEAD_TIME_DAYS, ProductSite.EXPECTED_RESTOCK_DATE)
+        .tab(RecordLayout.HISTORY));
+
+    // the setup (§30.9): a document whose lines are the accounts per product category
+    ItemsApi items = serviceRegistry.get(ItemsApi.class);
+    DocumentEndpoints documents = serviceRegistry.get(DocumentEndpoints.class);
+    GeneralLedgerApi generalLedger = serviceRegistry.get(GeneralLedgerApi.class);
+    documents.register(routes, "/inventory/setup", Document.of(InventorySetup.DEF)
+        .collection(InventorySetup.CATEGORY_ACCOUNTS_REL)
+        .rules(new InventorySetupService(generalLedger, new FindSetupIdOperation(journals))), SETUP_PERMISSION);
+    crud.layout(InventorySetup.DEF, RecordLayout.of(InventorySetup.DEF)
+        .section("accounts", 2, InventorySetup.INVENTORY_ACCOUNT_ID, InventorySetup.COGS_ACCOUNT_ID,
+            InventorySetup.ADJUSTMENT_ACCOUNT_ID, InventorySetup.OPENING_ACCOUNT_ID)
+        .section("stock", 2, InventorySetup.NEGATIVE_POLICY)
+        .collection(InventorySetup.CATEGORY_ACCOUNTS_REL, c -> c
+            .columns(InventoryCategoryAccount.PRODUCT_CATEGORY_ID, InventoryCategoryAccount.INVENTORY_ACCOUNT_ID,
+                InventoryCategoryAccount.COGS_ACCOUNT_ID, InventoryCategoryAccount.ADJUSTMENT_ACCOUNT_ID)
+            .editable())
+        .tab(RecordLayout.HISTORY));
+
+    // journals (§30.8): drafts, then the post action
+    Document journalDocument = Document.of(InventoryJournal.DEF)
+        .collection(InventoryJournal.LINES_REL)
+        .rules(new InventoryJournalService(items, new FindPostingLocationsOperation(ledger),
+            new FindOnHandOperation(ledger), new FindCompanyPolicyOperation(ledger)));
+    documents.register(routes, JOURNALS_PATH, journalDocument, JOURNAL_PERMISSION);
+    crud.action(InventoryJournal.DEF, POST);
+    // a journal posts journal entries of its type (§23.15 C12): a Navigate on it, and an entry's source opens it
+    crud.source(InventoryJournal.DEF, InventoryJournalPostingService.DOCUMENT_TYPE);
+    var posting = new InventoryJournalPostingService(serviceRegistry.get(UnitOfWorkFactory.class),
+        serviceRegistry.get(PermissionChecker.class), items, inventory, generalLedger,
+        serviceRegistry.get(DocumentNumbers.class), clock, new LockJournalOperation(journals),
+        new LoadPostingSetupOperation(journals),
+        new MarkJournalPostedOperation(journals, serviceRegistry.get(AuditLog.class)));
+    new InventoryJournalController(posting, documents, journalDocument).register(routes, JOURNALS_PATH);
+    // on selected drafts (§23.15 B8): each journal as it stands, in its own transaction, numbered in the order sent
+    crud.bulk(routes, InventoryJournal.DEF, POST, (rc, id, params) -> posting.post(rc, id, null));
+    crud.layout(InventoryJournal.DEF, RecordLayout.of(InventoryJournal.DEF)
+        .section("general", 2, InventoryJournal.POSTING_DATE, InventoryJournal.DESCRIPTION)
+        .section("posting", 2, InventoryJournal.JOURNAL_NO, InventoryJournal.STATUS, InventoryJournal.POSTED_AT,
+            InventoryJournal.POSTED_BY, InventoryJournal.JOURNAL_ENTRY_ID)
+        .promoted(InventoryJournal.POSTING_DATE, InventoryJournal.STATUS)
+        .collection(InventoryJournal.LINES_REL, c -> c
+            .columns(InventoryJournalLine.LINE_TYPE, InventoryJournalLine.PRODUCT_ID,
+                InventoryJournalLine.LOCATION_ID, InventoryJournalLine.QUANTITY, InventoryJournalLine.UNIT_COST,
+                InventoryJournalLine.REASON_CODE, InventoryJournalLine.AMOUNT)
+            .footerSum(InventoryJournalLine.AMOUNT)
+            .editable())
+        .summary(InventoryJournal.TOTAL_VALUE)
         .tab(RecordLayout.HISTORY));
   }
 }

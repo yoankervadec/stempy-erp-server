@@ -498,8 +498,10 @@ class SalesInvoicePostingMySqlTest {
         sourceNo = f.get("drillDown");
       }
     }
-    assertEquals("{\"record\":{\"by\":{\"row\":\"sourceType\"},\"resources\":{\"sales.invoice\":\"salesInvoice\","
-        + "\"sales.credit-note\":\"salesInvoice\"}},\"id\":{\"row\":\"sourceId\"}}", sourceNo.toString());
+    // (inventory journals post entries too, §30.8)
+    assertEquals("{\"record\":{\"by\":{\"row\":\"sourceType\"},\"resources\":{\"inventory.journal\":"
+        + "\"inventoryJournal\",\"sales.invoice\":\"salesInvoice\",\"sales.credit-note\":\"salesInvoice\"}},"
+        + "\"id\":{\"row\":\"sourceId\"}}", sourceNo.toString());
 
     // the receivables ledger: the invoice's line carries what the link reads
     JsonNode lines = ok(200, send("GET", "/gl/reports/account-ledger?accountNo=1200&from=2026-01-01&to=2026-12-31",
