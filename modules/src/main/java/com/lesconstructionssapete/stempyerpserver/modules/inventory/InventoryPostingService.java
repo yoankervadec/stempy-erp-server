@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -18,8 +19,10 @@ import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.LedgerRepository.BalanceRow;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.LedgerRepository.EntryCost;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.LedgerRepository.LocationRow;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindCompanyPolicyOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindEntryCostOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindPostingLocationsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LinkJournalEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LockBalanceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.WriteMovementOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
@@ -60,10 +63,13 @@ public class InventoryPostingService implements InventoryApi {
   private final FindEntryCostOperation findEntryCost;
   private final LockBalanceOperation lockBalance;
   private final WriteMovementOperation writeMovement;
+  private final FindCompanyPolicyOperation findCompanyPolicy;
+  private final LinkJournalEntryOperation linkJournalEntry;
 
   public InventoryPostingService(ItemsApi items, CompanyApi company, Clock clock,
       FindPostingLocationsOperation findLocations, FindEntryCostOperation findEntryCost,
-      LockBalanceOperation lockBalance, WriteMovementOperation writeMovement) {
+      LockBalanceOperation lockBalance, WriteMovementOperation writeMovement,
+      FindCompanyPolicyOperation findCompanyPolicy, LinkJournalEntryOperation linkJournalEntry) {
     this.items = items;
     this.company = company;
     this.clock = clock;
@@ -71,6 +77,18 @@ public class InventoryPostingService implements InventoryApi {
     this.findEntryCost = findEntryCost;
     this.lockBalance = lockBalance;
     this.writeMovement = writeMovement;
+    this.findCompanyPolicy = findCompanyPolicy;
+    this.linkJournalEntry = linkJournalEntry;
+  }
+
+  @Override
+  public void recordJournalEntry(UnitOfWork uow, long companyId, Collection<Long> entryIds, long journalEntryId) {
+    linkJournalEntry.execute(uow, new LinkJournalEntryOperation.Input(companyId, entryIds, journalEntryId));
+  }
+
+  /** The policy of a location: its own, else the company's setup's, else WARN. */
+  static String policy(String own, Optional<String> company) {
+    return own != null ? own : company.orElse(NegativeStockPolicy.WARN.name());
   }
 
   private record Key(long productId, long locationId) {
@@ -137,6 +155,7 @@ public class InventoryPostingService implements InventoryApi {
       states.put(k, new Costing.State(row.onHand(), row.value(), row.averageCost()));
     }
 
+    Optional<String> companyPolicy = findCompanyPolicy.execute(uow, companyId);
     List<Costed> costed = new ArrayList<>();
     List<StockWarning> warnings = new ArrayList<>();
     for (int i = 0; i < movements.size(); i++) {
@@ -156,7 +175,7 @@ public class InventoryPostingService implements InventoryApi {
         }
         r = Costing.outgoing(s, out, estimate, digits);
         if (r.after().onHand().signum() < 0) {
-          String policy = locations.get(m.locationId()).negativePolicy();
+          String policy = policy(locations.get(m.locationId()).negativePolicy(), companyPolicy);
           if ("BLOCK".equals(policy)) {
             throw (ConflictException) new ConflictException("INSUFFICIENT_STOCK", product.productNo()
                 + ": " + s.onHand().stripTrailingZeros().toPlainString() + " on hand, "

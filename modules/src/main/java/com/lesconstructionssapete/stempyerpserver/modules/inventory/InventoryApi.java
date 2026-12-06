@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.inventory;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 
@@ -29,10 +30,11 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  * location's average, else the product's fallback cost (§30.7).</li>
  * <li>Only live INVENTORY products of the company, at enabled live
  * locations of the company.</li>
- * <li>Negative stock follows the location's policy: BLOCK is 409
- * INSUFFICIENT_STOCK, WARN (also a location with no policy of its own, until
- * the inventory setup says otherwise) a warning in the result, ALLOW
- * nothing.</li>
+ * <li>Negative stock follows the location's policy, else the company's
+ * (its inventory setup; WARN without one): BLOCK is 409 INSUFFICIENT_STOCK,
+ * WARN a warning in the result, ALLOW nothing.</li>
+ * <li>No GL entry is posted: the caller posts its own with the costs
+ * returned (§30.9), then names it with {@link #recordJournalEntry}.</li>
  * <li>No permission is checked: the calling module checked its own. Entries
  * are recorded as created by {@code rc.userId()}.</li>
  * </ul>
@@ -54,6 +56,13 @@ public interface InventoryApi {
    *         fallback cost
    */
   PostingResult post(UnitOfWork uow, RequestContext rc, PostingRequest request);
+
+  /**
+   * The GL entry that carries the value of these entries (from
+   * {@link PostedMovement#entryId()}), in the caller's transaction: what
+   * reconciles the ledger to the GL.
+   */
+  void recordJournalEntry(UnitOfWork uow, long companyId, Collection<Long> entryIds, long journalEntryId);
 
   /** What a movement is; its sign follows from it, except for a count. */
   enum EntryType {

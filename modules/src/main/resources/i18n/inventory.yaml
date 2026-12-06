@@ -167,3 +167,165 @@ error.TOO_MANY:
   fr: "au plus {max}"
 error.NEGATIVE_STOCK:
   fr: "le stock passe sous zéro ({onHand})"
+
+# ---- step 3: the setup and the journal (§30.8, §30.9) ----
+
+inventorySetup:
+  en: Inventory setup
+  fr: Paramètres des stocks
+inventorySetup.one:
+  en: Inventory setup
+  fr: Paramètres des stocks
+inventorySetup.field.inventoryAccountId:
+  en: Inventory account
+  fr: Compte de stocks
+inventorySetup.field.cogsAccountId:
+  en: Cost of goods sold account
+  fr: Compte du coût des marchandises vendues
+inventorySetup.field.adjustmentAccountId:
+  en: Adjustment account
+  fr: Compte d'ajustement des stocks
+inventorySetup.field.openingAccountId:
+  en: Opening balance account
+  fr: Compte des soldes d'ouverture
+inventorySetup.field.negativePolicy:
+  en: Negative stock
+  fr: Stock négatif
+inventorySetup.section.accounts:
+  en: Accounts
+  fr: Comptes
+inventorySetup.section.stock:
+  en: Stock
+  fr: Stock
+inventorySetup.collection.categoryAccounts:
+  en: Accounts by product category
+  fr: Comptes par catégorie de produits
+
+inventoryCategoryAccount:
+  en: Accounts by product category
+  fr: Comptes par catégorie de produits
+inventoryCategoryAccount.one:
+  en: Accounts of a product category
+  fr: Comptes d'une catégorie de produits
+inventoryCategoryAccount.field.setupId:
+  en: Setup
+  fr: Paramètres
+inventoryCategoryAccount.field.productCategoryId:
+  en: Product category
+  fr: Catégorie de produits
+inventoryCategoryAccount.field.inventoryAccountId:
+  en: Inventory account
+  fr: Compte de stocks
+inventoryCategoryAccount.field.cogsAccountId:
+  en: Cost of goods sold account
+  fr: Compte du coût des marchandises vendues
+inventoryCategoryAccount.field.adjustmentAccountId:
+  en: Adjustment account
+  fr: Compte d'ajustement des stocks
+
+inventoryJournal:
+  en: Inventory journals
+  fr: Journaux de stocks
+inventoryJournal.one:
+  en: Inventory journal
+  fr: Journal de stocks
+inventoryJournal.field.journalNo:
+  en: Journal no.
+  fr: No de journal
+inventoryJournal.field.status:
+  en: Status
+  fr: Statut
+inventoryJournal.field.postingDate:
+  en: Posting date
+  fr: Date de comptabilisation
+inventoryJournal.field.description:
+  en: Description
+  fr: Description
+inventoryJournal.field.totalValue:
+  en: Value moved
+  fr: Valeur mouvementée
+inventoryJournal.field.postedAt:
+  en: Posted at
+  fr: Comptabilisé le
+inventoryJournal.field.postedBy:
+  en: Posted by
+  fr: Comptabilisé par
+inventoryJournal.field.journalEntryId:
+  en: Journal entry
+  fr: Écriture de journal
+inventoryJournal.section.general:
+  en: General
+  fr: Général
+inventoryJournal.section.posting:
+  en: Posting
+  fr: Comptabilisation
+inventoryJournal.collection.lines:
+  en: Lines
+  fr: Lignes
+inventoryJournal.action.post:
+  en: Post
+  fr: Comptabiliser
+inventoryJournal.action.post.confirm:
+  en: "Post this journal? Its stock moves, its number is taken and it can no longer be changed."
+  fr: "Comptabiliser ce journal ? Son stock est mouvementé, il reçoit son numéro et ne pourra plus être modifié."
+inventoryJournal.action.post.bulkConfirm:
+  en: "Post these {count} journals? Each one moves its stock, takes its number and can no longer be changed; one that can't be posted stays a draft."
+  fr: "Comptabiliser ces {count} journaux ? Chacun mouvemente son stock, reçoit son numéro et ne pourra plus être modifié ; ceux qui ne peuvent pas l'être restent des brouillons."
+
+inventoryJournalLine:
+  en: Inventory journal lines
+  fr: Lignes de journal de stocks
+inventoryJournalLine.one:
+  en: Inventory journal line
+  fr: Ligne de journal de stocks
+inventoryJournalLine.field.journalId:
+  en: Journal
+  fr: Journal
+inventoryJournalLine.field.lineNo:
+  en: Line
+  fr: Ligne
+inventoryJournalLine.field.lineType:
+  en: Type
+  fr: Type
+inventoryJournalLine.field.productId:
+  en: Product
+  fr: Produit
+inventoryJournalLine.field.locationId:
+  en: Location
+  fr: Emplacement
+inventoryJournalLine.field.quantity:
+  en: Quantity
+  fr: Quantité
+inventoryJournalLine.field.unitCost:
+  en: Unit cost
+  fr: Coût unitaire
+inventoryJournalLine.field.reasonCode:
+  en: Reason
+  fr: Motif
+inventoryJournalLine.field.amount:
+  en: Amount
+  fr: Montant
+inventoryJournalLine.field.entryId:
+  en: Ledger entry
+  fr: Écriture de stock
+
+enum.JournalStatus.DRAFT:
+  en: Draft
+  fr: Brouillon
+enum.JournalStatus.POSTED:
+  en: Posted
+  fr: Comptabilisé
+enum.JournalLineType.OPENING:
+  en: Opening balance
+  fr: Solde d'ouverture
+enum.JournalLineType.ADJUSTMENT:
+  en: Adjustment
+  fr: Ajustement
+
+error.INVENTORY_SETUP_EXISTS:
+  fr: "L'entreprise a déjà des paramètres des stocks : modifiez-les"
+error.INVENTORY_SETUP_INCOMPLETE:
+  fr: "Il manque aux paramètres des stocks les comptes de ce journal : {missing}"
+screen.numberSeries.value.documentType.inventory.journal:
+  en: Inventory journals
+  fr: Journaux de stocks

@@ -1132,6 +1132,89 @@ Both need `sales.invoice.read` and answer in the company's base currency (`curre
 
 ---
 
+## 13b. Inventory: setup and journals
+
+Opening balances and stock corrections (docs/ARCHITECTURE.md §30.8, §30.9): an **inventory journal** is saved as a draft, then **posted**, which numbers it, moves the stock and records its value in the general ledger. Run Products, Sites and locations (§5) and General ledger (a fiscal year) first.
+
+### The inventory setup
+
+Which GL accounts stock posts to, and what a location with no negative stock policy of its own does. One per company, a document like the sales setup (§13): its lines give a product category its own accounts.
+
+| Method | Path | Body | Permission |
+| --- | --- | --- | --- |
+| `QUERY` | `/inventory/setup` | a search (§6) | `inventory.setup.read` (one row, or none) |
+| `GET` | `/inventory/setup/{id}`, `/inventory/setup/new` | – | `inventory.setup.read`, `.create` |
+| `POST` | `/inventory/setup` | the fields below + `categoryAccounts` | `inventory.setup.create` |
+| `PATCH` | `/inventory/setup/{id}` | `version` + what changes | `inventory.setup.update` |
+| `POST` | `/inventory/setup/calculate`, `/inventory/setup/{id}/calculate` | a draft | `.create` / `.update`: warnings and errors, saves nothing |
+| `DELETE` | `/inventory/setup/{id}?version=` | – | `inventory.setup.delete`: journals stop posting until a new setup exists |
+
+| Field | Rules |
+| --- | --- |
+| `inventoryAccountId` | the value of stock: an account that takes postings (not a heading, enabled); may stay empty |
+| `cogsAccountId` | cost of goods sold: sales (later), and the difference when stock comes in to fill stock sold below zero |
+| `adjustmentAccountId` | the other side of an `ADJUSTMENT` line |
+| `openingAccountId` | the other side of an `OPENING` line (opening balance equity) |
+| `negativePolicy` | `ALLOW`, `WARN` (default), `BLOCK`: stock below zero at a location whose own `negativePolicy` is null |
+| `categoryAccounts[]` | `{productCategoryId, inventoryAccountId, cogsAccountId, adjustmentAccountId}`, each account optional (empty: the setup's), each category once (`DUPLICATE_CATEGORY`) |
+
+A second setup is `409 INVENTORY_SETUP_EXISTS`. Warnings, never refusals: an account of an unexpected type (`WRONG_ACCOUNT_TYPE`: inventory `ASSET`, cost of goods sold and adjustments `EXPENSE`, opening `EQUITY`), an inventory account open to manual entries (`NOT_A_CONTROL_ACCOUNT`).
+
+### Journals
+
+| Method | Path | Body | Permission |
+| --- | --- | --- | --- |
+| `QUERY` | `/inventory/journals` | a search (§6) | `inventory.journal.read` |
+| `GET` | `/inventory/journals/new` | – | `inventory.journal.create`: the work date, `DRAFT` |
+| `GET` | `/inventory/journals/{id}`, `.../history` | – | `inventory.journal.read` (+ `audit.history.read`) |
+| `POST` | `/inventory/journals` | the header + `lines` | `inventory.journal.create` |
+| `PATCH` | `/inventory/journals/{id}` | `version` + what changes; `lines` replaces the lines, as an invoice's | `inventory.journal.update` |
+| `POST` | `/inventory/journals/calculate`, `/inventory/journals/{id}/calculate` | a draft | `.create` / `.update`: the draft, `warnings`, `errors`; saves nothing |
+| `DELETE` | `/inventory/journals/{id}?version=` | – | `inventory.journal.delete` (drafts only) |
+
+```json
+POST /inventory/journals
+{ "postingDate": "2026-12-01", "description": "Opening count",
+  "lines": [ { "lineType": "OPENING", "productId": 9, "locationId": 3, "quantity": "120", "unitCost": "4.25" },
+             { "lineType": "ADJUSTMENT", "productId": 12, "locationId": 3, "quantity": "-2", "reasonCode": "BROKEN" } ] }
+```
+
+| Line field | Rules |
+| --- | --- |
+| `lineType` | `OPENING` (incoming only) or `ADJUSTMENT` (default; either way) |
+| `productId` | an `INVENTORY` product of your company (`NOT_AN_INVENTORY_PRODUCT`) |
+| `locationId` | an enabled location of your company (`LOCATION_DISABLED`) |
+| `quantity` | signed, in the product's base unit, 4 decimals: above zero brings stock in; not zero (`ZERO`); above zero on an `OPENING` line (`MUST_BE_POSITIVE`) |
+| `unitCost` | incoming lines only (`NOT_INCOMING`), ≥ 0, 6 decimals, base currency. Left out: the location's average cost, else the product's `unitCost` (else posting is `409 NO_COST`) |
+| `reasonCode` | optional, max 50 |
+
+**Computed**: each line's `lineNo`. At posting: each line's `amount` (the value it moved, signed, base currency) and `entryId` (its ledger entry), the header's `totalValue`.
+
+**Warnings while editing**: a line that takes stock below zero as things stand (the journal's earlier lines counted): `NEGATIVE_STOCK` on its `quantity`, or `INSUFFICIENT_STOCK` where the location (or, with none of its own, the company) blocks it, which posting will refuse.
+
+### Posting a journal
+
+`POST /inventory/journals/{id}/post`, body optional `{"version": n}`, permission `inventory.journal.post`; `_meta.actions` offers `post` on a draft, and `POST /inventory/journals/post/bulk` posts selected drafts, as invoices (§13). The answer is the posted journal:
+
+- `status` `POSTED`, `journalNo` from the company's gapless series (`IJ-000001`, document type `inventory.journal`), `postedAt`, `postedBy`, `journalEntryId`;
+- the stock moved: outgoing stock at the location's average cost, incoming at the line's cost;
+- one GL entry: each line's value to the inventory account (its category's, else the setup's) against the opening or adjustment account. Stock coming in where stock was sold below zero also moves the difference between what that stock was costed at and what it cost to cost of goods sold. A journal that moved no value (everything at a zero cost) posts no entry: `journalEntryId` stays null;
+- locked whole from then on (`409 RECORD_LOCKED`). A mistake is corrected by another journal.
+
+| Refusal | Why |
+| --- | --- |
+| `422` `NO_LINES`, and the line checks above as `lines[i].field` | |
+| `409 INSUFFICIENT_STOCK` | a line takes stock below zero where that is blocked (the product, what is on hand and what was asked in `detail`) |
+| `409 NO_COST` | outgoing or incoming stock with no cost: no average at the location, no `unitCost` on the product |
+| `409 INVENTORY_SETUP_INCOMPLETE` | the setup lacks an account this journal needs (named in `detail`) |
+| `409 PERIOD_CLOSED` / `PERIOD_NOT_FOUND` | the posting date's period |
+| `409 JOURNAL_ENTRY_REFUSED` | the GL refused the entry (an account of the setup disabled since) |
+| `409 ALREADY_POSTED`, `VERSION_CONFLICT` | posted already, or changed since you read it: `current` is the journal as it is now |
+
+Any refusal changes nothing: no stock moves, the journal stays a draft and its number isn't used.
+
+---
+
 ## 14. Optional: a second user and company, to test permissions
 
 Companies can't be created through the API, so the second company is SQL:

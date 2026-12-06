@@ -129,6 +129,44 @@ public class LedgerRepository {
         rs -> true, companyId, locationId).isPresent();
   }
 
+  /** The negative stock policy of the company's live inventory setup, if it has one. */
+  public Optional<String> companyPolicy(UnitOfWork uow, long companyId) {
+    return Jdbc.queryFirst(uow,
+        "SELECT negative_policy FROM inventory_setup WHERE company_id = ? AND deleted_at IS NULL",
+        rs -> rs.getString(1), companyId);
+  }
+
+  /** What is on hand of each product at each location, read without locks; absent: none ever. */
+  public Map<List<Long>, BigDecimal> onHand(UnitOfWork uow, long companyId, Collection<Long> productIds,
+      Collection<Long> locationIds) {
+    Map<List<Long>, BigDecimal> out = new HashMap<>();
+    if (productIds.isEmpty() || locationIds.isEmpty()) {
+      return out;
+    }
+    List<Object> params = new ArrayList<>();
+    params.add(companyId);
+    params.addAll(productIds);
+    params.addAll(locationIds);
+    Jdbc.queryList(uow, "SELECT product_id, location_id, on_hand FROM inventory_balances WHERE company_id = ?"
+        + " AND product_id IN (" + marks(productIds.size()) + ") AND location_id IN (" + marks(locationIds.size())
+        + ")", rs -> Map.entry(List.of(rs.getLong(1), rs.getLong(2)), rs.getBigDecimal(3)), params.toArray())
+        .forEach(e -> out.put(e.getKey(), e.getValue()));
+    return out;
+  }
+
+  /** The value entries of these entries are carried by this GL entry. */
+  public void linkJournalEntry(UnitOfWork uow, long companyId, Collection<Long> entryIds, long journalEntryId) {
+    if (entryIds.isEmpty()) {
+      return;
+    }
+    List<Object> params = new ArrayList<>();
+    params.add(journalEntryId);
+    params.add(companyId);
+    params.addAll(entryIds);
+    Jdbc.update(uow, "UPDATE inventory_value_entries SET journal_entry_id = ? WHERE company_id = ? AND entry_id IN ("
+        + marks(entryIds.size()) + ")", params.toArray());
+  }
+
   private static String marks(int n) {
     return String.join(", ", Collections.nCopies(n, "?"));
   }
