@@ -33,9 +33,42 @@ product.field.taxCategoryCode:
   en: Tax category
   fr: Catégorie de taxe
 
+product.field.type:
+  en: Type
+  fr: Type
+product.field.costingMethod:
+  en: Costing method
+  fr: Méthode d'évaluation
+product.field.unitCost:
+  en: Unit cost
+  fr: Coût unitaire
+product.field.leadTimeDays:
+  en: Lead time (days)
+  fr: Délai d'approvisionnement (jours)
+product.field.expectedRestockDate:
+  en: Expected restock date
+  fr: Date de réapprovisionnement prévue
+
 product.section.pricing:
   en: Pricing
   fr: Prix
+product.section.inventory:
+  en: Inventory
+  fr: Inventaire
+
+enum.ProductType.INVENTORY:
+  en: Inventory
+  fr: Stocké
+enum.ProductType.NON_INVENTORY:
+  en: Non-inventory
+  fr: Non stocké
+enum.ProductType.SERVICE:
+  en: Service
+  fr: Service
+
+enum.CostingMethod.AVERAGE:
+  en: Average
+  fr: Coût moyen
 
 productCategory:
   en: Product categories

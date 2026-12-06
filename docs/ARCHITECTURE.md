@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-05 (V27, schema audit fixes; §21.7, deleting a number series)._
+_Last synced with the code: 2026-12-05 (V28, inventory sites and locations, §30.11 step 1)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -21,7 +21,7 @@ Update this block with every merge. Each line points at its design.
 Everything in "Progress" marked done is merged into `main` and pushed.
 
 **Operations (no code)**
-- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24 to V27.
+- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24 to V28.
 - **Turn PDFs on in staging:** move the VM to t4g.medium, set `COMPOSE_PROFILES=pdf` in the server's `.env`, push (DEPLOYMENT.md section 9). Until then every PDF is `503 PDF_UNAVAILABLE`.
 - **Desktop client:** `docs/CLIENT_UPDATES.md` lists what it has to pick up (screen fields and per-row `_meta`, the scheduler's and number series' screens, the `like` operator, report `currencyField` and `lookup`, removing `presentation`, list and report exports, PDF previews, `can.print`, the company's print fields and logo tab).
 
@@ -42,7 +42,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 
 **Modules**
 - Sales loose ends (§28.11): payments and receivables (AR), ship-to, payment terms, discounts, tax-included prices, a "credit this invoice" form, zero-rated exports.
-- **Inventory (§30)**, designed 2026-12-05: next, before the POS.
+- **Inventory (§30)**, before the POS: step 1 (product fields, sites, locations) done 2026-12-05; next, step 2 (the ledger, balances and `InventoryApi.post`).
 - Then vendors, purchasing, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7), and `sales` (§28) is the pattern to copy.
 
 ### Progress
@@ -73,7 +73,8 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | Number series screen in `/meta` | done 2026-12-05 | §21.7, §23.12 |
 | Screen fields, per-row `_meta` (scheduler, numbering, members) | done 2026-12-05 | §23.12 |
 | Client asks: attachments, POS | open | §23.15 |
-| Inventory: sites, locations, ledger, costing, reservations, ETA | designed 2026-12-05 | §30 |
+| Inventory: design | designed 2026-12-05 | §30 |
+| Inventory step 1: product fields, sites, locations | done 2026-12-05 | §30.11 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -335,6 +336,7 @@ platform/src/main/resources/
 | V19 | user_preferences | §27.2 |
 | V20 to V23 | products.tax_category_code; sales setup; sales invoices; credit notes | §28.8 |
 | V24 | company print settings, company_logos | §25.2 |
+| V28 | products' inventory fields; sites, locations | §30.11 step 1 |
 
 All migrations live in `platform`, including tables owned by business modules: one linear Flyway history. Revisit only if modules ever need to ship independently. A legacy MySQL dump can sit beside them as `old_schema.tmp.sql` (git-ignored via `*.tmp.*`).
 
@@ -2856,9 +2858,22 @@ Several selected documents in one PDF, to print or send at once (§23.15 B8). Do
 
 ## 30. Inventory
 
-_Status: designed 2026-12-05, not built. Decided with the user 2026-12-05: retail with a few stores and one or more warehouses; a store holds several locations (stock, floor models, defective); negative stock allowed with a warning; cost per (product, location); reservations from the start; inventory before the POS, with sites and locations designed together with the POS stores (§23.15 E)._
+_Status: designed 2026-12-05; step 1 built 2026-12-05 (V28: product fields, sites, locations). How to call it: docs/API_GUIDE.md §5. Decided with the user 2026-12-05: retail with a few stores and one or more warehouses; a store holds several locations (stock, floor models, defective); negative stock allowed with a warning; cost per (product, location); reservations from the start; inventory before the POS, with sites and locations designed together with the POS stores (§23.15 E)._
 
-The quantities and costs of stock: where each product is, how much of it is promised, when more arrives, and what it cost. Module `modules/inventory`, publishing `InventoryApi`. Sales (§28), the POS and later purchasing move stock through that API, in their own transaction, as they post to the GL (§22.7).
+The quantities and costs of stock: where each product is, how much of it is promised, when more arrives, and what it cost. Module `modules/inventory`, publishing `InventoryApi` (from step 2).
+
+```
+modules/inventory/
+├── InventoryModule.java      ERPModule ("inventory"), after gl, before sales in AllModules. Permissions, routes
+├── Site.java                 DEF on sites; SiteKind STORE / WAREHOUSE
+├── Location.java             DEF on locations; LocationPurpose, NegativeStockPolicy
+├── SiteService.java          RecordRules: address, the default location is an enabled one of the site, no delete with locations
+├── LocationService.java      RecordRules: defaults by purpose, never-sellable purposes, a site's default kept
+├── InventoryRepository.java  a location's site, a site's locations, whether a location is a default
+└── operations/               FindLocation, SiteHasLocations, IsDefaultLocation
+```
+
+`AddressRules` (Canadian provinces and postal codes) moved from customers to `modules/common` for sites to share. Sales (§28), the POS and later purchasing move stock through that API, in their own transaction, as they post to the GL (§22.7).
 
 ### 30.1 Decisions this design rests on
 
@@ -2888,10 +2903,10 @@ The quantities and costs of stock: where each product is, how much of it is prom
 
 `sites`: `code`, `name`, `kind` (`STORE`, `WAREHOUSE`), address, `default_location_id` (where a sale or receipt at this site goes when the line names no location), standard columns.
 
-`locations`: `site_id`, `code` (unique in the site), `name`, `purpose` (`STOCK`, `DISPLAY`, `DEFECTIVE`, `RECEIVING`, `IN_TRANSIT`), `is_sellable` (counts in the site's availability), `negative_policy` (null: the company's), standard columns.
+`locations`: `site_id`, `code` (unique in the company, so a code alone names a place), `name`, `purpose` (`STOCK`, `DISPLAY`, `DEFECTIVE`, `RECEIVING`, `IN_TRANSIT`), `is_sellable` (counts in the site's availability), `negative_policy` (null: the company's), standard columns.
 
 - Defaults by purpose: `STOCK` and `DISPLAY` sellable, `DEFECTIVE` and `IN_TRANSIT` not, `DEFECTIVE` blocks negative stock. The user may change them.
-- **In transit**: one `IN_TRANSIT` location per company, under no site (`site_id` NULL, the one exception). A transfer between sites ships into it and receives out of it, so stock on the road is neither on two shelves nor nowhere, and the destination sees it as incoming (§30.6).
+- **In transit** (step 7, not in V28): one `IN_TRANSIT` location per company, under no site (`site_id` NULL, the one exception), created when the first transfer between sites needs it. A transfer between sites ships into it and receives out of it, so stock on the road is neither on two shelves nor nowhere, and the destination sees it as incoming (§30.6).
 - A floor model moved to `DISPLAY`, or a returned item moved to `DEFECTIVE`, is a transfer between two locations of the site (§30.8), carrying its cost.
 
 ### 30.4 The ledger and the balances
@@ -2995,7 +3010,16 @@ All of them are documents on the platform as built (`DocumentEndpoints`, §23.8)
 
 ### 30.11 Implementation order
 
-1. Products: `type`, `costingMethod`, `unitCost`, lead time and restock date. Sites and locations, with the in-transit location created per company. Designed together with the POS stores, which point at a site.
+1. Products: `type`, `costingMethod`, `unitCost`, lead time and restock date. Sites and locations. Designed together with the POS stores, which point at a site. **Done 2026-12-05 (V28).**
+
+   **As built (step 1):**
+   - Products (items module): `type` (`INVENTORY` default, also for every existing product), `costingMethod` (`AVERAGE`), `unitCost` (`DECIMAL(19, 6)`, base currency, `money()` hint, scale 6), `leadTimeDays` (0 to 3650), `expectedRestockDate`. A page section `inventory`; `type` in the list columns. No rule yet keeps `type` once the product has stock: that check needs the ledger (step 2, `PRODUCT_HAS_STOCK`).
+   - Sites and locations on the generic routes, `/inventory/sites` and `/inventory/locations`, permissions `inventory.site.*` and `inventory.location.*` (`declareEntity`). Codes required, unique in the company (deleted rows included), immutable. The site's page lists its locations; the location's page has sections `general` and `stock`.
+   - **Default location** (`SiteService.validateWrite`): an enabled live location of the site itself (`LOCATION_OF_ANOTHER_SITE`, `LOCATION_DISABLED`; another company's is the generic `INVALID_REFERENCE`). So a new site can't name one: create the site, then its locations, then set it. The location can then be neither disabled (`DEFAULT_LOCATION` on `isEnabled`) nor deleted (`409 RECORD_LOCKED`). Nothing requires a site to have a default yet: sales and the POS will refuse a site without one when they need it.
+   - **Purposes** (`LocationService`): a create that leaves `isSellable` out gets `true` for `STOCK` and `DISPLAY`, `false` otherwise (`assignOnCreate`); one that leaves `negativePolicy` out (or null) on a `DEFECTIVE` location gets `BLOCK`. `DEFECTIVE` and `RECEIVING` are never sellable (`PURPOSE_NOT_SELLABLE`, checked on the merged row, so a PATCH of `purpose` alone is checked too); `chk_locations_sellable_purpose` is the backstop. `GET /new` gives `STOCK` and sellable, so a form that switches to `DEFECTIVE` must clear the box.
+   - `siteId` is immutable: stock held at a location stays in its site. A site with live locations can't be deleted.
+   - The company's own negative stock policy (what a null `negativePolicy` means) arrives with the inventory setup (step 3); until then nothing reads it.
+   - Tests: `SiteLocationRoutesMySqlTest` (defaults, codes per company, Canadian addresses on create and merged on update, the default location's rules both ways, purposes and their defaults, deletes, readers, another company, `/meta`), `ItemWriteRoutesMySqlTest` (the product fields, their defaults and limits).
 2. The ledger, value entries and balances, `InventoryApi.post` (locking order, negative policy, average cost, returns at their original cost). Tests: random sequences of movements against a ledger-only reference (balances equal the ledger's sums, value at zero when quantity is), two postings at once on shared products (no deadlock, no lost update).
 3. Inventory setup and the inventory journal, posting to the GL. Opening balances become possible here.
 4. Availability endpoint and `InventoryApi.availability`, with the ETA from the manual date and the lead time. The POS can start calling this.

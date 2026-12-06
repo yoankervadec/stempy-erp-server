@@ -5,6 +5,7 @@ import java.util.List;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyModule;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GlModule;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryModule;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.currencies.CurrenciesModule;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersModule;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsModule;
@@ -48,6 +49,7 @@ public final class AllModules {
         new SchedulingModule(Clock.systemUTC()),
         new NumberingModule(Clock.systemUTC()),
         new GlModule(Clock.systemUTC()),
+        new InventoryModule(),
         new SalesModule(Clock.systemUTC()));
   }
 }

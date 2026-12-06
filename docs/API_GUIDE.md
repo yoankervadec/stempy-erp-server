@@ -202,7 +202,7 @@ DELETE /auth/me/preferences/list.product
 
 ---
 
-## 5. Entity routes (products, product categories, currencies, units of measure, customers)
+## 5. Entity routes (products, product categories, currencies, units of measure, customers, sites, locations)
 
 Every entity exposed generically gets the same seven routes. `{base}` is `/masterdata/products` or `/masterdata/product-categories`.
 
@@ -299,6 +299,33 @@ Currencies and units have no `DELETE` (`404`): disable them (`isEnabled: false`)
 
 The address is checked as a whole: changing only `provinceCode` is checked against the stored `countryCode`. Permissions: `masterdata.customer.{read,create,update,delete}`.
 
+**Site** (`/inventory/sites`): a store or a warehouse
+
+| Field | Type | Create | Rules |
+| --- | --- | --- | --- |
+| `code` | string | required | max 20, no leading or trailing spaces, unique in the company (deleted sites included); can't change once created |
+| `name` | string | required | max 100 |
+| `kind` | string | required | `STORE` or `WAREHOUSE`; `GET /new` gives `STORE` |
+| `addressLine1`, `addressLine2`, `city`, `provinceCode`, `postalCode`, `countryCode` | string | `countryCode` required | as a customer's address (`GET /new` gives `CA`); where the site's sales are taxed |
+| `defaultLocationId` | integer | optional | an **enabled location of this site** (`LOCATION_OF_ANOTHER_SITE`, `LOCATION_DISABLED`), so it is set once the site has locations: where a sale or receipt goes when its line names no location |
+| `isEnabled` | boolean | optional (default `true`) | |
+
+A site with live locations can't be deleted (`409 RECORD_LOCKED`; delete them first, or disable the site). Its page lists its locations. Permissions: `inventory.site.{read,create,update,delete}`.
+
+**Location** (`/inventory/locations`): a place in a site where stock lives
+
+| Field | Type | Create | Rules |
+| --- | --- | --- | --- |
+| `code` | string | required | max 20, unique in the **company** (not only the site; deleted locations included), so a code alone names a place; can't change once created |
+| `name` | string | required | max 100 |
+| `siteId` | integer | required | a live site of your company (`site.code` in filters and sorts); can't change once created |
+| `purpose` | string | required | `STOCK`, `DISPLAY` (floor models), `DEFECTIVE`, `RECEIVING`; `GET /new` gives `STOCK` |
+| `isSellable` | boolean | optional | counts in the site's availability. Left out: `true` for `STOCK` and `DISPLAY`, `false` otherwise. Never `true` for `DEFECTIVE` or `RECEIVING` (`PURPOSE_NOT_SELLABLE`, also when only `purpose` changes) |
+| `negativePolicy` | string | optional | `ALLOW`, `WARN`, `BLOCK` stock below zero here; null: the company's policy. Left out on a `DEFECTIVE` location: `BLOCK` |
+| `isEnabled` | boolean | optional (default `true`) | a site's default location can't be disabled (`DEFAULT_LOCATION`) |
+
+A site's default location can't be deleted either (`409 RECORD_LOCKED`): point the site elsewhere first. Permissions: `inventory.location.{read,create,update,delete}`.
+
 **Product**
 
 | Field | Type | Create | Rules |
@@ -310,6 +337,11 @@ The address is checked as a whole: changing only `provinceCode` is checked again
 | `unitOfMeasureId` | integer | required | an existing unit of measure (`unitOfMeasure.code` in filters and sorts) |
 | `currencyId` | integer | required | an existing currency (`currency.code` in filters and sorts) |
 | `taxCategoryCode` | string | optional (default `STANDARD`) | an enabled tax category: `STANDARD`, `ZERO_RATED`, `EXEMPT` (`UNKNOWN_TAX_CATEGORY` otherwise); what its sales lines start from |
+| `type` | string | optional (default `INVENTORY`) | `INVENTORY` (has stock), `NON_INVENTORY`, `SERVICE` |
+| `costingMethod` | string | optional (default `AVERAGE`) | `AVERAGE` only for now |
+| `unitCost` | decimal | optional | ≥ 0, 6 decimals, base currency: the fallback cost of a sale where the product never had stock; null: none |
+| `leadTimeDays` | integer | optional | 0 to 3650: days to get more, for the ETA of an unavailable product |
+| `expectedRestockDate` | date | optional | the restock date you were told, for the ETA; ignored once past |
 | `isEnabled` | boolean | optional (default `true`) | |
 
 ### Create

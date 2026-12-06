@@ -370,7 +370,7 @@ class ItemWriteRoutesMySqlTest {
     // the hints Product declares
     assertEquals("productNo", products.get("title").asText());
     assertEquals("name", products.get("subtitle").asText());
-    assertEquals("[\"productNo\",\"name\",\"productCategoryId\",\"unitAmount\",\"isEnabled\"]",
+    assertEquals("[\"productNo\",\"name\",\"type\",\"productCategoryId\",\"unitAmount\",\"isEnabled\"]",
         products.get("listColumns").toString());
     JsonNode amount = metaField(products, "unitAmount");
     assertEquals(4, amount.get("scale").asInt());
@@ -489,6 +489,31 @@ class ItemWriteRoutesMySqlTest {
     JsonNode exempt = MySqlTestStack.json(send("PATCH", PRODUCTS + "/" + standard.get("id").asLong(),
         Map.of("version", 0, "taxCategoryCode", "EXEMPT"), editor));
     assertEquals("EXEMPT", exempt.get("taxCategoryCode").asText());
+  }
+
+  @Test
+  void aProductIsAnAverageCostedInventoryItemUnlessSaid() throws Exception {
+    JsonNode stocked = created(product("P-INV1"));
+    assertEquals("INVENTORY", stocked.get("type").asText()); // the database defaults
+    assertEquals("AVERAGE", stocked.get("costingMethod").asText());
+    assertTrue(stocked.get("unitCost").isNull());
+    assertTrue(stocked.get("leadTimeDays").isNull());
+    assertTrue(stocked.get("expectedRestockDate").isNull());
+    JsonNode blank = MySqlTestStack.json(send("GET", PRODUCTS + "/new", null, editor));
+    assertEquals("INVENTORY", blank.get("type").asText());
+
+    JsonNode service = created(product("P-INV2", "type", "SERVICE", "unitCost", "0.012345", "leadTimeDays", 14,
+        "expectedRestockDate", "2027-01-15"));
+    assertEquals("SERVICE", service.get("type").asText());
+    assertEquals(0, new java.math.BigDecimal("0.012345").compareTo(new java.math.BigDecimal(service.get("unitCost").asText())));
+    assertEquals(14, service.get("leadTimeDays").asInt());
+    assertEquals("2027-01-15", service.get("expectedRestockDate").asText());
+
+    assertEquals(Map.of("type", "INVALID_VALUE", "costingMethod", "INVALID_VALUE", "unitCost", "TOO_SMALL",
+        "leadTimeDays", "TOO_LARGE"), fieldErrors(send("POST", PRODUCTS, product("P-INV3", "type", "KIT",
+            "costingMethod", "FIFO", "unitCost", "-1", "leadTimeDays", 3651), editor)));
+    assertEquals(Map.of("unitCost", "TOO_MANY_DECIMALS"),
+        fieldErrors(send("POST", PRODUCTS, product("P-INV4", "unitCost", "0.0000001"), editor)));
   }
 
   @Test

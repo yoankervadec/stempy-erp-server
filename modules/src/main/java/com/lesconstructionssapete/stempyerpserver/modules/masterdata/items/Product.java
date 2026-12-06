@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.masterdata.items;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.currencies.Currency;
@@ -20,6 +21,11 @@ public class Product extends StandardEntity {
   private Long currencyId;
   private Long productCategoryId;
   private String taxCategoryCode;
+  private ProductType type;
+  private CostingMethod costingMethod;
+  private BigDecimal unitCost;
+  private Long leadTimeDays;
+  private LocalDate expectedRestockDate;
   private boolean isEnabled;
 
   public static final EntityDefinition<Product> DEF = Entities.define(
@@ -58,6 +64,33 @@ public class Product extends StandardEntity {
       "taxCategoryCode", "tax_category_code", Product::taxCategoryCode, Product::setTaxCategoryCode)
       .maxLength(50);
 
+  /** Only INVENTORY products have stock (docs/ARCHITECTURE.md §30.2). The database default, INVENTORY. */
+  public static final Field<Product, ProductType> TYPE = DEF.enumeration(
+      "type", "type", ProductType.class, Product::type, Product::setType);
+
+  /** AVERAGE only for now (§30.7). The database default, AVERAGE. */
+  public static final Field<Product, CostingMethod> COSTING_METHOD = DEF.enumeration(
+      "costingMethod", "costing_method", CostingMethod.class, Product::costingMethod, Product::setCostingMethod);
+
+  /**
+   * The fallback cost, in the base currency, 6 decimals: what a sale costs at
+   * a location that never had stock (§30.7). Null: none, and such a sale is
+   * refused rather than costed at zero.
+   */
+  public static final Field<Product, BigDecimal> UNIT_COST = DEF.decimal(
+      "unitCost", "unit_cost", Product::unitCost, Product::setUnitCost)
+      .min("0");
+
+  /** Days to get more, for the ETA of an unavailable product (§30.6). */
+  public static final Field<Product, Long> LEAD_TIME_DAYS = DEF.integer(
+      "leadTimeDays", "lead_time_days", Product::leadTimeDays, Product::setLeadTimeDays)
+      .min("0").max("3650");
+
+  /** The restock date the user was told, for the ETA (§30.6); ignored once past. */
+  public static final Field<Product, LocalDate> EXPECTED_RESTOCK_DATE = DEF.date(
+      "expectedRestockDate", "expected_restock_date", Product::expectedRestockDate,
+      Product::setExpectedRestockDate);
+
   /** The unit the product is sold in; filters like "unitOfMeasure.code". */
   public static final Relation<Product, UnitOfMeasure> UNIT_OF_MEASURE_REL = DEF.manyToOne(
       "unitOfMeasure", () -> UnitOfMeasure.DEF, "unit_of_measure_id");
@@ -76,11 +109,54 @@ public class Product extends StandardEntity {
   /** UI hints (docs/ARCHITECTURE.md §23.4). unit_amount is DECIMAL(19, 4). */
   static {
     UNIT_AMOUNT.scale(4).money(CURRENCY_ID);
+    UNIT_COST.scale(6).money();
     IS_ENABLED.defaultValue(true);
+    TYPE.defaultValue(ProductType.INVENTORY);
+    COSTING_METHOD.defaultValue(CostingMethod.AVERAGE);
     TAX_CATEGORY_CODE.defaultValue("STANDARD"); // a new product's currency: the company's (ProductService)
     DEF.subtitleField(NAME)
-        .listColumns(PRODUCT_NO, NAME, PRODUCT_CATEGORY_ID, UNIT_AMOUNT, IS_ENABLED)
+        .listColumns(PRODUCT_NO, NAME, TYPE, PRODUCT_CATEGORY_ID, UNIT_AMOUNT, IS_ENABLED)
         .defaultSort(SortKey.asc(PRODUCT_NO));
+  }
+
+  public ProductType type() {
+    return type;
+  }
+
+  public void setType(ProductType type) {
+    this.type = type;
+  }
+
+  public CostingMethod costingMethod() {
+    return costingMethod;
+  }
+
+  public void setCostingMethod(CostingMethod costingMethod) {
+    this.costingMethod = costingMethod;
+  }
+
+  public BigDecimal unitCost() {
+    return unitCost;
+  }
+
+  public void setUnitCost(BigDecimal unitCost) {
+    this.unitCost = unitCost;
+  }
+
+  public Long leadTimeDays() {
+    return leadTimeDays;
+  }
+
+  public void setLeadTimeDays(Long leadTimeDays) {
+    this.leadTimeDays = leadTimeDays;
+  }
+
+  public LocalDate expectedRestockDate() {
+    return expectedRestockDate;
+  }
+
+  public void setExpectedRestockDate(LocalDate expectedRestockDate) {
+    this.expectedRestockDate = expectedRestockDate;
   }
 
   public String taxCategoryCode() {
