@@ -345,7 +345,7 @@ Filter by `product.productNo`, `site.code`, `replenishedFromSite.code`. Permissi
 | --- | --- | --- | --- |
 | `productNo` | string | required | max 50, unique in the company |
 | `name` | string | required | max 255 |
-| `unitAmount` | decimal | required | ≥ 0, 4 decimals stored |
+| `unitAmount` | decimal | required | ≥ 0, 4 decimals stored. Set on create only: later prices come from price changes (§13d) |
 | `productCategoryId` | integer | required | a live category of **your** company |
 | `unitOfMeasureId` | integer | required | an existing unit of measure (`unitOfMeasure.code` in filters and sorts) |
 | `currencyId` | integer | required | an existing currency (`currency.code` in filters and sorts) |
@@ -1254,6 +1254,59 @@ What each product has at each site and, when that isn't enough, when more can be
 | `400 INVALID_PARAMETER` | a value that isn't a number |
 
 Modules in the server (the POS) call `InventoryApi.availability` instead, with a quantity per product.
+
+---
+
+## 13d. Pricing: price history and price changes
+
+A product's price is kept by date (docs/ARCHITECTURE.md §32). The price given when the product is created is its first price; after that, `unitAmount` and `currencyId` can't be patched (`422 READ_ONLY`): a **price change** sets new prices from a date on.
+
+**History**: `QUERY /pricing/prices` (permission `pricing.price.read`), newest first:
+
+```json
+{ "where": { "field": "productId", "op": "equals", "value": 12 } }
+```
+
+Each row: `priceType` (`REGULAR`), `unitPrice`, `startsOn`, `endsOn` (null: still in force), `sourceType` (`INITIAL` or `PRICE_CHANGE`), `sourceId` (the price change).
+
+**A price change** (document routes at `/pricing/price-changes`, permissions `pricing.priceChange.read` / `.create` / `.update` / `.delete`):
+
+```json
+POST /pricing/price-changes
+{ "effectiveDate": "2026-12-15", "description": "Supplier list 2027",
+  "lines": [ { "productId": 12, "newPrice": "27.99" }, { "productId": 15, "newPrice": "4.49" } ] }
+```
+
+- Each line comes back with `currentPrice` (the price on that date as things stand, approved changes included), `changePercent`, `unitCost` and `marginPercent`. Warnings: `DATE_IN_PAST`, `BELOW_COST`, `NO_CHANGE`, `PRODUCT_DISABLED`.
+- Refused on save: `lines` `NO_LINES`, `lines[i].productId` `DUPLICATE_PRODUCT`.
+- **Approve**: `POST /pricing/price-changes/{id}/approve` (`{"version": n}` optional; permission `pricing.priceChange.approve`). The change gets its number (`PC-000001`) and is locked. Dated today, it applies at once (`status` `APPLIED`, the products' `unitAmount` updated); dated later, the job `pricing.apply-price-changes` applies it on that date (it runs every 15 minutes).
+- **Cancel**: `POST /pricing/price-changes/{id}/cancel`, an approved change that hasn't taken effect.
+
+| Refusal | Why |
+| --- | --- |
+| `409 NOT_A_DRAFT` | approving a change already approved (with `current`) |
+| `409 NOT_APPROVED` | cancelling a draft, an applied or a cancelled change (with `current`) |
+| `409 CONFLICTING_CHANGE` | another approved change of the same date already changes one of the products |
+| `422 effectiveDate: DATE_IN_PAST` | the date is before the company's today |
+| `422 lines[i].productId: NOT_FOUND` | the product was deleted since the draft was made |
+
+**Filling a draft** (permission `pricing.priceChange.update`; each answers with the change as `GET` shows it, and takes an optional `"version"`):
+
+```json
+POST /pricing/price-changes/{id}/add-category
+{ "productCategoryId": 4 }
+
+POST /pricing/price-changes/{id}/adjust-prices
+{ "percent": "5", "ending": "0.99", "rounding": "UP", "productCategoryId": 4 }
+```
+
+- `add-category` adds a line for each enabled product of the category that isn't on the change yet, by product number. Each new line starts at its current price (any line sent without `newPrice` does), so it shows `NO_CHANGE` until adjusted.
+- `adjust-prices` sets each line's `newPrice`, on every line or only the category's. With `percent` (-99.99 to 1000): the **current** price raised by it, so running it twice doesn't compound. Then `ending` (0 to 0.99: 0.99 gives 12.99, 0 whole dollars) brings it to that ending, `rounding` `UP` (default), `NEAREST` or `DOWN`. Without `percent`, the line's new price as it is gets the ending. 5% then .99 up: 10.00 gives 10.99, 7.50 gives 7.99.
+- Refusals: `409 NOT_A_DRAFT` and `409 VERSION_CONFLICT` (with `current`); `422 productCategoryId: NO_PRODUCTS` (nothing to add), `422 percent: REQUIRED` (neither a percentage nor an ending), `422 lines` or `productCategoryId: NO_LINES` (no line to adjust).
+
+**Shelf labels**: `GET /pricing/price-changes/{id}/pdf` (`pricing.priceChange.read`; `?language=en`, `?download=true`, and `POST /pricing/price-changes/pdf/bulk` like every print) is a sheet of labels to cut, three across, one per line: the product's name, the new price, the product number as a Code 128 barcode and in text, and the date it takes effect. Only an approved or applied change prints (`409 NOT_APPROVED_YET`).
+
+A sales invoice line takes the product's price **on the invoice date**: a backdated invoice gets the price of that day.
 
 ---
 

@@ -101,7 +101,7 @@ class AuditTrailMySqlTest {
 
   private static long create(String productNo) throws Exception {
     Map<String, Object> body = new HashMap<>(Map.of("productNo", productNo, "name", "Washer", "unitOfMeasureId", 1,
-        "unitAmount", "0.0500", "currencyId", 1, "productCategoryId", 1));
+        "unitAmount", "0.0500", "currencyId", 1, "productCategoryId", 1, "unitCost", "0.030000"));
     HttpResponse<String> r = send("POST", PRODUCTS, body, editor);
     assertEquals(201, r.statusCode(), r.body());
     return MySqlTestStack.json(r).get("id").asLong();
@@ -132,9 +132,9 @@ class AuditTrailMySqlTest {
     assertEquals("P-AUD", productNo.get("new").asText());
     assertEquals("0.0500", created.changes().get("unitAmount").get("new").asText()); // decimals as strings
 
-    // Only what really changed: unitAmount is resent with another scale.
+    // Only what really changed: unitCost is resent with another scale (the price is no longer patched, §32.1).
     assertEquals(200, send("PATCH", PRODUCTS + "/" + id,
-        Map.of("version", 0, "name", "Steel washer", "unitAmount", "0.05"), editor).statusCode());
+        Map.of("version", 0, "name", "Steel washer", "unitCost", "0.03"), editor).statusCode());
     AuditRecord updated = history(id).getFirst();
     assertEquals("UPDATED", updated.action());
     assertEquals(List.of("name"), iterable(updated.changes().fieldNames()));

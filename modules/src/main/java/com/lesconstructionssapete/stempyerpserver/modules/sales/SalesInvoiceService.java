@@ -16,6 +16,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.C
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi.CustomerInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Price;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.PostingInvoice;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
@@ -79,12 +81,15 @@ public class SalesInvoiceService implements DocumentRules {
 
   private final CustomersApi customers;
   private final ItemsApi items;
+  private final PricingApi pricing;
   private final TaxApi taxes;
   private final FindInvoiceOperation findInvoice;
 
-  public SalesInvoiceService(CustomersApi customers, ItemsApi items, TaxApi taxes, FindInvoiceOperation findInvoice) {
+  public SalesInvoiceService(CustomersApi customers, ItemsApi items, PricingApi pricing, TaxApi taxes,
+      FindInvoiceOperation findInvoice) {
     this.customers = customers;
     this.items = items;
+    this.pricing = pricing;
     this.taxes = taxes;
     this.findInvoice = findInvoice;
   }
@@ -134,9 +139,13 @@ public class SalesInvoiceService implements DocumentRules {
     Optional<CustomerInfo> customer = customer(uow, rc, draft);
     fillHeader(draft, customer);
     Map<Long, ProductInfo> products = products(uow, rc, draft);
+    // a line's default price is the product's on the invoice's date (§32.3)
+    LocalDate priceDate = draft.get(SalesInvoice.INVOICE_DATE.name()) instanceof LocalDate d ? d : rc.workDate();
+    Map<Long, Price> prices = products.isEmpty() ? Map.of()
+        : pricing.prices(uow, rc.companyId(), products.keySet(), priceDate);
     for (int i = 0; i < draft.size(LINES); i++) {
       draft.set(LINES, i, SalesInvoiceLine.LINE_NO.name(), (long) i + 1);
-      fillLine(draft, i, products);
+      fillLine(draft, i, products, prices);
     }
 
     Optional<Currency> currency = draft.currency(SalesInvoice.TOTAL.name());
@@ -228,9 +237,10 @@ public class SalesInvoiceService implements DocumentRules {
 
   /**
    * A line's description, unit, tax category and price from its product, where
-   * the line has none.
+   * the line has none: the price on the invoice's date, else the product's
+   * current one.
    */
-  private static void fillLine(Draft draft, int i, Map<Long, ProductInfo> products) {
+  private static void fillLine(Draft draft, int i, Map<Long, ProductInfo> products, Map<Long, Price> prices) {
     String at = LINES + "[" + i + "].";
     ProductInfo p = draft.get(LINES, i, SalesInvoiceLine.PRODUCT_ID.name()) instanceof Long id ? products.get(id)
         : null;
@@ -243,7 +253,8 @@ public class SalesInvoiceService implements DocumentRules {
       }
       if (draft.get(LINES, i, SalesInvoiceLine.UNIT_PRICE.name()) == null) {
         if (Long.valueOf(p.currencyId()).equals(draft.get(SalesInvoice.CURRENCY_ID.name()))) {
-          draft.set(LINES, i, SalesInvoiceLine.UNIT_PRICE.name(), p.unitAmount());
+          Price dated = prices.get(p.id());
+          draft.set(LINES, i, SalesInvoiceLine.UNIT_PRICE.name(), dated != null ? dated.unitPrice() : p.unitAmount());
         } else {
           draft.warn(at + SalesInvoiceLine.UNIT_PRICE.name(), "PRICE_IN_OTHER_CURRENCY", "product "
               + p.productNo() + " is priced in another currency: give the price",

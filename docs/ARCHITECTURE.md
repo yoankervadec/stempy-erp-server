@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-05 (V30; availability and the ETA, §30.11 step 4, need no migration)._
+_Last synced with the code: 2026-12-06 (V31; dated prices and price changes, §32.9 steps 1 and 2)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -16,7 +16,7 @@ _Last synced with the code: 2026-12-05 (V30; availability and the ETA, §30.11 s
 
 Update this block with every merge. Each line points at its design.
 
-### Where we left off (2026-12-05)
+### Where we left off (2026-12-06)
 
 Everything in "Progress" marked done is merged into `main` and pushed.
 
@@ -44,7 +44,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 - Sales loose ends (§28.11): payments and receivables (AR), ship-to, payment terms, discounts, tax-included prices, a "credit this invoice" form, zero-rated exports.
 - **Inventory (§30)**, before the POS: steps 1 to 4 (product fields, sites, locations; the ledger, balances and `InventoryApi.post`; the inventory setup and journal, posting to the GL; availability and the ETA, what the POS calls) done 2026-12-05. The POS can start against `InventoryApi`; step 5 (reservations) comes before POS holds and layaways.
 - **Charges (§31)**, designed 2026-12-05: delivery and assembly fees as service products on lines; assembly prices by category or product, delivery rates by postal code, weight and volume; the 3PL as a vendor. Built with sales orders and the POS cart.
-- **Prices, discounts (§32) and the POS (§33)**, designed 2026-12-06: dated prices and price changes first (back office sales need them too), then discounts with limits, staff and sales staff, inventory step 6, the POS core; §33.15.
+- **Prices, discounts (§32) and the POS (§33)**, designed 2026-12-06. Dated prices and price changes built 2026-12-06 (§32.9 steps 1 and 2, V31), with their fill actions and shelf labels. Next: discounts with limits, staff and sales staff, inventory step 6, the POS core; §33.15.
 - Then vendors, purchasing, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7), and `sales` (§28) is the pattern to copy.
 
 ### Progress
@@ -81,6 +81,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | Inventory step 3: setup, inventory journal, GL | done 2026-12-05 | §30.11 |
 | Inventory step 4: availability and the ETA | done 2026-12-05 | §30.11 |
 | Prices, discounts, promotions: design | designed 2026-12-06 | §32 |
+| Pricing steps 1 and 2: dated prices, price changes, fill actions, shelf labels | done 2026-12-06 | §32.9 |
 | Point of sale: design | designed 2026-12-06 | §33 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
@@ -349,6 +350,7 @@ platform/src/main/resources/
 | V28 | products' inventory fields; sites, locations | §30.11 step 1 |
 | V29 | the inventory ledger: entries, value entries, balances | §30.11 step 2 |
 | V30 | the inventory setup; inventory journals | §30.11 step 3 |
+| V31 | product_prices (with every product's current price as INITIAL); price changes | §32.9 steps 1 and 2 |
 
 All migrations live in `platform`, including tables owned by business modules: one linear Flyway history. Revisit only if modules ever need to ship independently. A legacy MySQL dump can sit beside them as `old_schema.tmp.sql` (git-ignored via `*.tmp.*`).
 
@@ -449,6 +451,7 @@ modules/
 ├── tax/              TaxApi: sales taxes for every province (rules, rates, document rounding; §19)
 ├── gl/               general ledger (§22): GeneralLedgerApi; chart of accounts, fiscal years and periods,
 │                     dimensions, journal entries and reversals, trial balance and account ledger
+├── pricing/          PricingApi: dated prices, price changes, job pricing.apply-price-changes (§32)
 ├── sales/            sales invoices and credit notes, their setup and PDFs (§28); later quotes, orders
 └── system/
     ├── scheduling/   scheduler admin API under /scheduler (schedules, run now, history; §17.5)
@@ -3205,7 +3208,7 @@ Sending the delivery to the 3PL (the order's address, date, items, weights) is a
 
 ## 32. Prices, discounts and promotions
 
-_Status: designed 2026-12-06, not built. Decided with the user 2026-12-06: one price across the company (no price per store); price changes are prepared ahead and take effect on a date; the price history is kept and the POS can sell at a past price (a manager function), both to honour an old price and to refund a later drop (price adjustment); discounts and promotions with limits per role. Shared by sales invoices, sales orders and the POS (§33)._
+_Status: designed 2026-12-06; steps 1 and 2 built 2026-12-06 (V31: dated prices, price changes, their fill actions and shelf labels). Decided with the user 2026-12-06: one price across the company (no price per store); price changes are prepared ahead and take effect on a date; the price history is kept and the POS can sell at a past price (a manager function), both to honour an old price and to refund a later drop (price adjustment); discounts and promotions with limits per role. Shared by sales invoices, sales orders and the POS (§33)._
 
 What a product sells for on a given day, and what may be taken off it. Module `modules/pricing`, publishing `PricingApi`, after items and before sales in `AllModules`.
 
@@ -3249,9 +3252,9 @@ A document, so a batch of new prices is prepared, checked, approved and applied 
 
 - Header: `changeNo` (series `PC-{SEQ:6}`), `effectiveDate`, `description`, `status` (`DRAFT`, `APPROVED`, `APPLIED`, `CANCELLED`).
 - Lines: `productId`, `currentPrice` (read-only, at the effective date as things stand), `newPrice`, `changePercent` (read-only), plus `unitCost` and the margin at the new price (read-only, a warning `BELOW_COST`).
-- **Fill** actions on a draft: add a category's products, add the products of a vendor (with purchasing), and apply a percentage or a rounding rule (to .99, to .49) to selected lines.
+- **Fill** actions on a draft: add a category's products, add the products of a vendor (with purchasing), and apply a percentage or a rounding rule (to .99, to .49) to the lines (all, or a category's). Built 2026-12-06 except the vendor's products, see §32.9.
 - **Approve** (`pricing.price-change.approve`): the change is locked and waits for its date. **Apply** is done by the job `pricing.apply-price-changes` (daily, just after midnight in the company's time zone) or at approval when the date is today. It writes the `REGULAR` periods and `products.unitAmount` in one transaction, then marks the change `APPLIED`. Two approved changes for the same product on the same date are refused at approval (`CONFLICTING_CHANGE`).
-- **Shelf labels**: a printable list of the change's labels (name, price, barcode), from step 9 of §29 (thermal) or a PDF sheet of labels. Printed before the date, so the store can put them up that morning.
+- **Shelf labels**: a printable list of the change's labels (name, price, barcode), from step 9 of §29 (thermal) or a PDF sheet of labels. Printed before the date, so the store can put them up that morning. The PDF sheet is built (2026-12-06, §32.9); thermal labels come with §29's step 9.
 - Audited (`CREATED`, `APPROVED`, `APPLIED`, `CANCELLED`).
 
 ### 32.5 Discounts on a line and on a document
@@ -3302,8 +3305,25 @@ Built in layers. The first is enough for most retail; each later kind is a new `
 
 ### 32.9 Implementation order
 
-1. Dated prices, `PricingApi.price`, the history, `products.unitAmount` read-only, and the migration of current prices to `INITIAL` periods. Sales invoices take their default price from `PricingApi`.
-2. Price changes with approval, the apply job and shelf labels.
+1. Dated prices, `PricingApi.price`, the history, `products.unitAmount` read-only, and the migration of current prices to `INITIAL` periods. Sales invoices take their default price from `PricingApi`. **Done 2026-12-06 (V31).**
+2. Price changes with approval, the apply job and shelf labels. **Done 2026-12-06 (V31).**
+
+   **As built (steps 1 and 2):**
+   - Module `modules/pricing` (`PricingModule`, after inventory, before sales in `AllModules`), publishing `PricingApi.prices(uow, companyId, productIds, date)`: per product, `regularPrice`, `since`, `source` (`INITIAL`, `PRICE_CHANGE`), `sourceId`, and `unitPrice` (the regular price until promotions). A product with no dated row is left out: the caller uses `unitAmount` (only products inserted by SQL, as test seeds do). A date before a product's first row gets that first row. `PricingApi.lowestPrice` comes with returns (§33.10).
+   - **The lookup** (`PriceLookup`, pure): among the rows covering the day, the one starting last, then the highest id. So a second change applied the same day (a correction) wins that day; the first keeps `endsOn` = that day. A later row closes the one before it the day before (`closeRegularPrices`).
+   - **Products** (items): `unitAmount` **and `currencyId`** are now create-only (`422 READ_ONLY` on a PATCH); the currency is the one every dated price is in. `ItemsApi.setCurrentPrice(uow, PriceUpdate)` sets `unitAmount` when a change takes effect, audited on the product (`UPDATED`, `unitAmount`, and `source` = the change's number). A product created through the API gets its `INITIAL` row in the creating transaction (`InitialPriceService`, subscribed to `EntityChanged`), dated the company's today; V31 gave every live product one dated the day it was created.
+   - **History**: the read-only resource `productPrice` at `QUERY /pricing/prices` (and `GET /pricing/prices/{id}`, export, count), permission `pricing.price.read`, newest first; a FactBox `prices` on the product (the 5 latest rows). Not the planned `GET /pricing/products/{id}/prices`: the generic list filtered on `productId` does it. The "next scheduled change" on the product is not shown yet.
+   - **Price changes** at `/pricing/price-changes` (document routes; `pricing.priceChange.*`; series `PC-{SEQ:6}`, gapless, taken at approval): header `effectiveDate` (the work date by default), `description`, read-only `changeNo`, `status`, `approvedAt/By`, `appliedAt`, `cancelledAt/By`; lines `productId`, `newPrice` (product's currency, 4 decimals), read-only `currencyId`, `currentPrice`, `changePercent`, `unitCost`, `marginPercent`. `calculate`: the current price on the date **as things stand** (applied prices, then other approved changes dated up to it), the change and the margin (only for a product in the base currency, against `unitCost`); warnings `DATE_IN_PAST`, `BELOW_COST`, `NO_CHANGE`, `PRODUCT_DISABLED`. Save: `NO_LINES`, `DUPLICATE_PRODUCT`; another company's product is `INVALID_REFERENCE`. Only a draft changes or is deleted.
+   - **Approve** (`POST .../{id}/approve`, `pricing.priceChange.approve`, also `.../approve/bulk`): lock, `409 NOT_A_DRAFT` / `VERSION_CONFLICT` (both with `current`), `NO_LINES`, `422 effectiveDate: DATE_IN_PAST` (before the company's today, not the work date), `lines[i].productId: NOT_FOUND` (deleted since), `409 CONFLICTING_CHANGE` (another **approved** change of the same date for one of its products; an already applied one doesn't conflict: that is the same-day correction), then the number, `APPROVED`, audited; dated today, applied in the same transaction.
+   - **Cancel** (`POST .../{id}/cancel`, same permission, also bulk): an approved change only (`409 NOT_APPROVED` with `current`), `CANCELLED`, audited. An applied change is undone by another change.
+   - **Apply** (`PriceChangeApplyService`): per line, the price in force on the date is closed and the new row written (`PRICE_CHANGE`, the change's id), the product's `unitAmount` set, the replaced price and the change in percent kept on the line; then `APPLIED`, audited. A product deleted since approval is skipped. The job **`pricing.apply-price-changes`** (system, every 15 minutes, not once after midnight: it catches up after downtime and serves every company's time zone) applies each approved change dated on or before its company's today, oldest first, each in its own transaction.
+   - `DocumentEndpoints`: `NOT_A_DRAFT` and `NOT_APPROVED` join `VERSION_CONFLICT` and `ALREADY_POSTED` as refusals answered with the document as it is now.
+   - Sales invoices: a line's default price is `PricingApi`'s on the invoice date (the work date without one), else the product's `unitAmount`.
+   - **Fill actions** (`PriceChangeFillService`, permission `pricing.priceChange.update`, on a draft: `409 NOT_A_DRAFT`, `VERSION_CONFLICT` with `current`): `addCategory` (`POST .../{id}/add-category`, `productCategoryId`) adds the category's enabled products not on the change yet, by product number (`422 NO_PRODUCTS` when none); `adjustPrices` (`POST .../{id}/adjust-prices`, `percent` -99.99 to 1000, `ending` 0 to 0.99, `rounding` `UP` by default / `NEAREST` / `DOWN`, `productCategoryId`) sets the lines' new prices: the **current** price by the percentage (so it doesn't compound when run again), then to the ending; without a percentage, the new price as it is to the ending (`422 percent: REQUIRED` with neither; `NO_LINES` when no line matches). Both build the whole `lines` collection and save it through **`DocumentEndpoints.update(uow, rc, document, id, body)`**, new: the PATCH pipeline (merge, calculate, locks, validation, audit, version) for a module's own action, in its transaction. "Selected lines" became "all lines, or a category's": an action parameter can't carry a selection. A vendor's products wait for purchasing.
+   - `calculate` gives a line without `newPrice` its current price (lines added by `addCategory`, or by hand), so it shows `NO_CHANGE` until adjusted.
+   - **Shelf labels** (`PriceChangeLabelsService`, template `pdf/price-labels.html`): the change's print, `GET .../{id}/pdf` and bulk print (`pricing.priceChange.read`). A Letter sheet of labels to cut, three across, 40 mm high: the name, the new price large (`PdfFormats.price`, new: a unit price keeps its decimals beyond the currency's, `0,045 $`), the product number as a **Code 128** barcode (`platform/pdf/Code128`, set B, SVG, no library; tests read it back with ZXing, a test-only dependency) and in text, and "Prix en vigueur le" the date. Only an approved or applied change prints (`409 NOT_APPROVED_YET`). The barcode is the product number until product barcodes exist (§32.8): then the primary barcode, and the POS must look up both. Sticker stock (Avery formats) and thermal labels later.
+   - `ItemsApi`: `productIdsInCategory`, and `ProductInfo.currencyCode` (the labels don't depend on the printer's right to read currencies).
+   - Tests: `PricingMySqlTest` (adding a category, adjusting prices, shelf labels rendered through Gotenberg, and: a new product's first price and the price no longer patched, a draft's columns and warnings, a draft counting approved changes, approval of a future change and its locks, approval today applying at once with the history and prices by date, a same-day correction, a past date and a conflicting change, cancelling, the job applying only what came due, an invoice taking the price on its date, another company, permissions); `PriceMathTest` (endings in each direction, a percentage); `Code128Test` (the symbol table, the check symbol, every test string read back by ZXing); `PdfFormatsTest` (a unit price's decimals).
 3. Discounts on sales lines, reason codes, limits and approvals with user PINs.
 4. `SALE_PRICE` promotions.
 5. Later kinds of promotions (§32.6, point 2).
@@ -3461,7 +3481,7 @@ Every sales document (invoices, credit notes, orders, POS transactions) records 
 | Field | Who | Rules |
 | --- | --- | --- |
 | `staffId` | **who made the sale**: the user who finalized it (the cashier at the register, the clerk who posted it in the back office) | a user; set by the server when the document is completed or posted, read-only. Not `created_by`: a cart started by one cashier and finished by another records the second |
-| `salesStaffId` | **who the sale is allocated to**, for sales figures and commissions | a sales staff member (below); on the header and on each line (default: the header's). Required on posting when the store's setup says so |
+| `salesStaffId` | **who the sale is allocated to**, for sales figures and commissions | a sales staff member (below); on the header and on each line (default: the header's). **Required** on every line of a sale before it completes or posts (decided with the user 2026-12-06): `REQUIRED` on save of a POS transaction or order, on posting of an invoice or credit note |
 
 So a cashier finalizes a sale for a salesperson who helped the customer on the floor: the cashier is `staffId`, the salesperson `salesStaffId`, and the commission goes to the salesperson. One order can also credit two sales staff, line by line. Closes §28.11's "no salesperson".
 
@@ -3537,7 +3557,7 @@ Each step is usable on its own. Prices come first because back office sales need
 - **Outage procedure**: paper slips and the terminal in standalone mode, then keyed in. Keyed in as ordinary transactions dated that day, or with a "late entry" flag on the session?
 - **Delivery from several sources**: does each source ship to the customer on its own (several deliveries, several fees, §31.7), or is everything first moved to one site and delivered once?
 - **When a delivery is invoiced**: when the 3PL takes the goods, or on its delivery confirmation.
-- **Commissions**: whether `salesStaffId` is required on every sale or only optional; basis (sales or margin), earned when invoiced or paid, splits within a single line.
+- **Commissions**: basis (sales or margin), earned when invoiced or paid, splits within a single line.
 - **Tax on deposits, and unspent gift card balances (breakage)**: to confirm with the accountant.
 - **Layaway rules**: provincial consumer protection rules on cancellation fees and refunds, before the store's policy is set.
 - **Returns policy defaults** (30 days, 14 for price adjustments, 90 for the lowest price without a receipt): placeholders to confirm.

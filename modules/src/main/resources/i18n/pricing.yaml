@@ -1,0 +1,238 @@
+# Pricing module (docs/ARCHITECTURE.md §23.5, §32). UTF-8.
+# Each key lists its texts by language. error.* are French only: English is the code's own message.
+
+module.pricing:
+  en: Pricing
+  fr: Prix
+
+# ---- dated prices (§32.2) ----
+
+productPrice:
+  en: Prices
+  fr: Prix
+productPrice.one:
+  en: Price
+  fr: Prix
+productPrice.field.productId:
+  en: Product
+  fr: Produit
+productPrice.field.priceType:
+  en: Type
+  fr: Type
+productPrice.field.unitPrice:
+  en: Unit price
+  fr: Prix unitaire
+productPrice.field.startsOn:
+  en: From
+  fr: Du
+productPrice.field.endsOn:
+  en: To
+  fr: Au
+productPrice.field.sourceType:
+  en: Set by
+  fr: Établi par
+productPrice.field.sourceId:
+  en: Price change
+  fr: Changement de prix
+product.factbox.prices:
+  en: Prices
+  fr: Prix
+
+enum.PriceType.REGULAR:
+  en: Regular
+  fr: Régulier
+enum.PriceType.SALE:
+  en: Sale
+  fr: Solde
+enum.PriceSource.INITIAL:
+  en: Initial price
+  fr: Prix initial
+enum.PriceSource.PRICE_CHANGE:
+  en: Price change
+  fr: Changement de prix
+
+# ---- price changes (§32.4) ----
+
+priceChange:
+  en: Price changes
+  fr: Changements de prix
+priceChange.one:
+  en: Price change
+  fr: Changement de prix
+priceChange.field.changeNo:
+  en: Change no.
+  fr: No de changement
+priceChange.field.status:
+  en: Status
+  fr: Statut
+priceChange.field.effectiveDate:
+  en: Effective date
+  fr: Date d'entrée en vigueur
+priceChange.field.description:
+  en: Description
+  fr: Description
+priceChange.field.approvedAt:
+  en: Approved at
+  fr: Approuvé le
+priceChange.field.approvedBy:
+  en: Approved by
+  fr: Approuvé par
+priceChange.field.appliedAt:
+  en: Applied at
+  fr: Appliqué le
+priceChange.field.cancelledAt:
+  en: Cancelled at
+  fr: Annulé le
+priceChange.field.cancelledBy:
+  en: Cancelled by
+  fr: Annulé par
+priceChange.section.general:
+  en: General
+  fr: Général
+priceChange.section.approval:
+  en: Approval
+  fr: Approbation
+priceChange.collection.lines:
+  en: Lines
+  fr: Lignes
+priceChange.action.approve:
+  en: Approve
+  fr: Approuver
+priceChange.action.approve.confirm:
+  en: "Approve this price change? Its number is taken, it can no longer be changed, and its prices take effect on its date (at once if that is today)."
+  fr: "Approuver ce changement de prix ? Il reçoit son numéro, ne pourra plus être modifié et ses prix entreront en vigueur à sa date (tout de suite si c'est aujourd'hui)."
+priceChange.action.approve.bulkConfirm:
+  en: "Approve these {count} price changes? Each one takes its number, can no longer be changed and takes effect on its date; one that can't be approved stays a draft."
+  fr: "Approuver ces {count} changements de prix ? Chacun reçoit son numéro, ne pourra plus être modifié et entrera en vigueur à sa date ; ceux qui ne peuvent pas l'être restent des brouillons."
+priceChange.action.cancel:
+  en: Cancel
+  fr: Annuler
+priceChange.action.cancel.confirm:
+  en: "Cancel this price change? None of its prices will take effect."
+  fr: "Annuler ce changement de prix ? Aucun de ses prix n'entrera en vigueur."
+priceChange.action.cancel.bulkConfirm:
+  en: "Cancel these {count} price changes? None of their prices will take effect."
+  fr: "Annuler ces {count} changements de prix ? Aucun de leurs prix n'entrera en vigueur."
+# fill actions on a draft (§32.4)
+priceChange.action.addCategory:
+  en: Add a category
+  fr: Ajouter une catégorie
+priceChange.action.addCategory.param.productCategoryId:
+  en: Category
+  fr: Catégorie
+priceChange.action.adjustPrices:
+  en: Adjust prices
+  fr: Ajuster les prix
+priceChange.action.adjustPrices.param.percent:
+  en: Change from the current price (%)
+  fr: Variation sur le prix actuel (%)
+priceChange.action.adjustPrices.param.ending:
+  en: Ending (0.99, 0.49, 0 for whole dollars)
+  fr: Terminaison (0,99, 0,49, 0 pour des dollars ronds)
+priceChange.action.adjustPrices.param.rounding:
+  en: Toward the ending
+  fr: Vers la terminaison
+priceChange.action.adjustPrices.param.productCategoryId:
+  en: Only the category
+  fr: Seulement la catégorie
+# the shelf labels (GET /pricing/price-changes/{id}/pdf)
+priceChange.print.title:
+  en: Shelf labels
+  fr: Étiquettes de tablette
+priceChange.print.from:
+  en: Price as of
+  fr: Prix en vigueur le
+priceChange.print.count:
+  en: Labels
+  fr: Étiquettes
+
+priceChangeLine:
+  en: Price change lines
+  fr: Lignes de changement de prix
+priceChangeLine.one:
+  en: Price change line
+  fr: Ligne de changement de prix
+priceChangeLine.field.changeId:
+  en: Price change
+  fr: Changement de prix
+priceChangeLine.field.lineNo:
+  en: Line
+  fr: Ligne
+priceChangeLine.field.productId:
+  en: Product
+  fr: Produit
+priceChangeLine.field.currencyId:
+  en: Currency
+  fr: Devise
+priceChangeLine.field.currentPrice:
+  en: Current price
+  fr: Prix actuel
+priceChangeLine.field.newPrice:
+  en: New price
+  fr: Nouveau prix
+priceChangeLine.field.changePercent:
+  en: Change (%)
+  fr: Variation (%)
+priceChangeLine.field.unitCost:
+  en: Unit cost
+  fr: Coût unitaire
+priceChangeLine.field.marginPercent:
+  en: Margin (%)
+  fr: Marge (%)
+
+enum.PriceChangeStatus.DRAFT:
+  en: Draft
+  fr: Brouillon
+enum.PriceChangeStatus.APPROVED:
+  en: Approved
+  fr: Approuvé
+enum.PriceChangeStatus.APPLIED:
+  en: Applied
+  fr: Appliqué
+enum.PriceChangeStatus.CANCELLED:
+  en: Cancelled
+  fr: Annulé
+
+enum.PriceRounding.UP:
+  en: Up
+  fr: Vers le haut
+enum.PriceRounding.NEAREST:
+  en: Nearest
+  fr: Au plus proche
+enum.PriceRounding.DOWN:
+  en: Down
+  fr: Vers le bas
+
+audit.action.APPROVED:
+  en: Approved
+  fr: Approbation
+audit.action.APPLIED:
+  en: Applied
+  fr: Application
+audit.action.CANCELLED:
+  en: Cancelled
+  fr: Annulation
+
+error.DATE_IN_PAST:
+  fr: "la date est passée ({today}) : les prix déjà facturés ne changent pas"
+error.BELOW_COST:
+  fr: "sous le coût du produit ({unitCost})"
+error.NO_CHANGE:
+  fr: le prix ne change pas
+error.NOT_A_DRAFT:
+  fr: Le changement de prix est déjà approuvé
+error.NOT_APPROVED:
+  fr: Seul un changement approuvé qui attend sa date peut être annulé
+error.NO_PRODUCTS:
+  fr: la catégorie n'a aucun produit actif qui ne soit pas déjà sur le changement
+error.NOT_APPROVED_YET:
+  fr: Les étiquettes s'impriment une fois le changement approuvé, et jamais pour un changement annulé
+error.CONFLICTING_CHANGE:
+  fr: "Le changement de prix {changeNo} modifie déjà {productNo} à cette date : annulez-le ou choisissez une autre date"
+
+screen.numberSeries.value.documentType.pricing.price-change:
+  en: Price changes
+  fr: Changements de prix
+screen.schedule.value.job.pricing.apply-price-changes:
+  en: Apply price changes
+  fr: Appliquer les changements de prix

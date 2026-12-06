@@ -113,6 +113,7 @@ class BuiltInJobsMySqlTest {
         List.of("audit.prune", "0 4 * * *", "America/Toronto", "null", system),
         List.of("idempotency.prune", "15 4 * * *", "America/Toronto", "null", system),
         List.of("outbox.prune", "45 3 * * *", "America/Toronto", "null", system),
+        List.of("pricing.apply-price-changes", "*/15 * * * *", "America/Toronto", "null", system),
         List.of("scheduler.prune-runs", "30 3 * * *", "America/Toronto", "null", system),
         List.of("users.purge-expired-sessions", "15 * * * *", "America/Toronto", "null", system)), rows);
   }

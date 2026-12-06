@@ -241,7 +241,7 @@ class ItemWriteRoutesMySqlTest {
 
   @Test
   void eventsCarryOldAndNewValuesOfWhatReallyChanged() throws Exception {
-    JsonNode row = created(product("P-VAL", "unitAmount", "1.2500"));
+    JsonNode row = created(product("P-VAL", "unitAmount", "1.2500", "unitCost", "0.750000"));
     long id = row.get("id").asLong();
 
     EntityChanged.Created c = (EntityChanged.Created) eventsFor(id).getFirst();
@@ -249,12 +249,12 @@ class ItemWriteRoutesMySqlTest {
     assertEquals(0, new BigDecimal("1.25").compareTo((BigDecimal) c.changes().get("unitAmount").newValue()));
     assertFalse(c.changes().containsKey("id")); // only what the client set
 
-    // name really changes; unitAmount is sent with another scale but the same value.
+    // name really changes; unitCost is sent with another scale but the same value.
     HttpResponse<String> r = send("PATCH", PRODUCTS + "/" + id,
-        Map.of("version", 0, "name", "Steel washer", "unitAmount", "1.25"), editor);
+        Map.of("version", 0, "name", "Steel washer", "unitCost", "0.75"), editor);
     assertEquals(200, r.statusCode(), r.body());
     EntityChanged.Updated u = (EntityChanged.Updated) eventsFor(id).getLast();
-    assertEquals(Set.of("name", "unitAmount"), u.fields());
+    assertEquals(Set.of("name", "unitCost"), u.fields());
     assertEquals(Map.of("name", new EntityChanged.FieldChange("Washer", "Steel washer")), u.changes());
 
     // A PATCH that changes nothing still writes (version, updated_at) but carries no changes.

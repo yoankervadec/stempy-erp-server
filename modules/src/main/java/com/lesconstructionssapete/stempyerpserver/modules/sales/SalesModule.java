@@ -6,6 +6,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyCreditOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CheckCustomerInvoicesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
@@ -116,7 +117,7 @@ public class SalesModule implements ERPModule {
     var findInvoice = new FindInvoiceOperation(repository);
     Document invoices = Document.of(SalesInvoice.DEF)
         .collection(SalesInvoice.LINES_REL)
-        .rules(new SalesInvoiceService(customers, items, taxes, findInvoice));
+        .rules(new SalesInvoiceService(customers, items, serviceRegistry.get(PricingApi.class), taxes, findInvoice));
     documents.register(routes, INVOICES_PATH, invoices, INVOICE);
 
     // invoices and credit notes post journal entries of these types (§23.15 C12): a Navigate on each, and an

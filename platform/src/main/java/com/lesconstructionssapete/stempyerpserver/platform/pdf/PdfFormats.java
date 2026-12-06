@@ -45,6 +45,18 @@ public final class PdfFormats {
 
   /** An amount with its currency, at the currency's decimals: {@code -1 234,50 $}, {@code 1 234,50 $ US}. */
   public String money(BigDecimal amount, String currencyCode) {
+    return money(amount, currencyCode, false);
+  }
+
+  /**
+   * A unit price with its currency: at the currency's decimals, or at its own
+   * when it has more ({@code 0,045 $}, a screw sold by the unit).
+   */
+  public String price(BigDecimal amount, String currencyCode) {
+    return money(amount, currencyCode, true);
+  }
+
+  private String money(BigDecimal amount, String currencyCode, boolean keepDecimals) {
     if (amount == null) {
       return "";
     }
@@ -58,6 +70,9 @@ public final class PdfFormats {
       } catch (IllegalArgumentException e) {
         return number(amount, 2) + " " + currencyCode;
       }
+    }
+    if (keepDecimals) {
+      digits = Math.max(digits, amount.stripTrailingZeros().scale());
     }
     f.setMinimumFractionDigits(digits);
     f.setMaximumFractionDigits(digits);
