@@ -547,11 +547,12 @@ Declared document types: `gl.journal-entry` (`JE{SEQ:8}`), `masterdata.customer`
 | `POST` | `/numbering/series` | the series' fields | `.manage` | `201 series`, `Location` |
 | `GET` | `/numbering/series/{id}` | – | `.read` | `200 series` |
 | `PATCH` | `/numbering/series/{id}` | `version` + only the fields to change | `.manage` | `200 series` |
+| `DELETE` | `/numbering/series/{id}?version=N` | – | `.manage` | `204` |
 | `GET` | `/numbering/series/{id}/counters` | – | `.read` | `200 [counter]` |
 | `POST` | `/numbering/series/{id}/counters/set-next` | `{ "params": {...}, "nextNumber": N }` | `.manage` | `200 counter` |
 | `GET` | `/numbering/series/{id}/history?limit=&offset=` | – | `.read` + `audit.history.read` | `200 { "data": [entry], "page": {...} }`, newest first (§5) |
 
-Permissions: `numbering.series.read` and `numbering.series.manage`, on **the request's company**. Another company's series is `404`. Series are never deleted: set `isEnabled` to `false`.
+Permissions: `numbering.series.read` and `numbering.series.manage`, on **the request's company**. Another company's series is `404`. A series that has issued numbers (`used`) is never deleted: set `isEnabled` to `false`. An unused one that isn't the default can be deleted (`DELETE ?version=` with the version you last read): `409 NUMBER_SERIES_IN_USE` once used, `409 NUMBER_SERIES_IS_DEFAULT` for the default (make another series the default first), `409 VERSION_CONFLICT`. A deleted series is gone from every route, and its code can't be used again for that document type.
 
 **For the client's screen**, `/meta` has a `numberSeries` screen (§11, `screens`) in the menu group `system.numbering`, shown to holders of `numbering.series.read`:
 
@@ -588,10 +589,10 @@ Only the parameters the document type declares may appear. A pattern is at most 
 | `isDefault` | boolean | optional | the series used when a caller doesn't name one. On create, left out: `true` if the type has no default yet. Making a series the default takes the flag off the old one. It can't be set to `false`: make another series the default instead (`CANNOT_UNSET`) |
 | `isEnabled` | boolean | optional (default `true`) | a disabled series gives no numbers (`409 NUMBER_SERIES_NOT_FOUND` to the caller) |
 
-Returned only: `id`, `version`, `typeRegistered` (false: no module on this server declares the type), `used` (it has a counter), `createdAt`, `createdBy` (`null`: created by the server, see below), `updatedAt`, `updatedBy`, and `_meta`: `{"can": {"update", "setNext", "history"}, "locked": [...]}`, with `locked` `["pattern", "mode", "startValue"]` once the series is used. Lists carry it on every row.
+Returned only: `id`, `version`, `typeRegistered` (false: no module on this server declares the type), `used` (it has a counter), `createdAt`, `createdBy` (the SYSTEM user for a built-in default, see below; `null` only on rows from before 2026-12-05 on a server without SYSTEM), `updatedAt`, `updatedBy`, and `_meta`: `{"can": {"update", "setNext", "delete", "history"}, "locked": [...]}` (`delete`: `manage`, unused and not the default), with `locked` `["pattern", "mode", "startValue"]` once the series is used. Lists carry it on every row.
 
 - **A used series keeps its shape.** Once it has a counter, `pattern`, `mode` and `startValue` can't change (`409 NUMBER_SERIES_IN_USE`). To change the format, create a new series and make it the default.
-- **Built-in default.** A company with no default series for a type gets the type's own default (e.g. `CO`) on the first number. It then shows up here with `createdBy: null`. A disabled default is never replaced.
+- **Built-in default.** A company with no default series for a type gets the type's own default (e.g. `CO`) on the first number. It then shows up here created by the SYSTEM user. A disabled default is never replaced.
 - Validation codes: `UNKNOWN_DOCUMENT_TYPE`, `INVALID_PATTERN` (the message says what and where), `GAPLESS_REQUIRED`, `ALREADY_EXISTS`, `INVALID_FORMAT`, `OUT_OF_RANGE`, `READ_ONLY`.
 
 ```http

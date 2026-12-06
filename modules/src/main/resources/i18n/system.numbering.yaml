@@ -17,6 +17,8 @@ error.COUNTER_CANNOT_DECREASE:
   fr: Le prochain numéro ne peut pas reculer
 error.CANNOT_UNSET:
   fr: Faites plutôt d'une autre série la série par défaut
+error.NUMBER_SERIES_IS_DEFAULT:
+  fr: La série par défaut ne peut pas être supprimée ; faites d'abord d'une autre série la série par défaut
 
 # menu group
 module.system.numbering:

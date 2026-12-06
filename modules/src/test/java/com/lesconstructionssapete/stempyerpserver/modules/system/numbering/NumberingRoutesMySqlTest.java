@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.http.HttpResponse;
@@ -21,6 +22,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
@@ -202,10 +204,12 @@ class NumberingRoutesMySqlTest {
   @Test
   void eachSeriesSaysWhatTheCallerMayDoAndWhatIsLocked() throws Exception {
     JsonNode series = createOrderSeries("CO", ORDER_PATTERN, "");
-    assertEquals("{\"can\":{\"update\":true,\"setNext\":true,\"history\":false},\"locked\":[]}",
-        series.get("_meta").toString());
+    // the first series of a type is its default: not deletable
+    assertEquals("{\"can\":{\"update\":true,\"setNext\":true,\"delete\":false,\"history\":false},"
+        + "\"locked\":[]}", series.get("_meta").toString());
+    assertTrue(createOrderSeries("CX", ORDER_PATTERN, "").get("_meta").get("can").get("delete").asBoolean());
     long id = series.get("id").asLong();
-    assertEquals("{\"update\":false,\"setNext\":false,\"history\":false}",
+    assertEquals("{\"update\":false,\"setNext\":false,\"delete\":false,\"history\":false}",
         ok(200, call("GET", "/numbering/series/" + id, null, reader)).get("_meta").get("can").toString());
 
     ok(200, call("POST", "/numbering/series/" + id + "/counters/set-next",
@@ -395,7 +399,61 @@ class NumberingRoutesMySqlTest {
     assertEquals("CO", s.get("code").asText());
     assertTrue(s.get("isDefault").asBoolean());
     assertTrue(s.get("used").asBoolean());
-    assertTrue(s.get("createdBy").isNull());
+    // nobody asked for it in person: created by SYSTEM
+    long system = uow.executeReadOnly(u -> Jdbc.queryFirst(u, "SELECT id FROM users WHERE user_no = 'SYSTEM'",
+        rs -> rs.getLong(1)).orElseThrow());
+    assertEquals(system, s.get("createdBy").asLong());
+    assertEquals(system, s.get("updatedBy").asLong());
+  }
+
+  // ---- delete ----
+
+  @Test
+  void deleteAnUnusedSeries() throws Exception {
+    createOrderSeries("CO", ORDER_PATTERN, "");                     // the default
+    long id = createOrderSeries("CX", ORDER_PATTERN, "").get("id").asLong();
+    String path = "/numbering/series/" + id;
+
+    assertEquals(List.of("version:REQUIRED"), errors(call("DELETE", path, null, manager)));
+    rejected(403, "PERMISSION_DENIED", call("DELETE", path + "?version=0", null, reader));
+    rejected(404, "NOT_FOUND", call("DELETE", path + "?version=0", null, outsider));
+    ok(200, call("PATCH", path, "{\"version\":0,\"description\":\"x\"}", manager));
+    rejected(409, "VERSION_CONFLICT", call("DELETE", path + "?version=0", null, manager));
+
+    assertEquals(204, call("DELETE", path + "?version=1", null, manager).statusCode());
+    rejected(404, "NOT_FOUND", call("GET", path, null, reader));
+    rejected(404, "NOT_FOUND", call("DELETE", path + "?version=2", null, manager));
+    JsonNode list = ok(200, call("GET", "/numbering/series", null, reader)).get("data");
+    assertEquals(1, list.size());
+    assertEquals("CO", list.get(0).get("code").asText());
+    // the row stays, its code too
+    assertEquals(List.of("code:ALREADY_EXISTS"), errors(call("POST", "/numbering/series", """
+        {"documentType":"test.order","code":"CX","pattern":"X{SEQ:4}","mode":"GAPS_ALLOWED"}""", manager)));
+    assertEquals("DELETED", uow.executeReadOnly(u -> Jdbc.queryFirst(u,
+        "SELECT action FROM audit_log WHERE entity = 'numberSeries' AND entity_id = ? ORDER BY id DESC LIMIT 1",
+        rs -> rs.getString(1), id).orElseThrow()));
+  }
+
+  @Test
+  void theDefaultAndAUsedSeriesStay() throws Exception {
+    long def = createOrderSeries("CO", ORDER_PATTERN, "").get("id").asLong();
+    rejected(409, "NUMBER_SERIES_IS_DEFAULT", call("DELETE", "/numbering/series/" + def + "?version=0", null,
+        manager));
+
+    long used = createOrderSeries("CX", ORDER_PATTERN, "").get("id").asLong();
+    issue(order("1", "1").series("CX"));
+    assertFalse(get(used).get("_meta").get("can").get("delete").asBoolean());
+    rejected(409, "NUMBER_SERIES_IN_USE", call("DELETE", "/numbering/series/" + used + "?version=0", null,
+        manager));
+  }
+
+  @Test
+  void aDeletedSeriesIssuesNoNumbers() throws Exception {
+    createOrderSeries("CO", ORDER_PATTERN, "");
+    long id = createOrderSeries("CX", ORDER_PATTERN, "").get("id").asLong();
+    assertEquals(204, call("DELETE", "/numbering/series/" + id + "?version=0", null, manager).statusCode());
+    ConflictException e = assertThrows(ConflictException.class, () -> issue(order("1", "1").series("CX")));
+    assertEquals("NUMBER_SERIES_NOT_FOUND", e.code());
   }
 
   // ---- change ----

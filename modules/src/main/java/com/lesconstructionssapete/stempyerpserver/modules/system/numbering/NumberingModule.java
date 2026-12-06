@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.Objects;
 
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.CreateSeriesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.DeleteSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.FindSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.ListCountersOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.ListSeriesOperation;
@@ -68,7 +69,8 @@ public class NumberingModule implements ERPModule {
         serviceRegistry.get(DocumentTypes.class), serviceRegistry.get(PermissionChecker.class), clock,
         new ListSeriesOperation(repository), new FindSeriesOperation(repository),
         new CreateSeriesOperation(repository, audit), new UpdateSeriesOperation(repository, audit),
-        new ListCountersOperation(repository), new SetNextNumberOperation(repository, audit), audit,
+        new DeleteSeriesOperation(repository, audit), new ListCountersOperation(repository),
+        new SetNextNumberOperation(repository, audit), audit,
         serviceRegistry.find(UserDirectory.class)); // the users module, before this one, publishes it
   }
 

@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-05 (§5, fields filterable and sortable by default; §22.1, canonical idempotency hash)._
+_Last synced with the code: 2026-12-05 (V27, schema audit fixes; §21.7, deleting a number series)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -21,7 +21,7 @@ Update this block with every merge. Each line points at its design.
 Everything in "Progress" marked done is merged into `main` and pushed.
 
 **Operations (no code)**
-- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24 to V26.
+- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24 to V27.
 - **Turn PDFs on in staging:** move the VM to t4g.medium, set `COMPOSE_PROFILES=pdf` in the server's `.env`, push (DEPLOYMENT.md section 9). Until then every PDF is `503 PDF_UNAVAILABLE`.
 - **Desktop client:** `docs/CLIENT_UPDATES.md` lists what it has to pick up (screen fields and per-row `_meta`, the scheduler's and number series' screens, the `like` operator, report `currencyField` and `lookup`, removing `presentation`, list and report exports, PDF previews, `can.print`, the company's print fields and logo tab).
 
@@ -86,6 +86,8 @@ Each section also ends with its own "Known gaps and limits": §5.4, §16.15, §1
 - **Smaller ones:** Jackson 2.17 is old; one query per dimension set in the account ledger and the journal entry view; no upper bound on `offset`; no security headers (`X-Content-Type-Options`, `Cache-Control`); `PasswordHasher.needsRehash` is never called, so raising the iteration count never upgrades existing hashes; a CORS preflight skips `RequestIdFilter.after` (the request id stays in that thread's MDC); `/health/ready` hits the database on every call; no company-consistency foreign keys on the GL link tables (V11, V13); period close/reopen take no `version` (the same-status check stops a double close).
 
 **Rules to remember** (not gaps, but easy to break):
+- **Standard columns** (schema audit, 2026-12-05, V27): a table people edit has all of `id`, `company_id` (unless install-wide), `version`, `created_at/by`, `updated_at/by`, `deleted_at`. Tables that are left out on purpose: the posted ledger (`gl_journal_*`, reversed instead), immutable or status-only rows (`gl_fiscal_years`, `gl_periods`, `gl_dimension_set*`, `sales_invoice_line_taxes`), logs and queues (`audit_log`, `outbox`, `scheduled_job_runs`, `idempotency_keys`, `user_sessions`), link tables replaced whole and audited on their parent, one-row-per-parent tables (`company_logos`, `user_preferences`, `number_series_counters`), and the seeded `tax_*` tables (no write API yet). `companies` has no `deleted_at`: a company with books is disabled, never deleted. `created_by` / `updated_by` stay **nullable** on install-wide tables (`companies`, `currencies`, `units_of_measure`, `roles`, `number_series`, `scheduled_jobs`): V4 seeds a role and the first company is inserted before any user exists. Everything else writes a user, SYSTEM when nobody asked in person (V27 filled the old NULLs).
+- **No unique `(invoice_id, line_no)` on document lines.** Line numbers follow the array's order on every save, and MySQL checks a unique key row by row (no deferred constraints), so reordering two lines would collide. `gl_journal_lines` has one because entries are written once.
 - **`V1__.sql` has no description.** Leave it: Flyway validates descriptions, so renaming an applied migration fails on every existing database. Give future migrations a description.
 - **Date-times are `DATETIME` holding UTC** (since V15), never `TIMESTAMP` (it ends in 2038). Correct only because every connection forces its session time zone to UTC (`db.properties`); don't remove those URL parameters. Bind times from Java, never `NOW()` in SQL (§8.4).
 - **Before merging to main:** `./mvnw verify -Dtests.requireDb=true -Dtests.requirePdf=true` (no CI).
@@ -1664,7 +1666,7 @@ CREATE TABLE `number_series` (
   `mode` ENUM('GAPLESS', 'GAPS_ALLOWED') NOT NULL,
   `start_value` BIGINT UNSIGNED NOT NULL DEFAULT 1, -- first value of every new counter
   `is_default` BOOLEAN NOT NULL DEFAULT FALSE,    -- one per (company, document_type): unique on a generated column
-  -- standard columns: version, created_at/by, updated_at/by, is_enabled
+  -- standard columns: version, created_at/by, updated_at/by, is_enabled, deleted_at (V27)
   UNIQUE KEY `uq_number_series` (`company_id`, `document_type`, `code`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`)
 );
@@ -1680,7 +1682,7 @@ CREATE TABLE `number_series_counters` (
 );
 ```
 
-Series are never deleted (only disabled): their counters and the numbers they issued must stay explainable.
+A series that has issued numbers is never deleted (only disabled): its counters and the numbers it issued must stay explainable. An unused series that isn't the default can be soft-deleted (since 2026-12-05, V27); its code stays taken (`uq_number_series` counts deleted rows, like every code).
 
 ### 21.7 Admin API and permissions
 
@@ -1692,12 +1694,13 @@ Module `modules/system/numbering` (`NumberingModule`), routes under `/numbering`
 | `GET /numbering/series?documentType=`, `GET /numbering/series/{id}` | Series of the current company, with `used` (it has a counter) and `typeRegistered` |
 | `POST /numbering/series` | Create; validates the pattern against the document type and `gaplessRequired`. `isDefault` left out: `true` if the type has no default yet |
 | `PATCH /numbering/series/{id}` | Description, enabled, default (switches the old default off in the same transaction); pattern / mode / start value only while unused (`NUMBER_SERIES_IN_USE`, 409). `isDefault: false` is refused (`CANNOT_UNSET`): an unset default would bring the type's built-in default back. `documentType` and `code` are read-only |
+| `DELETE /numbering/series/{id}?version=N` | Soft delete (`DeleteSeriesOperation`, row locked first like `PATCH`): refused once used (`NUMBER_SERIES_IN_USE`, 409) or while the default (`NUMBER_SERIES_IS_DEFAULT`, 409: make another the default first). Deleted series are invisible everywhere, numbering included (`NUMBER_SERIES_NOT_FOUND` when named) |
 | `GET /numbering/series/{id}/counters` | Counters: scope, values, last number, next number as it will print |
 | `POST /numbering/series/{id}/counters/set-next` | `{params, nextNumber}`; creates the counter if needed; refuses to go down (`COUNTER_CANNOT_DECREASE`, 409) |
 | `GET /numbering/series/{id}/history` | Audit history (§20) |
 
 - **Permissions:** `numbering.series.read`, `numbering.series.manage`; `ADMINISTRATOR` has both. Another company's series is `404`.
-- **Audit** (entity `numberSeries`): `CREATED` (with `documentType`), `UPDATED`, also on the old default when the flag moves, and `COUNTER_SET` with `counters[scope].nextNumber` old/new. Ordinary number allocation is not audited; the document that gets the number is.
+- **Audit** (entity `numberSeries`): `CREATED` (with `documentType`), `UPDATED`, also on the old default when the flag moves, `DELETED`, and `COUNTER_SET` with `counters[scope].nextNumber` old/new. Ordinary number allocation is not audited; the document that gets the number is.
 - **For the client** (2026-12-05): the module declares a screen (§23.12), `NumberingScreen`, key `numberSeries`, path `/numbering`, seen with `numbering.series.read`. Capabilities `manage`, `history` (`audit.history.read`); field groups `series` (`SeriesForm`'s rules: writable with `manage`, `documentType` and `code` create-only), `setNext`, `counter`, `documentType`; texts for headings, buttons and explanations; every series' `_meta` (`can`, and `locked` `pattern`, `mode`, `startValue` once used); value lists `mode`, `documentType` (one per declared type: types are declared in phase 1b, long before routes) and `parameter` (every parameter a type declares; left out while none does). **A new document type needs its name** under `screen.numberSeries.value.documentType.<key>`, and each new parameter under `screen.numberSeries.value.parameter.<NAME>`, in both languages, in the bundle of the module that declares it, or the server won't start. Test modules declaring types ship one too (`test-numbering.yaml`, `test-numbering-types.yaml`).
 - **"Used" holds until commit.** `PATCH` locks the series row first, and a counter's first insert reads that row (foreign key), so no series becomes used between the check and the update.
 
@@ -2242,7 +2245,7 @@ The client asked for these once it built the access screens (§16.15). Each fill
 
 - **Screens** (`platform/web/Screen`, declared with `EntityEndpoints.screen(...)`): for something that is neither an entity nor a report. A screen has a key, a path where its routes start, a permission to see it (or several, any one of which will do: since 2026-12-05), named capabilities (`"can": {"manage": true}`), the texts it shows and its value lists. `/meta` has a top-level `screens` list and each menu group a `screens` list, holding only the screens the caller may see. Labels: `screen.<key>`, `.text.<name>` (else `field.<name>`), `.value.<list>.<VALUE>`, all part of the startup check, with the menu label of the screen's module (`module.<name>`).
   - **Fields** (2026-12-05, `platform/web/ScreenField`, `Screen.fields(group, ...)`, `.writableWith(group, capabilities...)`): the records a screen shows, by group, rendered in `/meta` like a resource's fields (`name`, `label`, `type`, `values`, `required`, limits, `writable`), so the client's generic inputs serve screens too. Types: the resources' (`string` to `timestamp`), `enum` from one of the screen's value lists (`oneOf`), `json`, `map` (values from a list). Extras: `multiple`, `lookup` (an `ActionParam`'s, rendered by the same code), `readOnly` / `createOnly` / `updateOnly`, `visibleWhen(field, values...)` on a `oneOf` field of the group (screens only; resource layouts still have no conditional fields, §23.14). A group is writable for callers holding one of its `writableWith` capabilities. A field's name is a text of the screen, so its label is part of the startup check; a missing value list, a bad `visibleWhen` or an unknown capability fails when the screen is declared.
-  - **Per-row `_meta`** (`platform/web/RowMeta(can, locked)`): what a hand-written route answers carries the shape of a generic record's `_meta`, computed by the module's service with the checks its routes make. Schedules: `can` `update`, `delete`, `run`, `history`. Series: `can` `update`, `setNext`, `history`; `locked` once used. Members have none: what a change may do depends on the change (`CANNOT_GRANT`, `LAST_ACCESS_MANAGER`). First one: `member`, the company's members (`/access/members`); then `schedule`, the scheduler (§17.5), and `numberSeries`, document numbering (§21.7). The routes stay hand-written; the screen only describes.
+  - **Per-row `_meta`** (`platform/web/RowMeta(can, locked)`): what a hand-written route answers carries the shape of a generic record's `_meta`, computed by the module's service with the checks its routes make. Schedules: `can` `update`, `delete`, `run`, `history`. Series: `can` `update`, `setNext`, `delete` (unused and not the default), `history`; `locked` once used. Members have none: what a change may do depends on the change (`CANNOT_GRANT`, `LAST_ACCESS_MANAGER`). First one: `member`, the company's members (`/access/members`); then `schedule`, the scheduler (§17.5), and `numberSeries`, document numbering (§21.7). The routes stay hand-written; the screen only describes.
   - Decided 2026-11-28 over a read-only entity on a SQL view of `user_companies`. A membership has no id, its roles and overrides are rows of two other tables, and its audit entries are on `user`. So a generic resource would have given a list without the parts that matter and a history that doesn't match.
 - **Custom tabs** (`RecordLayout.customTab(name, texts...)`): a tab on a generic record page whose content the client builds itself: a role's permissions. In `layout.tabs`, each tab is `{name, label, custom, texts}`. A built-in tab (`history`) is `custom: false` with no texts. Labels: `<resource>.tab.<name>` (else `tab.<name>`) and `<resource>.tab.<name>.<text>` (else `field.<text>`).
 - **Secret parameters** (`ActionParam.secret()`, strings only): every parameter in `/meta` has `"secret": true|false`, and the client masks a secret one. First use: the password of a user's `setPassword` action.

@@ -46,12 +46,13 @@ public class NumberSeriesAdminRepository {
     }
     params.add(limit);
     params.add(offset);
-    return Jdbc.queryList(uow, "SELECT " + COLUMNS + " FROM number_series s WHERE s.company_id = ?" + filter
+    return Jdbc.queryList(uow, "SELECT " + COLUMNS + " FROM number_series s WHERE s.company_id = ?"
+        + " AND s.deleted_at IS NULL" + filter
         + " ORDER BY s.document_type, s.code LIMIT ? OFFSET ?", NumberSeriesAdminRepository::map, params.toArray());
   }
 
   public Optional<StoredSeries> find(UnitOfWork uow, long id) {
-    return Jdbc.queryFirst(uow, "SELECT " + COLUMNS + " FROM number_series s WHERE s.id = ?",
+    return Jdbc.queryFirst(uow, "SELECT " + COLUMNS + " FROM number_series s WHERE s.id = ? AND s.deleted_at IS NULL",
         NumberSeriesAdminRepository::map, id);
   }
 
@@ -61,10 +62,12 @@ public class NumberSeriesAdminRepository {
    * become "used" behind an update's back.
    */
   public Optional<StoredSeries> findForUpdate(UnitOfWork uow, long id) {
-    return Jdbc.queryFirst(uow, "SELECT " + COLUMNS + " FROM number_series s WHERE s.id = ? FOR UPDATE",
+    return Jdbc.queryFirst(uow, "SELECT " + COLUMNS
+        + " FROM number_series s WHERE s.id = ? AND s.deleted_at IS NULL FOR UPDATE",
         NumberSeriesAdminRepository::map, id);
   }
 
+  /** Deleted series included: a code is never reused (uq_number_series). */
   public boolean codeTaken(UnitOfWork uow, long companyId, String documentType, String code) {
     return Jdbc.queryFirst(uow,
         "SELECT 1 FROM number_series WHERE company_id = ? AND document_type = ? AND code = ?",
@@ -75,7 +78,7 @@ public class NumberSeriesAdminRepository {
   public Optional<StoredSeries> findDefaultForUpdate(UnitOfWork uow, long companyId, String documentType) {
     return Jdbc.queryFirst(uow, "SELECT " + COLUMNS + """
          FROM number_series s
-        WHERE s.company_id = ? AND s.document_type = ? AND s.is_default
+        WHERE s.company_id = ? AND s.document_type = ? AND s.is_default AND s.deleted_at IS NULL
         FOR UPDATE""", NumberSeriesAdminRepository::map, companyId, documentType);
   }
 
@@ -105,6 +108,13 @@ public class NumberSeriesAdminRepository {
     Jdbc.update(uow, """
         UPDATE number_series SET is_default = FALSE, version = version + 1, updated_at = ?, updated_by = ?
          WHERE id = ?""", now, userId, id);
+  }
+
+  /** Soft delete if still at {@code version}. Returns the rows changed. */
+  public int softDelete(UnitOfWork uow, long id, int version, long userId, Instant now) {
+    return Jdbc.update(uow, """
+        UPDATE number_series SET deleted_at = ?, version = version + 1, updated_at = ?, updated_by = ?
+         WHERE id = ? AND version = ? AND deleted_at IS NULL""", now, now, userId, id, version);
   }
 
   // ---- counters ----

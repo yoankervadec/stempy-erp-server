@@ -177,7 +177,8 @@ public final class ModuleHost {
     var idempotency = new Idempotency(clock);
     registry.register(Idempotency.class, idempotency);
     registry.register(DocumentNumbers.class, new JdbcDocumentNumbers(documentTypes, uowFactory,
-        new SeriesRepository(), new CounterRepository()));
+        new SeriesRepository(), new CounterRepository(),
+        () -> registry.find(SystemActor.class).map(SystemActor::userId).orElse(null)));
     modules.forEach(m -> m.registerServices(registry));
     registry.freeze();
     requireCurrencyResolver(registry);

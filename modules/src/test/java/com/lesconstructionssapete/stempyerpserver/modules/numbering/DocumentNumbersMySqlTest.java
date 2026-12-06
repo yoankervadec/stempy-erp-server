@@ -239,7 +239,11 @@ class DocumentNumbersMySqlTest {
         rs -> List.of(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
             rs.getString(5), rs.getString(6), rs.getString(7), String.valueOf(rs.getObject(8))),
         ACME, INVOICE).orElseThrow());
-    assertEquals(List.of("INV", "Test invoices", "INV-{SEQ:6}", "GAPLESS", "1", "1", "1", "null"), row);
+    // created by SYSTEM: nobody asked for it in person
+    long system = uow.executeReadOnly(u -> Jdbc.queryFirst(u, "SELECT id FROM users WHERE user_no = 'SYSTEM'",
+        rs -> rs.getLong(1)).orElseThrow());
+    assertEquals(List.of("INV", "Test invoices", "INV-{SEQ:6}", "GAPLESS", "1", "1", "1", String.valueOf(system)),
+        row);
   }
 
   @Test

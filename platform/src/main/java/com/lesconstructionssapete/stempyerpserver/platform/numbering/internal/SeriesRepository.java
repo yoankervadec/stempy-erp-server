@@ -9,7 +9,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentType;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 
-/** SQL for number_series (V9). No rules: JdbcDocumentNumbers decides. */
+/** SQL for number_series (V9). No rules: JdbcDocumentNumbers decides. Deleted series (V27) are invisible. */
 public final class SeriesRepository {
 
   /** One number_series row, as numbering needs it. */
@@ -30,7 +30,7 @@ public final class SeriesRepository {
   public Optional<SeriesRow> findEnabled(UnitOfWork uow, long companyId, String documentType, String code) {
     return Jdbc.queryFirst(uow, "SELECT " + COLUMNS + """
          FROM number_series
-        WHERE company_id = ? AND document_type = ? AND code = ? AND is_enabled""",
+        WHERE company_id = ? AND document_type = ? AND code = ? AND is_enabled AND deleted_at IS NULL""",
         SeriesRepository::map, companyId, documentType, code);
   }
 
@@ -41,26 +41,32 @@ public final class SeriesRepository {
   public Optional<SeriesRow> findDefault(UnitOfWork uow, long companyId, String documentType, boolean locking) {
     return Jdbc.queryFirst(uow, "SELECT " + COLUMNS + """
          FROM number_series
-        WHERE company_id = ? AND document_type = ? AND is_default AND is_enabled""" + (locking ? " FOR SHARE" : ""),
+        WHERE company_id = ? AND document_type = ? AND is_default AND is_enabled AND deleted_at IS NULL"""
+        + (locking ? " FOR SHARE" : ""),
         SeriesRepository::map, companyId, documentType);
   }
 
   /** Whether the company has a default series for the type, enabled or not. */
   public boolean existsDefault(UnitOfWork uow, long companyId, String documentType) {
     return Jdbc.queryFirst(uow, """
-        SELECT 1 FROM number_series WHERE company_id = ? AND document_type = ? AND is_default LIMIT 1""",
+        SELECT 1 FROM number_series
+        WHERE company_id = ? AND document_type = ? AND is_default AND deleted_at IS NULL LIMIT 1""",
         rs -> true, companyId, documentType).isPresent();
   }
 
   /**
    * Inserts the type's default series as the company's default. Ignored when
    * its code is taken, or a concurrent transaction inserted a default first.
+   *
+   * @param createdBy the SYSTEM user (nobody asked for this series in person),
+   *                  null where no users module publishes one (platform tests)
    */
-  public void insertDefaultIgnoringDuplicates(UnitOfWork uow, long companyId, DocumentType type) {
+  public void insertDefaultIgnoringDuplicates(UnitOfWork uow, long companyId, DocumentType type, Long createdBy) {
     DocumentType.DefaultSeries d = type.defaultSeries();
     Jdbc.update(uow, """
-        INSERT IGNORE INTO number_series (company_id, document_type, code, description, pattern, mode, is_default)
-        VALUES (?, ?, ?, ?, ?, ?, TRUE)""",
-        companyId, type.key(), d.code(), type.description(), d.pattern(), d.mode());
+        INSERT IGNORE INTO number_series (company_id, document_type, code, description, pattern, mode, is_default,
+          created_by, updated_by)
+        VALUES (?, ?, ?, ?, ?, ?, TRUE, ?, ?)""",
+        companyId, type.key(), d.code(), type.description(), d.pattern(), d.mode(), createdBy, createdBy);
   }
 }
