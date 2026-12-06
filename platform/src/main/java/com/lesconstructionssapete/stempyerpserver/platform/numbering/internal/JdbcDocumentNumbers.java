@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.platform.numbering.internal;
 
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
@@ -42,13 +43,20 @@ public final class JdbcDocumentNumbers implements DocumentNumbers {
   private final UnitOfWorkFactory uowFactory;
   private final SeriesRepository series;
   private final CounterRepository counters;
+  private final Supplier<Long> systemUser;
 
+  /**
+   * @param systemUser the SYSTEM user's id, written as the creator of a default
+   *                   series made on first use; asked only then (the users
+   *                   module publishes it after this is built). May give null.
+   */
   public JdbcDocumentNumbers(DocumentTypes types, UnitOfWorkFactory uowFactory, SeriesRepository series,
-      CounterRepository counters) {
+      CounterRepository counters, Supplier<Long> systemUser) {
     this.types = Objects.requireNonNull(types, "types");
     this.uowFactory = Objects.requireNonNull(uowFactory, "uowFactory");
     this.series = Objects.requireNonNull(series, "series");
     this.counters = Objects.requireNonNull(counters, "counters");
+    this.systemUser = Objects.requireNonNull(systemUser, "systemUser");
   }
 
   @Override
@@ -75,7 +83,7 @@ public final class JdbcDocumentNumbers implements DocumentNumbers {
         .or(() -> type.defaultSeries() == null ? Optional.empty()
             : uowFactory.autonomous().execute(u -> {
               if (!series.existsDefault(u, companyId, type.key())) {
-                series.insertDefaultIgnoringDuplicates(u, companyId, type);
+                series.insertDefaultIgnoringDuplicates(u, companyId, type, systemUser.get());
               }
               return series.findDefault(u, companyId, type.key(), true);
             }))

@@ -21,12 +21,13 @@ import io.javalin.http.Context;
  * POST   /numbering/series                                  create                     201 + Location
  * GET    /numbering/series/{id}                             one
  * PATCH  /numbering/series/{id}                             change { version, field: value }
+ * DELETE /numbering/series/{id}?version=N                   soft delete (unused, not the default)  204
  * GET    /numbering/series/{id}/counters                    counters and the next number of each
  * POST   /numbering/series/{id}/counters/set-next           { params, nextNumber }: move a counter up
  * GET    /numbering/series/{id}/history                     audit entries, newest first
  * </pre>
  *
- * Series are never deleted: disable them ({@code isEnabled: false}).
+ * A series that has issued numbers is never deleted: disable it ({@code isEnabled: false}).
  */
 public class NumberingController {
 
@@ -54,6 +55,11 @@ public class NumberingController {
     routes.post("/numbering/series/{id}/counters/set-next", ctx -> ctx.json(service.setNextNumber(
         RequestContexts.require(ctx), id(ctx), JsonBodies.read(ctx, JsonNode.class))));
 
+    routes.delete("/numbering/series/{id}", ctx -> {
+      service.deleteSeries(RequestContexts.require(ctx), id(ctx),
+          ctx.queryParam("version") == null ? null : intParam(ctx, "version", 0, 0, Integer.MAX_VALUE));
+      ctx.status(204);
+    });
     routes.get("/numbering/series/{id}/history", ctx -> ctx.json(page(service.seriesHistory(
         RequestContexts.require(ctx), id(ctx), page(ctx)))));
   }

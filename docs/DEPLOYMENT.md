@@ -192,6 +192,7 @@ On your machine, in the repository:
    ```
 
    ```sql
+   INSERT INTO currencies (code, name) VALUES ('CAD', 'Canadian dollar');   -- the base currency comes first
    INSERT INTO companies (code, description, is_enabled) VALUES ('MYCO', 'My company', TRUE);
    INSERT INTO users (id, user_no, name, created_by, updated_by)
    SELECT n.id, 'ADMIN', 'Administrator', n.id, n.id

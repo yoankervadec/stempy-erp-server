@@ -6,7 +6,17 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-05 (latest): every field filterable and sortable; idempotency keys
+## 2026-12-05 (latest): deleting a number series
+
+- **`DELETE /numbering/series/{id}?version=N`** (`204`), with `manage`: only a series that hasn't issued numbers
+  and isn't the default. Each series' `_meta.can` has a new `delete` saying exactly that: show the button
+  from it. Refusals: `409 NUMBER_SERIES_IN_USE`, `409 NUMBER_SERIES_IS_DEFAULT`, `409 VERSION_CONFLICT`. A
+  deleted series disappears from the list and its code stays taken.
+- A built-in default series created on first use now has `createdBy` = the SYSTEM user, not `null`.
+
+---
+
+## 2026-12-05: every field filterable and sortable; idempotency keys
 
 - **`Idempotency-Key` retries** (`POST /gl/journal-entries`, and the POS sale later): a retry no longer has to
   send byte-identical JSON. Key order, spacing and number formatting (`1.5` / `1.50`) don't matter; array

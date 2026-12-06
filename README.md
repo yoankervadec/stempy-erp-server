@@ -157,6 +157,8 @@ Each line carries the request id (`[...]` after the thread name), so `./dev req 
 On a fresh database nobody can call the API yet, and companies can't be created through it, so insert the first company and user by hand (after the server has started once, so the tables exist):
 
 ```sql
+-- A company's base currency must exist first (CAD unless you set base_currency_code).
+INSERT INTO currencies (code, name) VALUES ('CAD', 'Canadian dollar');
 INSERT INTO companies (code, description, is_enabled) VALUES ('MYCO', 'My company', TRUE);
 
 -- The first user is its own creator: created_by / updated_by point at itself.

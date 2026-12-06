@@ -16,6 +16,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.dto.C
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.dto.DocumentTypeView;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.dto.SeriesView;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.CreateSeriesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.DeleteSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.FindSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.ListCountersOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.ListSeriesOperation;
@@ -27,6 +28,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditRecord;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentType;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTypes;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
@@ -73,6 +75,7 @@ public class NumberingService {
   private final FindSeriesOperation findSeries;
   private final CreateSeriesOperation createSeries;
   private final UpdateSeriesOperation updateSeries;
+  private final DeleteSeriesOperation deleteSeries;
   private final ListCountersOperation listCounters;
   private final SetNextNumberOperation setNextNumber;
   private final AuditLog audit;
@@ -80,7 +83,8 @@ public class NumberingService {
 
   public NumberingService(UnitOfWorkFactory uowFactory, DocumentTypes types, PermissionChecker permissions,
       Clock clock, ListSeriesOperation listSeries, FindSeriesOperation findSeries,
-      CreateSeriesOperation createSeries, UpdateSeriesOperation updateSeries, ListCountersOperation listCounters,
+      CreateSeriesOperation createSeries, UpdateSeriesOperation updateSeries, DeleteSeriesOperation deleteSeries,
+      ListCountersOperation listCounters,
       SetNextNumberOperation setNextNumber, AuditLog audit, Optional<UserDirectory> userDirectory) {
     this.uowFactory = uowFactory;
     this.types = types;
@@ -90,6 +94,7 @@ public class NumberingService {
     this.findSeries = findSeries;
     this.createSeries = createSeries;
     this.updateSeries = updateSeries;
+    this.deleteSeries = deleteSeries;
     this.listCounters = listCounters;
     this.setNextNumber = setNextNumber;
     this.audit = audit;
@@ -168,6 +173,22 @@ public class NumberingService {
     uowFactory.run(uow -> updateSeries.execute(uow, new UpdateSeriesOperation.Input(id, form.version(), after,
         rc.userId(), rc.requestId(), now)));
     return getSeries(rc, id);
+  }
+
+  /**
+   * Soft-deletes an unused series that isn't the default (DeleteSeriesOperation).
+   *
+   * @param version the version last read ({@code ?version=}), required
+   */
+  public void deleteSeries(RequestContext rc, long id, Integer version) {
+    if (version == null) {
+      throw ValidationFailedException.field("version", "REQUIRED", "send ?version= with the version you last read");
+    }
+    visibleSeries(rc, id);
+    permissions.require(rc, MANAGE);
+    Instant now = clock.instant();
+    uowFactory.run(uow -> deleteSeries.execute(uow,
+        new DeleteSeriesOperation.Input(id, version, rc.userId(), rc.requestId(), now)));
   }
 
   /**
@@ -269,6 +290,7 @@ public class NumberingService {
     Map<String, Boolean> can = new LinkedHashMap<>();
     can.put("update", manage);
     can.put("setNext", manage);
+    can.put("delete", manage && !s.used() && !s.fields().isDefault());
     can.put("history", permissions.has(rc, AuditLog.READ_PERMISSION));
     return new RowMeta(can, s.used() ? List.of("pattern", "mode", "startValue") : List.of());
   }
