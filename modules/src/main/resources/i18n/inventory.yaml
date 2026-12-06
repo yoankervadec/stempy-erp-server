@@ -145,3 +145,25 @@ error.SAME_SITE:
   fr: un site ne peut pas se réapprovisionner depuis lui-même
 error.REPLENISHMENT_CYCLE:
   fr: les sites se réapprovisionneraient l'un l'autre en boucle
+
+# The ledger (InventoryApi.post, §30.4): what a posting refuses, for the module that shows it.
+error.INSUFFICIENT_STOCK:
+  fr: "{product} : {onHand} en stock, {quantity} demandé, et cet emplacement refuse le stock négatif"
+error.NO_COST:
+  fr: "{product} n'a aucun coût à cet emplacement : indiquez le coût unitaire du produit"
+error.MUST_BE_NEGATIVE:
+  fr: doit être inférieur à zéro pour un mouvement sortant
+error.ZERO:
+  fr: un mouvement ne peut pas être de zéro
+error.NOT_INCOMING:
+  fr: seul un mouvement entrant a un coût ou revient sur une écriture
+error.NOT_OUTGOING:
+  fr: seul un mouvement sortant peut être retourné
+error.ANOTHER_PRODUCT:
+  fr: l'écriture est celle d'un autre produit
+error.MORE_THAN_ENTRY:
+  fr: "plus que ce que l'écriture a sorti ({quantity})"
+error.TOO_MANY:
+  fr: "au plus {max}"
+error.NEGATIVE_STOCK:
+  fr: "le stock passe sous zéro ({onHand})"

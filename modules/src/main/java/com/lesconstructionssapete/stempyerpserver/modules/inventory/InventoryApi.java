@@ -1,0 +1,181 @@
+package com.lesconstructionssapete.stempyerpserver.modules.inventory;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
+
+/**
+ * Public API of the inventory module, published in the ServiceRegistry
+ * (docs/ARCHITECTURE.md §30.4). Other modules move stock through it, in the
+ * transaction that posts their document, as they post to the GL:
+ *
+ * <pre>
+ * PostingResult moved = inventory.post(uow, rc, PostingRequest.of(invoiceDate, "sales.invoice", invoiceId, invoiceNo)
+ *     .movement(Movement.of(EntryType.SALE, productId, locationId, new BigDecimal("-2")).sourceLine(lineId)));
+ * BigDecimal cogs = moved.movements().get(0).cost().negate();
+ * </pre>
+ *
+ * <ul>
+ * <li>Quantities in the product's base unit, signed: incoming above zero,
+ * outgoing below, as the entry type says. At most 4 decimals.</li>
+ * <li>Costs in the company's base currency. Outgoing stock goes out at the
+ * location's average cost; incoming stock comes in at the movement's unit
+ * cost, else the cost of the entry it applies to (a return), else the
+ * location's average, else the product's fallback cost (§30.7).</li>
+ * <li>Only live INVENTORY products of the company, at enabled live
+ * locations of the company.</li>
+ * <li>Negative stock follows the location's policy: BLOCK is 409
+ * INSUFFICIENT_STOCK, WARN (also a location with no policy of its own, until
+ * the inventory setup says otherwise) a warning in the result, ALLOW
+ * nothing.</li>
+ * <li>No permission is checked: the calling module checked its own. Entries
+ * are recorded as created by {@code rc.userId()}.</li>
+ * </ul>
+ */
+public interface InventoryApi {
+
+  /**
+   * Validates and writes the movements in {@code uow}: they commit or roll
+   * back with the caller's document. The balances involved are locked in
+   * (product, location) order until the commit, so two postings sharing
+   * products wait for each other instead of deadlocking.
+   *
+   * @throws com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException
+   *         every problem with the request, as {@code movements[i].field}
+   * @throws com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException
+   *         INSUFFICIENT_STOCK (params product, location, onHand, quantity) at
+   *         a location that blocks negative stock; NO_COST (params product,
+   *         location) when outgoing stock has neither an average nor a
+   *         fallback cost
+   */
+  PostingResult post(UnitOfWork uow, RequestContext rc, PostingRequest request);
+
+  /** What a movement is; its sign follows from it, except for a count. */
+  enum EntryType {
+    /** Opening balance: incoming, at the cost given. */
+    OPENING(1),
+    POSITIVE_ADJ(1),
+    NEGATIVE_ADJ(-1),
+    /** A physical count's difference: either sign. */
+    COUNT(0),
+    SALE(-1),
+    SALE_RETURN(1),
+    TRANSFER_OUT(-1),
+    TRANSFER_IN(1);
+
+    private final int sign;
+
+    EntryType(int sign) {
+      this.sign = sign;
+    }
+
+    /** 1 incoming, -1 outgoing, 0 either. */
+    public int sign() {
+      return sign;
+    }
+  }
+
+  // ---- request ----
+
+  /**
+   * @param sourceType the posting module's document type, e.g.
+   *                   "inventory.journal", "sales.invoice"
+   * @param sourceId   the source document's id
+   * @param sourceNo   the source document's number, shown in the ledger
+   */
+  record PostingRequest(LocalDate postingDate, String sourceType, Long sourceId, String sourceNo,
+      List<Movement> movements) {
+
+    public PostingRequest {
+      movements = List.copyOf(Objects.requireNonNull(movements, "movements"));
+    }
+
+    public static PostingRequest of(LocalDate postingDate, String sourceType, Long sourceId, String sourceNo) {
+      return new PostingRequest(postingDate, sourceType, sourceId, sourceNo, List.of());
+    }
+
+    public PostingRequest movement(Movement movement) {
+      List<Movement> more = new ArrayList<>(movements);
+      more.add(Objects.requireNonNull(movement, "movement"));
+      return new PostingRequest(postingDate, sourceType, sourceId, sourceNo, more);
+    }
+  }
+
+  /**
+   * One movement of a product at a location.
+   *
+   * @param quantity         signed, base unit
+   * @param unitCost         incoming only, base currency, at most 6 decimals:
+   *                         null for the cost of {@code appliesToEntryId}, or
+   *                         the location's average, or the product's fallback
+   * @param appliesToEntryId a return: the outgoing entry (same product) it
+   *                         brings back, whose unit cost it reuses
+   * @param sourceLineId     the source document's line, if it has lines
+   */
+  record Movement(EntryType type, long productId, long locationId, BigDecimal quantity, BigDecimal unitCost,
+      Long appliesToEntryId, Long sourceLineId) {
+
+    public Movement {
+      Objects.requireNonNull(type, "type");
+    }
+
+    public static Movement of(EntryType type, long productId, long locationId, BigDecimal quantity) {
+      return new Movement(type, productId, locationId, quantity, null, null, null);
+    }
+
+    public Movement unitCost(BigDecimal cost) {
+      return new Movement(type, productId, locationId, quantity, cost, appliesToEntryId, sourceLineId);
+    }
+
+    public Movement appliesTo(Long entryId) {
+      return new Movement(type, productId, locationId, quantity, unitCost, entryId, sourceLineId);
+    }
+
+    public Movement sourceLine(Long lineId) {
+      return new Movement(type, productId, locationId, quantity, unitCost, appliesToEntryId, lineId);
+    }
+  }
+
+  // ---- result ----
+
+  /**
+   * @param movements one per requested movement, in the request's order
+   * @param warnings  what the caller should tell the user: stock that went
+   *                  below zero at a location that warns
+   */
+  record PostingResult(List<PostedMovement> movements, List<StockWarning> warnings) {
+
+    public PostingResult {
+      movements = List.copyOf(movements);
+      warnings = List.copyOf(warnings);
+    }
+  }
+
+  /**
+   * @param cost          what the location's value changed by, signed and
+   *                      rounded: below zero for outgoing stock (its cost of
+   *                      goods sold, negated)
+   * @param adjustment    signed, zero unless this incoming stock filled stock
+   *                      sold below zero at another cost: the difference,
+   *                      for the cost of goods sold
+   * @param whileNegative the movement took stock below zero, costed in part
+   *                      at an estimate
+   */
+  record PostedMovement(long entryId, long productId, long locationId, BigDecimal quantity, BigDecimal cost,
+      BigDecimal adjustment, boolean whileNegative) {
+  }
+
+  /**
+   * Stock went below zero (code NEGATIVE_STOCK).
+   *
+   * @param index  the movement, in the request's order
+   * @param onHand what is left at the location, below zero
+   */
+  record StockWarning(String code, int index, long productId, long locationId, BigDecimal onHand) {
+  }
+}

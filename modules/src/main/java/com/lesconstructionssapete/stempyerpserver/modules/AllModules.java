@@ -49,7 +49,7 @@ public final class AllModules {
         new SchedulingModule(Clock.systemUTC()),
         new NumberingModule(Clock.systemUTC()),
         new GlModule(Clock.systemUTC()),
-        new InventoryModule(),
+        new InventoryModule(Clock.systemUTC()),
         new SalesModule(Clock.systemUTC()));
   }
 }
