@@ -60,7 +60,9 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * its gapless number, post the base-currency journal entry, then write the
  * posting (number, rate, bill-to copy, tax snapshots), audit it and publish
  * SalesInvoicePosted. Anything refused rolls back everything, the number
- * included.
+ * included. Each line must go to an enabled sales staff member (its own, else
+ * the invoice's), and earns them a commission entry (§33.11); the invoice
+ * records who posted it as its staff.
  *
  * <p>
  * A credit note (§28.7) posts the same way with its own series (CN-000001)
@@ -92,12 +94,13 @@ public class SalesPostingService {
   private final MarkInvoicePostedOperation markPosted;
   private final FindInvoiceOperation findInvoice;
   private final ApplyCreditOperation applyCredit;
+  private final CommissionPostingService commissions;
 
   public SalesPostingService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, CustomersApi customers,
       ItemsApi items, TaxApi taxes, CompanyApi company, CurrencyResolver currencies, GeneralLedgerApi generalLedger,
       DocumentNumbers numbers, EventBus eventBus, Clock clock, LoadInvoiceForPostingOperation loadInvoice,
       LoadPostingSetupOperation loadSetup, MarkInvoicePostedOperation markPosted, FindInvoiceOperation findInvoice,
-      ApplyCreditOperation applyCredit) {
+      ApplyCreditOperation applyCredit, CommissionPostingService commissions) {
     this.uowFactory = uowFactory;
     this.permissions = permissions;
     this.customers = customers;
@@ -114,6 +117,7 @@ public class SalesPostingService {
     this.markPosted = markPosted;
     this.findInvoice = findInvoice;
     this.applyCredit = applyCredit;
+    this.commissions = commissions;
   }
 
   /**
@@ -160,6 +164,7 @@ public class SalesPostingService {
     PostingInvoice credited = creditNote && invoice.creditedInvoiceId() != null
         ? credited(uow, companyId, invoice, v)
         : null;
+    CommissionPostingService.Allocation allocation = commissions.allocate(uow, companyId, invoice, lines, v);
     v.throwIfInvalid();
     // a live, enabled customer from here on: a missing one was refused just above
     CustomerInfo customer = found.orElseThrow();
@@ -282,6 +287,7 @@ public class SalesPostingService {
         byKind.getOrDefault(TaxKind.PST, zero).amount(), tax.taxTotal().amount(), total.amount(), baseSubtotal,
         journal.receivables().amount()), lineTaxes,
         snapshots, rc.requestId()));
+    commissions.record(uow, companyId, invoice, lines, allocation, products, rate, base, now, rc.userId());
     if (credited != null) {
       applyCredit.execute(uow, new ApplyCreditOperation.Input(companyId, credited.id(), credited.creditedTotal(),
           credited.total(), total.amount(), invoiceNo, now, rc.userId(), rc.requestId()));

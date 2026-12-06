@@ -115,6 +115,9 @@ class SalesCreditNoteMySqlTest {
         INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by) VALUES
           (1, 1, 'U1', 'Admin', 1, 1)""");
     st.execute("INSERT INTO user_companies (user_id, company_id) VALUES (1, 1)");
+    // each user is sales staff: their new invoices go to them (§33.11)
+    st.execute("INSERT INTO sales_staff (company_id, code, name, user_id, created_by, updated_by) VALUES "
+        + "(1, 'S1', 'Staff 1', 1, 1, 1)");
     st.execute("""
         INSERT INTO user_company_roles (user_id, company_id, role_id)
         SELECT 1, 1, id FROM roles WHERE code = 'ADMINISTRATOR'""");

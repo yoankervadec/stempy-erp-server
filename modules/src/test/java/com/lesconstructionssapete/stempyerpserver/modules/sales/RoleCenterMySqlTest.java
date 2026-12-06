@@ -91,6 +91,9 @@ class RoleCenterMySqlTest {
         INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by) VALUES
           (1, 1, 'U1', 'Admin', 1, 1), (2, 1, 'U2', 'Clerk', 1, 1), (3, 1, 'U3', 'Reader', 1, 1)""");
     st.execute("INSERT INTO user_companies (user_id, company_id) VALUES (1, 1), (2, 1), (3, 1)");
+    // each user is sales staff: their new invoices go to them (§33.11)
+    st.execute("INSERT INTO sales_staff (company_id, code, name, user_id, created_by, updated_by) VALUES "
+        + "(1, 'S1', 'Staff 1', 1, 1, 1), (1, 'S2', 'Staff 2', 2, 1, 1), (1, 'S3', 'Staff 3', 3, 1, 1)");
     st.execute("INSERT INTO roles (id, code, name) VALUES (11, 'SALES_CLERK', 'Clerk'), (12, 'READER', 'Reader')");
     st.execute("""
         INSERT INTO role_permissions (role_id, permission) VALUES

@@ -39,12 +39,13 @@ public class SalesRepository {
    */
   public record PostingInvoice(long id, long version, InvoiceKind kind, InvoiceStatus status, String invoiceNo,
       long customerId, Long creditedInvoiceId, long currencyId, LocalDate invoiceDate, LocalDate dueDate,
-      String placeOfSupply, BigDecimal total, BigDecimal creditedTotal, BigDecimal exchangeRate) {
+      String placeOfSupply, BigDecimal total, BigDecimal creditedTotal, BigDecimal exchangeRate,
+      Long salesStaffId) {
   }
 
   private static final String INVOICE_COLUMNS = """
       id, version, kind, status, invoice_no, customer_id, credited_invoice_id, currency_id, invoice_date, due_date,
-      place_of_supply, total, credited_total, exchange_rate""";
+      place_of_supply, total, credited_total, exchange_rate, sales_staff_id""";
 
   private static PostingInvoice invoice(ResultSet rs) throws SQLException {
     return new PostingInvoice(rs.getLong("id"), rs.getLong("version"), InvoiceKind.valueOf(rs.getString("kind")),
@@ -52,7 +53,7 @@ public class SalesRepository {
         rs.getObject("credited_invoice_id", Long.class), rs.getLong("currency_id"),
         rs.getObject("invoice_date", LocalDate.class), rs.getObject("due_date", LocalDate.class),
         rs.getString("place_of_supply"), rs.getBigDecimal("total"), rs.getBigDecimal("credited_total"),
-        rs.getBigDecimal("exchange_rate"));
+        rs.getBigDecimal("exchange_rate"), rs.getObject("sales_staff_id", Long.class));
   }
 
   /** A live invoice of the company, read without locking it (a credit note's rules, on every save). */
@@ -62,8 +63,9 @@ public class SalesRepository {
         id, companyId);
   }
 
-  /** A line as posting reads it, in line order. */
-  public record PostingLine(long id, long lineNo, Long productId, BigDecimal lineAmount, String taxCategoryCode) {
+  /** A line as posting reads it, in line order; salesStaffId null: the invoice's. */
+  public record PostingLine(long id, long lineNo, Long productId, BigDecimal lineAmount, String taxCategoryCode,
+      Long salesStaffId) {
   }
 
   /** The accounts of the company's live setup (ids, null where none is set), and revenue by category. */
@@ -93,10 +95,11 @@ public class SalesRepository {
 
   public List<PostingLine> lines(UnitOfWork uow, long invoiceId) {
     return Jdbc.queryList(uow, """
-        SELECT id, line_no, product_id, line_amount, tax_category_code FROM sales_invoice_lines
+        SELECT id, line_no, product_id, line_amount, tax_category_code, sales_staff_id FROM sales_invoice_lines
         WHERE invoice_id = ? AND deleted_at IS NULL ORDER BY line_no, id""",
         rs -> new PostingLine(rs.getLong("id"), rs.getLong("line_no"), rs.getObject("product_id", Long.class),
-            rs.getBigDecimal("line_amount"), rs.getString("tax_category_code")),
+            rs.getBigDecimal("line_amount"), rs.getString("tax_category_code"),
+            rs.getObject("sales_staff_id", Long.class)),
         invoiceId);
   }
 
@@ -165,7 +168,7 @@ public class SalesRepository {
         UPDATE sales_invoices SET status = 'POSTED', invoice_no = ?, exchange_rate = ?,
           bill_to_name = ?, bill_to_address_line1 = ?, bill_to_address_line2 = ?, bill_to_city = ?,
           bill_to_province_code = ?, bill_to_postal_code = ?, bill_to_country_code = ?,
-          posted_at = ?, posted_by = ?, journal_entry_id = ?,
+          posted_at = ?, posted_by = ?, staff_id = posted_by, journal_entry_id = ?,
           subtotal = ?, gst_amount = ?, hst_amount = ?, qst_amount = ?, pst_amount = ?, tax_total = ?, total = ?,
           base_subtotal = ?, base_total = ?,
           updated_at = ?, updated_by = ?, version = version + 1

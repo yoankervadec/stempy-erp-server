@@ -49,6 +49,9 @@ public final class SalesInvoice extends StandardEntity {
       i -> i.placeOfSupply, (i, v) -> i.placeOfSupply = v).pattern("CA-[A-Z]{2}").maxLength(10);
   public static final Field<SalesInvoice, String> CUSTOMER_REFERENCE = DEF.string("customerReference",
       "customer_reference", i -> i.customerReference, (i, v) -> i.customerReference = v).maxLength(50);
+  /** Who the sale is allocated to (§33.11): each line's, when the line names no one. Required to post. */
+  public static final Field<SalesInvoice, Long> SALES_STAFF_ID = DEF.integer("salesStaffId", "sales_staff_id",
+      i -> i.salesStaffId, (i, v) -> i.salesStaffId = v);
   public static final Field<SalesInvoice, String> NOTES = DEF.string("notes", "notes", i -> i.notes,
       (i, v) -> i.notes = v).maxLength(2000);
 
@@ -110,6 +113,9 @@ public final class SalesInvoice extends StandardEntity {
       i -> i.postedAt, (i, v) -> i.postedAt = v).readOnly();
   public static final Field<SalesInvoice, Long> POSTED_BY = DEF.integer("postedBy", "posted_by", i -> i.postedBy,
       (i, v) -> i.postedBy = v).readOnly();
+  /** Who made the sale (§33.11): the user who posted it. */
+  public static final Field<SalesInvoice, Long> STAFF_ID = DEF.integer("staffId", "staff_id", i -> i.staffId,
+      (i, v) -> i.staffId = v).readOnly();
   public static final Field<SalesInvoice, Long> JOURNAL_ENTRY_ID = DEF.integer("journalEntryId",
       "journal_entry_id", i -> i.journalEntryId, (i, v) -> i.journalEntryId = v).readOnly();
 
@@ -119,6 +125,8 @@ public final class SalesInvoice extends StandardEntity {
       () -> Currency.DEF, "currency_id");
   public static final Relation<SalesInvoice, SalesInvoice> CREDITED_INVOICE_REL = DEF.manyToOne("creditedInvoice",
       () -> SalesInvoice.DEF, "credited_invoice_id");
+  public static final Relation<SalesInvoice, SalesStaff> SALES_STAFF_REL = DEF.manyToOne("salesStaff",
+      () -> SalesStaff.DEF, "sales_staff_id");
   public static final Relation<SalesInvoice, SalesInvoiceLine> LINES_REL = DEF.oneToMany("lines",
       () -> SalesInvoiceLine.DEF, "invoice_id");
 
@@ -140,6 +148,7 @@ public final class SalesInvoice extends StandardEntity {
     CREDITED_INVOICE_ID.quickEntry(false); // only on a credit note
     BILL_TO_ADDRESS_LINE2.quickEntry(false);
     POSTED_BY.references(() -> User.DEF);
+    STAFF_ID.references(() -> User.DEF);
     JOURNAL_ENTRY_ID.references(() -> JournalEntry.DEF);
     DEF.subtitleField(CUSTOMER_REFERENCE)
         .listColumns(INVOICE_NO, KIND, STATUS, CUSTOMER_ID, INVOICE_DATE, DUE_DATE, TOTAL)
@@ -157,6 +166,7 @@ public final class SalesInvoice extends StandardEntity {
   private LocalDate dueDate;
   private String placeOfSupply;
   private String customerReference;
+  private Long salesStaffId;
   private String notes;
   private BigDecimal discountPercent;
   private BigDecimal discountAmount;
@@ -181,5 +191,6 @@ public final class SalesInvoice extends StandardEntity {
   private String billToCountryCode;
   private Instant postedAt;
   private Long postedBy;
+  private Long staffId;
   private Long journalEntryId;
 }

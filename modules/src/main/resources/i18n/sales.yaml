@@ -395,3 +395,201 @@ screen.numberSeries.value.documentType.sales.invoice:
 screen.numberSeries.value.documentType.sales.credit-note:
   en: Sales credit notes
   fr: Notes de crédit de vente
+
+# Staff, sales staff and commissions (§33.11)
+salesInvoice.field.salesStaffId:
+  en: Sales staff
+  fr: Représentant
+salesInvoice.field.staffId:
+  en: Staff
+  fr: Employé
+salesInvoiceLine.field.salesStaffId:
+  en: Sales staff
+  fr: Représentant
+salesInvoice.action.reassignSalesStaff:
+  en: Change sales staff
+  fr: Changer de représentant
+salesInvoice.action.reassignSalesStaff.param.salesStaffId:
+  en: Sales staff
+  fr: Représentant
+salesInvoice.action.reassignSalesStaff.param.lineNo:
+  en: Line no. (empty for every line)
+  fr: No de ligne (vide pour toutes les lignes)
+audit.action.SALES_STAFF_REASSIGNED:
+  en: Sales staff changed
+  fr: Représentant changé
+
+salesStaff:
+  en: Sales staff
+  fr: Représentants
+salesStaff.one:
+  en: Sales staff member
+  fr: Représentant
+salesStaff.field.code:
+  en: Code
+  fr: Code
+salesStaff.field.name:
+  en: Name
+  fr: Nom
+salesStaff.field.userId:
+  en: User
+  fr: Utilisateur
+salesStaff.field.commissionPlanId:
+  en: Commission plan
+  fr: Régime de commissions
+salesStaff.field.isEnabled:
+  en: Enabled
+  fr: Actif
+
+commissionPlan:
+  en: Commission plans
+  fr: Régimes de commissions
+commissionPlan.one:
+  en: Commission plan
+  fr: Régime de commissions
+commissionPlan.field.code:
+  en: Code
+  fr: Code
+commissionPlan.field.name:
+  en: Name
+  fr: Nom
+commissionPlan.field.basis:
+  en: Basis
+  fr: Base
+commissionPlan.field.earnedOn:
+  en: Earned when
+  fr: Gagnée à
+commissionPlan.field.defaultRatePercent:
+  en: Default rate
+  fr: Taux par défaut
+commissionPlan.section.general:
+  en: General
+  fr: Général
+commissionPlan.collection.rates:
+  en: Rates by category or product
+  fr: Taux par catégorie ou produit
+enum.CommissionBasis.NET_SALES:
+  en: Net sales
+  fr: Ventes nettes
+enum.CommissionEarnedOn.INVOICED:
+  en: Invoicing
+  fr: La facturation
+
+commissionPlanRate:
+  en: Commission rates
+  fr: Taux de commission
+commissionPlanRate.one:
+  en: Commission rate
+  fr: Taux de commission
+commissionPlanRate.field.planId:
+  en: Commission plan
+  fr: Régime de commissions
+commissionPlanRate.field.productCategoryId:
+  en: Product category
+  fr: Catégorie de produits
+commissionPlanRate.field.productId:
+  en: Product
+  fr: Produit
+commissionPlanRate.field.ratePercent:
+  en: Rate
+  fr: Taux
+
+commissionEntry:
+  en: Commission entries
+  fr: Écritures de commissions
+commissionEntry.one:
+  en: Commission entry
+  fr: Écriture de commission
+commissionEntry.field.salesStaffId:
+  en: Sales staff
+  fr: Représentant
+commissionEntry.field.invoiceId:
+  en: Document
+  fr: Document
+commissionEntry.field.lineId:
+  en: Line
+  fr: Ligne
+commissionEntry.field.entryDate:
+  en: Date
+  fr: Date
+commissionEntry.field.kind:
+  en: Kind
+  fr: Type
+commissionEntry.field.commissionPlanId:
+  en: Commission plan
+  fr: Régime de commissions
+commissionEntry.field.basisAmount:
+  en: Basis
+  fr: Base
+commissionEntry.field.ratePercent:
+  en: Rate
+  fr: Taux
+commissionEntry.field.commissionAmount:
+  en: Commission
+  fr: Commission
+enum.CommissionEntryKind.POSTING:
+  en: Posting
+  fr: Comptabilisation
+enum.CommissionEntryKind.REASSIGNMENT:
+  en: Reassignment
+  fr: Réattribution
+
+report.salesCommissions:
+  en: Commissions
+  fr: Commissions
+report.salesCommissions.param.from:
+  en: From
+  fr: Du
+report.salesCommissions.param.to:
+  en: To
+  fr: Au
+report.salesCommissions.param.salesStaffId:
+  en: Sales staff
+  fr: Représentant
+report.salesCommissions.column.code:
+  en: Code
+  fr: Code
+report.salesCommissions.column.name:
+  en: Sales staff
+  fr: Représentant
+report.salesCommissions.column.netSales:
+  en: Net sales
+  fr: Ventes nettes
+report.salesCommissions.column.commission:
+  en: Commission
+  fr: Commission
+report.salesByStaff:
+  en: Sales by staff
+  fr: Ventes par employé
+report.salesByStaff.param.from:
+  en: From
+  fr: Du
+report.salesByStaff.param.to:
+  en: To
+  fr: Au
+report.salesByStaff.column.userNo:
+  en: User
+  fr: Utilisateur
+report.salesByStaff.column.name:
+  en: Name
+  fr: Nom
+report.salesByStaff.column.invoices:
+  en: Invoices
+  fr: Factures
+report.salesByStaff.column.creditNotes:
+  en: Credit notes
+  fr: Notes de crédit
+report.salesByStaff.column.netSales:
+  en: Net sales
+  fr: Ventes nettes
+
+error.SALES_STAFF_REQUIRED:
+  fr: Chaque ligne va à un représentant, le sien ou celui de la facture
+error.SALES_STAFF_DISABLED:
+  fr: "Le représentant {code} est inactif"
+error.NOT_POSTED:
+  fr: Le représentant d'un brouillon se change en le modifiant
+error.RATE_TARGET_REQUIRED:
+  fr: Un taux vise une catégorie de produits ou un produit, l'un ou l'autre
+error.DUPLICATE_RATE:
+  fr: A déjà un taux dans ce régime

@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Currency;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +21,10 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Items
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Price;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.PostingInvoice;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesStaffRepository.StaffRow;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindOwnSalesStaffOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindSalesStaffOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.RateTotal;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxKind;
@@ -53,7 +57,11 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * <p>
  * validate: at least one line, a due date not before the invoice date, an
  * enabled customer, enabled tax categories; discounts, price overrides, their
- * reasons and the limits of whoever saves (SalesDiscountRules, §32.5, §32.7).
+ * reasons and the limits of whoever saves (SalesDiscountRules, §32.5, §32.7);
+ * an enabled sales staff member wherever one is newly named (§33.11: a
+ * disabled one stays where it was saved, and posting refuses it). A new
+ * invoice created without one goes to the user's own sales staff record, if
+ * they have one.
  *
  * <p>
  * A credit note (§28.7) is computed the same way, in positive amounts. One
@@ -87,23 +95,36 @@ public class SalesInvoiceService implements DocumentRules {
   private final TaxApi taxes;
   private final FindInvoiceOperation findInvoice;
   private final SalesDiscountRules discounts;
+  private final FindSalesStaffOperation findStaff;
+  private final FindOwnSalesStaffOperation findOwnStaff;
 
   public SalesInvoiceService(CustomersApi customers, ItemsApi items, PricingApi pricing, TaxApi taxes,
-      CompanyApi company, FindInvoiceOperation findInvoice) {
+      CompanyApi company, FindInvoiceOperation findInvoice, FindSalesStaffOperation findStaff,
+      FindOwnSalesStaffOperation findOwnStaff) {
     this.customers = customers;
     this.items = items;
     this.pricing = pricing;
     this.taxes = taxes;
     this.findInvoice = findInvoice;
     this.discounts = new SalesDiscountRules(pricing, company);
+    this.findStaff = findStaff;
+    this.findOwnStaff = findOwnStaff;
   }
 
   // ---- record rules ----
 
-  /** A new invoice is dated the work date: the session's, else the company's today (§23.15 C13). */
+  /**
+   * A new invoice is dated the work date: the session's, else the company's
+   * today (§23.15 C13), and goes to the user's own sales staff record, if any
+   * (§33.11).
+   */
   @Override
   public Map<String, Object> defaults(UnitOfWork uow, RequestContext rc) {
-    return Map.of(SalesInvoice.INVOICE_DATE.name(), rc.workDate());
+    Map<String, Object> out = new HashMap<>();
+    out.put(SalesInvoice.INVOICE_DATE.name(), rc.workDate());
+    findOwnStaff.execute(uow, new FindOwnSalesStaffOperation.Input(rc.companyId(), rc.userId()))
+        .ifPresent(id -> out.put(SalesInvoice.SALES_STAFF_ID.name(), id));
+    return out;
   }
 
   @Override
@@ -142,6 +163,11 @@ public class SalesInvoiceService implements DocumentRules {
     });
     Optional<CustomerInfo> customer = customer(uow, rc, draft);
     fillHeader(draft, customer);
+    if (draft.id().isEmpty() && draft.get(SalesInvoice.SALES_STAFF_ID.name()) == null) {
+      // a new invoice goes to whoever creates it, when they are sales staff (§33.11)
+      findOwnStaff.execute(uow, new FindOwnSalesStaffOperation.Input(rc.companyId(), rc.userId()))
+          .ifPresent(id -> draft.set(SalesInvoice.SALES_STAFF_ID.name(), id));
+    }
     Map<Long, ProductInfo> products = products(uow, rc, draft);
     // a line's default price is the product's on the invoice's date (§32.3)
     LocalDate priceDate = draft.get(SalesInvoice.INVOICE_DATE.name()) instanceof LocalDate d ? d : rc.workDate();
@@ -366,6 +392,38 @@ public class SalesInvoiceService implements DocumentRules {
       }
     }
     discounts.validate(uow, rc, draft, v, products(uow, rc, draft), isCreditNote(draft));
+    checkSalesStaff(uow, rc, draft, v);
+  }
+
+  /**
+   * A sales staff member newly named, on the header or a line, must be enabled
+   * (SALES_STAFF_DISABLED); one already saved there may stay. An unknown one
+   * is the generic INVALID_REFERENCE.
+   */
+  private void checkSalesStaff(UnitOfWork uow, RequestContext rc, Draft draft, Validation v) {
+    String field = SalesInvoice.SALES_STAFF_ID.name();
+    Map<String, Long> named = new LinkedHashMap<>();
+    if (draft.get(field) instanceof Long id && !id.equals(draft.stored(field))) {
+      named.put(field, id);
+    }
+    String lineField = SalesInvoiceLine.SALES_STAFF_ID.name();
+    for (int i = 0; i < draft.size(LINES); i++) {
+      if (draft.get(LINES, i, lineField) instanceof Long id && !id.equals(draft.stored(LINES, i, lineField))) {
+        named.put(LINES + "[" + i + "]." + lineField, id);
+      }
+    }
+    if (named.isEmpty()) {
+      return;
+    }
+    Map<Long, StaffRow> staff = findStaff.execute(uow, new FindSalesStaffOperation.Input(rc.companyId(),
+        new LinkedHashSet<>(named.values())));
+    named.forEach((at, id) -> {
+      StaffRow s = staff.get(id);
+      if (s != null && !s.enabled()) {
+        v.add(at, "SALES_STAFF_DISABLED", "sales staff " + s.code() + " is disabled",
+            Validation.params("code", s.code()));
+      }
+    });
   }
 
   /** What makes a credited invoice wrong for this draft. */
