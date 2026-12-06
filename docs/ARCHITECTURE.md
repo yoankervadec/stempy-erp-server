@@ -31,7 +31,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 - ~~D14 field importance~~, ~~D15 Role Center~~ (cues and `QUERY {path}/count`): done 2026-12-05 (§23.15 D14, D15). Shortcuts: not planned (the menu has them).
 - ~~D16 FactBoxes~~ with base-currency sales figures and the first KPI: done 2026-12-05 (§23.15 D16).
 - **D17 attachments and notes** (needs a file store; the logo's `MEDIUMBLOB` approach doesn't scale to documents).
-- **E POS:** write the stores / registers / sessions / tenders model before inventory, so the client's prototype has something to call (the idempotency hash it needed is canonical since 2026-12-05, §22.1).
+- **E POS:** after inventory (decided 2026-12-05): design the stores / registers / sessions / tenders model with inventory's sites and locations (§30.3), build inventory steps 1 to 4 (§30.11), then the POS against `InventoryApi` (the idempotency hash it needed is canonical since 2026-12-05, §22.1).
 - Dropped: **B7 change feed** (lists refresh on demand). Not needed yet: **keyset paging** for infinite scroll (§23.15), only if big lists get slow.
 
 **PDFs (§29), after step 8**
@@ -42,7 +42,8 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 
 **Modules**
 - Sales loose ends (§28.11): payments and receivables (AR), ship-to, payment terms, discounts, tax-included prices, a "credit this invoice" form, zero-rated exports.
-- Then vendors, purchasing, inventory, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7), and `sales` (§28) is the pattern to copy.
+- **Inventory (§30)**, designed 2026-12-05: next, before the POS.
+- Then vendors, purchasing, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7), and `sales` (§28) is the pattern to copy.
 
 ### Progress
 
@@ -72,6 +73,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | Number series screen in `/meta` | done 2026-12-05 | §21.7, §23.12 |
 | Screen fields, per-row `_meta` (scheduler, numbering, members) | done 2026-12-05 | §23.12 |
 | Client asks: attachments, POS | open | §23.15 |
+| Inventory: sites, locations, ledger, costing, reservations, ETA | designed 2026-12-05 | §30 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -2849,3 +2851,165 @@ Several selected documents in one PDF, to print or send at once (§23.15 B8). Do
 - **What can't be printed is left out**, not the whole print: a document the print refuses as not found, forbidden, in conflict or invalid (gone since the list loaded, another company's) is skipped and named in `X-Skipped-Ids: 13:NOT_FOUND, 14:NOT_FOUND` (exposed by CORS). None left: `404 NOTHING_TO_PRINT`, with the same header. A renderer outage (`503 PDF_UNAVAILABLE`) or a bug (500) fails the whole print: rendering is outside the skip.
 - **File name:** one document printed keeps its own (`Facture INV-000123.pdf`); several are the resource's name and the day (`Factures de vente 2026-12-05.pdf`).
 - **Tests:** `PdfMergerTest` (order and pages kept, one document as is, a non-PDF a bug), `BulkPrintRoutesTest` (a fake renderer making real PDFs: order, repeats, skipped ids and the header, 404, 503 and 500 failing whole, refusals before printing, `/meta`), and `SalesInvoicePostingMySqlTest` through the real Gotenberg (two invoices in one PDF, the draft second, a missing id skipped).
+
+---
+
+## 30. Inventory
+
+_Status: designed 2026-12-05, not built. Decided with the user 2026-12-05: retail with a few stores and one or more warehouses; a store holds several locations (stock, floor models, defective); negative stock allowed with a warning; cost per (product, location); reservations from the start; inventory before the POS, with sites and locations designed together with the POS stores (§23.15 E)._
+
+The quantities and costs of stock: where each product is, how much of it is promised, when more arrives, and what it cost. Module `modules/inventory`, publishing `InventoryApi`. Sales (§28), the POS and later purchasing move stock through that API, in their own transaction, as they post to the GL (§22.7).
+
+### 30.1 Decisions this design rests on
+
+- **A ledger, plus balances kept beside it.** `inventory_entries` is append-only: one row per movement, never updated or deleted; a mistake is corrected by a reversing entry, as in the GL. `inventory_balances` holds one row per (product, location) with what availability reads (on hand, reserved, average cost), updated in the same transaction as the entries it sums. The ledger is the truth: the balances can be rebuilt from it (a repair job, and a test that compares the two).
+- **Quantity and value apart.** `inventory_entries` says what moved; `inventory_value_entries` says what it cost, in the base currency, one or more per quantity entry. A later cost (a vendor invoice above the PO price, freight, a write-down of a defective item, a cost adjustment after negative stock) is a new value entry, never an edit. This is what keeps FIFO and landed costs possible later.
+- **Sites and locations, two levels.** A site is a store or a warehouse (the POS store is a site, §23.15 E). A location belongs to one site: its stock room, its floor, its defective shelf. Every quantity lives at a location; availability is summed per site over the locations that are sellable.
+- **Only inventory products have stock.** `products.type`: `INVENTORY`, `NON_INVENTORY` (bought and sold, never counted), `SERVICE`. Every existing product becomes `INVENTORY`; the user changes the others.
+- **Negative stock: allowed with a warning by default.** A policy per company (`ALLOW`, `WARN`, `BLOCK`), which a location may override (a defective location blocks). At the POS the item is in the cashier's hand, so the count is what is wrong: refusing the sale wouldn't fix it.
+- **Moving average cost per (product, location)**, in the base currency. `products.costing_method` exists (`AVERAGE` only, `FIFO` later) so the choice is stored per product from the start. A move between locations carries the source location's average, so the cost stays consistent however the store splits its shelves.
+- **The average follows the posting order**, not the posting date: an entry backdated into an open period doesn't recompute the averages of entries after it. Simple and predictable; the price is that a backdated receipt costs later sales at the average of the moment they were posted.
+- **Perpetual inventory in the GL.** Every posting that moves value posts its entry through `GeneralLedgerApi.post` in the same transaction: a sale debits COGS and credits inventory, an adjustment debits or credits inventory against an adjustment account. Accounts come from an inventory setup with per-category overrides, as sales does (§28.6).
+- **Reservations from the start**, against a location, by any source document (sales order, POS hold or layaway, transfer). Posting the source consumes its reservation in the same transaction.
+- **Quantities in the product's base unit**, `DECIMAL(19, 4)` (as invoice quantities, §28.3). A document line in another unit converts at the line; alternate units come later (§30.12).
+- **Unit costs at 6 decimals** (`DECIMAL(19, 6)`), against the V1 convention of 4: a pack of 1,000 screws at 12.35 is 0.01235 each. Amounts stay `DECIMAL(19, 4)`, rounded when posted.
+
+### 30.2 Products (additions to `products`)
+
+| Field | Rules |
+| --- | --- |
+| `type` | `INVENTORY`, `NON_INVENTORY`, `SERVICE`; `INVENTORY` for existing rows. May not change once the product has inventory entries (`409 PRODUCT_HAS_STOCK`) |
+| `costingMethod` | `AVERAGE` (only value for now) |
+| `unitCost` | the fallback cost, base currency, 6 decimals: what a sale costs at a location that never had stock. Defaults to the last receipt's cost once purchasing exists |
+| `leadTimeDays` | optional: days to get more, for the ETA (§30.6). Moves to a product-vendor table with purchasing |
+| `expectedRestockDate` | optional, manual: the date the user was told. Ignored once in the past |
+
+### 30.3 Sites and locations
+
+`sites`: `code`, `name`, `kind` (`STORE`, `WAREHOUSE`), address, `default_location_id` (where a sale or receipt at this site goes when the line names no location), standard columns.
+
+`locations`: `site_id`, `code` (unique in the site), `name`, `purpose` (`STOCK`, `DISPLAY`, `DEFECTIVE`, `RECEIVING`, `IN_TRANSIT`), `is_sellable` (counts in the site's availability), `negative_policy` (null: the company's), standard columns.
+
+- Defaults by purpose: `STOCK` and `DISPLAY` sellable, `DEFECTIVE` and `IN_TRANSIT` not, `DEFECTIVE` blocks negative stock. The user may change them.
+- **In transit**: one `IN_TRANSIT` location per company, under no site (`site_id` NULL, the one exception). A transfer between sites ships into it and receives out of it, so stock on the road is neither on two shelves nor nowhere, and the destination sees it as incoming (§30.6).
+- A floor model moved to `DISPLAY`, or a returned item moved to `DEFECTIVE`, is a transfer between two locations of the site (§30.8), carrying its cost.
+
+### 30.4 The ledger and the balances
+
+`inventory_entries`:
+
+| Column | Holds |
+| --- | --- |
+| `id` | the posting order (the average follows it, §30.1) |
+| `product_id`, `location_id` | where |
+| `entry_type` | `OPENING`, `POSITIVE_ADJ`, `NEGATIVE_ADJ`, `COUNT`, `SALE`, `SALE_RETURN`, `TRANSFER_OUT`, `TRANSFER_IN`, later `PURCHASE_RECEIPT`, `PURCHASE_RETURN` |
+| `quantity` | signed, base unit |
+| `posting_date` | the document's date, in an open GL period |
+| `source_type`, `source_id`, `source_no`, `source_line_id` | the document, as GL entries name theirs |
+| `applies_to_entry_id` | a return or a reversal: the entry it undoes (its cost is reused, §30.7) |
+| `costed_while_negative` | the entry took stock below zero and was costed at an estimate (§30.7) |
+| `lot_no`, `serial_no` | nullable, unused until tracking (§30.12) |
+| `created_at`, `created_by` | no update columns: the row never changes |
+
+`inventory_value_entries`: `entry_id`, `kind` (`DIRECT`, `ADJUSTMENT`, `REVALUATION`, later `LANDED`), `cost_amount` (base currency, signed, rounded), `posting_date`, `journal_entry_id`.
+
+`inventory_balances`: (`product_id`, `location_id`) unique, `on_hand`, `reserved`, `value` (the sum of its value entries), `average_cost` (`value / on_hand` while `on_hand > 0`; the last one kept otherwise), `version`.
+
+**Posting a movement** (`InventoryApi.post`, inside the caller's transaction):
+
+1. Lock the balance rows involved with `SELECT ... FOR UPDATE`, **in (product, location) order**, so two documents sharing products never deadlock. Missing rows are created first (`INSERT ... ON DUPLICATE KEY UPDATE` with no change).
+2. Check the negative policy per row: `BLOCK` is `409 INSUFFICIENT_STOCK` (params: product, location, on hand, asked); `WARN` is a warning the caller returns; `ALLOW` is silent.
+3. Cost each outgoing quantity (§30.7), write the entries and their value entries, update the balances.
+4. Return the cost per line, so the caller can put COGS in its own journal entry (§30.9).
+
+### 30.5 Availability and reservations
+
+Per (product, location): `available = on_hand - reserved`. Per site: the sum over its sellable locations. Per company: the sum over sites.
+
+`inventory_reservations`: `product_id`, `location_id`, `quantity` (positive, base unit), `source_type`, `source_id`, `source_line_id`, `status` (`ACTIVE`, `CONSUMED`, `RELEASED`, `EXPIRED`), `expires_at` (nullable: a POS hold for the afternoon), `against_supply` (nullable: the incoming supply line it waits for, §30.6), standard columns.
+
+- `reserve`, `release` and `consume` lock the balance row and move `reserved` in the same transaction as the reservation row. A reservation beyond what is available is refused (`409 INSUFFICIENT_STOCK`) unless it is placed **against incoming supply** (a backorder for a customer, on the PO or transfer that will bring it), in which case it doesn't touch `reserved` until that supply is received, then moves onto the receiving location.
+- Posting the source document consumes its reservations in the same transaction; deleting the source releases them. An `expires_at` in the past is released by a scheduled job (`inventory.reservations.expire`, §17).
+- Which documents reserve: sales orders (a module still to write, after this one), POS holds and layaways, transfer orders (shipping side). Draft sales invoices do not reserve.
+
+`GET /inventory/availability?productIds=...&siteId=...` (and the same as an `InventoryApi` call for the POS and the FactBoxes): per product and site, on hand, reserved, available, incoming, and the ETA (§30.6) when available is below what was asked (`quantity`, default 1).
+
+### 30.6 ETA of an unavailable product
+
+From the best source that exists, said in the answer (`source`: `SUPPLY`, `MANUAL`, `LEAD_TIME`, or none):
+
+1. **Projected balance** (once transfers and purchasing exist). Start from what is available at the site today; in date order, add each incoming supply (a PO line's expected receipt date, a transfer in transit's expected arrival) and subtract each dated demand (open sales order lines, reservations against supply). The ETA for quantity Q is the first date from which the running balance stays at or above Q. A supply whose date is already past and not received counts as arriving on the work date plus its lead time, not as today: late supply pushes the ETA out instead of promising stock that isn't there. The answer names the supply (`PO-001042`).
+2. **Manual**: `products.expectedRestockDate`, when set and not past.
+3. **Lead time**: work date (§23.15 C13) plus `leadTimeDays`.
+
+Before purchasing, only 2 and 3 exist, plus transfers once step 6 of §30.11 is built. The projection is computed when asked (a few small tables per product), not stored.
+
+### 30.7 Costing (moving average)
+
+- **Incoming** (opening, positive adjustment, count gain, transfer in, later receipt) at its own cost: the cost entered on the journal line, the source location's average for a transfer, the receipt's cost. The new average is `(value + cost) / (on_hand + quantity)`.
+- **Outgoing** (sale, negative adjustment, count loss, transfer out) at the location's `average_cost`; at a location that never had stock, at `products.unitCost`; with neither, `409 NO_COST` (the user sets a fallback cost; a sale is never costed at zero silently).
+- **Returns** (a credit note linked to its invoice, a reversal): at the cost of the entry they undo (`applies_to_entry_id`), not today's average, so a return nets the sale to zero. An unlinked return comes in at the current average.
+- **Stock below zero**: the outgoing entry is costed at the average or fallback as above and marked `costed_while_negative`. When stock comes back in, its cost enters the average as is (v1). The marked entries are what a later cost adjustment (§30.12) reprices, with `ADJUSTMENT` value entries and their GL entry, so nothing has to change in the tables to add it.
+- **Rounding**: each value entry is `round(quantity x unit cost)` in the base currency; the average keeps 6 decimals. When an outgoing movement empties the location exactly, it takes the remaining `value` rather than `quantity x average`, so a balance at zero quantity is at zero value.
+- **Write-down**: moving an item to `DEFECTIVE` keeps its cost; a separate revaluation (a value entry with no quantity, an inventory journal line of type `REVALUATION`) writes it down.
+
+### 30.8 Documents
+
+All of them are documents on the platform as built (`DocumentEndpoints`, §23.8), drafts then `post`, numbered from their own series (§21), with a `post` action and permission, as sales (§28.1):
+
+1. **Inventory journal** (`inventory.journal`, `IJ-{SEQ:6}`): lines of product, location, quantity (signed), unit cost (incoming lines), type (`OPENING`, `ADJUSTMENT`, `REVALUATION`), reason code. Opening balances and corrections.
+2. **Physical count** (`inventory.count`, `PC-{SEQ:6}`): for a site or location and a product filter, `snapshot` fills each line's expected quantity; the counter enters counted quantities; posting writes the differences as `COUNT` entries at the average. Movements posted between the snapshot and the posting are taken into account (the expected quantity is recomputed at posting from the ledger up to the snapshot's entry id plus what moved since).
+3. **Transfer** (`inventory.transfer`, `TR-{SEQ:6}`): from location, to location. Within a site, `post` moves it at once. Between sites, `ship` moves it into `IN_TRANSIT` with an expected arrival date, `receive` moves it out at the destination; a short receipt leaves the rest in transit.
+4. **Sales invoices and credit notes** (§28): lines with an `INVENTORY` product get a `locationId` (defaulted from the header's `siteId`, itself defaulted from the user's or company's site); posting moves the stock and adds COGS to the invoice's journal entry (§30.9).
+5. **POS sales**: through `InventoryApi.post` at the register's store, its default location.
+6. **Purchase receipts**: with purchasing (§30.12).
+
+### 30.9 GL
+
+`inventory_setup` (one live row per company, as `sales_setup`) with per-category overrides: inventory account, COGS account, adjustment account (gains and losses, write-downs); later goods-received-not-invoiced and purchase price variance.
+
+| Movement | Debit | Credit |
+| --- | --- | --- |
+| Sale | COGS | Inventory |
+| Sale return | Inventory | COGS |
+| Opening balance | Inventory | an opening balance equity account named on the journal |
+| Positive adjustment, count gain | Inventory | Adjustment |
+| Negative adjustment, count loss, write-down | Adjustment | Inventory |
+| Transfer | nothing (same account), unless the categories' accounts differ by site later |
+
+- A sales invoice posts **one** journal entry: its revenue and tax lines (§28.5) plus COGS and inventory lines. Sales asks `InventoryApi.post` for the costs, then builds the entry. Missing accounts are `409 INVENTORY_SETUP_INCOMPLETE` before any number is taken.
+- The site can be a GL dimension (§22) on the lines, so the trial balance can be read per store. Optional; decided when a report needs it.
+
+### 30.10 Tables
+
+| Table | Holds |
+| --- | --- |
+| `products` | `type`, `costing_method`, `unit_cost`, `lead_time_days`, `expected_restock_date` (§30.2) |
+| `sites`, `locations` | §30.3; unique (company, code), (site, code) |
+| `inventory_entries`, `inventory_value_entries` | §30.4; index (product, location, id), (source_type, source_id) |
+| `inventory_balances` | §30.4; unique (product, location) |
+| `inventory_reservations` | §30.5; index (product, location, status), (source_type, source_id) |
+| `inventory_setup`, `inventory_category_accounts` | §30.9 |
+| journals, counts, transfers | header and lines each, §30.8 |
+| `sales_invoices.site_id`, `sales_invoice_lines.location_id` | §30.8 point 4 |
+
+### 30.11 Implementation order
+
+1. Products: `type`, `costingMethod`, `unitCost`, lead time and restock date. Sites and locations, with the in-transit location created per company. Designed together with the POS stores, which point at a site.
+2. The ledger, value entries and balances, `InventoryApi.post` (locking order, negative policy, average cost, returns at their original cost). Tests: random sequences of movements against a ledger-only reference (balances equal the ledger's sums, value at zero when quantity is), two postings at once on shared products (no deadlock, no lost update).
+3. Inventory setup and the inventory journal, posting to the GL. Opening balances become possible here.
+4. Availability endpoint and `InventoryApi.availability`, with the ETA from the manual date and the lead time. The POS can start calling this.
+5. Reservations (`reserve`, `release`, `consume`, expiry job).
+6. Sales invoices and credit notes move stock and post COGS.
+7. Transfers (within a site, then between sites through in transit), and the ETA's projected balance on transfers.
+8. Physical counts.
+9. FactBoxes and lists: availability per site on the product, the ledger as a drill-down (Navigate, §23.15 C12).
+
+### 30.12 Known gaps and limits
+
+- **No purchasing**: no receipts, no vendor costs, no POs in the ETA until it exists; costs come from the journal and the fallback.
+- **No cost adjustment of sales made below zero**: they keep their estimated cost; the marked entries are ready for an adjustment job.
+- **No FIFO**, no landed costs, no standard cost.
+- **No lots, serials, variants or bins**: the columns are there, nothing uses them.
+- **No alternate units** (selling by the box, stocking by the piece).
+- **Backdating doesn't recompute averages** (§30.1).
