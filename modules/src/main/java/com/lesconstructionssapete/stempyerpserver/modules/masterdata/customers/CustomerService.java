@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers;
 
 import java.util.Map;
 
+import com.lesconstructionssapete.stempyerpserver.modules.common.AddressRules;
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.operations.TakeCustomerNumberOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;

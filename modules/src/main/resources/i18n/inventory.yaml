@@ -1,0 +1,101 @@
+# Inventory module (docs/ARCHITECTURE.md §23.5, §30). UTF-8.
+# Each key lists its texts by language. error.* and status.* are French only: English is the code's own message.
+
+module.inventory:
+  en: Inventory
+  fr: Inventaire
+
+site:
+  en: Sites
+  fr: Sites
+site.one:
+  en: Site
+  fr: Site
+site.field.kind:
+  en: Kind
+  fr: Type
+site.field.addressLine1:
+  en: Address
+  fr: Adresse
+site.field.addressLine2:
+  en: Address (line 2)
+  fr: Adresse (ligne 2)
+site.field.city:
+  en: City
+  fr: Ville
+site.field.provinceCode:
+  en: Province / state
+  fr: Province / État
+site.field.postalCode:
+  en: Postal code
+  fr: Code postal
+site.field.countryCode:
+  en: Country
+  fr: Pays
+site.field.defaultLocationId:
+  en: Default location
+  fr: Emplacement par défaut
+site.section.address:
+  en: Address
+  fr: Adresse
+
+location:
+  en: Locations
+  fr: Emplacements
+location.one:
+  en: Location
+  fr: Emplacement
+location.field.siteId:
+  en: Site
+  fr: Site
+location.field.purpose:
+  en: Purpose
+  fr: Usage
+location.field.isSellable:
+  en: Sellable
+  fr: Vendable
+location.field.negativePolicy:
+  en: Negative stock
+  fr: Stock négatif
+location.section.stock:
+  en: Stock
+  fr: Stock
+
+enum.SiteKind.STORE:
+  en: Store
+  fr: Magasin
+enum.SiteKind.WAREHOUSE:
+  en: Warehouse
+  fr: Entrepôt
+
+enum.LocationPurpose.STOCK:
+  en: Stock
+  fr: Stock
+enum.LocationPurpose.DISPLAY:
+  en: Display
+  fr: Plancher
+enum.LocationPurpose.DEFECTIVE:
+  en: Defective
+  fr: Défectueux
+enum.LocationPurpose.RECEIVING:
+  en: Receiving
+  fr: Réception
+
+enum.NegativeStockPolicy.ALLOW:
+  en: Allow
+  fr: Permis
+enum.NegativeStockPolicy.WARN:
+  en: Warn
+  fr: Avertir
+enum.NegativeStockPolicy.BLOCK:
+  en: Block
+  fr: Bloquer
+
+error.LOCATION_OF_ANOTHER_SITE:
+  fr: doit être un emplacement de ce site
+error.LOCATION_DISABLED:
+  fr: est désactivé
+error.PURPOSE_NOT_SELLABLE:
+  fr: "un emplacement de cet usage n'est jamais vendable ({purpose})"
+error.DEFAULT_LOCATION:
+  fr: est l'emplacement par défaut de son site

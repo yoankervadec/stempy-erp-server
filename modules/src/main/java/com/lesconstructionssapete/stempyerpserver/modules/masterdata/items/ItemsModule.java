@@ -58,9 +58,12 @@ public class ItemsModule implements ERPModule {
 
     // Record layouts (docs/ARCHITECTURE.md §23.7)
     crud.layout(Product.DEF, RecordLayout.of(Product.DEF)
-        .section("general", 2, Product.PRODUCT_NO, Product.NAME, Product.PRODUCT_CATEGORY_ID, Product.IS_ENABLED)
+        .section("general", 2, Product.PRODUCT_NO, Product.NAME, Product.TYPE, Product.PRODUCT_CATEGORY_ID,
+            Product.IS_ENABLED)
         .section("pricing", 2, Product.UNIT_AMOUNT, Product.CURRENCY_ID, Product.UNIT_OF_MEASURE_ID,
             Product.TAX_CATEGORY_CODE)
+        .section("inventory", 2, Product.COSTING_METHOD, Product.UNIT_COST, Product.LEAD_TIME_DAYS,
+            Product.EXPECTED_RESTOCK_DATE)
         .tab(RecordLayout.HISTORY));
     crud.layout(ProductCategory.DEF, RecordLayout.of(ProductCategory.DEF)
         .section("general", 2, ProductCategory.CODE, ProductCategory.DESCRIPTION, ProductCategory.IS_ENABLED)

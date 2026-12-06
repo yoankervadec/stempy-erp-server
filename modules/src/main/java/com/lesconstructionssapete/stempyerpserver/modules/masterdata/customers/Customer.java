@@ -2,9 +2,9 @@ package com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers;
 
 import java.math.BigDecimal;
 import java.util.Arrays;
-import java.util.Locale;
 import java.util.stream.Collectors;
 
+import com.lesconstructionssapete.stempyerpserver.modules.common.AddressRules;
 import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.currencies.Currency;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
@@ -25,10 +25,6 @@ import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
  * of supply (CA-QC).
  */
 public class Customer extends StandardEntity {
-
-  /** Every ISO 3166-1 alpha-2 country code the JDK knows, as one alternation. */
-  static final String COUNTRY_PATTERN = Arrays.stream(Locale.getISOCountries()).sorted()
-      .collect(Collectors.joining("|"));
 
   /** "fr|en": the languages the server writes in. */
   static final String LANGUAGE_PATTERN = Arrays.stream(Language.values()).map(Language::code)
@@ -83,7 +79,7 @@ public class Customer extends StandardEntity {
 
   public static final Field<Customer, String> COUNTRY_CODE = DEF.string(
       "countryCode", "country_code", Customer::countryCode, Customer::setCountryCode)
-      .required().maxLength(2).pattern(COUNTRY_PATTERN);
+      .required().maxLength(2).pattern(AddressRules.COUNTRY_PATTERN);
 
   public static final Field<Customer, Long> CURRENCY_ID = DEF.integer(
       "currencyId", "currency_id", Customer::currencyId, Customer::setCurrencyId)
