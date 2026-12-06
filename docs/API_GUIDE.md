@@ -1215,6 +1215,48 @@ Any refusal changes nothing: no stock moves, the journal stays a draft and its n
 
 ---
 
+## 13c. Inventory: availability
+
+What each product has at each site and, when that isn't enough, when more can be there (docs/ARCHITECTURE.md §30.5, §30.6): what the POS asks before promising an item. Run §13b first so there is stock, and give the product a product site (§5) with a lead time to see an ETA.
+
+`GET /inventory/availability?productIds=12,15&siteId=2&quantity=3`, permission `inventory.availability.read`.
+
+| Parameter | Rules |
+| --- | --- |
+| `productIds` | required: `INVENTORY` products of your company, comma-separated or repeated (`productIds=12&productIds=15`), each once, at most 200 |
+| `siteId` | optional: one site (answered even if disabled); left out, every enabled site |
+| `quantity` | optional, default 1, above zero, 4 decimals: what is asked of each product |
+
+```json
+{ "workDate": "2026-12-01",
+  "data": [
+    { "productId": 12, "productNo": "DRILL", "siteId": 2, "siteCode": "MTL", "quantity": "3",
+      "onHand": "4", "reserved": "1", "available": "3", "incoming": "0", "isAvailable": true, "eta": null },
+    { "productId": 15, "productNo": "BITS", "siteId": 2, "siteCode": "MTL", "quantity": "3",
+      "onHand": "0", "reserved": "0", "available": "0", "incoming": "0", "isAvailable": false,
+      "eta": { "date": "2026-12-03", "source": "TRANSFER", "fromSiteId": 1, "fromSiteCode": "WH" } } ] }
+```
+
+- One row per product (in the order asked) and site (by code). Quantities in the product's base unit.
+- A site holds what its **enabled, sellable** locations hold: not a defective shelf, not a disabled location. `available` is `onHand` less `reserved`; it is below zero when stock was sold below zero.
+- `reserved` and `incoming` are 0 for now: reservations and transfers come later.
+- `eta` is null when the quantity is available, or when nothing says when it arrives. Otherwise, from the product site at that site, from your **work date** (§3):
+  - `MANUAL`: its expected restock date, until that date is past;
+  - `LEAD_TIME`: bought there, the work date plus its lead time;
+  - `TRANSFER`: brought from another site (`fromSiteId`), the work date plus the trip when that site has the quantity, else that site's own ETA plus the trip.
+- The answer reads without locks: it can change before a sale posts.
+
+| Refusal | Why |
+| --- | --- |
+| `422` `productIds` `REQUIRED`, `TOO_MANY` | none, or more than 200 |
+| `422` `productIds[i]` `DUPLICATE_PRODUCT`, `NOT_FOUND`, `NOT_AN_INVENTORY_PRODUCT` | asked twice, not yours, a service or non-inventory product |
+| `422` `quantity` `MUST_BE_POSITIVE` (or more than 4 decimals), `siteId` `NOT_FOUND` | |
+| `400 INVALID_PARAMETER` | a value that isn't a number |
+
+Modules in the server (the POS) call `InventoryApi.availability` instead, with a quantity per product.
+
+---
+
 ## 14. Optional: a second user and company, to test permissions
 
 Companies can't be created through the API, so the second company is SQL:

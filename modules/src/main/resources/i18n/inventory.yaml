@@ -329,3 +329,7 @@ error.INVENTORY_SETUP_INCOMPLETE:
 screen.numberSeries.value.documentType.inventory.journal:
   en: Inventory journals
   fr: Journaux de stocks
+
+# ---- availability (step 4) ----
+error.DUPLICATE_PRODUCT:
+  fr: le produit est demandé deux fois

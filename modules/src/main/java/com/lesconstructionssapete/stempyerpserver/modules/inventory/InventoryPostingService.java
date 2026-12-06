@@ -16,6 +16,11 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.Movement;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.PostedMovement;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.PostingRequest;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.PostingResult;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.StockWarning;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.LedgerRepository.BalanceRow;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.LedgerRepository.EntryCost;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.LedgerRepository.LocationRow;
@@ -35,7 +40,8 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
 
 /**
  * Posting stock movements (orchestrator), docs/ARCHITECTURE.md §30.4.
- * Published as InventoryApi; works in the caller's UnitOfWork.
+ * Published through InventoryApi (InventoryApiService); works in the caller's
+ * UnitOfWork.
  *
  * Order of a posting:
  * <ol>
@@ -49,7 +55,7 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * <li>the entries, their value entries and the balances written.</li>
  * </ol>
  */
-public class InventoryPostingService implements InventoryApi {
+public class InventoryPostingService {
 
   static final int MAX_MOVEMENTS = 1000;
   /** DECIMAL(19,4) holds 15 integer digits. */
@@ -81,7 +87,7 @@ public class InventoryPostingService implements InventoryApi {
     this.linkJournalEntry = linkJournalEntry;
   }
 
-  @Override
+  /** InventoryApi.recordJournalEntry. */
   public void recordJournalEntry(UnitOfWork uow, long companyId, Collection<Long> entryIds, long journalEntryId) {
     linkJournalEntry.execute(uow, new LinkJournalEntryOperation.Input(companyId, entryIds, journalEntryId));
   }
@@ -101,7 +107,7 @@ public class InventoryPostingService implements InventoryApi {
   private record Costed(Movement movement, BigDecimal quantity, Costing.Result result, long balanceId) {
   }
 
-  @Override
+  /** InventoryApi.post. */
   public PostingResult post(UnitOfWork uow, RequestContext rc, PostingRequest request) {
     Objects.requireNonNull(uow, "uow");
     Objects.requireNonNull(request, "request");

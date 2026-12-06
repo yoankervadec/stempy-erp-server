@@ -4025,6 +4025,172 @@
       ]
     },
     {
+      "name": "Inventory: availability",
+      "description": "What each product has at each site and, when short, when more can be there (docs/API_GUIDE.md 13c). Run 'Inventory: sites, locations, products by site' and 'Inventory: setup and journals' first: the product then has 120 in the store's stock room, none at the warehouse, and is bought at the warehouse (21 days) and brought to the store (2 days).",
+      "item": [
+        {
+          "name": "At the store: 120 on hand, available",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": true
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/inventory/availability?productIds={{productId}}&siteId={{siteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "inventory",
+                "availability"
+              ],
+              "query": [
+                {
+                  "key": "productIds",
+                  "value": "{{productId}}"
+                },
+                {
+                  "key": "siteId",
+                  "value": "{{siteId}}"
+                }
+              ]
+            },
+            "description": "One row: onHand, reserved, available, isAvailable true, eta null."
+          }
+        },
+        {
+          "name": "200 at the store: short, ETA from the warehouse",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": true
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/inventory/availability?productIds={{productId}}&siteId={{siteId}}&quantity=200",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "inventory",
+                "availability"
+              ],
+              "query": [
+                {
+                  "key": "productIds",
+                  "value": "{{productId}}"
+                },
+                {
+                  "key": "siteId",
+                  "value": "{{siteId}}"
+                },
+                {
+                  "key": "quantity",
+                  "value": "200"
+                }
+              ]
+            },
+            "description": "The warehouse has none either: it buys (21 days), then the trip (2): eta.date is the work date plus 23, source TRANSFER, fromSiteCode WH."
+          }
+        },
+        {
+          "name": "Every enabled site",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": true
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/inventory/availability?productIds={{productId}}&quantity=5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "inventory",
+                "availability"
+              ],
+              "query": [
+                {
+                  "key": "productIds",
+                  "value": "{{productId}}"
+                },
+                {
+                  "key": "quantity",
+                  "value": "5"
+                }
+              ]
+            },
+            "description": "One row per site, by code: the store has it; the warehouse doesn't, and its ETA is its purchase lead time (LEAD_TIME)."
+          }
+        },
+        {
+          "name": "422: no product asked",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": true
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/inventory/availability?siteId={{siteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "inventory",
+                "availability"
+              ],
+              "query": [
+                {
+                  "key": "siteId",
+                  "value": "{{siteId}}"
+                }
+              ]
+            },
+            "description": "errors: productIds REQUIRED."
+          }
+        }
+      ]
+    },
+    {
       "name": "Scheduler",
       "description": "Recurring jobs: job types, schedules, manual runs and history. See docs/API_GUIDE.md section 7.",
       "item": [

@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-05 (V30, the inventory setup and journal, §30.11 step 3)._
+_Last synced with the code: 2026-12-05 (V30; availability and the ETA, §30.11 step 4, need no migration)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -42,7 +42,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 
 **Modules**
 - Sales loose ends (§28.11): payments and receivables (AR), ship-to, payment terms, discounts, tax-included prices, a "credit this invoice" form, zero-rated exports.
-- **Inventory (§30)**, before the POS: steps 1 to 3 (product fields, sites, locations; the ledger, balances and `InventoryApi.post`; the inventory setup and journal, posting to the GL) done 2026-12-05; next, step 4 (availability and the ETA, what the POS calls).
+- **Inventory (§30)**, before the POS: steps 1 to 4 (product fields, sites, locations; the ledger, balances and `InventoryApi.post`; the inventory setup and journal, posting to the GL; availability and the ETA, what the POS calls) done 2026-12-05. The POS can start against `InventoryApi`; step 5 (reservations) comes before POS holds and layaways.
 - Then vendors, purchasing, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7), and `sales` (§28) is the pattern to copy.
 
 ### Progress
@@ -77,6 +77,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | Inventory step 1: product fields, sites, locations | done 2026-12-05 | §30.11 |
 | Inventory step 2: the ledger, balances, `InventoryApi.post` | done 2026-12-05 | §30.11 |
 | Inventory step 3: setup, inventory journal, GL | done 2026-12-05 | §30.11 |
+| Inventory step 4: availability and the ETA | done 2026-12-05 | §30.11 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -2862,7 +2863,7 @@ Several selected documents in one PDF, to print or send at once (§23.15 B8). Do
 
 ## 30. Inventory
 
-_Status: designed 2026-12-05; step 1 built 2026-12-05 (V28: product fields, sites, locations); step 2 built 2026-12-05 (V29: the ledger, balances, `InventoryApi.post`); step 3 built 2026-12-05 (V30: the setup, the inventory journal, GL postings). How to call it: docs/API_GUIDE.md §5. Decided with the user 2026-12-05: retail with a few stores and one or more warehouses; a store holds several locations (stock, floor models, defective); negative stock allowed with a warning; cost per (product, location); reservations from the start; inventory before the POS, with sites and locations designed together with the POS stores (§23.15 E)._
+_Status: designed 2026-12-05; step 1 built 2026-12-05 (V28: product fields, sites, locations); step 2 built 2026-12-05 (V29: the ledger, balances, `InventoryApi.post`); step 3 built 2026-12-05 (V30: the setup, the inventory journal, GL postings); step 4 built 2026-12-05 (availability and the ETA, no migration). How to call it: docs/API_GUIDE.md §5. Decided with the user 2026-12-05: retail with a few stores and one or more warehouses; a store holds several locations (stock, floor models, defective); negative stock allowed with a warning; cost per (product, location); reservations from the start; inventory before the POS, with sites and locations designed together with the POS stores (§23.15 E)._
 
 The quantities and costs of stock: where each product is, how much of it is promised, when more arrives, and what it cost. Module `modules/inventory`, publishing `InventoryApi` (from step 2).
 
@@ -2876,9 +2877,11 @@ modules/inventory/
 ├── LocationService.java      RecordRules: defaults by purpose, never-sellable purposes, a site's default kept
 ├── ProductSiteService.java   RecordRules: inventory products only, one per site, transfers from another site, no loops
 ├── ReplenishmentChain.java   pure: whether a product's transfers would loop
-├── InventoryRepository.java  a location's site, whether a site is in use, a location a default, a product's transfers
-├── InventoryApi.java         public: post(...) movements; EntryType, PostingRequest, Movement, PostingResult
-├── InventoryPostingService.java  implements InventoryApi: checks, locks in (product, location) order, costs, writes
+├── InventoryRepository.java  a location's site, whether a site is in use, a location a default, a product's transfers;
+│                             sites, stock per site, product sites (availability)
+├── InventoryApi.java         public: post(...) movements, availability(...); their requests and answers
+├── InventoryApiService.java  implements InventoryApi: posting to InventoryPostingService, availability to AvailabilityService
+├── InventoryPostingService.java  checks, locks in (product, location) order, costs, writes
 ├── Costing.java              pure: the moving average of one (product, location), stock below zero included
 ├── LedgerRepository.java     entries, value entries, balances; whether a product or location has moved stock
 ├── InventorySetup.java, InventoryCategoryAccount.java   DEFs: the setup document and its lines (§30.9)
@@ -2889,10 +2892,13 @@ modules/inventory/
 ├── InventoryJournalController.java      POST /inventory/journals/{id}/post
 ├── StockJournalEntry.java    pure: posted costs to GL lines, merged per account
 ├── InventoryJournalRepository.java      the setup's accounts, journals as posting reads and writes them
+├── AvailabilityService.java  per product and site: on hand, reserved, available, the ETA of what isn't
+├── AvailabilityController.java          GET /inventory/availability
+├── EtaPlanner.java           pure: the ETA of one product at one site from its product sites (§30.6)
 └── operations/               FindLocation, SiteInUse, IsDefaultLocation, ProductSiteExists, FindTransferSources,
                               FindPostingLocations, FindEntryCost, LockBalance, WriteMovement, ProductHasEntries,
                               ProductInUse, LocationHasEntries, FindCompanyPolicy, FindOnHand, LinkJournalEntry,
-                              FindSetupId, LoadPostingSetup, LockJournal, MarkJournalPosted
+                              FindSetupId, LoadPostingSetup, LockJournal, MarkJournalPosted, LoadAvailability
 ```
 
 `AddressRules` (Canadian provinces and postal codes) moved from customers to `modules/common` for sites to share. Sales (§28), the POS and later purchasing move stock through that API, in their own transaction, as they post to the GL (§22.7).
@@ -3066,7 +3072,17 @@ All of them are documents on the platform as built (`DocumentEndpoints`, §23.8)
    - **Posting** (`InventoryJournalPostingService`, one transaction): lock, `ALREADY_POSTED` / `VERSION_CONFLICT` (with `current`), the accounts per line (`409 INVENTORY_SETUP_INCOMPLETE` naming them, before the number), the number, `InventoryApi.post` (its `movements[i]` errors reported as `lines[i]`), one GL entry built by `StockJournalEntry` (each line's cost: inventory against the opening or adjustment account; an adjustment amount: inventory against COGS, which is checked only then), `InventoryApi.recordJournalEntry` on the value entries, then the header (`journalNo`, `totalValue`, `journalEntryId`) and each line's `amount` and `entryId`, audited `POSTED`. A journal that moved no value posts no GL entry. `JOURNAL_ENTRY_REFUSED` as sales. The `post` action, `.../post/bulk`, and the GL entry's source opening the journal (`crud.source`).
    - Shared French texts `ALREADY_POSTED` and `JOURNAL_ENTRY_REFUSED` now speak of "the document", not "the invoice".
    - Tests: `InventoryJournalMySqlTest` (opening balances by category and their entry, adjustments both ways, the fill of stock sold below zero to COGS, no entry at no cost, the company's policy blocking and the warnings while editing, the draft's refusals, a posted journal locked and the post permission, the setup's rules and warnings, a company without a setup).
-4. Availability endpoint and `InventoryApi.availability`, with the ETA from the manual date and the lead time. The POS can start calling this.
+4. Availability endpoint and `InventoryApi.availability`, with the ETA from the manual date and the lead time. The POS can start calling this. **Done 2026-12-05 (no migration).**
+
+   **As built (step 4):**
+   - `GET /inventory/availability?productIds=12,15[&siteId=2][&quantity=3]` (`inventory.availability.read`; `productIds` comma-separated or repeated, at most 200; `quantity` default 1, asked of each product): `{"workDate", "data": [...]}`, one row per product (the request's order) and site (by code): `productId`, `productNo`, `siteId`, `siteCode`, `quantity`, `onHand`, `reserved`, `available`, `incoming`, `isAvailable`, `eta` (`date`, `source`, `fromSiteId`, `fromSiteCode`; null when available, or when nothing says). Without `siteId`, every enabled site; a disabled site is answered when asked for.
+   - `InventoryApi.availability(uow, rc, AvailabilityRequest.at(siteId).product(id, quantity)...)`: the same answer with a quantity per product (a POS cart), no permission checked, errors as `products[i].productId` / `products[i].quantity`.
+   - A site's stock: the sums of `inventory_balances` over its **enabled, sellable, live** locations (a defective shelf and a disabled location don't count). `available = onHand - reserved`, below zero when stock was sold below zero. `incoming` is 0 until transfers (step 7) and purchasing exist; `reserved` is 0 until step 5 writes it.
+   - The ETA (`EtaPlanner`, pure): the product site's `expectedRestockDate` when not before the work date (`MANUAL`); else its `leadTimeDays`: a `PURCHASE` is the work date plus it (`LEAD_TIME`), a `TRANSFER` from site S the work date plus the trip when S has the quantity available, else S's own ETA (the same rules at S) plus the trip (`TRANSFER`, naming S). No product site, no lead time and no date: no ETA. A loop stored by hand ends the walk. `SUPPLY` is declared for the projected balance (§30.6 point 1), not produced yet.
+   - Refusals (422): `productIds` / `products` `REQUIRED`, `TOO_MANY`; a product `DUPLICATE_PRODUCT`, `NOT_FOUND` (another company's too), `NOT_AN_INVENTORY_PRODUCT`; `quantity` `MUST_BE_POSITIVE`, at most 4 decimals; `siteId` `NOT_FOUND`. A parameter that isn't a number is `400 INVALID_PARAMETER`.
+   - A plain route, not a `Report`: a report's parameters take one value each, and a list of products doesn't fit; the availability FactBox on the product (step 9) will be a report over the same service.
+   - `InventoryPostingService` no longer implements `InventoryApi` itself: `InventoryApiService` publishes both halves.
+   - Tests: `EtaPlannerTest` (each source, past and present dates, a chain of transfers, a short source site, a stored loop), `AvailabilityMySqlTest` (sums over sellable enabled locations, ETAs by transfer, purchase and restock date, every site or one, a disabled site, stock below zero, the refusals, the permission, the API with a quantity per product).
 5. Reservations (`reserve`, `release`, `consume`, expiry job).
 6. Sales invoices and credit notes move stock and post COGS.
 7. Transfers (within a site, then between sites through in transit), and the ETA's projected balance on transfers.
@@ -3085,6 +3101,8 @@ All of them are documents on the platform as built (`DocumentEndpoints`, §23.8)
 - **No revaluation lines** in the journal yet: a write-down needs a value entry without a quantity, which the ledger (`quantity <> 0`) doesn't take.
 - **Negative stock warnings at posting** aren't shown by the journal: they are shown while editing (`calculate`), and `InventoryApi.post` returns them to callers that show them (the POS).
 - **Returns aren't totalled**: one return can't bring back more than its entry took out, but two returns of the same entry can (each is checked alone). Sales' credit notes already cap what is credited per line (§28.7).
+- **Availability reads without locks**: two cashiers can each see the last unit as available; the sale posts anyway (negative stock is allowed with a warning, §30.1), and reservations (step 5) are what promise stock.
+- **The ETA ignores demand**: other customers' backorders at the site or at the source site don't push it out until the projected balance (§30.6 point 1) exists.
 - **Transfers** (step 7): the API takes `TRANSFER_OUT` and `TRANSFER_IN`, but the caller gives the incoming side its cost; the transfer document will post both in one call.
 
 ### 30.13 Products by site (`product_sites`)
