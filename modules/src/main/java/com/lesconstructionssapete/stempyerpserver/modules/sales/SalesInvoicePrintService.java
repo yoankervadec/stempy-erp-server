@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import com.lesconstructionssapete.stempyerpserver.shared.Money;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.LabelKeys;
@@ -89,7 +90,7 @@ public class SalesInvoicePrintService implements DocumentPrint {
         "unit", c.label("unit", LabelKeys.field(LINE, SalesInvoiceLine.UNIT_OF_MEASURE_ID.name())),
         "unitPrice", c.label("unitPrice", LabelKeys.field(LINE, SalesInvoiceLine.UNIT_PRICE.name())),
         "amount", c.label("amount", LabelKeys.field(LINE, SalesInvoiceLine.LINE_AMOUNT.name()))));
-    model.put("lines", lines(doc, f));
+    model.put("lines", lines(doc, f, c.label("discount", "salesInvoice.print.discount"), currency));
     model.put("noLines", c.label("noLines", "salesInvoice.print.noLines"));
     model.put("totals", totals(doc, c, f, currency));
     String notes = (String) doc.get(SalesInvoice.NOTES.name());
@@ -189,7 +190,8 @@ public class SalesInvoicePrintService implements DocumentPrint {
   }
 
   @SuppressWarnings("unchecked")
-  private static List<Map<String, Object>> lines(Map<String, Object> doc, PdfFormats f) {
+  private static List<Map<String, Object>> lines(Map<String, Object> doc, PdfFormats f, String discountLabel,
+      String currency) {
     List<Map<String, Object>> out = new ArrayList<>();
     Object raw = doc.get(SalesInvoice.LINES_REL.name());
     if (!(raw instanceof List<?> list)) {
@@ -203,9 +205,37 @@ public class SalesInvoicePrintService implements DocumentPrint {
       m.put("unit", text(refTitle(line, SalesInvoiceLine.UNIT_OF_MEASURE_ID.name())));
       m.put("unitPrice", f.number((BigDecimal) line.get(SalesInvoiceLine.UNIT_PRICE.name()), 2));
       m.put("amount", f.number((BigDecimal) line.get(SalesInvoiceLine.LINE_AMOUNT.name()), 2));
+      m.put("discount", discount(line, f, discountLabel, currency));
       out.add(m);
     }
     return out;
+  }
+
+  /**
+   * Under a discounted line, what came off it (its own discount and its share
+   * of the invoice's), "Remise 10 % : -30,00"; null for a line without.
+   */
+  private static String discount(Map<String, Object> line, PdfFormats f, String label, String currency) {
+    if (!(line.get(SalesInvoiceLine.QUANTITY.name()) instanceof BigDecimal quantity)
+        || !(line.get(SalesInvoiceLine.UNIT_PRICE.name()) instanceof BigDecimal price)
+        || !(line.get(SalesInvoiceLine.LINE_AMOUNT.name()) instanceof BigDecimal amount)) {
+      return null;
+    }
+    java.util.Currency cur;
+    try {
+      cur = java.util.Currency.getInstance(currency);
+    } catch (IllegalArgumentException | NullPointerException e) {
+      return null; // not an ISO code: no line can be computed in it
+    }
+    int digits = cur.getDefaultFractionDigits();
+    BigDecimal off = Money.of(price, cur).times(quantity).rounded().amount().subtract(amount);
+    if (off.signum() <= 0) {
+      return null;
+    }
+    String percent = line.get(SalesInvoiceLine.DISCOUNT_PERCENT.name()) instanceof BigDecimal p && p.signum() > 0
+        ? " " + f.number(p, 0) + " %"
+        : "";
+    return label + percent + " : -" + f.number(off, digits);
   }
 
   /** The subtotal, each tax that isn't zero, the total. */

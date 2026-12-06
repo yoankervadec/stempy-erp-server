@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
+import com.lesconstructionssapete.stempyerpserver.modules.users.UsersApi.RoleGrant;
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.UserProfile;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -214,5 +215,50 @@ public class UserAccountRepository {
   private static StoredUser stored(ResultSet rs) throws SQLException {
     return new StoredUser(rs.getLong("id"), rs.getInt("version"),
         new UserFields(rs.getString("user_no"), rs.getString("name"), rs.getBoolean("is_enabled")));
+  }
+
+  // ---- PINs and approvers (§32.7) ----
+
+  /**
+   * Who may approve in a company: {@code active} folds the user enabled and
+   * not deleted, an enabled membership of the company and the company
+   * enabled. {@code pinHash} null: no PIN set.
+   */
+  public record ApproverCandidate(long id, String userNo, String name, String pinHash, boolean active) {
+    @Override
+    public String toString() {
+      return "ApproverCandidate[id=" + id + ", userNo=" + userNo + "]";
+    }
+  }
+
+  /** Sets (or, with null, clears) a user's PIN. Not a change of the account: no version bump. */
+  public int setPin(UnitOfWork uow, long userId, String pinHash, Instant now) {
+    return Jdbc.update(uow, "UPDATE users SET pin_hash = ?, pin_set_at = ? WHERE id = ? AND deleted_at IS NULL",
+        pinHash, pinHash == null ? null : now, userId);
+  }
+
+  public Optional<ApproverCandidate> findApprover(UnitOfWork uow, String userNo, long companyId) {
+    return Jdbc.queryFirst(uow, """
+        SELECT u.id, u.user_no, u.name, u.pin_hash,
+               (u.is_enabled AND u.deleted_at IS NULL AND EXISTS (
+                  SELECT 1 FROM user_companies uc JOIN companies c ON c.id = uc.company_id
+                  WHERE uc.user_id = u.id AND uc.company_id = ? AND uc.is_enabled AND c.is_enabled)) AS active
+        FROM users u
+        WHERE u.user_no = ? AND u.deleted_at IS NULL""",
+        rs -> new ApproverCandidate(rs.getLong("id"), rs.getString("user_no"), rs.getString("name"),
+            rs.getString("pin_hash"), rs.getBoolean("active")),
+        companyId, userNo);
+  }
+
+  /** The user's enabled roles in the company, through an enabled membership. */
+  public List<RoleGrant> findRoleGrants(UnitOfWork uow, long userId, long companyId) {
+    return Jdbc.queryList(uow, """
+        SELECT r.id, r.all_permissions
+        FROM user_company_roles ucr
+        JOIN user_companies uc ON uc.user_id = ucr.user_id AND uc.company_id = ucr.company_id AND uc.is_enabled
+        JOIN roles r ON r.id = ucr.role_id AND r.is_enabled AND r.deleted_at IS NULL
+        WHERE ucr.user_id = ? AND ucr.company_id = ?
+        ORDER BY r.id""",
+        rs -> new RoleGrant(rs.getLong("id"), rs.getBoolean("all_permissions")), userId, companyId);
   }
 }

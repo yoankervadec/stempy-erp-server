@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi.CustomerInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
@@ -51,7 +52,8 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  *
  * <p>
  * validate: at least one line, a due date not before the invoice date, an
- * enabled customer, enabled tax categories.
+ * enabled customer, enabled tax categories; discounts, price overrides, their
+ * reasons and the limits of whoever saves (SalesDiscountRules, §32.5, §32.7).
  *
  * <p>
  * A credit note (§28.7) is computed the same way, in positive amounts. One
@@ -84,14 +86,16 @@ public class SalesInvoiceService implements DocumentRules {
   private final PricingApi pricing;
   private final TaxApi taxes;
   private final FindInvoiceOperation findInvoice;
+  private final SalesDiscountRules discounts;
 
   public SalesInvoiceService(CustomersApi customers, ItemsApi items, PricingApi pricing, TaxApi taxes,
-      FindInvoiceOperation findInvoice) {
+      CompanyApi company, FindInvoiceOperation findInvoice) {
     this.customers = customers;
     this.items = items;
     this.pricing = pricing;
     this.taxes = taxes;
     this.findInvoice = findInvoice;
+    this.discounts = new SalesDiscountRules(pricing, company);
   }
 
   // ---- record rules ----
@@ -143,9 +147,10 @@ public class SalesInvoiceService implements DocumentRules {
     LocalDate priceDate = draft.get(SalesInvoice.INVOICE_DATE.name()) instanceof LocalDate d ? d : rc.workDate();
     Map<Long, Price> prices = products.isEmpty() ? Map.of()
         : pricing.prices(uow, rc.companyId(), products.keySet(), priceDate);
+    boolean creditNote = isCreditNote(draft);
     for (int i = 0; i < draft.size(LINES); i++) {
       draft.set(LINES, i, SalesInvoiceLine.LINE_NO.name(), (long) i + 1);
-      fillLine(draft, i, products, prices);
+      fillLine(draft, i, products, prices, creditNote);
     }
 
     Optional<Currency> currency = draft.currency(SalesInvoice.TOTAL.name());
@@ -153,15 +158,34 @@ public class SalesInvoiceService implements DocumentRules {
       return; // no customer or currency yet: nothing to compute
     }
     Money subtotal = Money.zero(currency.get());
+    // each line's quantity x price less its own discount, then the invoice's discount spread over them (§32.5)
+    List<Money> afterLine = new ArrayList<>();
+    Money lineDiscounts = subtotal;
+    for (int i = 0; i < draft.size(LINES); i++) {
+      Money gross = gross(draft, i);
+      if (gross == null) {
+        afterLine.add(null);
+        continue;
+      }
+      Money off = SalesDiscounts.discount(gross, draft.decimal(LINES, i, SalesInvoiceLine.DISCOUNT_PERCENT.name()),
+          draft.decimal(LINES, i, SalesInvoiceLine.DISCOUNT_AMOUNT.name()));
+      lineDiscounts = lineDiscounts.plus(off);
+      afterLine.add(gross.minus(off));
+    }
+    Money orderDiscount = SalesDiscounts.discount(SalesDiscounts.positiveTotal(subtotal, afterLine),
+        draft.decimal(SalesInvoice.DISCOUNT_PERCENT.name()), draft.decimal(SalesInvoice.DISCOUNT_AMOUNT.name()));
+    List<Money> shares = SalesDiscounts.spread(orderDiscount, afterLine);
+    draft.set(SalesInvoice.LINE_DISCOUNT_TOTAL.name(), lineDiscounts);
+    draft.set(SalesInvoice.ORDER_DISCOUNT_TOTAL.name(), orderDiscount);
+
     List<TaxLine> taxLines = new ArrayList<>();
     Map<String, Boolean> categories = new HashMap<>();
     for (int i = 0; i < draft.size(LINES); i++) {
-      BigDecimal quantity = draft.decimal(LINES, i, SalesInvoiceLine.QUANTITY.name());
-      Money price = draft.money(LINES, i, SalesInvoiceLine.UNIT_PRICE.name());
-      if (quantity == null || price == null) {
+      if (afterLine.get(i) == null) {
         continue;
       }
-      Money amount = price.times(quantity).rounded();
+      Money amount = afterLine.get(i).minus(shares.get(i));
+      draft.set(LINES, i, SalesInvoiceLine.ORDER_DISCOUNT_AMOUNT.name(), shares.get(i));
       draft.set(LINES, i, SalesInvoiceLine.LINE_AMOUNT.name(), amount);
       draft.set(LINES, i, SalesInvoiceLine.TAX_AMOUNT.name(), Money.zero(currency.get()));
       subtotal = subtotal.plus(amount);
@@ -202,6 +226,13 @@ public class SalesInvoiceService implements DocumentRules {
     });
   }
 
+  /** A line's quantity x unit price, rounded; null while either is missing. */
+  static Money gross(Draft draft, int i) {
+    BigDecimal quantity = draft.decimal(LINES, i, SalesInvoiceLine.QUANTITY.name());
+    Money price = draft.money(LINES, i, SalesInvoiceLine.UNIT_PRICE.name());
+    return quantity == null || price == null ? null : price.times(quantity).rounded();
+  }
+
   private static long currencyId(Draft draft) {
     if (draft.get(SalesInvoice.CURRENCY_ID.name()) instanceof Long id) {
       return id;
@@ -238,9 +269,12 @@ public class SalesInvoiceService implements DocumentRules {
   /**
    * A line's description, unit, tax category and price from its product, where
    * the line has none: the price on the invoice's date, else the product's
-   * current one.
+   * current one. That price is the line's list price (§32.5), when the product
+   * is priced in the invoice's currency; a credit note has none (it gives back
+   * what was charged).
    */
-  private static void fillLine(Draft draft, int i, Map<Long, ProductInfo> products, Map<Long, Price> prices) {
+  private static void fillLine(Draft draft, int i, Map<Long, ProductInfo> products, Map<Long, Price> prices,
+      boolean creditNote) {
     String at = LINES + "[" + i + "].";
     ProductInfo p = draft.get(LINES, i, SalesInvoiceLine.PRODUCT_ID.name()) instanceof Long id ? products.get(id)
         : null;
@@ -251,10 +285,13 @@ public class SalesInvoiceService implements DocumentRules {
         draft.warn(at + SalesInvoiceLine.PRODUCT_ID.name(), "PRODUCT_DISABLED", "product " + p.productNo()
             + " is disabled", Map.of("productNo", p.productNo()));
       }
+      boolean sameCurrency = Long.valueOf(p.currencyId()).equals(draft.get(SalesInvoice.CURRENCY_ID.name()));
+      Price dated = prices.get(p.id());
+      BigDecimal listPrice = dated != null ? dated.unitPrice() : p.unitAmount();
+      draft.set(LINES, i, SalesInvoiceLine.LIST_PRICE.name(), sameCurrency && !creditNote ? listPrice : null);
       if (draft.get(LINES, i, SalesInvoiceLine.UNIT_PRICE.name()) == null) {
-        if (Long.valueOf(p.currencyId()).equals(draft.get(SalesInvoice.CURRENCY_ID.name()))) {
-          Price dated = prices.get(p.id());
-          draft.set(LINES, i, SalesInvoiceLine.UNIT_PRICE.name(), dated != null ? dated.unitPrice() : p.unitAmount());
+        if (sameCurrency) {
+          draft.set(LINES, i, SalesInvoiceLine.UNIT_PRICE.name(), listPrice);
         } else {
           draft.warn(at + SalesInvoiceLine.UNIT_PRICE.name(), "PRICE_IN_OTHER_CURRENCY", "product "
               + p.productNo() + " is priced in another currency: give the price",
@@ -262,6 +299,9 @@ public class SalesInvoiceService implements DocumentRules {
                   p.productNo()));
         }
       }
+    }
+    if (p == null) {
+      draft.set(LINES, i, SalesInvoiceLine.LIST_PRICE.name(), null);
     }
     fill(draft, i, SalesInvoiceLine.TAX_CATEGORY_CODE.name(), p == null ? "STANDARD" : p.taxCategoryCode());
   }
@@ -325,6 +365,7 @@ public class SalesInvoiceService implements DocumentRules {
             "no enabled tax category " + code, Validation.params("code", code));
       }
     }
+    discounts.validate(uow, rc, draft, v, products(uow, rc, draft), isCreditNote(draft));
   }
 
   /** What makes a credited invoice wrong for this draft. */

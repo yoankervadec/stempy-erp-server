@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Product;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.units.UnitOfMeasure;
+import com.lesconstructionssapete.stempyerpserver.modules.users.User;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
@@ -13,9 +14,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity
 
 /**
  * A sales invoice's line (docs/ARCHITECTURE.md §28.3): a product or free
- * text, quantity x unit price in the invoice's currency. Description, unit,
- * price and tax category start from the product when left out; the line
- * number, amount and tax are computed.
+ * text, quantity x unit price in the invoice's currency, less its discount
+ * and its share of the invoice's discount (§32.5). Description, unit, price
+ * and tax category start from the product when left out; the line number,
+ * list price, amount and tax are computed.
  */
 public final class SalesInvoiceLine extends StandardEntity {
 
@@ -34,14 +36,35 @@ public final class SalesInvoiceLine extends StandardEntity {
       l -> l.quantity, (l, v) -> l.quantity = v).required().scale(4);
   public static final Field<SalesInvoiceLine, Long> UNIT_OF_MEASURE_ID = DEF.integer("unitOfMeasureId",
       "unit_of_measure_id", l -> l.unitOfMeasureId, (l, v) -> l.unitOfMeasureId = v);
+  /** What PricingApi gave on the invoice's date, when the product is priced in the invoice's currency. */
+  public static final Field<SalesInvoiceLine, BigDecimal> LIST_PRICE = DEF.decimal("listPrice", "list_price",
+      l -> l.listPrice, (l, v) -> l.listPrice = v).readOnly();
+  /** The price charged before the discount: other than the list price, an override needing a reason. */
   public static final Field<SalesInvoiceLine, BigDecimal> UNIT_PRICE = DEF.decimal("unitPrice", "unit_price",
       l -> l.unitPrice, (l, v) -> l.unitPrice = v).required().scale(4);
+  public static final Field<SalesInvoiceLine, String> PRICE_OVERRIDE_REASON_CODE = DEF.string(
+      "priceOverrideReasonCode", "price_override_reason_code", l -> l.priceOverrideReasonCode,
+      (l, v) -> l.priceOverrideReasonCode = v).maxLength(20);
+  /** The line's discount, a percentage of quantity x unit price, or an amount for the line: one or the other. */
+  public static final Field<SalesInvoiceLine, BigDecimal> DISCOUNT_PERCENT = DEF.decimal("discountPercent",
+      "discount_percent", l -> l.discountPercent, (l, v) -> l.discountPercent = v).scale(2).min("0").max("100");
+  public static final Field<SalesInvoiceLine, BigDecimal> DISCOUNT_AMOUNT = DEF.decimal("discountAmount",
+      "discount_amount", l -> l.discountAmount, (l, v) -> l.discountAmount = v).min("0");
+  public static final Field<SalesInvoiceLine, String> DISCOUNT_REASON_CODE = DEF.string("discountReasonCode",
+      "discount_reason_code", l -> l.discountReasonCode, (l, v) -> l.discountReasonCode = v).maxLength(20);
+  /** The line's share of the invoice's discount. */
+  public static final Field<SalesInvoiceLine, BigDecimal> ORDER_DISCOUNT_AMOUNT = DEF.decimal(
+      "orderDiscountAmount", "order_discount_amount", l -> l.orderDiscountAmount,
+      (l, v) -> l.orderDiscountAmount = v).readOnly();
   public static final Field<SalesInvoiceLine, String> TAX_CATEGORY_CODE = DEF.string("taxCategoryCode",
       "tax_category_code", l -> l.taxCategoryCode, (l, v) -> l.taxCategoryCode = v).required().maxLength(50);
   public static final Field<SalesInvoiceLine, BigDecimal> LINE_AMOUNT = DEF.decimal("lineAmount", "line_amount",
       l -> l.lineAmount, (l, v) -> l.lineAmount = v).readOnly();
   public static final Field<SalesInvoiceLine, BigDecimal> TAX_AMOUNT = DEF.decimal("taxAmount", "tax_amount",
       l -> l.taxAmount, (l, v) -> l.taxAmount = v).readOnly();
+  /** Who approved this line's discount or price, above the limit of whoever saved it (§32.7). */
+  public static final Field<SalesInvoiceLine, Long> APPROVED_BY_USER_ID = DEF.integer("approvedByUserId",
+      "approved_by_user_id", l -> l.approvedByUserId, (l, v) -> l.approvedByUserId = v).readOnly();
 
   public static final Relation<SalesInvoiceLine, SalesInvoice> INVOICE_REL = DEF.manyToOne("invoice",
       () -> SalesInvoice.DEF, "invoice_id");
@@ -53,9 +76,15 @@ public final class SalesInvoiceLine extends StandardEntity {
   /** In the invoice's currency: a unit price as given, the amounts rounded; lines in their position. */
   static {
     UNIT_PRICE.money(INVOICE_REL, SalesInvoice.CURRENCY_ID);
+    LIST_PRICE.money(INVOICE_REL, SalesInvoice.CURRENCY_ID);
+    DISCOUNT_AMOUNT.money(INVOICE_REL, SalesInvoice.CURRENCY_ID).rounded();
+    ORDER_DISCOUNT_AMOUNT.money(INVOICE_REL, SalesInvoice.CURRENCY_ID).rounded();
+    APPROVED_BY_USER_ID.references(() -> User.DEF);
+    PRICE_OVERRIDE_REASON_CODE.quickEntry(false);
+    ORDER_DISCOUNT_AMOUNT.defaultValue(BigDecimal.ZERO);
     LINE_AMOUNT.money(INVOICE_REL, SalesInvoice.CURRENCY_ID).rounded();
     TAX_AMOUNT.money(INVOICE_REL, SalesInvoice.CURRENCY_ID).rounded();
-    DEF.listColumns(LINE_NO, PRODUCT_ID, DESCRIPTION, QUANTITY, UNIT_PRICE, LINE_AMOUNT)
+    DEF.listColumns(LINE_NO, PRODUCT_ID, DESCRIPTION, QUANTITY, UNIT_PRICE, DISCOUNT_PERCENT, LINE_AMOUNT)
         .defaultSort(SortKey.asc(LINE_NO));
   }
 
@@ -65,7 +94,14 @@ public final class SalesInvoiceLine extends StandardEntity {
   private String description;
   private BigDecimal quantity;
   private Long unitOfMeasureId;
+  private BigDecimal listPrice;
   private BigDecimal unitPrice;
+  private String priceOverrideReasonCode;
+  private BigDecimal discountPercent;
+  private BigDecimal discountAmount;
+  private String discountReasonCode;
+  private BigDecimal orderDiscountAmount;
+  private Long approvedByUserId;
   private String taxCategoryCode;
   private BigDecimal lineAmount;
   private BigDecimal taxAmount;

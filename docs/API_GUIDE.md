@@ -175,6 +175,19 @@ POST /auth/me/password
 
 An administrator sets someone else's password with `POST /access/users/{id}/password` (§12).
 
+### `PUT /auth/me/pin`
+
+Set your own PIN: 4 to 8 digits, used to approve what is above someone else's limit (a discount, §13e) and later to switch cashiers at a register. Signed in is enough.
+
+```http
+PUT /auth/me/pin
+{ "currentPassword": "the one you have", "pin": "4321" }
+204
+```
+
+- `"pin": null` removes it. `422 pin: INVALID_FORMAT` for anything but 4 to 8 digits; `422 currentPassword: WRONG_PASSWORD`, throttled like a password change.
+- Audited as `PIN_SET` or `PIN_CLEARED` on your user, never the PIN.
+
 ### `GET /auth/me/preferences`, `PUT` / `DELETE /auth/me/preferences/{key}`
 
 Your own preferences: JSON values under keys the client chooses (layout choices: list columns, sort, filter views, menu). Signed in is enough; they are yours in every company, so `X-Company-Id` is ignored (docs/ARCHITECTURE.md §27).
@@ -1311,6 +1324,44 @@ POST /pricing/price-changes/{id}/adjust-prices
 **Shelf labels**: `GET /pricing/price-changes/{id}/pdf` (`pricing.priceChange.read`; `?language=en`, `?download=true`, and `POST /pricing/price-changes/pdf/bulk` like every print) is a sheet of labels to cut, three across, one per line: the product's name, the new price, the product number as a Code 128 barcode and in text, and the date it takes effect. Only an approved or applied change prints (`409 NOT_APPROVED_YET`).
 
 A sales invoice line takes the product's price **on the invoice date**: a backdated invoice gets the price of that day.
+
+## 13e. Discounts, reason codes, limits and approvals
+
+**Reason codes** (`/pricing/reason-codes`, entity routes, permissions `pricing.reasonCode.*`): `code` (upper case, create-only), `name`, `kind` (`DISCOUNT`, `PRICE_OVERRIDE`, `RETURN`, `PAID_OUT`, `NO_SALE`, `VOID`, `PRICE_ADJUSTMENT`), `isEnabled`.
+
+**Limits per role** (`/pricing/discount-limits`, permissions `pricing.discountLimit.*`, one row per role, for every company):
+
+```json
+POST /pricing/discount-limits
+{ "roleId": 11, "maxLineDiscountPercent": "10", "maxDocumentDiscountPercent": "5",
+  "mayOverridePrice": true, "maxPriceOverridePercent": "5", "maySellBelowCost": false }
+```
+
+A user's limit is the highest of their roles in the company. A role without a row gives no discount at all; a role with every permission (`ADMINISTRATOR`) gives every limit.
+
+**On a sales invoice** (§13):
+
+```json
+POST /sales/invoices
+{ "customerId": 7, "discountAmount": "10", "discountReasonCode": "LOYAL",
+  "lines": [ { "productId": 12, "quantity": "3", "discountPercent": "10", "discountReasonCode": "LOYAL" },
+             { "productId": 15, "quantity": "1", "unitPrice": "97", "priceOverrideReasonCode": "MATCH" } ] }
+```
+
+- A line: `discountPercent` **or** `discountAmount` (for the line, not per unit), with `discountReasonCode`. A `unitPrice` other than the line's `listPrice` (read-only: the product's price that day) needs `priceOverrideReasonCode`. The invoice: `discountPercent` or `discountAmount` with `discountReasonCode`, spread over the lines (`orderDiscountAmount` on each).
+- `lineAmount` is after both discounts; `lineDiscountTotal` and `orderDiscountTotal` on the header say what came off; `subtotal` and the taxes are on what is left.
+- Refusals: `DISCOUNT_PERCENT_AND_AMOUNT`, `NOTHING_TO_DISCOUNT`, `DISCOUNT_EXCEEDS_AMOUNT`, `REQUIRED` on a missing reason, `UNKNOWN_REASON_CODE` (not an enabled code of that kind).
+- Credit notes take discounts too, without limits and without a list price.
+
+**Above your limit**: the save is refused with `422 APPROVAL_REQUIRED` on the field that asks too much (`lines[0].discountPercent`, `lines[0].unitPrice` for a price below the list or below cost, `discountPercent` for the invoice), with `params` `what` (`LINE_DISCOUNT`, `PRICE_OVERRIDE`, `BELOW_COST`, `DOCUMENT_DISCOUNT`), `value` and `limit` in percent. Ask a supervisor for their user number and PIN and **send the same request again** with:
+
+```json
+{ "approval": { "userNo": "U3", "pin": "4321" }, "customerId": 7, "lines": [ ... ] }
+```
+
+- Saved: the line's `approvedByUserId` (the invoice's `discountApprovedByUserId`) is the supervisor. The approval stays on later saves as long as the discount doesn't grow (more units at the same percentage are fine); more asks again.
+- `422 approval: INVALID_APPROVAL`: wrong user number or PIN, or that user can't work in this company. `422 approval: APPROVER_LIMIT_EXCEEDED`: their limit doesn't cover it either. After 5 wrong PINs for one user number in 15 minutes, `429 LOGIN_RATE_LIMITED`.
+- `POST .../calculate` with the same body reports `APPROVAL_REQUIRED` in its `errors`, so the client can ask for the PIN before saving.
 
 ---
 

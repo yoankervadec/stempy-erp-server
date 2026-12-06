@@ -160,6 +160,27 @@ salesInvoice.section.billTo:
 salesInvoice.section.notes:
   en: Notes
   fr: Notes
+salesInvoice.section.discount:
+  en: Invoice discount
+  fr: Remise sur la facture
+salesInvoice.field.discountPercent:
+  en: Discount %
+  fr: Remise %
+salesInvoice.field.discountAmount:
+  en: Discount amount
+  fr: Montant de remise
+salesInvoice.field.discountReasonCode:
+  en: Discount reason
+  fr: Motif de la remise
+salesInvoice.field.discountApprovedByUserId:
+  en: Discount approved by
+  fr: Remise approuvée par
+salesInvoice.field.lineDiscountTotal:
+  en: Line discounts
+  fr: Remises sur les lignes
+salesInvoice.field.orderDiscountTotal:
+  en: Invoice discount
+  fr: Remise sur la facture
 salesInvoice.action.post:
   en: Post
   fr: Comptabiliser
@@ -170,6 +191,9 @@ salesInvoice.action.post.bulkConfirm:
   en: "Post these {count} documents? Each one takes its number and can no longer be changed; one that can't be posted stays a draft."
   fr: "Comptabiliser ces {count} documents ? Chacun reçoit son numéro et ne pourra plus être modifié ; ceux qui ne peuvent pas l'être restent des brouillons."
 # printing (GET /sales/invoices/{id}/pdf): a document without lines
+salesInvoice.print.discount:
+  en: Discount
+  fr: Remise
 salesInvoice.print.noLines:
   en: No lines.
   fr: Aucune ligne.
@@ -231,9 +255,36 @@ salesInvoiceLine.field.lineAmount:
 salesInvoiceLine.field.taxAmount:
   en: Taxes
   fr: Taxes
+salesInvoiceLine.field.listPrice:
+  en: List price
+  fr: Prix courant
+salesInvoiceLine.field.priceOverrideReasonCode:
+  en: Price change reason
+  fr: Motif du changement de prix
+salesInvoiceLine.field.discountPercent:
+  en: Discount %
+  fr: Remise %
+salesInvoiceLine.field.discountAmount:
+  en: Discount
+  fr: Remise
+salesInvoiceLine.field.discountReasonCode:
+  en: Discount reason
+  fr: Motif de la remise
+salesInvoiceLine.field.orderDiscountAmount:
+  en: Share of the invoice discount
+  fr: Part de la remise sur la facture
+salesInvoiceLine.field.approvedByUserId:
+  en: Approved by
+  fr: Approuvée par
 
 error.SALES_SETUP_EXISTS:
   fr: "L'entreprise a déjà ses paramètres des ventes : modifiez-les plutôt"
+error.DISCOUNT_PERCENT_AND_AMOUNT:
+  fr: "Donnez un pourcentage ou un montant de remise, pas les deux"
+error.NOTHING_TO_DISCOUNT:
+  fr: Il n'y a pas de montant positif sur lequel appliquer une remise
+error.DISCOUNT_EXCEEDS_AMOUNT:
+  fr: "La remise dépasse le montant de {amount} sur lequel elle s'applique"
 error.DUPLICATE_CATEGORY:
   fr: Cette catégorie a déjà un compte de revenus dans ces paramètres
 error.WRONG_ACCOUNT_TYPE:

@@ -52,8 +52,27 @@ public final class SalesInvoice extends StandardEntity {
   public static final Field<SalesInvoice, String> NOTES = DEF.string("notes", "notes", i -> i.notes,
       (i, v) -> i.notes = v).maxLength(2000);
 
+  /** The invoice's discount, a percentage of the lines' amounts or an amount: one or the other (§32.5). */
+  public static final Field<SalesInvoice, BigDecimal> DISCOUNT_PERCENT = DEF.decimal("discountPercent",
+      "discount_percent", i -> i.discountPercent, (i, v) -> i.discountPercent = v).scale(2).min("0").max("100");
+  public static final Field<SalesInvoice, BigDecimal> DISCOUNT_AMOUNT = DEF.decimal("discountAmount",
+      "discount_amount", i -> i.discountAmount, (i, v) -> i.discountAmount = v).min("0");
+  public static final Field<SalesInvoice, String> DISCOUNT_REASON_CODE = DEF.string("discountReasonCode",
+      "discount_reason_code", i -> i.discountReasonCode, (i, v) -> i.discountReasonCode = v).maxLength(20);
+  /** Who approved the invoice's discount, above the limit of whoever saved it (§32.7). */
+  public static final Field<SalesInvoice, Long> DISCOUNT_APPROVED_BY_USER_ID = DEF.integer(
+      "discountApprovedByUserId", "discount_approved_by_user_id", i -> i.discountApprovedByUserId,
+      (i, v) -> i.discountApprovedByUserId = v).readOnly();
+
+  /** The lines' amounts, after every discount. */
   public static final Field<SalesInvoice, BigDecimal> SUBTOTAL = DEF.decimal("subtotal", "subtotal", i -> i.subtotal,
       (i, v) -> i.subtotal = v).readOnly();
+  /** What the lines' own discounts took off. */
+  public static final Field<SalesInvoice, BigDecimal> LINE_DISCOUNT_TOTAL = DEF.decimal("lineDiscountTotal",
+      "line_discount_total", i -> i.lineDiscountTotal, (i, v) -> i.lineDiscountTotal = v).readOnly();
+  /** What the invoice's discount took off, spread over the lines. */
+  public static final Field<SalesInvoice, BigDecimal> ORDER_DISCOUNT_TOTAL = DEF.decimal("orderDiscountTotal",
+      "order_discount_total", i -> i.orderDiscountTotal, (i, v) -> i.orderDiscountTotal = v).readOnly();
   public static final Field<SalesInvoice, BigDecimal> GST_AMOUNT = DEF.decimal("gstAmount", "gst_amount", i -> i.gstAmount,
       (i, v) -> i.gstAmount = v).readOnly();
   public static final Field<SalesInvoice, BigDecimal> HST_AMOUNT = DEF.decimal("hstAmount", "hst_amount", i -> i.hstAmount,
@@ -106,8 +125,14 @@ public final class SalesInvoice extends StandardEntity {
   /** UI hints (docs/ARCHITECTURE.md §23.4): newest first; amounts in the invoice's currency. */
   static {
     for (Field<SalesInvoice, BigDecimal> f : List.of(SUBTOTAL, GST_AMOUNT, HST_AMOUNT, QST_AMOUNT,
-        PST_AMOUNT, TAX_TOTAL, TOTAL, CREDITED_TOTAL)) {
+        PST_AMOUNT, TAX_TOTAL, TOTAL, CREDITED_TOTAL, DISCOUNT_AMOUNT, LINE_DISCOUNT_TOTAL, ORDER_DISCOUNT_TOTAL)) {
       f.money(CURRENCY_ID).rounded();
+    }
+    LINE_DISCOUNT_TOTAL.defaultValue(BigDecimal.ZERO);
+    ORDER_DISCOUNT_TOTAL.defaultValue(BigDecimal.ZERO);
+    DISCOUNT_APPROVED_BY_USER_ID.references(() -> User.DEF);
+    for (Field<SalesInvoice, ?> f : List.of(DISCOUNT_PERCENT, DISCOUNT_AMOUNT, DISCOUNT_REASON_CODE)) {
+      f.quickEntry(false);
     }
     STATUS.defaultValue(InvoiceStatus.DRAFT);
     KIND.defaultValue(InvoiceKind.INVOICE);
@@ -133,7 +158,13 @@ public final class SalesInvoice extends StandardEntity {
   private String placeOfSupply;
   private String customerReference;
   private String notes;
+  private BigDecimal discountPercent;
+  private BigDecimal discountAmount;
+  private String discountReasonCode;
+  private Long discountApprovedByUserId;
   private BigDecimal subtotal;
+  private BigDecimal lineDiscountTotal;
+  private BigDecimal orderDiscountTotal;
   private BigDecimal gstAmount;
   private BigDecimal hstAmount;
   private BigDecimal qstAmount;

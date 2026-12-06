@@ -85,6 +85,12 @@ screen.schedule.value.job.users.purge-expired-sessions:
 audit.action.PASSWORD_CHANGED:
   en: Password changed
   fr: Changement du mot de passe
+audit.action.PIN_SET:
+  en: PIN set
+  fr: NIP défini
+audit.action.PIN_CLEARED:
+  en: PIN removed
+  fr: NIP retiré
 audit.action.MEMBERSHIP_GRANTED:
   en: Company access granted
   fr: Accès à l'entreprise accordé

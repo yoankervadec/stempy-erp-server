@@ -4,13 +4,15 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.Map;
+import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /**
  * Public API of the pricing module (docs/ARCHITECTURE.md §32.3), published in
- * the ServiceRegistry: what products sell for on a date, read in the caller's
- * transaction. No permission is checked: the calling module checked its own.
+ * the ServiceRegistry: what products sell for on a date, the reason codes, and
+ * what a user may take off a price (§32.7), read in the caller's transaction.
+ * No permission is checked: the calling module checked its own.
  *
  * <pre>
  * Map&lt;Long, Price&gt; prices = pricing.prices(uow, rc.companyId(), productIds, invoiceDate);
@@ -26,6 +28,30 @@ public interface PricingApi {
    */
   Map<Long, Price> prices(UnitOfWork uow, long companyId, Collection<Long> productIds, LocalDate date);
 
+  /** The user's limits in the company: the highest of their enabled roles' (Limits). */
+  Limits limits(UnitOfWork uow, long companyId, long userId);
+
+  /**
+   * The approver with this user number and PIN, with their limits in the
+   * company (§32.7); empty when the user number or the PIN is wrong, or they
+   * may not work in the company. Throttled as logins are.
+   *
+   * @throws com.lesconstructionssapete.stempyerpserver.platform.error.RateLimitedException
+   *         LOGIN_RATE_LIMITED after too many failures for that user number
+   */
+  Optional<Approver> approver(UnitOfWork uow, long companyId, String userNo, String pin);
+
+  /** The company's live reason codes among {@code codes}, by code (disabled ones included). */
+  Map<String, Reason> reasons(UnitOfWork uow, long companyId, Collection<String> codes);
+
+  /** A supervisor whose PIN was checked, and what they may approve. */
+  record Approver(long userId, String userNo, String name, Limits limits) {
+  }
+
+  /** A reason code (§32.5). */
+  record Reason(String code, String name, ReasonKind kind, boolean isEnabled) {
+  }
+
   /**
    * @param regularPrice the product's own price that day
    * @param since        the day that regular price started
@@ -36,5 +62,82 @@ public interface PricingApi {
    */
   record Price(long productId, BigDecimal regularPrice, LocalDate since, String source, Long sourceId,
       BigDecimal unitPrice) {
+  }
+
+  /** What a reason code explains (docs/ARCHITECTURE.md §32.5); the POS uses the last five (§33). */
+  enum ReasonKind {
+    DISCOUNT, PRICE_OVERRIDE, RETURN, PAID_OUT, NO_SALE, VOID, PRICE_ADJUSTMENT
+  }
+
+  /**
+   * What a user may take off a price in a company (docs/ARCHITECTURE.md §32.7):
+   * the highest of their roles' discount limits, every limit when one of their
+   * roles gives every permission, none without a row. Percentages are of the
+   * amount before the discount (a line's quantity x unit price; for the
+   * document, the lines' amounts after their own discounts).
+   */
+  record Limits(boolean unlimited, BigDecimal maxLineDiscountPercent, BigDecimal maxDocumentDiscountPercent,
+      boolean mayOverridePrice, BigDecimal maxPriceOverridePercent, boolean maySellBelowCost,
+      boolean mayUseHistoricalPrice, boolean mayAdjustPrice) {
+
+    /** No row for any of the user's roles. */
+    public static final Limits NONE = new Limits(false, BigDecimal.ZERO, BigDecimal.ZERO, false, BigDecimal.ZERO,
+        false, false, false);
+
+    /** A role that gives every permission. */
+    public static final Limits UNLIMITED = new Limits(true, BigDecimal.valueOf(100), BigDecimal.valueOf(100), true,
+        BigDecimal.valueOf(100), true, true, true);
+
+    /** What a change asks for, to be checked against a limit. */
+    public enum Kind {
+      /** A line's discount, in percent of its amount before it. */
+      LINE_DISCOUNT,
+      /** The document's discount, in percent of the lines' amounts. */
+      DOCUMENT_DISCOUNT,
+      /** A unit price other than the list price, in percent below it (negative: above it). */
+      PRICE_OVERRIDE,
+      /** A unit price, after the line's discount, below the product's unit cost. */
+      BELOW_COST
+    }
+
+    /** Whether these limits allow {@code value} (a percentage; ignored for BELOW_COST). */
+    public boolean covers(Kind kind, BigDecimal value) {
+      if (unlimited) {
+        return true;
+      }
+      return switch (kind) {
+        case LINE_DISCOUNT -> value.compareTo(maxLineDiscountPercent) <= 0;
+        case DOCUMENT_DISCOUNT -> value.compareTo(maxDocumentDiscountPercent) <= 0;
+        case PRICE_OVERRIDE -> mayOverridePrice && value.compareTo(maxPriceOverridePercent) <= 0;
+        case BELOW_COST -> maySellBelowCost;
+      };
+    }
+
+    /** The limit an error names: the percentage, or null for what is only allowed or not. */
+    public BigDecimal limit(Kind kind) {
+      return switch (kind) {
+        case LINE_DISCOUNT -> maxLineDiscountPercent;
+        case DOCUMENT_DISCOUNT -> maxDocumentDiscountPercent;
+        case PRICE_OVERRIDE -> mayOverridePrice ? maxPriceOverridePercent : null;
+        case BELOW_COST -> null;
+      };
+    }
+
+    /** The highest of several roles' limits: each percentage's maximum, each permission if any gives it. */
+    public static Limits highest(Collection<Limits> all) {
+      Limits out = NONE;
+      for (Limits l : all) {
+        if (l.unlimited) {
+          return UNLIMITED;
+        }
+        out = new Limits(false, out.maxLineDiscountPercent.max(l.maxLineDiscountPercent),
+            out.maxDocumentDiscountPercent.max(l.maxDocumentDiscountPercent),
+            out.mayOverridePrice || l.mayOverridePrice,
+            out.maxPriceOverridePercent.max(l.maxPriceOverridePercent),
+            out.maySellBelowCost || l.maySellBelowCost, out.mayUseHistoricalPrice || l.mayUseHistoricalPrice,
+            out.mayAdjustPrice || l.mayAdjustPrice);
+      }
+      return out;
+    }
   }
 }

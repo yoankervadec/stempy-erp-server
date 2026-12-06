@@ -6,7 +6,28 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-06 (latest): product barcodes
+## 2026-12-06 (latest): discounts, limits and approvals by PIN
+
+- **Sales invoice lines** gain `discountPercent` or `discountAmount` (one or the other), `discountReasonCode`,
+  `priceOverrideReasonCode`, and read-only `listPrice`, `orderDiscountAmount`, `approvedByUserId`; the header
+  gains `discountPercent` or `discountAmount`, `discountReasonCode`, and read-only `discountApprovedByUserId`,
+  `lineDiscountTotal`, `orderDiscountTotal`. The layout has a `discount` section, the new line columns, and the
+  two totals in the summary; `lineAmount` and `subtotal` are now after discounts.
+- **The approval dialog**: a save (or `/calculate`) refused with `APPROVAL_REQUIRED` on any field means "above
+  your limit". Ask for a supervisor's user number and PIN, then send **the same body again** with
+  `"approval": {"userNo", "pin"}` at the top level. `approval: INVALID_APPROVAL` (wrong PIN) and
+  `approval: APPROVER_LIMIT_EXCEEDED` belong in that dialog; `429 LOGIN_RATE_LIMITED` after 5 wrong PINs.
+  The `params` (`what`, `value`, `limit`) let the dialog say "15 % : votre limite est 10 %". Never keep the
+  PIN after the request.
+- **`PUT /auth/me/pin`** `{"currentPassword", "pin"}` (`null` removes it): a "My PIN" entry next to "Change
+  password".
+- **New resources** `reasonCode` (`/pricing/reason-codes`) and `discountLimit` (`/pricing/discount-limits`, one
+  per role): generic list and forms. The reason code fields on lines are plain codes for now: a lookup filtered
+  on `kind` (`DISCOUNT` or `PRICE_OVERRIDE`) would help.
+
+---
+
+## 2026-12-06: product barcodes
 
 - **New resource `productBarcode`** (`/masterdata/product-barcodes`, generic entity routes and forms): `productId`,
   `barcode` (create-only), `quantity` (units per scan), `isPrimary`. The product page's layout lists them in a

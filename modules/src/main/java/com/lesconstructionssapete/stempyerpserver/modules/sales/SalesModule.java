@@ -117,7 +117,8 @@ public class SalesModule implements ERPModule {
     var findInvoice = new FindInvoiceOperation(repository);
     Document invoices = Document.of(SalesInvoice.DEF)
         .collection(SalesInvoice.LINES_REL)
-        .rules(new SalesInvoiceService(customers, items, serviceRegistry.get(PricingApi.class), taxes, findInvoice));
+        .rules(new SalesInvoiceService(customers, items, serviceRegistry.get(PricingApi.class), taxes, company,
+            findInvoice));
     documents.register(routes, INVOICES_PATH, invoices, INVOICE);
 
     // invoices and credit notes post journal entries of these types (§23.15 C12): a Navigate on each, and an
@@ -156,6 +157,8 @@ public class SalesModule implements ERPModule {
         .section("billTo", 2, SalesInvoice.BILL_TO_NAME, SalesInvoice.BILL_TO_ADDRESS_LINE1,
             SalesInvoice.BILL_TO_ADDRESS_LINE2, SalesInvoice.BILL_TO_CITY, SalesInvoice.BILL_TO_PROVINCE_CODE,
             SalesInvoice.BILL_TO_POSTAL_CODE, SalesInvoice.BILL_TO_COUNTRY_CODE)
+        .section("discount", 2, SalesInvoice.DISCOUNT_PERCENT, SalesInvoice.DISCOUNT_AMOUNT,
+            SalesInvoice.DISCOUNT_REASON_CODE, SalesInvoice.DISCOUNT_APPROVED_BY_USER_ID)
         .section("notes", 1, SalesInvoice.NOTES)
         // what a collapsed section still shows, and what waits behind "Show more" (§23.15 D14)
         .promoted(SalesInvoice.CUSTOMER_ID, SalesInvoice.INVOICE_DATE, SalesInvoice.STATUS)
@@ -164,11 +167,15 @@ public class SalesModule implements ERPModule {
             SalesInvoice.BILL_TO_PROVINCE_CODE, SalesInvoice.BILL_TO_POSTAL_CODE, SalesInvoice.BILL_TO_COUNTRY_CODE)
         .collection(SalesInvoice.LINES_REL, c -> c
             .columns(SalesInvoiceLine.PRODUCT_ID, SalesInvoiceLine.DESCRIPTION, SalesInvoiceLine.QUANTITY,
-                SalesInvoiceLine.UNIT_OF_MEASURE_ID, SalesInvoiceLine.UNIT_PRICE, SalesInvoiceLine.TAX_CATEGORY_CODE,
-                SalesInvoiceLine.LINE_AMOUNT, SalesInvoiceLine.TAX_AMOUNT)
+                SalesInvoiceLine.UNIT_OF_MEASURE_ID, SalesInvoiceLine.LIST_PRICE, SalesInvoiceLine.UNIT_PRICE,
+                SalesInvoiceLine.PRICE_OVERRIDE_REASON_CODE, SalesInvoiceLine.DISCOUNT_PERCENT,
+                SalesInvoiceLine.DISCOUNT_AMOUNT, SalesInvoiceLine.DISCOUNT_REASON_CODE,
+                SalesInvoiceLine.ORDER_DISCOUNT_AMOUNT, SalesInvoiceLine.TAX_CATEGORY_CODE,
+                SalesInvoiceLine.LINE_AMOUNT, SalesInvoiceLine.TAX_AMOUNT, SalesInvoiceLine.APPROVED_BY_USER_ID)
             .footerSum(SalesInvoiceLine.LINE_AMOUNT, SalesInvoiceLine.TAX_AMOUNT)
             .editable())
-        .summary(SalesInvoice.SUBTOTAL, SalesInvoice.GST_AMOUNT, SalesInvoice.HST_AMOUNT, SalesInvoice.QST_AMOUNT,
+        .summary(SalesInvoice.LINE_DISCOUNT_TOTAL, SalesInvoice.ORDER_DISCOUNT_TOTAL, SalesInvoice.SUBTOTAL,
+            SalesInvoice.GST_AMOUNT, SalesInvoice.HST_AMOUNT, SalesInvoice.QST_AMOUNT,
             SalesInvoice.PST_AMOUNT, SalesInvoice.TAX_TOTAL, SalesInvoice.TOTAL));
 
     documents.register(routes, SETUP_PATH, Document.of(SalesSetup.DEF)
