@@ -1,5 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.gl;
 
+import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields.requireObject;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -13,7 +15,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi.JournalEntryRequest;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi.LineRequest;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
-import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
 
 /**
  * Turns request bodies into posting requests: types only, every problem at
@@ -123,11 +124,6 @@ final class JournalForm {
     return new LineRequest(accountNo, null, debit, credit, description, dimensions);
   }
 
-  private static void requireObject(JsonNode body) {
-    if (body == null || !body.isObject()) {
-      throw new ValidationFailedException("The request body must be a JSON object");
-    }
-  }
 
   private static String text(Validation v, String field, JsonNode n) {
     if (n.isNull()) {

@@ -35,6 +35,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.NumberPattern;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.UserDirectory;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Listing;
+import com.lesconstructionssapete.stempyerpserver.platform.web.PageRequest;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RowMeta;
 
@@ -55,17 +57,6 @@ public class NumberingService {
 
   public static final String READ = "numbering.series.read";
   public static final String MANAGE = "numbering.series.manage";
-
-  static final int DEFAULT_LIMIT = 50;
-  static final int MAX_LIMIT = 500;
-
-  /** limit / offset of a list request. */
-  public record Page(int limit, int offset) {
-  }
-
-  /** A list and the page it is. */
-  public record Listing<T>(List<T> data, Page page) {
-  }
 
   private final UnitOfWorkFactory uowFactory;
   private final DocumentTypes types;
@@ -117,7 +108,7 @@ public class NumberingService {
   // ---- series ----
 
   /** @param documentType null: every type */
-  public Listing<SeriesView> listSeries(RequestContext rc, String documentType, Page page) {
+  public Listing<SeriesView> listSeries(RequestContext rc, String documentType, PageRequest page) {
     permissions.require(rc, READ);
     var input = new ListSeriesOperation.Input(rc.companyId(), documentType, page.limit(), page.offset());
     List<SeriesView> rows = uowFactory.executeReadOnly(uow -> listSeries.execute(uow, input)).stream()
@@ -195,7 +186,7 @@ public class NumberingService {
    * The series' audit entries, newest first: who created or changed it, and
    * which counters were moved. Needs audit.history.read on top of read.
    */
-  public Listing<Map<String, Object>> seriesHistory(RequestContext rc, long id, Page page) {
+  public Listing<Map<String, Object>> seriesHistory(RequestContext rc, long id, PageRequest page) {
     StoredSeries s = visibleSeries(rc, id);
     permissions.require(rc, AuditLog.READ_PERMISSION);
     List<Map<String, Object>> items = uowFactory.executeReadOnly(uow -> {

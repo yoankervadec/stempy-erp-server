@@ -3,22 +3,18 @@ package com.lesconstructionssapete.stempyerpserver.modules.users;
 import java.util.Map;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.lesconstructionssapete.stempyerpserver.platform.error.ErpException;
-import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
-import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ActionParam;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonBodies;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordLayout;
-import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContexts;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceAction;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RequestParams;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Screen;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ScreenField;
 
-import io.javalin.http.Context;
 
 /**
  * HTTP for access administration (docs/API_GUIDE.md, "Users, roles and
@@ -105,77 +101,32 @@ public class AccessController {
     // ---- user accounts ----
     entities.register(routes, USERS, User.DEF, "users.user", EntityEndpoints.Action.READ);
     // Same path and body shape as the generic writes, so the generic UI form serves them (§23.3).
-    entities.declareWrite(User.DEF, EntityEndpoints.Action.CREATE, UserAccountService.MANAGE);
-    entities.declareWrite(User.DEF, EntityEndpoints.Action.UPDATE, UserAccountService.MANAGE);
+    entities.writes(routes, USERS, User.DEF, UserAccountService.MANAGE, users::create, users::update);
     entities.action(User.DEF, SET_PASSWORD);
     entities.layout(User.DEF, RecordLayout.of(User.DEF)
         .section("general", 2, User.USER_NO, User.NAME, User.IS_ENABLED));
-    routes.post(USERS, ctx -> {
-      RequestContext rc = RequestContexts.require(ctx);
-      long id = users.create(rc, JsonBodies.read(ctx, JsonNode.class));
-      ctx.status(201).header("Location", USERS + "/" + id).json(row(rc, User.DEF, "User", id));
-    });
-    routes.patch(USERS + "/{id}", ctx -> {
-      RequestContext rc = RequestContexts.require(ctx);
-      long id = id(ctx, "User");
-      try {
-        users.update(rc, id, JsonBodies.read(ctx, JsonNode.class));
-      } catch (ErpException e) {
-        throw entities.withCurrent(e, rc, User.DEF, id); // a 409 shows the user as it is now
-      }
-      ctx.json(row(rc, User.DEF, "User", id));
-    });
     routes.post(USERS + "/{id}/password", ctx -> {
-      users.setPassword(RequestContexts.require(ctx), id(ctx, "User"), JsonBodies.read(ctx, JsonNode.class));
+      users.setPassword(RequestContexts.require(ctx), RequestParams.id(ctx, "User"), JsonBodies.read(ctx, JsonNode.class));
       ctx.status(204);
     });
 
     // ---- roles ----
     entities.register(routes, ROLES, Role.DEF, "users.role", EntityEndpoints.Action.READ);
-    entities.declareWrite(Role.DEF, EntityEndpoints.Action.CREATE, RoleService.MANAGE);
-    entities.declareWrite(Role.DEF, EntityEndpoints.Action.UPDATE, RoleService.MANAGE);
+    entities.writes(routes, ROLES, Role.DEF, RoleService.MANAGE, roles::create, roles::update);
     entities.layout(Role.DEF, RecordLayout.of(Role.DEF)
         .section("general", 2, Role.CODE, Role.NAME, Role.DESCRIPTION, Role.ALL_PERMISSIONS, Role.IS_ENABLED)
         // the client's: GET / PATCH {permissions} on the role (GET /access/roles/{id}/permissions)
         .customTab("permissions", "permission", "description"));
     routes.get(ROLES + "/{id}/permissions", ctx -> ctx.json(roles.rolePermissions(RequestContexts.require(ctx),
-        id(ctx, "Role"))));
-    routes.post(ROLES, ctx -> {
-      RequestContext rc = RequestContexts.require(ctx);
-      long id = roles.create(rc, JsonBodies.read(ctx, JsonNode.class));
-      ctx.status(201).header("Location", ROLES + "/" + id).json(row(rc, Role.DEF, "Role", id));
-    });
-    routes.patch(ROLES + "/{id}", ctx -> {
-      RequestContext rc = RequestContexts.require(ctx);
-      long id = id(ctx, "Role");
-      try {
-        roles.update(rc, id, JsonBodies.read(ctx, JsonNode.class));
-      } catch (ErpException e) {
-        throw entities.withCurrent(e, rc, Role.DEF, id);
-      }
-      ctx.json(row(rc, Role.DEF, "Role", id));
-    });
+        RequestParams.id(ctx, "Role"))));
 
     // ---- the request's company's members ----
     entities.screen(MEMBERS_SCREEN);
     routes.get(MEMBERS, ctx -> ctx.json(Map.of("data", members.list(RequestContexts.require(ctx)))));
-    routes.get(MEMBERS + "/{id}", ctx -> ctx.json(members.get(RequestContexts.require(ctx), id(ctx, "User"))));
-    routes.put(MEMBERS + "/{id}", ctx -> ctx.json(members.put(RequestContexts.require(ctx), id(ctx, "User"),
+    routes.get(MEMBERS + "/{id}", ctx -> ctx.json(members.get(RequestContexts.require(ctx), RequestParams.id(ctx, "User"))));
+    routes.put(MEMBERS + "/{id}", ctx -> ctx.json(members.put(RequestContexts.require(ctx), RequestParams.id(ctx, "User"),
         JsonBodies.read(ctx, JsonNode.class))));
   }
 
-  private Object row(RequestContext rc, EntityDefinition<?> entity, String what, long id) {
-    return entities.read(rc, entity, id)
-        .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", what + " " + id + " not found"));
-  }
 
-  /** A non-numeric id can't exist: 404, like a missing one. */
-  private static long id(Context ctx, String what) {
-    String raw = ctx.pathParam("id");
-    try {
-      return Long.parseLong(raw);
-    } catch (NumberFormatException e) {
-      throw new ResourceNotFoundException("NOT_FOUND", what + " " + raw + " not found");
-    }
-  }
 }

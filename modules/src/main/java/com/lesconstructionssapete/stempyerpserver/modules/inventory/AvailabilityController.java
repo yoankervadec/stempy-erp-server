@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.Availability;
-import com.lesconstructionssapete.stempyerpserver.platform.error.BadRequestException;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContexts;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RequestParams;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
 import io.javalin.http.Context;
@@ -39,7 +39,7 @@ public class AvailabilityController {
 
   public void register(Routes routes) {
     routes.get(PATH, ctx -> {
-      Availability a = service.read(RequestContexts.require(ctx), productIds(ctx), longParam(ctx, "siteId"),
+      Availability a = service.read(RequestContexts.require(ctx), productIds(ctx), RequestParams.optionalLong(ctx, "siteId"),
           quantity(ctx));
       Map<String, Object> body = new LinkedHashMap<>();
       body.put("workDate", a.workDate());
@@ -59,24 +59,13 @@ public class AvailabilityController {
         try {
           ids.add(Long.parseLong(part.strip()));
         } catch (NumberFormatException e) {
-          throw invalid("productIds", "must be product ids separated by commas, such as 12,15");
+          throw RequestParams.invalid("productIds", "must be product ids separated by commas, such as 12,15");
         }
       }
     }
     return ids;
   }
 
-  private static Long longParam(Context ctx, String name) {
-    String raw = ctx.queryParam(name);
-    if (raw == null || raw.isBlank()) {
-      return null;
-    }
-    try {
-      return Long.parseLong(raw.strip());
-    } catch (NumberFormatException e) {
-      throw invalid(name, "must be a whole number");
-    }
-  }
 
   private static BigDecimal quantity(Context ctx) {
     String raw = ctx.queryParam("quantity");
@@ -86,11 +75,8 @@ public class AvailabilityController {
     try {
       return new BigDecimal(raw.strip());
     } catch (NumberFormatException e) {
-      throw invalid("quantity", "must be a number such as 2 or 1.5");
+      throw RequestParams.invalid("quantity", "must be a number such as 2 or 1.5");
     }
   }
 
-  private static BadRequestException invalid(String name, String message) {
-    return new BadRequestException("INVALID_PARAMETER", name + " " + message);
-  }
 }

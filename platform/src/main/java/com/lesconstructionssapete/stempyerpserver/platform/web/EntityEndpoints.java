@@ -37,7 +37,6 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefiniti
 import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldType;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
-import com.lesconstructionssapete.stempyerpserver.platform.error.BadRequestException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ServiceUnavailableException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
@@ -247,6 +246,47 @@ public final class EntityEndpoints {
   public void declareWrite(EntityDefinition<?> entity, Action action, String permission) {
     permissions.requireDeclared(permission);
     catalog.declareWrite(entity, action, permission);
+  }
+
+  /** Creates a record from a JSON body: its id. */
+  @FunctionalInterface
+  public interface Creator {
+    long create(RequestContext rc, JsonNode body);
+  }
+
+  /** Changes a record from a JSON body ({version, field: value}). */
+  @FunctionalInterface
+  public interface Updater {
+    void update(RequestContext rc, long id, JsonNode body);
+  }
+
+  /**
+   * Hand-written POST {path} and PATCH {path}/{id} for an entity registered
+   * here (at least READ), both needing {@code permission} (declareWrite): the
+   * service checks and writes, and each answers with the row as GET shows it,
+   * POST with 201 and a Location. A PATCH's 409 VERSION_CONFLICT carries the
+   * row as it is now. E.g. accounts, users and roles.
+   */
+  public void writes(Routes routes, String path, EntityDefinition<?> entity, String permission, Creator create,
+      Updater update) {
+    declareWrite(entity, Action.CREATE, permission);
+    declareWrite(entity, Action.UPDATE, permission);
+    routes.post(path, ctx -> {
+      RequestContext rc = RequestContexts.require(ctx);
+      long id = create.create(rc, JsonBodies.read(ctx, JsonNode.class));
+      ctx.status(201).header("Location", path + "/" + id).json(read(rc, entity, id)
+          .orElseThrow(() -> notFound(entity)));
+    });
+    routes.patch(path + "/{id}", ctx -> {
+      RequestContext rc = RequestContexts.require(ctx);
+      long id = idParam(ctx, entity);
+      try {
+        update.update(rc, id, JsonBodies.read(ctx, JsonNode.class));
+      } catch (ErpException e) {
+        throw withCurrent(e, rc, entity, id);
+      }
+      ctx.json(read(rc, entity, id).orElseThrow(() -> notFound(entity)));
+    });
   }
 
   /**
@@ -852,8 +892,8 @@ public final class EntityEndpoints {
       RequestContext rc = authorize(ctx, readPermission);
       permissions.require(rc, AuditLog.READ_PERMISSION);
       long id = idParam(ctx, entity);
-      int limit = intParam(ctx, "limit", limits.defaultPageSize(), 1, limits.maxPageSize());
-      int offset = intParam(ctx, "offset", 0, 0, Integer.MAX_VALUE);
+      int limit = RequestParams.integer(ctx, "limit", limits.defaultPageSize(), 1, limits.maxPageSize());
+      int offset = RequestParams.integer(ctx, "offset", 0, 0, Integer.MAX_VALUE);
       Long company = entity.companyColumn() == null ? null : rc.companyId();
       List<Map<String, Object>> items = uowFactory.executeReadOnly(uow -> {
         List<AuditRecord> records = audit.history(uow, entity.name(), id, company, limit + 1, offset);
@@ -1060,33 +1100,10 @@ public final class EntityEndpoints {
     return out;
   }
 
-  private static int intParam(Context ctx, String name, int fallback, int min, int max) {
-    String raw = ctx.queryParam(name);
-    if (raw == null || raw.isBlank()) {
-      return fallback;
-    }
-    try {
-      int value = Integer.parseInt(raw.strip());
-      if (value >= min && value <= max) {
-        return value;
-      }
-    } catch (NumberFormatException e) {
-      // reported below
-    }
-    throw new BadRequestException("INVALID_PARAMETER", name + " must be a whole number from " + min + " to " + max);
-  }
 
   /** A malformed id can't match a row: 404, like any unknown id. */
   private static long idParam(Context ctx, EntityDefinition<?> entity) {
-    try {
-      long id = Long.parseLong(ctx.pathParam("id"));
-      if (id > 0) {
-        return id;
-      }
-    } catch (NumberFormatException ignored) {
-      // fall through
-    }
-    throw notFound(entity);
+    return RequestParams.id(ctx, () -> notFound(entity));
   }
 
   /** The "version" the client last read, from the PATCH body or DELETE's ?version=. */

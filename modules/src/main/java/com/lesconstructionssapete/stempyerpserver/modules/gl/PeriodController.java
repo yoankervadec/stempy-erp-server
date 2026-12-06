@@ -5,8 +5,6 @@ import java.util.Map;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.lesconstructionssapete.stempyerpserver.platform.error.BadRequestException;
-import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Cue;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
@@ -16,9 +14,11 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Link;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContexts;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceAction;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Listing;
+import com.lesconstructionssapete.stempyerpserver.platform.web.PageRequest;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RequestParams;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
-import io.javalin.http.Context;
 
 /**
  * HTTP for fiscal years and periods (docs/API_GUIDE.md, "General ledger"):
@@ -38,8 +38,6 @@ import io.javalin.http.Context;
  */
 public class PeriodController {
 
-  private static final int DEFAULT_LIMIT = 50;
-  private static final int MAX_LIMIT = 500;
 
   private static final ObjectMapper JSON = JsonMapperFactory.newObjectMapper();
   private static final TypeReference<Map<String, Object>> MAP = new TypeReference<>() {
@@ -80,21 +78,20 @@ public class PeriodController {
     });
     routes.get("/gl/periods/{id}", ctx -> {
       RequestContext rc = RequestContexts.require(ctx);
-      ctx.json(decorated(rc, service.getPeriod(rc, id(ctx))));
+      ctx.json(decorated(rc, service.getPeriod(rc, RequestParams.id(ctx, "Period"))));
     });
     routes.post("/gl/periods/{id}/close", ctx -> {
       RequestContext rc = RequestContexts.require(ctx);
-      ctx.json(decorated(rc, service.closePeriod(rc, id(ctx))));
+      ctx.json(decorated(rc, service.closePeriod(rc, RequestParams.id(ctx, "Period"))));
     });
     routes.post("/gl/periods/{id}/reopen", ctx -> {
       RequestContext rc = RequestContexts.require(ctx);
-      ctx.json(decorated(rc, service.reopenPeriod(rc, id(ctx))));
+      ctx.json(decorated(rc, service.reopenPeriod(rc, RequestParams.id(ctx, "Period"))));
     });
     routes.get("/gl/periods/{id}/history", ctx -> {
-      int limit = intParam(ctx, "limit", DEFAULT_LIMIT, 1, MAX_LIMIT);
-      int offset = intParam(ctx, "offset", 0, 0, Integer.MAX_VALUE);
-      ctx.json(Map.of("data", service.periodHistory(RequestContexts.require(ctx), id(ctx), limit, offset),
-          "page", Map.of("limit", limit, "offset", offset)));
+      PageRequest page = RequestParams.page(ctx);
+      ctx.json(new Listing<>(service.periodHistory(RequestContexts.require(ctx), RequestParams.id(ctx, "Period"), page.limit(),
+          page.offset()), page));
     });
   }
 
@@ -103,29 +100,5 @@ public class PeriodController {
     return entities.decorate(rc, Period.DEF, JSON.convertValue(view, MAP), Map.of());
   }
 
-  /** A non-numeric id can't exist: 404, like a missing one. */
-  private static long id(Context ctx) {
-    String raw = ctx.pathParam("id");
-    try {
-      return Long.parseLong(raw);
-    } catch (NumberFormatException e) {
-      throw new ResourceNotFoundException("NOT_FOUND", "Period " + raw + " not found");
-    }
-  }
 
-  private static int intParam(Context ctx, String name, int fallback, int min, int max) {
-    String raw = ctx.queryParam(name);
-    if (raw == null || raw.isBlank()) {
-      return fallback;
-    }
-    try {
-      int value = Integer.parseInt(raw.strip());
-      if (value >= min && value <= max) {
-        return value;
-      }
-    } catch (NumberFormatException e) {
-      // reported below
-    }
-    throw new BadRequestException("INVALID_PARAMETER", name + " must be a whole number from " + min + " to " + max);
-  }
 }

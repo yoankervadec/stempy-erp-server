@@ -1,7 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.company;
 
-import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContexts;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RequestParams;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
 import io.javalin.http.Context;
@@ -35,26 +35,18 @@ public class CompanyLogoController {
   }
 
   private void get(Context ctx) {
-    CompanyLogoService.Logo logo = logos.logo(RequestContexts.require(ctx), id(ctx));
+    CompanyLogoService.Logo logo = logos.logo(RequestContexts.require(ctx), RequestParams.id(ctx, "company"));
     ctx.header("Cache-Control", "private, no-cache");
     ctx.contentType(logo.contentType()).result(logo.image());
   }
 
   private void put(Context ctx) {
-    ctx.json(logos.save(RequestContexts.require(ctx), id(ctx), ctx.contentType(), ctx.bodyAsBytes()));
+    ctx.json(logos.save(RequestContexts.require(ctx), RequestParams.id(ctx, "company"), ctx.contentType(), ctx.bodyAsBytes()));
   }
 
   private void delete(Context ctx) {
-    logos.remove(RequestContexts.require(ctx), id(ctx));
+    logos.remove(RequestContexts.require(ctx), RequestParams.id(ctx, "company"));
     ctx.status(204);
   }
 
-  /** Not a number: 404, as the generic routes answer. */
-  private static long id(Context ctx) {
-    try {
-      return Long.parseLong(ctx.pathParam("id"));
-    } catch (NumberFormatException e) {
-      throw new ResourceNotFoundException("NOT_FOUND", "company " + ctx.pathParam("id") + " not found");
-    }
-  }
 }

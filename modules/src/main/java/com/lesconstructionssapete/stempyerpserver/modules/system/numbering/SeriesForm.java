@@ -1,5 +1,9 @@
 package com.lesconstructionssapete.stempyerpserver.modules.system.numbering;
 
+import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields.bool;
+import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields.requireObject;
+import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields.text;
+
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -149,28 +153,9 @@ final class SeriesForm {
     return new SetNext(params, next);
   }
 
-  private static void requireObject(JsonNode body) {
-    if (body == null || !body.isObject()) {
-      throw new ValidationFailedException("The request body must be a JSON object");
-    }
-  }
 
   // ---- typed readers: on a wrong type they report it and keep the old value ----
 
-  private static String text(Validation v, String field, JsonNode n, boolean nullable, String current) {
-    if (n.isNull() || (n.isTextual() && n.textValue().isBlank())) {
-      if (!nullable) {
-        v.add(field, "REQUIRED", "is required");
-        return current;
-      }
-      return null;
-    }
-    if (!n.isTextual()) {
-      v.add(field, "INVALID_TYPE", "must be a string");
-      return current;
-    }
-    return n.textValue().strip();
-  }
 
   private static Long number(Validation v, String field, JsonNode n, Long current) {
     if (!n.isIntegralNumber() || !n.canConvertToLong()) {
@@ -185,13 +170,6 @@ final class SeriesForm {
     return value;
   }
 
-  private static boolean bool(Validation v, String field, JsonNode n, boolean current) {
-    if (n.isBoolean()) {
-      return n.booleanValue();
-    }
-    v.add(field, "INVALID_TYPE", "must be true or false");
-    return current;
-  }
 
   private static <E extends Enum<E>> E enumValue(Validation v, String field, JsonNode n, Class<E> type, E current) {
     if (n.isTextual()) {
