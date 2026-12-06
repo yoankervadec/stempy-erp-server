@@ -26,6 +26,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  */
 public class ItemsModule implements ERPModule {
 
+  /** Filled by later modules through ItemsApi, read by ProductService. */
+  private final ProductUsage usage = new ProductUsage();
+
   @Override
   public String name() {
     return "masterdata.items";
@@ -45,7 +48,8 @@ public class ItemsModule implements ERPModule {
 
   @Override
   public void registerServices(ServiceRegistry serviceRegistry) {
-    serviceRegistry.register(ItemsApi.class, new ItemsApiService(new FindProductsOperation(new ItemRepository())));
+    serviceRegistry.register(ItemsApi.class, new ItemsApiService(new FindProductsOperation(new ItemRepository()),
+        usage));
   }
 
   @Override
@@ -53,7 +57,7 @@ public class ItemsModule implements ERPModule {
     EntityEndpoints crud = serviceRegistry.get(EntityEndpoints.class);
     crud.register(routes, "/masterdata/products", Product.DEF, "masterdata.product");
     crud.rules(Product.DEF, new ProductService(new FindBaseCurrencyOperation(new ItemRepository()),
-        serviceRegistry.get(TaxApi.class)));
+        serviceRegistry.get(TaxApi.class), usage));
     crud.register(routes, "/masterdata/product-categories", ProductCategory.DEF, "masterdata.productCategory");
 
     // Record layouts (docs/ARCHITECTURE.md §23.7)

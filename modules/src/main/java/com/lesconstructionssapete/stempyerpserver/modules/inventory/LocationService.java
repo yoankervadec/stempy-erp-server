@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.IsDefaultLocationOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LocationHasEntriesOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordRules;
@@ -16,16 +17,19 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  * and DISPLAY sellable), and a DEFECTIVE location left without a negative
  * policy blocks negative stock;</li>
  * <li>DEFECTIVE and RECEIVING locations are never sellable;</li>
- * <li>a site's default location can be neither disabled nor deleted.</li>
+ * <li>a site's default location can be neither disabled nor deleted;</li>
+ * <li>a location where stock has moved can't be deleted: its entries name
+ * it (disable it instead).</li>
  * </ul>
- * Deleting a location that holds stock is refused from step 2 on (§30.11).
  */
 public class LocationService implements RecordRules {
 
   private final IsDefaultLocationOperation isDefault;
+  private final LocationHasEntriesOperation hasEntries;
 
-  LocationService(IsDefaultLocationOperation isDefault) {
+  LocationService(IsDefaultLocationOperation isDefault, LocationHasEntriesOperation hasEntries) {
     this.isDefault = isDefault;
+    this.hasEntries = hasEntries;
   }
 
   @Override
@@ -44,7 +48,9 @@ public class LocationService implements RecordRules {
 
   @Override
   public boolean canDelete(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
-    return !(row.get(Location.DEF.id().name()) instanceof Number id) || !isDefault(uow, rc, id);
+    return !(row.get(Location.DEF.id().name()) instanceof Number id)
+        || !isDefault(uow, rc, id)
+            && !hasEntries.execute(uow, new LocationHasEntriesOperation.Input(rc.companyId(), id.longValue()));
   }
 
   @Override

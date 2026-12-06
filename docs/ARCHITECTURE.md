@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-05 (V28, inventory sites and locations, §30.11 step 1)._
+_Last synced with the code: 2026-12-05 (V29, the inventory ledger and balances, §30.11 step 2)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -21,7 +21,7 @@ Update this block with every merge. Each line points at its design.
 Everything in "Progress" marked done is merged into `main` and pushed.
 
 **Operations (no code)**
-- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24 to V28.
+- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24 to V29.
 - **Turn PDFs on in staging:** move the VM to t4g.medium, set `COMPOSE_PROFILES=pdf` in the server's `.env`, push (DEPLOYMENT.md section 9). Until then every PDF is `503 PDF_UNAVAILABLE`.
 - **Desktop client:** `docs/CLIENT_UPDATES.md` lists what it has to pick up (screen fields and per-row `_meta`, the scheduler's and number series' screens, the `like` operator, report `currencyField` and `lookup`, removing `presentation`, list and report exports, PDF previews, `can.print`, the company's print fields and logo tab).
 
@@ -42,7 +42,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 
 **Modules**
 - Sales loose ends (§28.11): payments and receivables (AR), ship-to, payment terms, discounts, tax-included prices, a "credit this invoice" form, zero-rated exports.
-- **Inventory (§30)**, before the POS: step 1 (product fields, sites, locations) done 2026-12-05; next, step 2 (the ledger, balances and `InventoryApi.post`).
+- **Inventory (§30)**, before the POS: step 1 (product fields, sites, locations) and step 2 (the ledger, balances and `InventoryApi.post`) done 2026-12-05; next, step 3 (the inventory setup and journal, posting to the GL).
 - Then vendors, purchasing, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7), and `sales` (§28) is the pattern to copy.
 
 ### Progress
@@ -75,6 +75,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | Client asks: attachments, POS | open | §23.15 |
 | Inventory: design | designed 2026-12-05 | §30 |
 | Inventory step 1: product fields, sites, locations | done 2026-12-05 | §30.11 |
+| Inventory step 2: the ledger, balances, `InventoryApi.post` | done 2026-12-05 | §30.11 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -337,6 +338,7 @@ platform/src/main/resources/
 | V20 to V23 | products.tax_category_code; sales setup; sales invoices; credit notes | §28.8 |
 | V24 | company print settings, company_logos | §25.2 |
 | V28 | products' inventory fields; sites, locations | §30.11 step 1 |
+| V29 | the inventory ledger: entries, value entries, balances | §30.11 step 2 |
 
 All migrations live in `platform`, including tables owned by business modules: one linear Flyway history. Revisit only if modules ever need to ship independently. A legacy MySQL dump can sit beside them as `old_schema.tmp.sql` (git-ignored via `*.tmp.*`).
 
@@ -2858,7 +2860,7 @@ Several selected documents in one PDF, to print or send at once (§23.15 B8). Do
 
 ## 30. Inventory
 
-_Status: designed 2026-12-05; step 1 built 2026-12-05 (V28: product fields, sites, locations). How to call it: docs/API_GUIDE.md §5. Decided with the user 2026-12-05: retail with a few stores and one or more warehouses; a store holds several locations (stock, floor models, defective); negative stock allowed with a warning; cost per (product, location); reservations from the start; inventory before the POS, with sites and locations designed together with the POS stores (§23.15 E)._
+_Status: designed 2026-12-05; step 1 built 2026-12-05 (V28: product fields, sites, locations); step 2 built 2026-12-05 (V29: the ledger, balances, `InventoryApi.post`). How to call it: docs/API_GUIDE.md §5. Decided with the user 2026-12-05: retail with a few stores and one or more warehouses; a store holds several locations (stock, floor models, defective); negative stock allowed with a warning; cost per (product, location); reservations from the start; inventory before the POS, with sites and locations designed together with the POS stores (§23.15 E)._
 
 The quantities and costs of stock: where each product is, how much of it is promised, when more arrives, and what it cost. Module `modules/inventory`, publishing `InventoryApi` (from step 2).
 
@@ -2873,7 +2875,13 @@ modules/inventory/
 ├── ProductSiteService.java   RecordRules: inventory products only, one per site, transfers from another site, no loops
 ├── ReplenishmentChain.java   pure: whether a product's transfers would loop
 ├── InventoryRepository.java  a location's site, whether a site is in use, a location a default, a product's transfers
-└── operations/               FindLocation, SiteInUse, IsDefaultLocation, ProductSiteExists, FindTransferSources
+├── InventoryApi.java         public: post(...) movements; EntryType, PostingRequest, Movement, PostingResult
+├── InventoryPostingService.java  implements InventoryApi: checks, locks in (product, location) order, costs, writes
+├── Costing.java              pure: the moving average of one (product, location), stock below zero included
+├── LedgerRepository.java     entries, value entries, balances; whether a product or location has moved stock
+└── operations/               FindLocation, SiteInUse, IsDefaultLocation, ProductSiteExists, FindTransferSources,
+                              FindPostingLocations, FindEntryCost, LockBalance, WriteMovement, ProductHasEntries,
+                              ProductInUse, LocationHasEntries
 ```
 
 `AddressRules` (Canadian provinces and postal codes) moved from customers to `modules/common` for sites to share. Sales (§28), the POS and later purchasing move stock through that API, in their own transaction, as they post to the GL (§22.7).
@@ -2896,7 +2904,7 @@ modules/inventory/
 
 | Field | Rules |
 | --- | --- |
-| `type` | `INVENTORY`, `NON_INVENTORY`, `SERVICE`; `INVENTORY` for existing rows. May not change once the product has inventory entries (`409 PRODUCT_HAS_STOCK`) |
+| `type` | `INVENTORY`, `NON_INVENTORY`, `SERVICE`; `INVENTORY` for existing rows. May not change once the product has inventory entries (`422 type: LOCKED`, and `type` in `_meta.locked`, as an account with postings keeps its type) |
 | `costingMethod` | `AVERAGE` (only value for now) |
 | `unitCost` | the fallback cost, base currency, 6 decimals: what a sale costs at a location that never had stock. Defaults to the last receipt's cost once purchasing exists |
 
@@ -2929,9 +2937,9 @@ Lead times and restock dates are **not** on the product: they differ from one si
 | `lot_no`, `serial_no` | nullable, unused until tracking (§30.12) |
 | `created_at`, `created_by` | no update columns: the row never changes |
 
-`inventory_value_entries`: `entry_id`, `kind` (`DIRECT`, `ADJUSTMENT`, `REVALUATION`, later `LANDED`), `cost_amount` (base currency, signed, rounded), `posting_date`, `journal_entry_id`.
+`inventory_value_entries`: `entry_id`, `kind` (`DIRECT`, `ADJUSTMENT` (§30.7, stock below zero), later `REVALUATION` and `LANDED`), `cost_amount` (base currency, signed, rounded), `posting_date`, `journal_entry_id`.
 
-`inventory_balances`: (`product_id`, `location_id`) unique, `on_hand`, `reserved`, `value` (the sum of its value entries), `average_cost` (`value / on_hand` while `on_hand > 0`; the last one kept otherwise), `version`.
+`inventory_balances`: (`product_id`, `location_id`) unique, `on_hand`, `reserved`, `value` (the sum of its value entries), `average_cost` (`value / on_hand` while `on_hand` isn't zero; the last one kept at zero; null: never had stock), `version`. A check keeps `value` at zero when `on_hand` is.
 
 **Posting a movement** (`InventoryApi.post`, inside the caller's transaction):
 
@@ -2970,8 +2978,8 @@ Before purchasing, only 2 and 3 exist, plus transfers in transit once step 7 of 
 - **Incoming** (opening, positive adjustment, count gain, transfer in, later receipt) at its own cost: the cost entered on the journal line, the source location's average for a transfer, the receipt's cost. The new average is `(value + cost) / (on_hand + quantity)`.
 - **Outgoing** (sale, negative adjustment, count loss, transfer out) at the location's `average_cost`; at a location that never had stock, at `products.unitCost`; with neither, `409 NO_COST` (the user sets a fallback cost; a sale is never costed at zero silently).
 - **Returns** (a credit note linked to its invoice, a reversal): at the cost of the entry they undo (`applies_to_entry_id`), not today's average, so a return nets the sale to zero. An unlinked return comes in at the current average.
-- **Stock below zero**: the outgoing entry is costed at the average or fallback as above and marked `costed_while_negative`. When stock comes back in, its cost enters the average as is (v1). The marked entries are what a later cost adjustment (§30.12) reprices, with `ADJUSTMENT` value entries and their GL entry, so nothing has to change in the tables to add it.
-- **Rounding**: each value entry is `round(quantity x unit cost)` in the base currency; the average keeps 6 decimals. When an outgoing movement empties the location exactly, it takes the remaining `value` rather than `quantity x average`, so a balance at zero quantity is at zero value.
+- **Stock below zero**: the outgoing entry is costed at the average or fallback as above (the part still on hand at what value is left) and marked `costed_while_negative`. The hole has a value too: negative, at what it was sold at. Stock coming in to fill it clears that value exactly, and the difference between what the hole was valued at and what the filling stock cost is an `ADJUSTMENT` value entry on the incoming entry (signed: below zero when the stock cost more than it was sold at), which goes to COGS (§30.9). So the average isn't skewed by sales costed at an estimate, the balance always equals its value entries, and zero stock is at zero value. Decided while building step 2 (2026-12-05): "its cost enters the average as is" would have left a value at zero quantity. The marked entries stay for a finer cost adjustment per sale (§30.12).
+- **Rounding**: each value entry is `round(quantity x unit cost)` in the base currency (half up); the average keeps 6 decimals. When an outgoing movement empties the location exactly, it takes the remaining `value` rather than `quantity x average`, so a balance at zero quantity is at zero value; while stock is left, an outgoing movement never takes more than the value left (rounding each sale up can't value stock below zero).
 - **Write-down**: moving an item to `DEFECTIVE` keeps its cost; a separate revaluation (a value entry with no quantity, an inventory journal line of type `REVALUATION`) writes it down.
 
 ### 30.8 Documents
@@ -3020,7 +3028,7 @@ All of them are documents on the platform as built (`DocumentEndpoints`, §23.8)
 1. Products: `type`, `costingMethod`, `unitCost`. Sites, locations, products by site (§30.13). Designed together with the POS stores, which point at a site. **Done 2026-12-05 (V28).**
 
    **As built (step 1):**
-   - Products (items module): `type` (`INVENTORY` default, also for every existing product), `costingMethod` (`AVERAGE`), `unitCost` (`DECIMAL(19, 6)`, base currency, `money()` hint, scale 6). A page section `inventory`; `ItemsApi.ProductInfo` gained `type` (a code, with `isInventory()`). `type` in the list columns. Lead time and restock date were first put on the product, then moved per site before merging (decided with the user 2026-12-05: strictly per site, no product-level fallback). No rule yet keeps `type` once the product has stock: that check needs the ledger (step 2, `PRODUCT_HAS_STOCK`).
+   - Products (items module): `type` (`INVENTORY` default, also for every existing product), `costingMethod` (`AVERAGE`), `unitCost` (`DECIMAL(19, 6)`, base currency, `money()` hint, scale 6). A page section `inventory`; `ItemsApi.ProductInfo` gained `type` (a code, with `isInventory()`). `type` in the list columns. Lead time and restock date were first put on the product, then moved per site before merging (decided with the user 2026-12-05: strictly per site, no product-level fallback). Step 2 keeps `type` once the product has stock (`422 type: LOCKED`).
    - Sites and locations on the generic routes, `/inventory/sites` and `/inventory/locations`, permissions `inventory.site.*` and `inventory.location.*` (`declareEntity`). Codes required, unique in the company (deleted rows included), immutable. The site's page lists its locations; the location's page has sections `general` and `stock`.
    - **Default location** (`SiteService.validateWrite`): an enabled live location of the site itself (`LOCATION_OF_ANOTHER_SITE`, `LOCATION_DISABLED`; another company's is the generic `INVALID_REFERENCE`). So a new site can't name one: create the site, then its locations, then set it. The location can then be neither disabled (`DEFAULT_LOCATION` on `isEnabled`) nor deleted (`409 RECORD_LOCKED`). Nothing requires a site to have a default yet: sales and the POS will refuse a site without one when they need it.
    - **Purposes** (`LocationService`): a create that leaves `isSellable` out gets `true` for `STOCK` and `DISPLAY`, `false` otherwise (`assignOnCreate`); one that leaves `negativePolicy` out (or null) on a `DEFECTIVE` location gets `BLOCK`. `DEFECTIVE` and `RECEIVING` are never sellable (`PURPOSE_NOT_SELLABLE`, checked on the merged row, so a PATCH of `purpose` alone is checked too); `chk_locations_sellable_purpose` is the backstop. `GET /new` gives `STOCK` and sellable, so a form that switches to `DEFECTIVE` must clear the box.
@@ -3029,7 +3037,15 @@ All of them are documents on the platform as built (`DocumentEndpoints`, §23.8)
    - Platform fix on the way: `FieldType.LONG` and `BOOLEAN` bound a null with `setLong` / `setBoolean`, so a PATCH clearing an optional id (`defaultLocationId`, `replenishedFromSiteId`) was a 500 (NullPointerException). They now bind SQL NULL.
    - The company's own negative stock policy (what a null `negativePolicy` means) arrives with the inventory setup (step 3); until then nothing reads it.
    - Tests: `SiteLocationRoutesMySqlTest` (defaults, codes per company, Canadian addresses on create and merged on update, the default location's rules both ways and clearing it, purposes and their defaults, deletes, readers, another company, `/meta`), `ProductSiteRoutesMySqlTest` and `ReplenishmentChainTest` (§30.13), `ItemWriteRoutesMySqlTest` (the product fields, their defaults and limits).
-2. The ledger, value entries and balances, `InventoryApi.post` (locking order, negative policy, average cost, returns at their original cost). Tests: random sequences of movements against a ledger-only reference (balances equal the ledger's sums, value at zero when quantity is), two postings at once on shared products (no deadlock, no lost update).
+2. The ledger, value entries and balances, `InventoryApi.post` (locking order, negative policy, average cost, returns at their original cost). Tests: random sequences of movements against a ledger-only reference (balances equal the ledger's sums, value at zero when quantity is), two postings at once on shared products (no deadlock, no lost update). **Done 2026-12-05 (V29).**
+
+   **As built (step 2):**
+   - `InventoryApi.post(uow, rc, PostingRequest)`: a date, a source (type, id, number), movements (`EntryType`, product, location, signed quantity, an incoming unit cost, `appliesToEntryId` for a return, the source line). No HTTP route: stock moves through the documents that call it (the inventory journal from step 3). Returns per movement the entry id, the cost (signed, rounded) and the adjustment, plus `NEGATIVE_STOCK` warnings.
+   - Order: the request's shape (`movements[i].quantity`: `ZERO`, `MUST_BE_POSITIVE` / `MUST_BE_NEGATIVE` by type, `COUNT` either, 4 decimals; `unitCost` incoming only (`NOT_INCOMING`), 0 or more, 6 decimals); live INVENTORY products of the company (`NOT_FOUND`, `NOT_AN_INVENTORY_PRODUCT`), enabled live locations of the company (`NOT_FOUND`, `LOCATION_DISABLED`), returns (`appliesToEntryId`: `NOT_FOUND`, `ANOTHER_PRODUCT`, `NOT_OUTGOING`; `quantity`: `MORE_THAN_ENTRY`), all as one 422; then the balances, created and locked in (product, location) order; then every movement costed in order (`Costing`, pure), with `409 NO_COST` and `409 INSUFFICIENT_STOCK` (params `product`, `location`, `onHand`, `quantity`) before anything is written; then the rows.
+   - Incoming cost: the movement's unit cost, else the entry it brings back (all of it: exactly its cost; part: its share), else the location's average, else the product's `unitCost`, else `NO_COST`. Outgoing: the average; beyond what is on hand, the average or the fallback.
+   - Negative policy: the location's; a location with none warns until the inventory setup (step 3) gives the company's.
+   - `ItemsApi.addUsageCheck` / `addStockCheck` (as customers', §26.4): a product with entries or a live product site can't be deleted (`409 RECORD_LOCKED`), one with entries keeps its `type` (`422 type: LOCKED`). A location with entries can't be deleted. `ItemsApi.ProductInfo` gained `unitCost`. `InventoryModule` takes a `Clock`.
+   - Tests: `CostingTest` (the cases, and 20,000 random movements checking value = the sum of the value entries, zero at zero, never below zero with stock left), `InventoryPostingMySqlTest` (costs, emptying, the fallback, returns, below zero with each policy and the adjustment, a refused posting writes nothing, products and locations kept, random postings with the balances compared to the ledger in SQL, two writers on the same products in opposite orders).
 3. Inventory setup and the inventory journal, posting to the GL. Opening balances become possible here.
 4. Availability endpoint and `InventoryApi.availability`, with the ETA from the manual date and the lead time. The POS can start calling this.
 5. Reservations (`reserve`, `release`, `consume`, expiry job).
@@ -3046,6 +3062,9 @@ All of them are documents on the platform as built (`DocumentEndpoints`, §23.8)
 - **No lots, serials, variants or bins**: the columns are there, nothing uses them.
 - **No alternate units** (selling by the box, stocking by the piece).
 - **Backdating doesn't recompute averages** (§30.1).
+- **Until step 3**: the posting date isn't checked against an open GL period, and nothing posts to the GL (`journal_entry_id` stays null).
+- **Returns aren't totalled**: one return can't bring back more than its entry took out, but two returns of the same entry can (each is checked alone). Sales' credit notes already cap what is credited per line (§28.7).
+- **Transfers** (step 7): the API takes `TRANSFER_OUT` and `TRANSFER_IN`, but the caller gives the incoming side its cost; the transfer document will post both in one call.
 
 ### 30.13 Products by site (`product_sites`)
 
@@ -3063,4 +3082,4 @@ How an INVENTORY product is replenished at one site, and what the ETA (§30.6) r
 - **Loops**: `ReplenishmentChain.loops` (pure) takes the product's live `TRANSFER` rows, puts the row being saved in place of its stored version, and walks from the source site: coming back to the site is a loop. Per product: another product's chain doesn't matter. A stored loop (only possible by hand in the database) ends the walk instead of hanging it.
 - **Sites stay**: a site a live product site is at or comes from can't be deleted (`SiteService.canDelete`, with its locations).
 - **As built (2026-12-05, V28)**: routes `/inventory/product-sites` (generic), permissions `inventory.productSite.*`, page sections `general` and `replenishment`; reads products through `ItemsApi.products`. Tests: `ProductSiteRoutesMySqlTest` (defaults, a product at two sites with two lead times, one per site and free again once deleted, inventory products of the company only, transfer sources, loops on create and update, per product, sites in use kept, another company), `ReplenishmentChainTest`.
-- **Known gaps**: a product's page doesn't list its sites yet (the items module can't depend on inventory; a FactBox or a product-side collection declared by inventory, step 9). Deleting a product leaves its rows (they name a deleted product); products get a usage check from inventory with step 2, as customers have one (§26.4).
+- **Known gaps**: a product's page doesn't list its sites yet (the items module can't depend on inventory; a FactBox or a product-side collection declared by inventory, step 9). Since step 2, a product with a live product site can't be deleted (`ItemsApi.addUsageCheck`).

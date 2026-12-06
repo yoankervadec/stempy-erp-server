@@ -1,6 +1,18 @@
 package com.lesconstructionssapete.stempyerpserver.modules.inventory;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Objects;
+
+import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindEntryCostOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindLocationOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindPostingLocationsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LocationHasEntriesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LockBalanceOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.ProductHasEntriesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.ProductInUseOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.WriteMovementOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.IsDefaultLocationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindTransferSourcesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.ProductSiteExistsOperation;
@@ -26,8 +38,12 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  *
  * A site is a store or a warehouse; a location is a place in a site (stock
  * room, floor, defective shelf). A product site says how a product is
- * replenished at a site and its lead time there, for the ETA. The ledger, balances and InventoryApi come
- * with step 2.
+ * replenished at a site and its lead time there, for the ETA.
+ *
+ * Step 2: the ledger and the balances, written only through InventoryApi
+ * (§30.4), which this module publishes. Products inventory points at can't
+ * be deleted, and products that moved stock keep their type (registered
+ * with ItemsApi).
  *
  * Depends on users (created_by / updated_by relations) and masterdata.items
  * (ItemsApi, the Product relation). Will post to the GL
@@ -40,9 +56,31 @@ public class InventoryModule implements ERPModule {
   static final String LOCATION_PERMISSION = "inventory.location";
   static final String PRODUCT_SITE_PERMISSION = "inventory.productSite";
 
+  private final Clock clock;
+  private final LedgerRepository ledger = new LedgerRepository();
+
+  public InventoryModule(Clock clock) {
+    // Whole seconds: what a DATETIME column stores.
+    this.clock = Clock.tick(Objects.requireNonNull(clock, "clock"), Duration.ofSeconds(1));
+  }
+
   @Override
   public String name() {
     return "inventory";
+  }
+
+  @Override
+  public void registerServices(ServiceRegistry serviceRegistry) {
+    ItemsApi items = serviceRegistry.get(ItemsApi.class);
+    serviceRegistry.register(InventoryApi.class, new InventoryPostingService(items,
+        serviceRegistry.get(CompanyApi.class), clock, new FindPostingLocationsOperation(ledger),
+        new FindEntryCostOperation(ledger), new LockBalanceOperation(ledger), new WriteMovementOperation(ledger)));
+    var inUse = new ProductInUseOperation(ledger);
+    var hasEntries = new ProductHasEntriesOperation(ledger);
+    items.addUsageCheck((uow, companyId, productId) ->
+        inUse.execute(uow, new ProductInUseOperation.Input(companyId, productId)));
+    items.addStockCheck((uow, companyId, productId) ->
+        hasEntries.execute(uow, new ProductHasEntriesOperation.Input(companyId, productId)));
   }
 
   @Override
@@ -76,7 +114,8 @@ public class InventoryModule implements ERPModule {
         .tab(RecordLayout.HISTORY));
 
     crud.register(routes, "/inventory/locations", Location.DEF, LOCATION_PERMISSION);
-    crud.rules(Location.DEF, new LocationService(new IsDefaultLocationOperation(repository)));
+    crud.rules(Location.DEF, new LocationService(new IsDefaultLocationOperation(repository),
+        new LocationHasEntriesOperation(ledger)));
     crud.layout(Location.DEF, RecordLayout.of(Location.DEF)
         .section("general", 2, Location.CODE, Location.NAME, Location.SITE_ID, Location.PURPOSE,
             Location.IS_ENABLED)

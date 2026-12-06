@@ -324,7 +324,7 @@ A site with live locations, or that a product is replenished at or from (a produ
 | `negativePolicy` | string | optional | `ALLOW`, `WARN`, `BLOCK` stock below zero here; null: the company's policy. Left out on a `DEFECTIVE` location: `BLOCK` |
 | `isEnabled` | boolean | optional (default `true`) | a site's default location can't be disabled (`DEFAULT_LOCATION`) |
 
-A site's default location can't be deleted either (`409 RECORD_LOCKED`): point the site elsewhere first. Permissions: `inventory.location.{read,create,update,delete}`.
+A site's default location can't be deleted either (`409 RECORD_LOCKED`): point the site elsewhere first. Nor can a location where stock has moved: disable it instead. Permissions: `inventory.location.{read,create,update,delete}`.
 
 **Product site** (`/inventory/product-sites`): how a product is replenished at one site, and its lead time there. What the ETA of an unavailable product reads; a product with no row at a site has no lead time there.
 
@@ -350,10 +350,12 @@ Filter by `product.productNo`, `site.code`, `replenishedFromSite.code`. Permissi
 | `unitOfMeasureId` | integer | required | an existing unit of measure (`unitOfMeasure.code` in filters and sorts) |
 | `currencyId` | integer | required | an existing currency (`currency.code` in filters and sorts) |
 | `taxCategoryCode` | string | optional (default `STANDARD`) | an enabled tax category: `STANDARD`, `ZERO_RATED`, `EXEMPT` (`UNKNOWN_TAX_CATEGORY` otherwise); what its sales lines start from |
-| `type` | string | optional (default `INVENTORY`) | `INVENTORY` (has stock), `NON_INVENTORY`, `SERVICE` |
+| `type` | string | optional (default `INVENTORY`) | `INVENTORY` (has stock), `NON_INVENTORY`, `SERVICE`; can't change once the product has moved stock (`LOCKED`, and `type` in `_meta.locked`) |
 | `costingMethod` | string | optional (default `AVERAGE`) | `AVERAGE` only for now |
 | `unitCost` | decimal | optional | ≥ 0, 6 decimals, base currency: the fallback cost of a sale where the product never had stock; null: none |
 | `isEnabled` | boolean | optional (default `true`) | |
+
+A product that has moved stock, or that has a product site, can't be deleted (`409 RECORD_LOCKED`, and `_meta.can.delete` false): disable it instead.
 
 ### Create
 
