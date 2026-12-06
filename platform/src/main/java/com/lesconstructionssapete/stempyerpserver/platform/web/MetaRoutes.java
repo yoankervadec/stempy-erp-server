@@ -630,7 +630,7 @@ public final class MetaRoutes {
         layout.collection(rel, c -> c.columns(columns.toArray(Field<?, ?>[]::new)));
       }
     }
-    return layout.tab(RecordLayout.HISTORY);
+    return layout;
   }
 
   /**

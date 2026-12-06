@@ -1,8 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.gl;
 
 import java.time.Clock;
-import java.time.Duration;
-import java.util.Objects;
 
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.ChangePeriodStatusOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.CreateAccountOperation;
@@ -26,6 +24,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.ReplaceD
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.ResolveDimensionsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.UpdateAccountOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
+import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
@@ -35,7 +34,6 @@ import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistr
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentNumbers;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentType;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTypes;
-import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.security.UserDirectory;
@@ -60,8 +58,7 @@ public class GlModule implements ERPModule {
   private ReportService reports;
 
   public GlModule(Clock clock) {
-    // Whole seconds: what a DATETIME column stores.
-    this.clock = Clock.tick(Objects.requireNonNull(clock, "clock"), Duration.ofSeconds(1));
+    this.clock = Timestamps.wholeSeconds(clock);
   }
 
   @Override
@@ -95,8 +92,7 @@ public class GlModule implements ERPModule {
   @Override
   public void registerDocumentTypes(DocumentTypes documentTypes) {
     documentTypes.register(DocumentType.of(JournalPostingService.DOCUMENT_TYPE, "Journal entries")
-        .gaplessRequired()
-        .withDefaultSeries("JE", "JE{SEQ:8}", Mode.GAPLESS));
+        .withGaplessSeries("JE", "JE{SEQ:8}"));
   }
 
   @Override
@@ -107,30 +103,32 @@ public class GlModule implements ERPModule {
     var accountRepository = new AccountRepository();
     var periodRepository = new PeriodRepository();
     var dimensionRepository = new DimensionRepository();
-    accounts = new AccountService(uowFactory, permissions, clock, new FindAccountOperation(accountRepository),
+    var findAccount = new FindAccountOperation(accountRepository);
+    accounts = new AccountService(uowFactory, permissions, clock, findAccount,
         new CreateAccountOperation(accountRepository, audit), new UpdateAccountOperation(accountRepository, audit),
         new DescribeAccountLocksOperation(accountRepository));
     periods = new PeriodService(uowFactory, permissions, clock, new ListPeriodsOperation(periodRepository),
         new FindPeriodOperation(periodRepository), new CreateFiscalYearOperation(periodRepository, audit),
         new ChangePeriodStatusOperation(periodRepository, audit), audit,
         serviceRegistry.find(UserDirectory.class)); // the users module, before this one, publishes it
-    dimensions = new DimensionService(uowFactory, permissions, clock, new FindAccountOperation(accountRepository),
+    dimensions = new DimensionService(uowFactory, permissions, clock, findAccount,
         new ListDimensionRulesOperation(dimensionRepository),
         new ReplaceDimensionRulesOperation(accountRepository, dimensionRepository, audit),
         new ResolveDimensionsOperation(dimensionRepository), new FindOrCreateDimensionSetOperation(dimensionRepository),
         new DescribeDimensionSetOperation(dimensionRepository));
 
     var journalRepository = new JournalRepository();
+    var findEntry = new FindJournalEntryOperation(journalRepository);
+    var listLines = new ListJournalLinesOperation(journalRepository);
     var posting = new JournalPostingService(dimensions, serviceRegistry.get(DocumentNumbers.class),
         serviceRegistry.get(EventBus.class), clock,
         new LoadPostingContextOperation(journalRepository, periodRepository, accountRepository, dimensionRepository),
-        new InsertJournalEntryOperation(journalRepository, audit), new FindJournalEntryOperation(journalRepository),
-        new ListJournalLinesOperation(journalRepository), new MarkReversedOperation(journalRepository, audit),
-        new FindAccountOperation(accountRepository));
+        new InsertJournalEntryOperation(journalRepository, audit), findEntry, listLines,
+        new MarkReversedOperation(journalRepository, audit), findAccount);
     serviceRegistry.register(GeneralLedgerApi.class, posting);
     journal = new JournalService(uowFactory, permissions, posting, dimensions,
-        serviceRegistry.get(Idempotency.class), new FindJournalEntryOperation(journalRepository),
-        new ListJournalLinesOperation(journalRepository), new ListJournalEntriesOperation(journalRepository), audit,
+        serviceRegistry.get(Idempotency.class), findEntry, listLines,
+        new ListJournalEntriesOperation(journalRepository), audit,
         serviceRegistry.find(UserDirectory.class));
     var reportRepository = new ReportRepository();
     reports = new ReportService(uowFactory, permissions, dimensions, new LoadTrialBalanceOperation(reportRepository),
@@ -139,10 +137,11 @@ public class GlModule implements ERPModule {
 
   @Override
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
-    new AccountController(accounts, serviceRegistry.get(EntityEndpoints.class)).register(routes);
-    new PeriodController(periods, serviceRegistry.get(EntityEndpoints.class)).register(routes);
-    new DimensionController(dimensions, serviceRegistry.get(EntityEndpoints.class)).register(routes);
-    new JournalController(journal, serviceRegistry.get(EntityEndpoints.class)).register(routes);
-    new ReportController(reports, serviceRegistry.get(EntityEndpoints.class)).register(routes);
+    EntityEndpoints crud = serviceRegistry.get(EntityEndpoints.class);
+    new AccountController(accounts, crud).register(routes);
+    new PeriodController(periods, crud).register(routes);
+    new DimensionController(dimensions, crud).register(routes);
+    new JournalController(journal, crud).register(routes);
+    new ReportController(reports, crud).register(routes);
   }
 }

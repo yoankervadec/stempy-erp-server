@@ -17,6 +17,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadP
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.MarkInvoicePostedOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
+import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.CurrencyResolver;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
@@ -27,7 +28,6 @@ import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistr
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentNumbers;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentType;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTypes;
-import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Cue;
@@ -63,7 +63,7 @@ public class SalesModule implements ERPModule {
   private final Clock clock;
 
   public SalesModule(Clock clock) {
-    this.clock = clock;
+    this.clock = Timestamps.wholeSeconds(clock);
   }
 
   @Override
@@ -90,11 +90,9 @@ public class SalesModule implements ERPModule {
   @Override
   public void registerDocumentTypes(DocumentTypes documentTypes) {
     documentTypes.register(DocumentType.of(SalesPostingService.DOCUMENT_TYPE, "Sales invoices")
-        .gaplessRequired()
-        .withDefaultSeries("INV", "INV-{SEQ:6}", Mode.GAPLESS));
+        .withGaplessSeries("INV", "INV-{SEQ:6}"));
     documentTypes.register(DocumentType.of(SalesPostingService.CREDIT_NOTE_TYPE, "Sales credit notes")
-        .gaplessRequired()
-        .withDefaultSeries("CN", "CN-{SEQ:6}", Mode.GAPLESS));
+        .withGaplessSeries("CN", "CN-{SEQ:6}"));
   }
 
   @Override
@@ -110,9 +108,15 @@ public class SalesModule implements ERPModule {
     CustomersApi customers = serviceRegistry.get(CustomersApi.class);
     ItemsApi items = serviceRegistry.get(ItemsApi.class);
     TaxApi taxes = serviceRegistry.get(TaxApi.class);
+    CompanyApi company = serviceRegistry.get(CompanyApi.class);
+    GeneralLedgerApi generalLedger = serviceRegistry.get(GeneralLedgerApi.class);
+    UnitOfWorkFactory uowFactory = serviceRegistry.get(UnitOfWorkFactory.class);
+    PermissionChecker permissions = serviceRegistry.get(PermissionChecker.class);
+    AuditLog audit = serviceRegistry.get(AuditLog.class);
+    var findInvoice = new FindInvoiceOperation(repository);
     Document invoices = Document.of(SalesInvoice.DEF)
         .collection(SalesInvoice.LINES_REL)
-        .rules(new SalesInvoiceService(customers, items, taxes, new FindInvoiceOperation(repository)));
+        .rules(new SalesInvoiceService(customers, items, taxes, findInvoice));
     documents.register(routes, INVOICES_PATH, invoices, INVOICE);
 
     // posting (§28.5): the action, then its route, answering with the posted invoice
@@ -128,17 +132,14 @@ public class SalesModule implements ERPModule {
     entities.cue(Cue.of("salesInvoicesThisMonth", invoicesOf(InvoiceKind.INVOICE)
         .where(SalesInvoice.STATUS.name(), Operator.EQUALS, Link.value(InvoiceStatus.POSTED.name()))
         .where(SalesInvoice.INVOICE_DATE.name(), Operator.GREATER_THAN_OR_EQUALS, Link.startOfMonth())));
-    var posting = new SalesPostingService(serviceRegistry.get(UnitOfWorkFactory.class),
-        serviceRegistry.get(PermissionChecker.class), customers, items, taxes, serviceRegistry.get(CompanyApi.class),
-        serviceRegistry.get(CurrencyResolver.class), serviceRegistry.get(GeneralLedgerApi.class),
-        serviceRegistry.get(DocumentNumbers.class), serviceRegistry.get(EventBus.class), clock,
-        new LoadInvoiceForPostingOperation(repository), new LoadPostingSetupOperation(repository),
-        new MarkInvoicePostedOperation(repository, serviceRegistry.get(AuditLog.class)),
-        new FindInvoiceOperation(repository), new ApplyCreditOperation(repository, serviceRegistry.get(AuditLog.class)));
+    var posting = new SalesPostingService(uowFactory, permissions, customers, items, taxes, company,
+        serviceRegistry.get(CurrencyResolver.class), generalLedger, serviceRegistry.get(DocumentNumbers.class),
+        serviceRegistry.get(EventBus.class), clock, new LoadInvoiceForPostingOperation(repository),
+        new LoadPostingSetupOperation(repository), new MarkInvoicePostedOperation(repository, audit), findInvoice,
+        new ApplyCreditOperation(repository, audit));
     new SalesInvoiceController(posting, documents, invoices).register(routes, INVOICES_PATH);
     // statistics in the base currency, FactBoxes, the Role Center's sales KPI (§23.15 D16)
-    new SalesStatisticsController(new SalesStatisticsService(serviceRegistry.get(UnitOfWorkFactory.class),
-        serviceRegistry.get(PermissionChecker.class), serviceRegistry.get(CompanyApi.class),
+    new SalesStatisticsController(new SalesStatisticsService(uowFactory, permissions, company,
         new LoadSalesStatisticsOperation(repository), new LoadCustomerActivityOperation(repository)), entities)
         .register(routes);
     // on selected drafts (§23.15 B8): POST /sales/invoices/post/bulk, each invoice as it stands, in its own
@@ -146,7 +147,7 @@ public class SalesModule implements ERPModule {
     entities.bulk(routes, SalesInvoice.DEF, POST, (rc, id, params) -> posting.post(rc, id, null));
     // printing (docs/ARCHITECTURE.md §29.4): GET /sales/invoices/{id}/pdf, invoices and credit notes alike
     entities.print(routes, INVOICES_PATH, SalesInvoice.DEF, INVOICE + ".read",
-        new SalesInvoicePrintService(documents, invoices, customers, serviceRegistry.get(UnitOfWorkFactory.class)));
+        new SalesInvoicePrintService(documents, invoices, customers, uowFactory));
     entities.layout(SalesInvoice.DEF, RecordLayout.of(SalesInvoice.DEF)
         .section("general", 2, SalesInvoice.KIND, SalesInvoice.CUSTOMER_ID, SalesInvoice.CREDITED_INVOICE_ID,
             SalesInvoice.CUSTOMER_REFERENCE, SalesInvoice.INVOICE_DATE, SalesInvoice.DUE_DATE,
@@ -170,20 +171,17 @@ public class SalesModule implements ERPModule {
             .footerSum(SalesInvoiceLine.LINE_AMOUNT, SalesInvoiceLine.TAX_AMOUNT)
             .editable())
         .summary(SalesInvoice.SUBTOTAL, SalesInvoice.GST_AMOUNT, SalesInvoice.HST_AMOUNT, SalesInvoice.QST_AMOUNT,
-            SalesInvoice.PST_AMOUNT, SalesInvoice.TAX_TOTAL, SalesInvoice.TOTAL)
-        .tab(RecordLayout.HISTORY));
+            SalesInvoice.PST_AMOUNT, SalesInvoice.TAX_TOTAL, SalesInvoice.TOTAL));
 
     documents.register(routes, SETUP_PATH, Document.of(SalesSetup.DEF)
         .collection(SalesSetup.CATEGORY_ACCOUNTS_REL)
-        .rules(new SalesSetupService(serviceRegistry.get(GeneralLedgerApi.class),
-            new FindSetupIdOperation(repository))), SETUP);
+        .rules(new SalesSetupService(generalLedger, new FindSetupIdOperation(repository))), SETUP);
     entities.layout(SalesSetup.DEF, RecordLayout.of(SalesSetup.DEF)
         .section("accounts", 2, SalesSetup.RECEIVABLES_ACCOUNT_ID, SalesSetup.REVENUE_ACCOUNT_ID)
         .section("taxes", 2, SalesSetup.GST_ACCOUNT_ID, SalesSetup.HST_ACCOUNT_ID, SalesSetup.QST_ACCOUNT_ID,
             SalesSetup.PST_ACCOUNT_ID)
         .collection(SalesSetup.CATEGORY_ACCOUNTS_REL, c -> c
-            .columns(SalesCategoryAccount.PRODUCT_CATEGORY_ID, SalesCategoryAccount.REVENUE_ACCOUNT_ID).editable())
-        .tab(RecordLayout.HISTORY));
+            .columns(SalesCategoryAccount.PRODUCT_CATEGORY_ID, SalesCategoryAccount.REVENUE_ACCOUNT_ID).editable()));
   }
 
   /** The list of invoices, or of credit notes. */

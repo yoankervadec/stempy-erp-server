@@ -37,6 +37,7 @@ public class CustomersModule implements ERPModule {
 
   /** What later modules register through CustomersApi; read when a customer would be deleted. */
   private final CustomerUsage usage = new CustomerUsage();
+  private final CustomerRepository repository = new CustomerRepository();
 
   @Override
   public String name() {
@@ -62,7 +63,7 @@ public class CustomersModule implements ERPModule {
   @Override
   public void registerServices(ServiceRegistry serviceRegistry) {
     serviceRegistry.register(CustomersApi.class,
-        new CustomersApiService(new FindCustomerOperation(new CustomerRepository()), usage));
+        new CustomersApiService(new FindCustomerOperation(repository), usage));
   }
 
   @Override
@@ -70,7 +71,7 @@ public class CustomersModule implements ERPModule {
     EntityEndpoints crud = serviceRegistry.get(EntityEndpoints.class);
     crud.register(routes, "/masterdata/customers", Customer.DEF, PERMISSION);
     crud.rules(Customer.DEF, new CustomerService(serviceRegistry.get(CompanyApi.class),
-        new TakeCustomerNumberOperation(serviceRegistry.get(DocumentNumbers.class), new CustomerRepository()),
+        new TakeCustomerNumberOperation(serviceRegistry.get(DocumentNumbers.class), repository),
         usage));
     crud.layout(Customer.DEF, RecordLayout.of(Customer.DEF)
         .section("general", 2, Customer.CUSTOMER_NO, Customer.NAME, Customer.CONTACT_NAME, Customer.IS_ENABLED)
@@ -79,7 +80,6 @@ public class CustomersModule implements ERPModule {
             Customer.PROVINCE_CODE, Customer.POSTAL_CODE, Customer.COUNTRY_CODE)
         .section("billing", 2, Customer.CURRENCY_ID, Customer.CREDIT_LIMIT)
         .section("notes", 1, Customer.NOTES)
-        .promoted(Customer.NAME, Customer.PHONE)
-        .tab(RecordLayout.HISTORY));
+        .promoted(Customer.NAME, Customer.PHONE));
   }
 }

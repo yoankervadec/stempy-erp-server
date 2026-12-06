@@ -26,6 +26,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  */
 public class CurrenciesModule implements ERPModule {
 
+  /** No DELETE: these records are disabled, never deleted. */
+  private static final Action[] ROUTES = {Action.READ, Action.CREATE, Action.UPDATE};
+
   static final String PERMISSION = "masterdata.currency";
 
   @Override
@@ -35,11 +38,7 @@ public class CurrenciesModule implements ERPModule {
 
   @Override
   public void registerPermissions(PermissionRegistry permissions) {
-    // No delete permission: these records are disabled, never deleted.
-    permissions
-        .declare(PERMISSION + ".read", "View currencies")
-        .declare(PERMISSION + ".create", "Create currencies")
-        .declare(PERMISSION + ".update", "Change currencies");
+    permissions.declareEntity(PERMISSION, "currencies", ROUTES);
   }
 
   @Override
@@ -50,10 +49,8 @@ public class CurrenciesModule implements ERPModule {
   @Override
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
     EntityEndpoints crud = serviceRegistry.get(EntityEndpoints.class);
-    crud.register(routes, "/masterdata/currencies", Currency.DEF, PERMISSION,
-        Action.READ, Action.CREATE, Action.UPDATE);
+    crud.register(routes, "/masterdata/currencies", Currency.DEF, PERMISSION, ROUTES);
     crud.layout(Currency.DEF, RecordLayout.of(Currency.DEF)
-        .section("general", 2, Currency.CODE, Currency.NAME, Currency.IS_ENABLED)
-        .tab(RecordLayout.HISTORY));
+        .section("general", 2, Currency.CODE, Currency.NAME, Currency.IS_ENABLED));
   }
 }

@@ -109,8 +109,7 @@ public class AccessController {
     entities.declareWrite(User.DEF, EntityEndpoints.Action.UPDATE, UserAccountService.MANAGE);
     entities.action(User.DEF, SET_PASSWORD);
     entities.layout(User.DEF, RecordLayout.of(User.DEF)
-        .section("general", 2, User.USER_NO, User.NAME, User.IS_ENABLED)
-        .tab(RecordLayout.HISTORY));
+        .section("general", 2, User.USER_NO, User.NAME, User.IS_ENABLED));
     routes.post(USERS, ctx -> {
       RequestContext rc = RequestContexts.require(ctx);
       long id = users.create(rc, JsonBodies.read(ctx, JsonNode.class));
@@ -138,8 +137,7 @@ public class AccessController {
     entities.layout(Role.DEF, RecordLayout.of(Role.DEF)
         .section("general", 2, Role.CODE, Role.NAME, Role.DESCRIPTION, Role.ALL_PERMISSIONS, Role.IS_ENABLED)
         // the client's: GET / PATCH {permissions} on the role (GET /access/roles/{id}/permissions)
-        .customTab("permissions", "permission", "description")
-        .tab(RecordLayout.HISTORY));
+        .customTab("permissions", "permission", "description"));
     routes.get(ROLES + "/{id}/permissions", ctx -> ctx.json(roles.rolePermissions(RequestContexts.require(ctx),
         id(ctx, "Role"))));
     routes.post(ROLES, ctx -> {

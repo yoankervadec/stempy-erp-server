@@ -28,6 +28,7 @@ public class ItemsModule implements ERPModule {
 
   /** Filled by later modules through ItemsApi, read by ProductService. */
   private final ProductUsage usage = new ProductUsage();
+  private final ItemRepository repository = new ItemRepository();
 
   @Override
   public String name() {
@@ -48,15 +49,14 @@ public class ItemsModule implements ERPModule {
 
   @Override
   public void registerServices(ServiceRegistry serviceRegistry) {
-    serviceRegistry.register(ItemsApi.class, new ItemsApiService(new FindProductsOperation(new ItemRepository()),
-        usage));
+    serviceRegistry.register(ItemsApi.class, new ItemsApiService(new FindProductsOperation(repository), usage));
   }
 
   @Override
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
     EntityEndpoints crud = serviceRegistry.get(EntityEndpoints.class);
     crud.register(routes, "/masterdata/products", Product.DEF, "masterdata.product");
-    crud.rules(Product.DEF, new ProductService(new FindBaseCurrencyOperation(new ItemRepository()),
+    crud.rules(Product.DEF, new ProductService(new FindBaseCurrencyOperation(repository),
         serviceRegistry.get(TaxApi.class), usage));
     crud.register(routes, "/masterdata/product-categories", ProductCategory.DEF, "masterdata.productCategory");
 
@@ -66,12 +66,10 @@ public class ItemsModule implements ERPModule {
             Product.IS_ENABLED)
         .section("pricing", 2, Product.UNIT_AMOUNT, Product.CURRENCY_ID, Product.UNIT_OF_MEASURE_ID,
             Product.TAX_CATEGORY_CODE)
-        .section("inventory", 2, Product.COSTING_METHOD, Product.UNIT_COST)
-        .tab(RecordLayout.HISTORY));
+        .section("inventory", 2, Product.COSTING_METHOD, Product.UNIT_COST));
     crud.layout(ProductCategory.DEF, RecordLayout.of(ProductCategory.DEF)
         .section("general", 2, ProductCategory.CODE, ProductCategory.DESCRIPTION, ProductCategory.IS_ENABLED)
         .collection(ProductCategory.PRODUCTS_REL, c -> c
-            .columns(Product.PRODUCT_NO, Product.NAME, Product.UNIT_AMOUNT, Product.IS_ENABLED))
-        .tab(RecordLayout.HISTORY));
+            .columns(Product.PRODUCT_NO, Product.NAME, Product.UNIT_AMOUNT, Product.IS_ENABLED)));
   }
 }

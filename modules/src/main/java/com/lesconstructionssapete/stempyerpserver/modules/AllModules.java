@@ -43,7 +43,7 @@ public final class AllModules {
         new TaxModule(),
         new CurrenciesModule(),
         new UnitsModule(),
-        new CompanyModule(),
+        new CompanyModule(Clock.systemUTC()),
         new CustomersModule(),
         new ItemsModule(),
         new SchedulingModule(Clock.systemUTC()),

@@ -38,6 +38,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.operations.Updat
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.UpdateRoleOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.UpdateUserOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
+import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
@@ -91,9 +92,7 @@ public class UsersModule implements ERPModule {
   public UsersModule(AuthSettings settings, PasswordHasher hasher, Clock clock) {
     this.settings = Objects.requireNonNull(settings, "settings");
     this.hasher = Objects.requireNonNull(hasher, "hasher");
-    // Whole seconds everywhere: what a MySQL DATETIME column stores (it rounds
-    // otherwise), so a time we compute equals the time we read back.
-    this.clock = Clock.tick(Objects.requireNonNull(clock, "clock"), Duration.ofSeconds(1));
+    this.clock = Timestamps.wholeSeconds(clock);
   }
 
   @Override
@@ -128,6 +127,7 @@ public class UsersModule implements ERPModule {
     var sessions = new SessionRepository();
     var access = new AccessRepository();
     var listCompanies = new ListUserCompaniesOperation(access);
+    var setPassword = new SetPasswordOperation(accounts, sessions, audit);
 
     var resolveLanguage = new ResolveLanguageOperation(accounts);
     var companyAccess = new CachedCompanyAccess(
@@ -140,7 +140,7 @@ public class UsersModule implements ERPModule {
         new FindLoginCandidateOperation(accounts),
         new CreateSessionOperation(sessions, settings),
         new RevokeSessionOperation(sessions),
-        new SetPasswordOperation(accounts, sessions, audit),
+        setPassword,
         new GetUserProfileOperation(accounts),
         listCompanies, resolveLanguage, new SetLanguageOperation(accounts, audit), companyAccess,
         new FindCredentialOperation(accounts), new ChangeOwnPasswordOperation(accounts, sessions, audit),
@@ -157,8 +157,7 @@ public class UsersModule implements ERPModule {
     var snapshot = new SnapshotAccessOperation(access, permissions);
     userAccounts = new UserAccountService(uowFactory, checker, hasher, companyAccess, clock, lock, snapshot,
         new LoadUserGrantsOperation(access, permissions), new FindUserAccountOperation(accounts),
-        new CreateUserOperation(accounts, audit), new UpdateUserOperation(accounts, sessions, audit),
-        new SetPasswordOperation(accounts, sessions, audit));
+        new CreateUserOperation(accounts, audit), new UpdateUserOperation(accounts, sessions, audit), setPassword);
     roles = new RoleService(uowFactory, checker, permissions, companyAccess, clock, lock, snapshot,
         new FindRoleOperation(roleRepository), new CreateRoleOperation(roleRepository, audit),
         new UpdateRoleOperation(roleRepository, audit));

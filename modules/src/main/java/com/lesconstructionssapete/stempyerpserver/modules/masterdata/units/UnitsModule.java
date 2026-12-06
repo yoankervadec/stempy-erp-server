@@ -26,6 +26,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  */
 public class UnitsModule implements ERPModule {
 
+  /** No DELETE: these records are disabled, never deleted. */
+  private static final Action[] ROUTES = {Action.READ, Action.CREATE, Action.UPDATE};
+
   static final String PERMISSION = "masterdata.unitOfMeasure";
 
   @Override
@@ -35,11 +38,7 @@ public class UnitsModule implements ERPModule {
 
   @Override
   public void registerPermissions(PermissionRegistry permissions) {
-    // No delete permission: these records are disabled, never deleted.
-    permissions
-        .declare(PERMISSION + ".read", "View units of measure")
-        .declare(PERMISSION + ".create", "Create units of measure")
-        .declare(PERMISSION + ".update", "Change units of measure");
+    permissions.declareEntity(PERMISSION, "units of measure", ROUTES);
   }
 
   @Override
@@ -50,10 +49,8 @@ public class UnitsModule implements ERPModule {
   @Override
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
     EntityEndpoints crud = serviceRegistry.get(EntityEndpoints.class);
-    crud.register(routes, "/masterdata/units-of-measure", UnitOfMeasure.DEF, PERMISSION,
-        Action.READ, Action.CREATE, Action.UPDATE);
+    crud.register(routes, "/masterdata/units-of-measure", UnitOfMeasure.DEF, PERMISSION, ROUTES);
     crud.layout(UnitOfMeasure.DEF, RecordLayout.of(UnitOfMeasure.DEF)
-        .section("general", 2, UnitOfMeasure.CODE, UnitOfMeasure.DESCRIPTION, UnitOfMeasure.IS_ENABLED)
-        .tab(RecordLayout.HISTORY));
+        .section("general", 2, UnitOfMeasure.CODE, UnitOfMeasure.DESCRIPTION, UnitOfMeasure.IS_ENABLED));
   }
 }
