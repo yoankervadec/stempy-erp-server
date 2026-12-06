@@ -22,13 +22,13 @@ public class ItemRepository {
     params.add(companyId);
     params.addAll(ids);
     return Jdbc.queryList(uow, """
-        SELECT id, product_no, name, unit_of_measure_id, unit_amount, currency_id, product_category_id,
+        SELECT id, product_no, name, type, unit_of_measure_id, unit_amount, currency_id, product_category_id,
                tax_category_code, is_enabled
         FROM products WHERE company_id = ? AND deleted_at IS NULL AND id IN ("""
         + String.join(", ", Collections.nCopies(ids.size(), "?")) + ")",
         rs -> new ProductInfo(rs.getLong("id"), rs.getString("product_no"), rs.getString("name"),
             rs.getLong("unit_of_measure_id"), rs.getBigDecimal("unit_amount"), rs.getLong("currency_id"),
-            rs.getLong("product_category_id"), rs.getString("tax_category_code"), rs.getBoolean("is_enabled")),
+            rs.getLong("product_category_id"), rs.getString("tax_category_code"), rs.getString("type"), rs.getBoolean("is_enabled")),
         params.toArray());
   }
 

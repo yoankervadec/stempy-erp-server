@@ -4,7 +4,7 @@ import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.modules.common.AddressRules;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindLocationOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.SiteHasLocationsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.SiteInUseOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordRules;
@@ -13,23 +13,24 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 /**
  * The sites' RecordRules (docs/ARCHITECTURE.md §30.3): a Canadian address has
  * a real province and postal code (AddressRules), the default location is an
- * enabled location of this very site, and a site with live locations can't
- * be deleted (delete its locations first, or disable the site).
+ * enabled location of this very site, and a site something still points at
+ * (its locations, a product replenished at it or from it) can't be deleted:
+ * delete those first, or disable the site.
  */
 public class SiteService implements RecordRules {
 
   private final FindLocationOperation findLocation;
-  private final SiteHasLocationsOperation hasLocations;
+  private final SiteInUseOperation inUse;
 
-  SiteService(FindLocationOperation findLocation, SiteHasLocationsOperation hasLocations) {
+  SiteService(FindLocationOperation findLocation, SiteInUseOperation inUse) {
     this.findLocation = findLocation;
-    this.hasLocations = hasLocations;
+    this.inUse = inUse;
   }
 
   @Override
   public boolean canDelete(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
     return !(row.get(Site.DEF.id().name()) instanceof Number id)
-        || !hasLocations.execute(uow, new SiteHasLocationsOperation.Input(rc.companyId(), id.longValue()));
+        || !inUse.execute(uow, new SiteInUseOperation.Input(rc.companyId(), id.longValue()));
   }
 
   @Override

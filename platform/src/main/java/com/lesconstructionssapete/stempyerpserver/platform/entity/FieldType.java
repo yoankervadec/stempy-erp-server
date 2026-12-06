@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -62,7 +63,13 @@ public final class FieldType<T> {
         long v = rs.getLong(c);
         return rs.wasNull() ? null : v;
       },
-      PreparedStatement::setLong,
+      (ps, i, v) -> {
+        if (v == null) {
+          ps.setNull(i, Types.BIGINT); // setLong would unbox: a PATCH clearing an optional id
+        } else {
+          ps.setLong(i, v);
+        }
+      },
       FieldType::toLong,
       ORDERED);
 
@@ -79,7 +86,13 @@ public final class FieldType<T> {
         boolean v = rs.getBoolean(c);
         return rs.wasNull() ? null : v;
       },
-      PreparedStatement::setBoolean,
+      (ps, i, v) -> {
+        if (v == null) {
+          ps.setNull(i, Types.BOOLEAN);
+        } else {
+          ps.setBoolean(i, v);
+        }
+      },
       FieldType::toBoolean,
       EnumSet.of(EQUALS, NOT_EQUALS, IS_NULL));
 

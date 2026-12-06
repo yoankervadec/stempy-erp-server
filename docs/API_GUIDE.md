@@ -202,7 +202,7 @@ DELETE /auth/me/preferences/list.product
 
 ---
 
-## 5. Entity routes (products, product categories, currencies, units of measure, customers, sites, locations)
+## 5. Entity routes (products, product categories, currencies, units of measure, customers, sites, locations, product sites)
 
 Every entity exposed generically gets the same seven routes. `{base}` is `/masterdata/products` or `/masterdata/product-categories`.
 
@@ -310,7 +310,7 @@ The address is checked as a whole: changing only `provinceCode` is checked again
 | `defaultLocationId` | integer | optional | an **enabled location of this site** (`LOCATION_OF_ANOTHER_SITE`, `LOCATION_DISABLED`), so it is set once the site has locations: where a sale or receipt goes when its line names no location |
 | `isEnabled` | boolean | optional (default `true`) | |
 
-A site with live locations can't be deleted (`409 RECORD_LOCKED`; delete them first, or disable the site). Its page lists its locations. Permissions: `inventory.site.{read,create,update,delete}`.
+A site with live locations, or that a product is replenished at or from (a product site, below), can't be deleted (`409 RECORD_LOCKED`; delete those first, or disable the site). Its page lists its locations. Permissions: `inventory.site.{read,create,update,delete}`.
 
 **Location** (`/inventory/locations`): a place in a site where stock lives
 
@@ -326,6 +326,19 @@ A site with live locations can't be deleted (`409 RECORD_LOCKED`; delete them fi
 
 A site's default location can't be deleted either (`409 RECORD_LOCKED`): point the site elsewhere first. Permissions: `inventory.location.{read,create,update,delete}`.
 
+**Product site** (`/inventory/product-sites`): how a product is replenished at one site, and its lead time there. What the ETA of an unavailable product reads; a product with no row at a site has no lead time there.
+
+| Field | Type | Create | Rules |
+| --- | --- | --- | --- |
+| `productId` | integer | required | an `INVENTORY` product of your company (`NOT_AN_INVENTORY_PRODUCT`); can't change once created |
+| `siteId` | integer | required | a live site of your company; one live row per product and site (`PRODUCT_SITE_EXISTS`; a deleted row frees the pair); can't change once created |
+| `replenishment` | string | optional (default `PURCHASE`) | `PURCHASE` (bought from a vendor) or `TRANSFER` (brought from another site) |
+| `replenishedFromSiteId` | integer | for a transfer | the site a `TRANSFER` comes from (`REQUIRED`), never the site itself (`SAME_SITE`), never closing a loop such as the warehouse from the store and the store from the warehouse (`REPLENISHMENT_CYCLE`). A `PURCHASE` has none (`NOT_A_TRANSFER`): to switch to a purchase, send `"replenishedFromSiteId": null` in the same PATCH |
+| `leadTimeDays` | integer | optional | 0 to 3650: the vendor's delay for a purchase, the trip for a transfer |
+| `expectedRestockDate` | date | optional | the restock date you were told for this site; ignored once past |
+
+Filter by `product.productNo`, `site.code`, `replenishedFromSite.code`. Permissions: `inventory.productSite.{read,create,update,delete}`.
+
 **Product**
 
 | Field | Type | Create | Rules |
@@ -340,8 +353,6 @@ A site's default location can't be deleted either (`409 RECORD_LOCKED`): point t
 | `type` | string | optional (default `INVENTORY`) | `INVENTORY` (has stock), `NON_INVENTORY`, `SERVICE` |
 | `costingMethod` | string | optional (default `AVERAGE`) | `AVERAGE` only for now |
 | `unitCost` | decimal | optional | ≥ 0, 6 decimals, base currency: the fallback cost of a sale where the product never had stock; null: none |
-| `leadTimeDays` | integer | optional | 0 to 3650: days to get more, for the ETA of an unavailable product |
-| `expectedRestockDate` | date | optional | the restock date you were told, for the ETA; ignored once past |
 | `isEnabled` | boolean | optional (default `true`) | |
 
 ### Create

@@ -2867,10 +2867,13 @@ modules/inventory/
 ├── InventoryModule.java      ERPModule ("inventory"), after gl, before sales in AllModules. Permissions, routes
 ├── Site.java                 DEF on sites; SiteKind STORE / WAREHOUSE
 ├── Location.java             DEF on locations; LocationPurpose, NegativeStockPolicy
-├── SiteService.java          RecordRules: address, the default location is an enabled one of the site, no delete with locations
+├── ProductSite.java          DEF on product_sites: replenishment, lead time, restock date per (product, site)
+├── SiteService.java          RecordRules: address, the default location is an enabled one of the site, no delete in use
 ├── LocationService.java      RecordRules: defaults by purpose, never-sellable purposes, a site's default kept
-├── InventoryRepository.java  a location's site, a site's locations, whether a location is a default
-└── operations/               FindLocation, SiteHasLocations, IsDefaultLocation
+├── ProductSiteService.java   RecordRules: inventory products only, one per site, transfers from another site, no loops
+├── ReplenishmentChain.java   pure: whether a product's transfers would loop
+├── InventoryRepository.java  a location's site, whether a site is in use, a location a default, a product's transfers
+└── operations/               FindLocation, SiteInUse, IsDefaultLocation, ProductSiteExists, FindTransferSources
 ```
 
 `AddressRules` (Canadian provinces and postal codes) moved from customers to `modules/common` for sites to share. Sales (§28), the POS and later purchasing move stock through that API, in their own transaction, as they post to the GL (§22.7).
@@ -2896,8 +2899,8 @@ modules/inventory/
 | `type` | `INVENTORY`, `NON_INVENTORY`, `SERVICE`; `INVENTORY` for existing rows. May not change once the product has inventory entries (`409 PRODUCT_HAS_STOCK`) |
 | `costingMethod` | `AVERAGE` (only value for now) |
 | `unitCost` | the fallback cost, base currency, 6 decimals: what a sale costs at a location that never had stock. Defaults to the last receipt's cost once purchasing exists |
-| `leadTimeDays` | optional: days to get more, for the ETA (§30.6). Moves to a product-vendor table with purchasing |
-| `expectedRestockDate` | optional, manual: the date the user was told. Ignored once in the past |
+
+Lead times and restock dates are **not** on the product: they differ from one site to another. They are per (product, site), with how the product is replenished there (§30.13).
 
 ### 30.3 Sites and locations
 
@@ -2951,13 +2954,16 @@ Per (product, location): `available = on_hand - reserved`. Per site: the sum ove
 
 ### 30.6 ETA of an unavailable product
 
-From the best source that exists, said in the answer (`source`: `SUPPLY`, `MANUAL`, `LEAD_TIME`, or none):
+Per product and site, from the best source that exists, said in the answer (`source`: `SUPPLY`, `TRANSFER`, `MANUAL`, `LEAD_TIME`, or none). Everything the ETA reads about a product at a site is on its product site (§30.13); a product with no row at a site has no lead time there.
 
 1. **Projected balance** (once transfers and purchasing exist). Start from what is available at the site today; in date order, add each incoming supply (a PO line's expected receipt date, a transfer in transit's expected arrival) and subtract each dated demand (open sales order lines, reservations against supply). The ETA for quantity Q is the first date from which the running balance stays at or above Q. A supply whose date is already past and not received counts as arriving on the work date plus its lead time, not as today: late supply pushes the ETA out instead of promising stock that isn't there. The answer names the supply (`PO-001042`).
-2. **Manual**: `products.expectedRestockDate`, when set and not past.
-3. **Lead time**: work date (§23.15 C13) plus `leadTimeDays`.
+2. **Manual**: the product site's `expectedRestockDate`, when set and not past.
+3. **Replenishment** from the product site:
+   - `PURCHASE`: work date (§23.15 C13) plus `leadTimeDays`.
+   - `TRANSFER` from site S: when S has Q available, work date plus `leadTimeDays` (the trip); otherwise S's own ETA for Q (this same procedure, at S) plus `leadTimeDays`. The answer says so (`source: TRANSFER`, the site it comes from). The chain ends at a site that buys: loops are refused when the rows are saved (§30.13).
+   - No `leadTimeDays`: no ETA from this step.
 
-Before purchasing, only 2 and 3 exist, plus transfers once step 6 of §30.11 is built. The projection is computed when asked (a few small tables per product), not stored.
+Before purchasing, only 2 and 3 exist, plus transfers in transit once step 7 of §30.11 is built. The projection is computed when asked (a few small tables per product), not stored.
 
 ### 30.7 Costing (moving average)
 
@@ -2999,7 +3005,8 @@ All of them are documents on the platform as built (`DocumentEndpoints`, §23.8)
 
 | Table | Holds |
 | --- | --- |
-| `products` | `type`, `costing_method`, `unit_cost`, `lead_time_days`, `expected_restock_date` (§30.2) |
+| `products` | `type`, `costing_method`, `unit_cost` (§30.2) |
+| `product_sites` | §30.13; one live row per (product, site) (`live_key`) |
 | `sites`, `locations` | §30.3; unique (company, code), (site, code) |
 | `inventory_entries`, `inventory_value_entries` | §30.4; index (product, location, id), (source_type, source_id) |
 | `inventory_balances` | §30.4; unique (product, location) |
@@ -3010,16 +3017,18 @@ All of them are documents on the platform as built (`DocumentEndpoints`, §23.8)
 
 ### 30.11 Implementation order
 
-1. Products: `type`, `costingMethod`, `unitCost`, lead time and restock date. Sites and locations. Designed together with the POS stores, which point at a site. **Done 2026-12-05 (V28).**
+1. Products: `type`, `costingMethod`, `unitCost`. Sites, locations, products by site (§30.13). Designed together with the POS stores, which point at a site. **Done 2026-12-05 (V28).**
 
    **As built (step 1):**
-   - Products (items module): `type` (`INVENTORY` default, also for every existing product), `costingMethod` (`AVERAGE`), `unitCost` (`DECIMAL(19, 6)`, base currency, `money()` hint, scale 6), `leadTimeDays` (0 to 3650), `expectedRestockDate`. A page section `inventory`; `type` in the list columns. No rule yet keeps `type` once the product has stock: that check needs the ledger (step 2, `PRODUCT_HAS_STOCK`).
+   - Products (items module): `type` (`INVENTORY` default, also for every existing product), `costingMethod` (`AVERAGE`), `unitCost` (`DECIMAL(19, 6)`, base currency, `money()` hint, scale 6). A page section `inventory`; `ItemsApi.ProductInfo` gained `type` (a code, with `isInventory()`). `type` in the list columns. Lead time and restock date were first put on the product, then moved per site before merging (decided with the user 2026-12-05: strictly per site, no product-level fallback). No rule yet keeps `type` once the product has stock: that check needs the ledger (step 2, `PRODUCT_HAS_STOCK`).
    - Sites and locations on the generic routes, `/inventory/sites` and `/inventory/locations`, permissions `inventory.site.*` and `inventory.location.*` (`declareEntity`). Codes required, unique in the company (deleted rows included), immutable. The site's page lists its locations; the location's page has sections `general` and `stock`.
    - **Default location** (`SiteService.validateWrite`): an enabled live location of the site itself (`LOCATION_OF_ANOTHER_SITE`, `LOCATION_DISABLED`; another company's is the generic `INVALID_REFERENCE`). So a new site can't name one: create the site, then its locations, then set it. The location can then be neither disabled (`DEFAULT_LOCATION` on `isEnabled`) nor deleted (`409 RECORD_LOCKED`). Nothing requires a site to have a default yet: sales and the POS will refuse a site without one when they need it.
    - **Purposes** (`LocationService`): a create that leaves `isSellable` out gets `true` for `STOCK` and `DISPLAY`, `false` otherwise (`assignOnCreate`); one that leaves `negativePolicy` out (or null) on a `DEFECTIVE` location gets `BLOCK`. `DEFECTIVE` and `RECEIVING` are never sellable (`PURPOSE_NOT_SELLABLE`, checked on the merged row, so a PATCH of `purpose` alone is checked too); `chk_locations_sellable_purpose` is the backstop. `GET /new` gives `STOCK` and sellable, so a form that switches to `DEFECTIVE` must clear the box.
-   - `siteId` is immutable: stock held at a location stays in its site. A site with live locations can't be deleted.
+   - `siteId` is immutable: stock held at a location stays in its site. A site with live locations, or a live product site at it or from it, can't be deleted.
+   - Products by site: §30.13, as built.
+   - Platform fix on the way: `FieldType.LONG` and `BOOLEAN` bound a null with `setLong` / `setBoolean`, so a PATCH clearing an optional id (`defaultLocationId`, `replenishedFromSiteId`) was a 500 (NullPointerException). They now bind SQL NULL.
    - The company's own negative stock policy (what a null `negativePolicy` means) arrives with the inventory setup (step 3); until then nothing reads it.
-   - Tests: `SiteLocationRoutesMySqlTest` (defaults, codes per company, Canadian addresses on create and merged on update, the default location's rules both ways, purposes and their defaults, deletes, readers, another company, `/meta`), `ItemWriteRoutesMySqlTest` (the product fields, their defaults and limits).
+   - Tests: `SiteLocationRoutesMySqlTest` (defaults, codes per company, Canadian addresses on create and merged on update, the default location's rules both ways and clearing it, purposes and their defaults, deletes, readers, another company, `/meta`), `ProductSiteRoutesMySqlTest` and `ReplenishmentChainTest` (§30.13), `ItemWriteRoutesMySqlTest` (the product fields, their defaults and limits).
 2. The ledger, value entries and balances, `InventoryApi.post` (locking order, negative policy, average cost, returns at their original cost). Tests: random sequences of movements against a ledger-only reference (balances equal the ledger's sums, value at zero when quantity is), two postings at once on shared products (no deadlock, no lost update).
 3. Inventory setup and the inventory journal, posting to the GL. Opening balances become possible here.
 4. Availability endpoint and `InventoryApi.availability`, with the ETA from the manual date and the lead time. The POS can start calling this.
@@ -3037,3 +3046,21 @@ All of them are documents on the platform as built (`DocumentEndpoints`, §23.8)
 - **No lots, serials, variants or bins**: the columns are there, nothing uses them.
 - **No alternate units** (selling by the box, stocking by the piece).
 - **Backdating doesn't recompute averages** (§30.1).
+
+### 30.13 Products by site (`product_sites`)
+
+How an INVENTORY product is replenished at one site, and what the ETA (§30.6) reads there. Decided with the user 2026-12-05: lead times are strictly per site (a store restocked from the warehouse in 2 days, the warehouse buying in 3 weeks), with no product-level fallback; how the site is replenished is said from the start. Business Central calls these stockkeeping units. Later the same row carries reorder points and min / max quantities.
+
+| Field | Rules |
+| --- | --- |
+| `productId` | required, immutable; an INVENTORY product of the company (`NOT_AN_INVENTORY_PRODUCT`, param `type`) |
+| `siteId` | required, immutable; one live row per product and site (`PRODUCT_SITE_EXISTS`; `uq_product_sites_live` with `live_key` as backstop, so a deleted row frees the pair) |
+| `replenishment` | `PURCHASE` (default) or `TRANSFER` |
+| `replenishedFromSiteId` | a `TRANSFER`'s source site: required (`REQUIRED`), not the site itself (`SAME_SITE`), never closing a loop (`REPLENISHMENT_CYCLE`). A `PURCHASE` has none (`NOT_A_TRANSFER`): switching to `PURCHASE` clears it in the same PATCH. `chk_product_sites_replenishment` is the backstop |
+| `leadTimeDays` | 0 to 3650: the vendor's for a purchase, the trip's for a transfer; null: unknown |
+| `expectedRestockDate` | the date the user was told for this site; ignored once past |
+
+- **Loops**: `ReplenishmentChain.loops` (pure) takes the product's live `TRANSFER` rows, puts the row being saved in place of its stored version, and walks from the source site: coming back to the site is a loop. Per product: another product's chain doesn't matter. A stored loop (only possible by hand in the database) ends the walk instead of hanging it.
+- **Sites stay**: a site a live product site is at or comes from can't be deleted (`SiteService.canDelete`, with its locations).
+- **As built (2026-12-05, V28)**: routes `/inventory/product-sites` (generic), permissions `inventory.productSite.*`, page sections `general` and `replenishment`; reads products through `ItemsApi.products`. Tests: `ProductSiteRoutesMySqlTest` (defaults, a product at two sites with two lead times, one per site and free again once deleted, inventory products of the company only, transfer sources, loops on create and update, per product, sites in use kept, another company), `ReplenishmentChainTest`.
+- **Known gaps**: a product's page doesn't list its sites yet (the items module can't depend on inventory; a FactBox or a product-side collection declared by inventory, step 9). Deleting a product leaves its rows (they name a deleted product); products get a usage check from inventory with step 2, as customers have one (§26.4).

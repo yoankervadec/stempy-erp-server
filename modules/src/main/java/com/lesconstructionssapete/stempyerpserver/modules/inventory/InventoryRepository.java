@@ -1,5 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.inventory;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
@@ -20,11 +22,37 @@ public class InventoryRepository {
         id, companyId);
   }
 
-  /** Whether the site has a live location. */
-  public boolean siteHasLocations(UnitOfWork uow, long companyId, long siteId) {
+  /**
+   * Whether something live still points at the site: one of its locations, or
+   * a product's replenishment at it or from it.
+   */
+  public boolean siteInUse(UnitOfWork uow, long companyId, long siteId) {
     return Jdbc.queryFirst(uow, """
-        SELECT 1 FROM locations WHERE site_id = ? AND company_id = ? AND deleted_at IS NULL LIMIT 1""",
-        rs -> true, siteId, companyId).isPresent();
+        SELECT 1 FROM locations WHERE site_id = ? AND company_id = ? AND deleted_at IS NULL
+        UNION ALL
+        SELECT 1 FROM product_sites WHERE (site_id = ? OR replenished_from_site_id = ?) AND company_id = ?
+          AND deleted_at IS NULL
+        LIMIT 1""",
+        rs -> true, siteId, companyId, siteId, siteId, companyId).isPresent();
+  }
+
+  /** Whether the product already has a live row at the site. */
+  public boolean productSiteExists(UnitOfWork uow, long companyId, long productId, long siteId) {
+    return Jdbc.queryFirst(uow, """
+        SELECT 1 FROM product_sites WHERE product_id = ? AND site_id = ? AND company_id = ? AND deleted_at IS NULL""",
+        rs -> true, productId, siteId, companyId).isPresent();
+  }
+
+  /** The product's live TRANSFER rows: the site each of its sites is replenished from, by site. */
+  public Map<Long, Long> transferSources(UnitOfWork uow, long companyId, long productId) {
+    Map<Long, Long> out = new HashMap<>();
+    for (long[] row : Jdbc.queryList(uow, """
+        SELECT site_id, replenished_from_site_id FROM product_sites
+        WHERE product_id = ? AND company_id = ? AND deleted_at IS NULL AND replenishment = 'TRANSFER'""",
+        rs -> new long[] { rs.getLong("site_id"), rs.getLong("replenished_from_site_id") }, productId, companyId)) {
+      out.put(row[0], row[1]);
+    }
+    return out;
   }
 
   /** Whether a live site of the company names this location as its default. */
