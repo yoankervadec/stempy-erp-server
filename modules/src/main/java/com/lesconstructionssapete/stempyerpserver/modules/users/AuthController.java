@@ -21,6 +21,8 @@ import io.javalin.http.Context;
  *                                                session's work date (null: today), §23.15 C13
  * POST /auth/me/password {"currentPassword","newPassword"} -> 204   (no company needed): ends the
  *                                                caller's other sessions, keeps this one
+ * PUT  /auth/me/pin {"currentPassword","pin"}  -> 204   (no company needed): the caller's PIN, 4 to 8
+ *                                                digits, or null to remove it (§32.7)
  *
  * Login is public. Don't send an Authorization header with it: a stale token
  * is rejected (401 SESSION_INVALID) before login runs.
@@ -28,9 +30,11 @@ import io.javalin.http.Context;
 public class AuthController {
 
   private final AuthService auth;
+  private final PinService pins;
 
-  public AuthController(AuthService auth) {
+  public AuthController(AuthService auth, PinService pins) {
     this.auth = auth;
+    this.pins = pins;
   }
 
   public void register(Routes routes) {
@@ -39,6 +43,13 @@ public class AuthController {
     routes.get("/auth/me", this::me);
     routes.patch("/auth/me", this::updateMe);
     routes.post("/auth/me/password", this::changePassword);
+    routes.put("/auth/me/pin", this::setPin);
+  }
+
+  private void setPin(Context ctx) {
+    long userId = RequestContexts.requireUserId(ctx); // 401 if no valid session; any company is fine
+    pins.setOwnPin(userId, RequestContexts.requestId(ctx), JsonBodies.read(ctx, JsonNode.class));
+    ctx.status(204);
   }
 
   private void login(Context ctx) {

@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-06 (V32; product barcodes, §32.8)._
+_Last synced with the code: 2026-12-06 (V33; discounts, reason codes, limits per role and approvals by PIN, §32.9 step 3)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -41,10 +41,10 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 - Later, as data: per-company document templates. If request size matters: subset the fonts to Latin (§29.7).
 
 **Modules**
-- Sales loose ends (§28.11): payments and receivables (AR), ship-to, payment terms, discounts, tax-included prices, a "credit this invoice" form, zero-rated exports.
+- Sales loose ends (§28.11): payments and receivables (AR), ship-to, payment terms, tax-included prices, a "credit this invoice" form, zero-rated exports.
 - **Inventory (§30)**, before the POS: steps 1 to 4 (product fields, sites, locations; the ledger, balances and `InventoryApi.post`; the inventory setup and journal, posting to the GL; availability and the ETA, what the POS calls) done 2026-12-05. The POS can start against `InventoryApi`; step 5 (reservations) comes before POS holds and layaways.
 - **Charges (§31)**, designed 2026-12-05: delivery and assembly fees as service products on lines; assembly prices by category or product, delivery rates by postal code, weight and volume; the 3PL as a vendor. Built with sales orders and the POS cart.
-- **Prices, discounts (§32) and the POS (§33)**, designed 2026-12-06. Dated prices and price changes built 2026-12-06 (§32.9 steps 1 and 2, V31), with their fill actions and shelf labels; product barcodes (V32). Next: discounts with limits, staff and sales staff, inventory step 6, the POS core; §33.15.
+- **Prices, discounts (§32) and the POS (§33)**, designed 2026-12-06. Dated prices and price changes built 2026-12-06 (§32.9 steps 1 and 2, V31), with their fill actions and shelf labels; product barcodes (V32); discounts on sales invoices with reason codes, limits per role and approvals by PIN (V33, §32.9 step 3). Next: staff and sales staff, inventory step 6, the POS core; §33.15.
 - Then vendors, purchasing, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7), and `sales` (§28) is the pattern to copy.
 
 ### Progress
@@ -83,6 +83,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | Prices, discounts, promotions: design | designed 2026-12-06 | §32 |
 | Pricing steps 1 and 2: dated prices, price changes, fill actions, shelf labels | done 2026-12-06 | §32.9 |
 | Product barcodes and the code lookup | done 2026-12-06 | §32.8 |
+| Pricing step 3: discounts, reason codes, limits per role, approvals by PIN | done 2026-12-06 | §32.9 |
 | Point of sale: design | designed 2026-12-06 | §33 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
@@ -353,6 +354,7 @@ platform/src/main/resources/
 | V30 | the inventory setup; inventory journals | §30.11 step 3 |
 | V31 | product_prices (with every product's current price as INITIAL); price changes | §32.9 steps 1 and 2 |
 | V32 | product_barcodes | §32.8 |
+| V33 | reason_codes, discount_limits, users' PINs; discounts on sales invoices and their lines | §32.9 step 3 |
 
 All migrations live in `platform`, including tables owned by business modules: one linear Flyway history. Revisit only if modules ever need to ship independently. A legacy MySQL dump can sit beside them as `old_schema.tmp.sql` (git-ignored via `*.tmp.*`).
 
@@ -2634,10 +2636,10 @@ modules/sales/
 | `unitOfMeasureId` | optional, defaulted from the product |
 | `unitPrice` | required, money in the invoice's currency, 4 decimals, not rounded. Defaulted from the product only when the product's price is in the invoice's currency (otherwise a warning, `PRICE_IN_OTHER_CURRENCY`) |
 | `taxCategoryCode` | defaulted from the product, else `STANDARD` |
-| `lineAmount` | read-only, rounded money: `quantity x unitPrice`, rounded to the currency |
+| `lineAmount` | read-only, rounded money: `quantity x unitPrice`, rounded to the currency, less the line's discount and its share of the invoice's (§32.5, since V33) |
 | `taxAmount` | read-only, rounded money: the line's share of the document's taxes (§19's document rounding) |
 
-A discount is a negative line for now: no discount percentages.
+Discounts (a percentage or an amount, on a line or on the invoice) came with V33: §32.9 step 3. A negative line still works for anything else taken off.
 
 ### 28.4 Calculation (`SalesInvoiceService.calculate`, on every save and `/calculate`)
 
@@ -2745,7 +2747,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 - **No payments or open items**: receivables are only the GL control account until an AR module consumes `SalesInvoicePosted`.
 - **No ship-to address, payment terms or salesperson**, and no dimensions on the entry (a store or project per invoice comes when a screen needs it).
 - **No exports**: a place of supply outside Canada has no tax rules (`TAX_RULE_NOT_FOUND`) until zero-rated exports are seeded.
-- **No discount percentages, no tax-included prices** (§19.1).
+- **No tax-included prices** (§19.1). Discounts: §32.9 step 3.
 - **Changing a draft's customer keeps its currency and place of supply** (they are only filled when empty): the client clears them, or the user corrects them.
 - **A top-level error's params aren't in the error body** (only field errors carry theirs): `SALES_SETUP_INCOMPLETE` names the missing accounts in its message only. Exposing `params` on `ApiError` would let the client point at the setup's fields.
 - **No "credit this invoice" form**: a credit note's lines are typed (or copied by the client); copying an invoice's lines into a draft credit note would be `GET /sales/invoices/{id}/credit-note`.
@@ -3210,7 +3212,7 @@ Sending the delivery to the 3PL (the order's address, date, items, weights) is a
 
 ## 32. Prices, discounts and promotions
 
-_Status: designed 2026-12-06; steps 1 and 2 built 2026-12-06 (V31: dated prices, price changes, their fill actions and shelf labels). Decided with the user 2026-12-06: one price across the company (no price per store); price changes are prepared ahead and take effect on a date; the price history is kept and the POS can sell at a past price (a manager function), both to honour an old price and to refund a later drop (price adjustment); discounts and promotions with limits per role. Shared by sales invoices, sales orders and the POS (§33)._
+_Status: designed 2026-12-06; steps 1 and 2 built 2026-12-06 (V31: dated prices, price changes, their fill actions and shelf labels); step 3 built 2026-12-06 (V33: discounts on sales invoices, reason codes, limits per role, approvals by PIN). Decided with the user 2026-12-06: one price across the company (no price per store); price changes are prepared ahead and take effect on a date; the price history is kept and the POS can sell at a past price (a manager function), both to honour an old price and to refund a later drop (price adjustment); discounts and promotions with limits per role. Shared by sales invoices, sales orders and the POS (§33)._
 
 What a product sells for on a given day, and what may be taken off it. Module `modules/pricing`, publishing `PricingApi`, after items and before sales in `AllModules`.
 
@@ -3336,7 +3338,22 @@ Built in layers. The first is enough for most retail; each later kind is a new `
    - **Shelf labels** (`PriceChangeLabelsService`, template `pdf/price-labels.html`): the change's print, `GET .../{id}/pdf` and bulk print (`pricing.priceChange.read`). A Letter sheet of labels to cut, three across, 40 mm high: the name, the new price large (`PdfFormats.price`, new: a unit price keeps its decimals beyond the currency's, `0,045 $`), the product number as a **Code 128** barcode (`platform/pdf/Code128`, set B, SVG, no library; tests read it back with ZXing, a test-only dependency) and in text, and "Prix en vigueur le" the date. Only an approved or applied change prints (`409 NOT_APPROVED_YET`). The barcode is the product number until product barcodes exist (§32.8): then the primary barcode, and the POS must look up both. Sticker stock (Avery formats) and thermal labels later.
    - `ItemsApi`: `productIdsInCategory`, and `ProductInfo.currencyCode` (the labels don't depend on the printer's right to read currencies).
    - Tests: `PricingMySqlTest` (adding a category, adjusting prices, shelf labels rendered through Gotenberg, and: a new product's first price and the price no longer patched, a draft's columns and warnings, a draft counting approved changes, approval of a future change and its locks, approval today applying at once with the history and prices by date, a same-day correction, a past date and a conflicting change, cancelling, the job applying only what came due, an invoice taking the price on its date, another company, permissions); `PriceMathTest` (endings in each direction, a percentage); `Code128Test` (the symbol table, the check symbol, every test string read back by ZXing); `PdfFormatsTest` (a unit price's decimals).
-3. Discounts on sales lines, reason codes, limits and approvals with user PINs.
+3. Discounts on sales lines, reason codes, limits and approvals with user PINs. **Done 2026-12-06 (V33).**
+
+   **As built (step 3):**
+   - **Reason codes** (`ReasonCode`, `/pricing/reason-codes`, generic entity routes, `pricing.reasonCode.*`): `code` (`[A-Z0-9][A-Z0-9_]{0,19}`, create-only, unique among live ones: `422 code: ALREADY_EXISTS`), `name`, `kind` (`ReasonKind`: `DISCOUNT`, `PRICE_OVERRIDE`, `RETURN`, `PAID_OUT`, `NO_SALE`, `VOID`, `PRICE_ADJUSTMENT`), `isEnabled`. Documents keep the code, as they keep a tax category's; a disabled code is refused on a save, so a draft saved with it must change it.
+   - **Limits** (`DiscountLimit`, `/pricing/discount-limits`, `pricing.discountLimit.*`, install-wide like roles): `roleId` (create-only, one live row per role), `maxLineDiscountPercent`, `maxDocumentDiscountPercent`, `mayOverridePrice`, `maxPriceOverridePercent` (below the list; above it needs only `mayOverridePrice`), `maySellBelowCost`, and for the POS `mayUseHistoricalPrice`, `mayAdjustPrice` (stored, not used yet). `PricingApi.limits(uow, companyId, userId)`: the highest of the user's **enabled** roles in the company through an enabled membership (each percentage's maximum, each permission if any role gives it), `Limits.NONE` without a row. **A role with `allPermissions` gives every limit** (decided here: the administrator is never refused). The types are `PricingApi.Limits` and `PricingApi.ReasonKind`, nested in the API so other modules may use them (ArchUnit).
+   - **PINs** (`users.pin_hash`, `pin_set_at`; `PinService` in users): `PUT /auth/me/pin {"currentPassword", "pin"}` (4 to 8 digits, or `null` to remove it; `422 currentPassword: WRONG_PASSWORD`, throttled with the password change; `pin: INVALID_FORMAT`), audited `PIN_SET` / `PIN_CLEARED`. Hashed as passwords are. Not a change of the account: no version bump. No administrator reset yet: a disabled user can't approve anyway.
+   - **Approvals in the platform**: a document's body may carry `"approval": {"userNo", "pin"}` (`Approval`, a reserved key like `version`; anything else there is `422 approval: INVALID_VALUE`). `DocumentEndpoints` passes it to the rules as `Draft.approval()`; the platform never checks it. `Draft.stored(field)` and `Draft.stored(collection, index, field)` give the values as stored before the request, so rules can compare. A PATCH with only an approval is still `EMPTY_PATCH`: the client resends the request that was refused, plus the approval.
+   - **Checking an approver** (`PricingApi.approver` -> `UsersApi.approver`): user number and PIN, the user enabled and an enabled member of the company, in the save's transaction (one PBKDF2 hash while holding the connection: approvals are rare). Every failure looks the same and counts like a failed login for that user number (`LoginThrottle`, key `pin|userNo`, 5 per 15 minutes by default): then `429 LOGIN_RATE_LIMITED`, even with the right PIN. An unknown user number still costs a hash.
+   - **Sales invoices** (V33): lines gain `listPrice` (read-only: `PricingApi`'s price on the invoice date, else `unitAmount`, when the product is priced in the invoice's currency; null on free-text lines and **on credit notes**, which give back what was charged), `priceOverrideReasonCode`, `discountPercent` (0 to 100, 2 decimals) or `discountAmount` (rounded money, for the line), `discountReasonCode`, `orderDiscountAmount` (read-only), `approvedByUserId` (read-only); the header `discountPercent` or `discountAmount`, `discountReasonCode`, `discountApprovedByUserId` (read-only), `lineDiscountTotal` and `orderDiscountTotal` (read-only; `subtotal` is after both). `priceDate` waits for the POS's historical price action.
+   - **Calculation** (`SalesDiscounts`, pure): a line's discount is its amount, or its percentage of `quantity x unitPrice` rounded, never more than that, nothing off a line at zero or below. The invoice's discount is its amount or its percentage of the lines' positive amounts after their own discounts, spread over those lines in proportion by `Money.allocate` (the cents left over go to the largest remainders, not "the largest line": same total, fairer). `lineAmount` = quantity x price - discount - share; tax and posting read it unchanged, so the GL gets the net revenue.
+   - **Rules** (`SalesDiscountRules`, from `SalesInvoiceService.validate`): `DISCOUNT_PERCENT_AND_AMOUNT` (on the amount), `NOTHING_TO_DISCOUNT`, `DISCOUNT_EXCEEDS_AMOUNT` (`amount`), `discountReasonCode: REQUIRED` with a discount, `priceOverrideReasonCode: REQUIRED` when `unitPrice` differs from `listPrice`, `UNKNOWN_REASON_CODE` (`code`, `kind`) for a code that isn't an enabled one of the right kind. Then, **on invoices only**, what each line and the invoice ask for (`Limits.Kind`): `LINE_DISCOUNT` (its discount in percent of quantity x price), `PRICE_OVERRIDE` (percent below the list, negative above), `BELOW_COST` (a discounted or overridden line whose price after its own discount is below the product's `unitCost`, when the invoice is in the base currency; a line at its list price is never asked), `DOCUMENT_DISCOUNT` (`orderDiscountTotal` in percent of `subtotal + orderDiscountTotal`). Each is checked against the saver's limits; what they don't cover is `422 APPROVAL_REQUIRED` on the field that asks (`lines[i].discountPercent` / `discountAmount`, `lines[i].unitPrice`, `discountPercent` / `discountAmount`), params `what`, `value` and `limit` (no figures for `BELOW_COST`, so a cashier doesn't learn the cost). With an approval: `approval: INVALID_APPROVAL` (wrong user number or PIN), or `approval: APPROVER_LIMIT_EXCEEDED` (`userNo`) when the approver's limits don't cover it either; otherwise saved with the approver in `approvedByUserId` / `discountApprovedByUserId`. One approval covers everything in the request.
+   - **An approval stays** while what it approved doesn't grow: the same product at a unit price no lower and a line discount no larger in percent (so more units at the same percentage keep it); the invoice's discount no larger in percent. Otherwise it is asked again. A line or invoice that asks nothing loses its approver; one that asks more than its approval did but is within the saver's own limits loses it too (the saver answers for it: `updatedBy`).
+   - **Audit**: the approver is a field of the line or the header, so the save's `UPDATED` / `CREATED` entry shows it next to the user who saved: both users, one entry, as §32.7 asked.
+   - **Printing**: a discounted line prints "Remise 10 % : -25,45" under its description (its own discount and its share of the invoice's); the amount column is the net.
+   - Not built: the same rules on sales orders and the POS (they reuse `PricingApi.limits` / `approver` and `Draft.approval()`), a reason-code lookup in the client's line grid (the fields are plain codes), `hasPin` in `/auth/me`, an administrator's PIN reset.
+   - Tests: `SalesDiscountsMySqlTest` (line and invoice discounts before tax, the spread, by amount and by percent; the refusals; a clerk within and above the limit, a wrong PIN, an approver without the limit, a malformed approval, the manager's PIN, the approval kept on other changes and on more units at a smaller percentage, asked again above it, cleared when the manager saves; invoice discounts, overrides below and above the list, below cost with its approval; credit notes without limits; PINs set, refused, removed, and throttled per approver; reason codes and limits unique, ranges, permissions), `SalesDiscountsTest` (rounding, caps, the exact spread, percentages), `SalesInvoicePostingMySqlTest` (a discounted invoice posts its net revenue and prints its discounts).
 4. `SALE_PRICE` promotions.
 5. Later kinds of promotions (§32.6, point 2).
 

@@ -203,6 +203,81 @@ enum.PriceRounding.DOWN:
   en: Down
   fr: Vers le bas
 
+# ---- reason codes (§32.5) ----
+
+reasonCode:
+  en: Reason codes
+  fr: Codes de motif
+reasonCode.one:
+  en: Reason code
+  fr: Code de motif
+reasonCode.field.code:
+  en: Code
+  fr: Code
+reasonCode.field.name:
+  en: Name
+  fr: Nom
+reasonCode.field.kind:
+  en: Used for
+  fr: Utilisé pour
+reasonCode.field.isEnabled:
+  en: Enabled
+  fr: Actif
+enum.ReasonKind.DISCOUNT:
+  en: Discount
+  fr: Remise
+enum.ReasonKind.PRICE_OVERRIDE:
+  en: Price change
+  fr: Changement de prix
+enum.ReasonKind.RETURN:
+  en: Return
+  fr: Retour
+enum.ReasonKind.PAID_OUT:
+  en: Paid out
+  fr: Décaissement
+enum.ReasonKind.NO_SALE:
+  en: No sale
+  fr: Ouverture sans vente
+enum.ReasonKind.VOID:
+  en: Void
+  fr: Annulation
+enum.ReasonKind.PRICE_ADJUSTMENT:
+  en: Price adjustment
+  fr: Ajustement de prix
+
+# ---- discount limits per role (§32.7) ----
+
+discountLimit:
+  en: Discount limits
+  fr: Limites de remise
+discountLimit.one:
+  en: Discount limit
+  fr: Limite de remise
+discountLimit.field.roleId:
+  en: Role
+  fr: Rôle
+discountLimit.field.maxLineDiscountPercent:
+  en: Line discount up to %
+  fr: Remise sur une ligne jusqu'à %
+discountLimit.field.maxDocumentDiscountPercent:
+  en: Document discount up to %
+  fr: Remise sur le document jusqu'à %
+discountLimit.field.mayOverridePrice:
+  en: May change prices
+  fr: Peut changer les prix
+discountLimit.field.maxPriceOverridePercent:
+  en: Price change down to % below list
+  fr: Changement de prix jusqu'à % sous le prix courant
+discountLimit.field.maySellBelowCost:
+  en: May sell below cost
+  fr: Peut vendre sous le coût
+discountLimit.field.mayUseHistoricalPrice:
+  en: May sell at a past price
+  fr: Peut vendre à un prix passé
+discountLimit.field.mayAdjustPrice:
+  en: May refund a price drop
+  fr: Peut rembourser une baisse de prix
+
 audit.action.APPROVED:
   en: Approved
   fr: Approbation
@@ -227,6 +302,14 @@ error.NO_PRODUCTS:
   fr: la catégorie n'a aucun produit actif qui ne soit pas déjà sur le changement
 error.NOT_APPROVED_YET:
   fr: Les étiquettes s'impriment une fois le changement approuvé, et jamais pour un changement annulé
+error.UNKNOWN_REASON_CODE:
+  fr: "Aucun code de motif actif {code} de ce type"
+error.APPROVAL_REQUIRED:
+  fr: "Au-delà de votre limite : l'approbation d'un superviseur est requise"
+error.INVALID_APPROVAL:
+  fr: "Numéro d'utilisateur ou NIP erroné, ou cet utilisateur ne peut pas approuver ici"
+error.APPROVER_LIMIT_EXCEEDED:
+  fr: "{userNo} ne peut pas approuver ceci non plus"
 error.CONFLICTING_CHANGE:
   fr: "Le changement de prix {changeNo} modifie déjà {productNo} à cette date : annulez-le ou choisissez une autre date"
 

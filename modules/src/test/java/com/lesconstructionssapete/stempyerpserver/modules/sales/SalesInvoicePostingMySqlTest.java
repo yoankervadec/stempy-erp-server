@@ -560,6 +560,24 @@ class SalesInvoicePostingMySqlTest {
   }
 
   @Test
+  void aDiscountedInvoicePostsWhatIsLeftAndPrintsItsDiscounts() throws Exception {
+    ok(201, send("POST", "/pricing/reason-codes", "{\"code\": \"POSTDISC\", \"name\": \"Loyal client\","
+        + " \"kind\": \"DISCOUNT\"}", admin));
+    // 200 - 10% = 180 and 150; the invoice's 10 spread 5.45 / 4.55 (§32.5)
+    long id = draft(quebec, DATE, ", \"discountAmount\": \"10\", \"discountReasonCode\": \"POSTDISC\"",
+        ("{\"productId\": %d, \"quantity\": \"2\", \"discountPercent\": \"10\", \"discountReasonCode\":"
+            + " \"POSTDISC\"}, {\"productId\": %d, \"quantity\": \"3\"}").formatted(bolts, labour));
+    JsonNode inv = ok(200, post(id, "{}", admin));
+    assertEquals(List.of("1200 D 367.92", "2310 C 16.00", "2320 C 31.92", "4000 C 174.55", "4100 C 145.45"),
+        entryLines(inv.get("journalEntryId").asLong()));
+
+    String body = printPage(id, Language.FR).page().bodyHtml();
+    for (String s : List.of("Remise 10 % : -25,45", "Remise : -4,55", "174,55", "367,92")) {
+      assertTrue(body.contains(s), s + " in " + body);
+    }
+  }
+
+  @Test
   void aDraftPrintsTheCustomersAddressUnderBrouillon() throws Exception {
     long id = quebecDraft();
 

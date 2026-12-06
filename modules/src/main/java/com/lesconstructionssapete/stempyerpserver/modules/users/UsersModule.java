@@ -11,7 +11,9 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.operations.Creat
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CreateUserOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.DeletePreferenceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.EnsureSystemUserOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindApproverOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindCredentialOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindRoleGrantsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindLoginCandidateOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindRoleOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindUserAccountOperation;
@@ -31,6 +33,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.operations.Resol
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.RevokeSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetLanguageOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetPasswordOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetPinOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetTimeZoneOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetWorkDateOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SnapshotAccessOperation;
@@ -67,7 +70,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  * - SessionAuthenticator, used by the platform's AuthFilter on every request
  * - CompanyAccess (cached), used by the AuthFilter to pick the request's
  * company and load the user's permissions in it
- * - UsersApi, the module's public API (set-password, assign-role)
+ * - UsersApi, the module's public API (set-password, assign-role; approvers'
+ * PINs and roles, for limits, §32.7)
  * - SystemActor, the SYSTEM user scheduled work runs as (created on first use)
  *
  * Jobs: users.purge-expired-sessions (hourly by default).
@@ -83,6 +87,7 @@ public class UsersModule implements ERPModule {
 
   private AuthService authService; // built in registerServices, used by registerRoutes
   private PreferencesService preferencesService; // likewise
+  private PinService pinService; // likewise
   private SessionCleanupService sessionCleanup; // built in registerServices, used by registerJobs
   private UserAccountService userAccounts; // built in registerServices, used by registerRoutes
   private RoleService roles; // likewise
@@ -135,8 +140,8 @@ public class UsersModule implements ERPModule {
             resolveLanguage, new ResolveTimeZonesOperation(accounts)),
         settings.permissionCacheTtl(), clock);
 
-    authService = new AuthService(uowFactory, settings, hasher, new CredentialVerifier(hasher),
-        new LoginThrottle(settings.maxFailedLogins(), settings.lockout(), clock), clock,
+    var throttle = new LoginThrottle(settings.maxFailedLogins(), settings.lockout(), clock);
+    authService = new AuthService(uowFactory, settings, hasher, new CredentialVerifier(hasher), throttle, clock,
         new FindLoginCandidateOperation(accounts),
         new CreateSessionOperation(sessions, settings),
         new RevokeSessionOperation(sessions),
@@ -168,7 +173,10 @@ public class UsersModule implements ERPModule {
     serviceRegistry.register(SessionAuthenticator.class,
         new SessionService(uowFactory, new ResolveSessionOperation(sessions, settings), clock));
     serviceRegistry.register(CompanyAccess.class, companyAccess);
-    serviceRegistry.register(UsersApi.class, new UsersApiService(authService, authorization));
+    pinService = new PinService(uowFactory, hasher, throttle, clock, new FindCredentialOperation(accounts),
+        new SetPinOperation(accounts, audit), new FindApproverOperation(accounts),
+        new FindRoleGrantsOperation(accounts));
+    serviceRegistry.register(UsersApi.class, new UsersApiService(authService, authorization, pinService));
     sessionCleanup = new SessionCleanupService(uowFactory, settings, clock,
         new PurgeDeadSessionsOperation(sessions));
 
@@ -192,7 +200,7 @@ public class UsersModule implements ERPModule {
 
   @Override
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
-    new AuthController(authService).register(routes);
+    new AuthController(authService, pinService).register(routes);
     new PreferencesController(preferencesService).register(routes);
     new AccessController(userAccounts, roles, memberships, serviceRegistry.get(EntityEndpoints.class))
         .register(routes);

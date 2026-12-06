@@ -9,7 +9,10 @@ import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Product;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindConflictsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindDiscountLimitsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindDueChangesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindReasonCodesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.UsersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindPendingPricesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindRegularPricesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.LockPriceChangeOperation;
@@ -46,8 +49,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
 
 /**
- * Pricing (docs/ARCHITECTURE.md §32), steps 1 and 2: dated prices and price
- * changes.
+ * Pricing (docs/ARCHITECTURE.md §32), steps 1 to 3: dated prices, price
+ * changes, reason codes and discount limits per role (the discounts
+ * themselves are on the documents' lines, checked by their rules through
+ * PricingApi.limits and PricingApi.approver).
  *
  * <pre>
  * QUERY /pricing/prices          GET /pricing/prices/{id}     (read-only: the price history)
@@ -57,6 +62,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
  * POST /pricing/price-changes/{id}/add-category    {"productCategoryId"}            (a draft's fill actions)
  * POST /pricing/price-changes/{id}/adjust-prices   {"percent"?, "ending"?, "rounding"?, "productCategoryId"?}
  * GET  /pricing/price-changes/{id}/pdf             (the shelf labels; and POST .../pdf/bulk)
+ * QUERY /pricing/reason-codes    GET / PATCH / DELETE /pricing/reason-codes/{id}    POST
+ * QUERY /pricing/discount-limits GET / PATCH / DELETE /pricing/discount-limits/{id} POST  (one per role)
  * </pre>
  *
  * A product's prices are periods from a date on (product_prices), written
@@ -64,7 +71,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
  * never edited. PricingApi gives the price on a date to documents. The job
  * pricing.apply-price-changes applies approved changes once their date comes.
  *
- * Depends on users, items (ItemsApi, the Product relation, its creation
+ * Depends on users (UsersApi: approvers' PINs, roles), items (ItemsApi, the Product relation, its creation
  * event) and company (the base currency, for margins). Comes after them and
  * before sales, which asks it for prices, in AllModules.
  */
@@ -72,6 +79,8 @@ public class PricingModule implements ERPModule {
 
   static final String PRICE_PERMISSION = "pricing.price";
   static final String CHANGE_PERMISSION = "pricing.priceChange";
+  static final String REASON_PERMISSION = "pricing.reasonCode";
+  static final String LIMIT_PERMISSION = "pricing.discountLimit";
   public static final String CHANGES_PATH = "/pricing/price-changes";
 
   /** Offered on a draft to holders of pricing.priceChange.approve. */
@@ -123,7 +132,9 @@ public class PricingModule implements ERPModule {
         .declare(PRICE_PERMISSION + ".read", "See products' prices and their history")
         .declareEntity(CHANGE_PERMISSION, "price changes (drafts: approved ones are never changed or deleted)")
         .declare(PriceChangeApprovalService.APPROVE_PERMISSION,
-            "Approve price changes, which then take effect on their date, and cancel approved ones");
+            "Approve price changes, which then take effect on their date, and cancel approved ones")
+        .declareEntity(REASON_PERMISSION, "reason codes (why a discount, a price override, a return...)")
+        .declareEntity(LIMIT_PERMISSION, "discount limits per role (install-wide, as roles are)");
   }
 
   @Override
@@ -134,14 +145,17 @@ public class PricingModule implements ERPModule {
 
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
-    entityRegistry.registerAll(ProductPrice.class, PriceChange.class, PriceChangeLine.class);
+    entityRegistry.registerAll(ProductPrice.class, PriceChange.class, PriceChangeLine.class, ReasonCode.class,
+        DiscountLimit.class);
   }
 
   @Override
   public void registerServices(ServiceRegistry serviceRegistry) {
     ItemsApi items = serviceRegistry.get(ItemsApi.class);
     AuditLog audit = serviceRegistry.get(AuditLog.class);
-    serviceRegistry.register(PricingApi.class, new PricingApiService(findRegular));
+    serviceRegistry.register(PricingApi.class, new PricingApiService(findRegular,
+        serviceRegistry.get(UsersApi.class), new FindDiscountLimitsOperation(repository),
+        new FindReasonCodesOperation(repository)));
     applier = new PriceChangeApplyService(serviceRegistry.get(UnitOfWorkFactory.class), items, clock, findRegular,
         new WriteRegularPriceOperation(repository), new MarkPriceChangeAppliedOperation(repository, audit),
         lockChange, new FindDueChangesOperation(repository));
@@ -178,6 +192,10 @@ public class PricingModule implements ERPModule {
         .columns(ProductPrice.PRICE_TYPE.name(), ProductPrice.UNIT_PRICE.name(), ProductPrice.STARTS_ON.name(),
             ProductPrice.ENDS_ON.name(), ProductPrice.SOURCE_ID.name())
         .limit(FactBox.DEFAULT_ROWS));
+
+    // reason codes (§32.5) and the discount limits per role (§32.7)
+    crud.register(routes, "/pricing/reason-codes", ReasonCode.DEF, REASON_PERMISSION);
+    crud.register(routes, "/pricing/discount-limits", DiscountLimit.DEF, LIMIT_PERMISSION);
 
     // price changes (§32.4): drafts, then approve, cancel
     UnitOfWorkFactory uowFactory = serviceRegistry.get(UnitOfWorkFactory.class);

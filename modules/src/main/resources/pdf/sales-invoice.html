@@ -30,7 +30,7 @@
   <tbody>
     {{#lines}}
     <tr>
-      <td class="desc">{{description}}</td>
+      <td class="desc">{{description}}{{#discount}}<div class="muted">{{.}}</div>{{/discount}}</td>
       <td class="num">{{quantity}}</td>
       <td>{{unit}}</td>
       <td class="num">{{unitPrice}}</td>

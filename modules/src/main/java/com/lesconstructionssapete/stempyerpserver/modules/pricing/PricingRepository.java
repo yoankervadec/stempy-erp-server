@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Limits;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
@@ -212,5 +213,43 @@ public class PricingRepository {
 
   private static String marks(int n) {
     return String.join(", ", Collections.nCopies(n, "?"));
+  }
+
+  // ---- reason codes and limits (§32.5, §32.7) ----
+
+  /** A live reason code. */
+  public record ReasonRow(String code, String name, String kind, boolean isEnabled) {
+  }
+
+  public List<ReasonRow> reasonCodes(UnitOfWork uow, long companyId, Collection<String> codes) {
+    if (codes.isEmpty()) {
+      return List.of();
+    }
+    List<Object> params = new ArrayList<>();
+    params.add(companyId);
+    params.addAll(codes);
+    return Jdbc.queryList(uow, "SELECT code, name, kind, is_enabled FROM reason_codes"
+        + " WHERE company_id = ? AND deleted_at IS NULL AND code IN ("
+        + String.join(", ", Collections.nCopies(codes.size(), "?")) + ")",
+        rs -> new ReasonRow(rs.getString("code"), rs.getString("name"), rs.getString("kind"),
+            rs.getBoolean("is_enabled")),
+        params.toArray());
+  }
+
+  /** The live discount limits of these roles. */
+  public List<Limits> discountLimits(UnitOfWork uow, Collection<Long> roleIds) {
+    if (roleIds.isEmpty()) {
+      return List.of();
+    }
+    return Jdbc.queryList(uow, """
+        SELECT max_line_discount_percent, max_document_discount_percent, may_override_price,
+               max_price_override_percent, may_sell_below_cost, may_use_historical_price, may_adjust_price
+        FROM discount_limits WHERE deleted_at IS NULL AND role_id IN ("""
+        + String.join(", ", Collections.nCopies(roleIds.size(), "?")) + ")",
+        rs -> new Limits(false, rs.getBigDecimal("max_line_discount_percent"),
+            rs.getBigDecimal("max_document_discount_percent"), rs.getBoolean("may_override_price"),
+            rs.getBigDecimal("max_price_override_percent"), rs.getBoolean("may_sell_below_cost"),
+            rs.getBoolean("may_use_historical_price"), rs.getBoolean("may_adjust_price")),
+        roleIds.toArray());
   }
 }
