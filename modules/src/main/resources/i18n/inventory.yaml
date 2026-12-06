@@ -99,3 +99,49 @@ error.PURPOSE_NOT_SELLABLE:
   fr: "un emplacement de cet usage n'est jamais vendable ({purpose})"
 error.DEFAULT_LOCATION:
   fr: est l'emplacement par défaut de son site
+
+productSite:
+  en: Products by site
+  fr: Produits par site
+productSite.one:
+  en: Product at a site
+  fr: Produit à un site
+productSite.field.productId:
+  en: Product
+  fr: Produit
+productSite.field.siteId:
+  en: Site
+  fr: Site
+productSite.field.replenishment:
+  en: Replenishment
+  fr: Réapprovisionnement
+productSite.field.replenishedFromSiteId:
+  en: Replenished from
+  fr: Réapprovisionné depuis
+productSite.field.leadTimeDays:
+  en: Lead time (days)
+  fr: Délai d'approvisionnement (jours)
+productSite.field.expectedRestockDate:
+  en: Expected restock date
+  fr: Date de réapprovisionnement prévue
+productSite.section.replenishment:
+  en: Replenishment
+  fr: Réapprovisionnement
+
+enum.Replenishment.PURCHASE:
+  en: Purchase
+  fr: Achat
+enum.Replenishment.TRANSFER:
+  en: Transfer
+  fr: Transfert
+
+error.NOT_AN_INVENTORY_PRODUCT:
+  fr: "seul un produit stocké a du stock ({type})"
+error.PRODUCT_SITE_EXISTS:
+  fr: le produit a déjà une fiche à ce site
+error.NOT_A_TRANSFER:
+  fr: seul un transfert provient d'un autre site
+error.SAME_SITE:
+  fr: un site ne peut pas se réapprovisionner depuis lui-même
+error.REPLENISHMENT_CYCLE:
+  fr: les sites se réapprovisionneraient l'un l'autre en boucle

@@ -290,6 +290,16 @@
       "key": "locationId",
       "value": "",
       "description": "Set by Inventory > Create location: the stock room"
+    },
+    {
+      "key": "warehouseSiteId",
+      "value": "",
+      "description": "Set by Inventory > Create site: the warehouse"
+    },
+    {
+      "key": "productSiteId",
+      "value": "",
+      "description": "Set by Inventory > Product at the store"
     }
   ],
   "item": [
@@ -2846,7 +2856,7 @@
       ]
     },
     {
-      "name": "Inventory: sites and locations",
+      "name": "Inventory: sites, locations, products by site",
       "item": [
         {
           "name": "New site form (defaults, saves nothing)",
@@ -3198,6 +3208,227 @@
               }
             }
           ]
+        },
+        {
+          "name": "Create site: the warehouse (stores warehouseSiteId)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/inventory/sites",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "inventory",
+                "sites"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"WH\",\n  \"name\": \"Main warehouse\",\n  \"kind\": \"WAREHOUSE\",\n  \"countryCode\": \"CA\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300 && pm.response.text()) {",
+                  "  const row = pm.response.json();",
+                  "  pm.collectionVariables.set(\"warehouseSiteId\", row.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Product at the warehouse: bought, 21 days",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/inventory/product-sites",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "inventory",
+                "product-sites"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}},\n  \"siteId\": {{warehouseSiteId}},\n  \"replenishment\": \"PURCHASE\",\n  \"leadTimeDays\": 21\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Uses the product created under Products. Lead times are per site: the same product has its own at each site."
+          }
+        },
+        {
+          "name": "Product at the store: transferred from the warehouse, 2 days (stores productSiteId)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/inventory/product-sites",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "inventory",
+                "product-sites"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}},\n  \"siteId\": {{siteId}},\n  \"replenishment\": \"TRANSFER\",\n  \"replenishedFromSiteId\": {{warehouseSiteId}},\n  \"leadTimeDays\": 2,\n  \"expectedRestockDate\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "The store's ETA: 2 days when the warehouse has stock, otherwise the warehouse's own ETA plus 2 days."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300 && pm.response.text()) {",
+                  "  const row = pm.response.json();",
+                  "  pm.collectionVariables.set(\"productSiteId\", row.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "422: the warehouse from the store (a loop)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/inventory/product-sites",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "inventory",
+                "product-sites"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}},\n  \"siteId\": {{warehouseSiteId}},\n  \"replenishment\": \"TRANSFER\",\n  \"replenishedFromSiteId\": {{siteId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "PRODUCT_SITE_EXISTS if the warehouse row above exists (one per product and site); on a fresh product, REPLENISHMENT_CYCLE."
+          }
+        },
+        {
+          "name": "Query: a product's sites",
+          "request": {
+            "method": "QUERY",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/inventory/product-sites",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "inventory",
+                "product-sites"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"where\": { \"field\": \"productId\", \"op\": \"equals\", \"value\": {{productId}} },\n  \"sort\": [ { \"field\": \"site.code\", \"dir\": \"asc\" } ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
         },
         {
           "name": "409: delete a site that has locations",

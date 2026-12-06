@@ -2,7 +2,10 @@ package com.lesconstructionssapete.stempyerpserver.modules.inventory;
 
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindLocationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.IsDefaultLocationOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.SiteHasLocationsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindTransferSourcesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.ProductSiteExistsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.SiteInUseOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
@@ -18,13 +21,16 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  * <pre>
  * QUERY /inventory/sites       GET / PATCH / DELETE /inventory/sites/{id}       POST
  * QUERY /inventory/locations   GET / PATCH / DELETE /inventory/locations/{id}   POST
+ * QUERY /inventory/product-sites   GET / PATCH / DELETE /inventory/product-sites/{id}   POST
  * </pre>
  *
  * A site is a store or a warehouse; a location is a place in a site (stock
- * room, floor, defective shelf). The ledger, balances and InventoryApi come
+ * room, floor, defective shelf). A product site says how a product is
+ * replenished at a site and its lead time there, for the ETA. The ledger, balances and InventoryApi come
  * with step 2.
  *
- * Depends on users (created_by / updated_by relations). Will post to the GL
+ * Depends on users (created_by / updated_by relations) and masterdata.items
+ * (ItemsApi, the Product relation). Will post to the GL
  * (§30.9) and be called by sales (§30.8), so it comes after gl and before
  * sales in AllModules.
  */
@@ -32,6 +38,7 @@ public class InventoryModule implements ERPModule {
 
   static final String SITE_PERMISSION = "inventory.site";
   static final String LOCATION_PERMISSION = "inventory.location";
+  static final String PRODUCT_SITE_PERMISSION = "inventory.productSite";
 
   @Override
   public String name() {
@@ -42,12 +49,13 @@ public class InventoryModule implements ERPModule {
   public void registerPermissions(PermissionRegistry permissions) {
     permissions
         .declareEntity(SITE_PERMISSION, "sites")
-        .declareEntity(LOCATION_PERMISSION, "locations");
+        .declareEntity(LOCATION_PERMISSION, "locations")
+        .declareEntity(PRODUCT_SITE_PERMISSION, "products by site");
   }
 
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
-    entityRegistry.registerAll(Site.class, Location.class);
+    entityRegistry.registerAll(Site.class, Location.class, ProductSite.class);
   }
 
   @Override
@@ -57,7 +65,7 @@ public class InventoryModule implements ERPModule {
 
     crud.register(routes, "/inventory/sites", Site.DEF, SITE_PERMISSION);
     crud.rules(Site.DEF, new SiteService(new FindLocationOperation(repository),
-        new SiteHasLocationsOperation(repository)));
+        new SiteInUseOperation(repository)));
     crud.layout(Site.DEF, RecordLayout.of(Site.DEF)
         .section("general", 2, Site.CODE, Site.NAME, Site.KIND, Site.DEFAULT_LOCATION_ID, Site.IS_ENABLED)
         .section("address", 2, Site.ADDRESS_LINE1, Site.ADDRESS_LINE2, Site.CITY, Site.PROVINCE_CODE,
@@ -73,6 +81,15 @@ public class InventoryModule implements ERPModule {
         .section("general", 2, Location.CODE, Location.NAME, Location.SITE_ID, Location.PURPOSE,
             Location.IS_ENABLED)
         .section("stock", 2, Location.IS_SELLABLE, Location.NEGATIVE_POLICY)
+        .tab(RecordLayout.HISTORY));
+
+    crud.register(routes, "/inventory/product-sites", ProductSite.DEF, PRODUCT_SITE_PERMISSION);
+    crud.rules(ProductSite.DEF, new ProductSiteService(serviceRegistry.get(ItemsApi.class),
+        new ProductSiteExistsOperation(repository), new FindTransferSourcesOperation(repository)));
+    crud.layout(ProductSite.DEF, RecordLayout.of(ProductSite.DEF)
+        .section("general", 2, ProductSite.PRODUCT_ID, ProductSite.SITE_ID)
+        .section("replenishment", 2, ProductSite.REPLENISHMENT, ProductSite.REPLENISHED_FROM_SITE_ID,
+            ProductSite.LEAD_TIME_DAYS, ProductSite.EXPECTED_RESTOCK_DATE)
         .tab(RecordLayout.HISTORY));
   }
 }

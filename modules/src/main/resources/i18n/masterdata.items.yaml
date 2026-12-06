@@ -42,12 +42,6 @@ product.field.costingMethod:
 product.field.unitCost:
   en: Unit cost
   fr: Coût unitaire
-product.field.leadTimeDays:
-  en: Lead time (days)
-  fr: Délai d'approvisionnement (jours)
-product.field.expectedRestockDate:
-  en: Expected restock date
-  fr: Date de réapprovisionnement prévue
 
 product.section.pricing:
   en: Pricing

@@ -20,8 +20,14 @@ public interface ItemsApi {
   /**
    * @param unitAmount      the price, in {@code currencyId}, 4 decimals
    * @param taxCategoryCode STANDARD, ZERO_RATED, EXEMPT...
+   * @param type            INVENTORY, NON_INVENTORY or SERVICE (docs/ARCHITECTURE.md §30.2)
    */
   record ProductInfo(long id, String productNo, String name, long unitOfMeasureId, BigDecimal unitAmount,
-      long currencyId, long productCategoryId, String taxCategoryCode, boolean isEnabled) {
+      long currencyId, long productCategoryId, String taxCategoryCode, String type, boolean isEnabled) {
+
+    /** Whether the product has stock: only INVENTORY products do. */
+    public boolean isInventory() {
+      return "INVENTORY".equals(type);
+    }
   }
 }

@@ -304,6 +304,20 @@ class SiteLocationRoutesMySqlTest {
     assertEquals(204, send("DELETE", LOCATIONS + "/" + main + "?version=0", null, editor).statusCode());
   }
 
+  @Test
+  void aSitesDefaultLocationCanBeCleared() throws Exception {
+    long site = created(SITES, site("S-CLEAR"), editor).get("id").asLong();
+    long main = created(LOCATIONS, location("C-MAIN", site, "STOCK"), editor).get("id").asLong();
+    patched(SITES, site, 0, "defaultLocationId", main);
+
+    // a null optional id is bound as SQL NULL (it once failed as a 500)
+    Map<String, Object> clear = new HashMap<>(Map.of("version", 1));
+    clear.put("defaultLocationId", null);
+    HttpResponse<String> r = send("PATCH", SITES + "/" + site, clear, editor);
+    assertEquals(200, r.statusCode(), r.body());
+    assertTrue(MySqlTestStack.json(r).get("defaultLocationId").isNull());
+  }
+
   // ---- permissions and /meta ----
 
   @Test

@@ -497,21 +497,17 @@ class ItemWriteRoutesMySqlTest {
     assertEquals("INVENTORY", stocked.get("type").asText()); // the database defaults
     assertEquals("AVERAGE", stocked.get("costingMethod").asText());
     assertTrue(stocked.get("unitCost").isNull());
-    assertTrue(stocked.get("leadTimeDays").isNull());
-    assertTrue(stocked.get("expectedRestockDate").isNull());
     JsonNode blank = MySqlTestStack.json(send("GET", PRODUCTS + "/new", null, editor));
     assertEquals("INVENTORY", blank.get("type").asText());
 
-    JsonNode service = created(product("P-INV2", "type", "SERVICE", "unitCost", "0.012345", "leadTimeDays", 14,
-        "expectedRestockDate", "2027-01-15"));
+    JsonNode service = created(product("P-INV2", "type", "SERVICE", "unitCost", "0.012345"));
     assertEquals("SERVICE", service.get("type").asText());
     assertEquals(0, new java.math.BigDecimal("0.012345").compareTo(new java.math.BigDecimal(service.get("unitCost").asText())));
-    assertEquals(14, service.get("leadTimeDays").asInt());
-    assertEquals("2027-01-15", service.get("expectedRestockDate").asText());
+    assertTrue(service.path("leadTimeDays").isMissingNode()); // per site (inventory.productSite), not per product
 
-    assertEquals(Map.of("type", "INVALID_VALUE", "costingMethod", "INVALID_VALUE", "unitCost", "TOO_SMALL",
-        "leadTimeDays", "TOO_LARGE"), fieldErrors(send("POST", PRODUCTS, product("P-INV3", "type", "KIT",
-            "costingMethod", "FIFO", "unitCost", "-1", "leadTimeDays", 3651), editor)));
+    assertEquals(Map.of("type", "INVALID_VALUE", "costingMethod", "INVALID_VALUE", "unitCost", "TOO_SMALL"),
+        fieldErrors(send("POST", PRODUCTS, product("P-INV3", "type", "KIT", "costingMethod", "FIFO",
+            "unitCost", "-1"), editor)));
     assertEquals(Map.of("unitCost", "TOO_MANY_DECIMALS"),
         fieldErrors(send("POST", PRODUCTS, product("P-INV4", "unitCost", "0.0000001"), editor)));
   }
