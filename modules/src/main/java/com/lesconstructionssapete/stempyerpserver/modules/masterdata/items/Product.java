@@ -97,6 +97,10 @@ public class Product extends StandardEntity {
   public static final Relation<Product, ProductCategory> CATEGORY_REL = DEF.manyToOne(
       "category", () -> ProductCategory.DEF, "product_category_id");
 
+  /** Its barcodes (docs/ARCHITECTURE.md §32.8), shown on the product's page. */
+  public static final Relation<Product, ProductBarcode> BARCODES_REL = DEF.oneToMany(
+      "barcodes", () -> ProductBarcode.DEF, "product_id");
+
   public static final Field<Product, Boolean> IS_ENABLED = DEF.bool(
       "isEnabled", "is_enabled", Product::isEnabled, Product::setEnabled);
 

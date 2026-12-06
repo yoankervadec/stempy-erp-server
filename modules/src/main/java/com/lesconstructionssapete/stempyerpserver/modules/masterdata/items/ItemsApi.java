@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
@@ -25,6 +26,21 @@ public interface ItemsApi {
    * {@code limit}; none when the category isn't the company's.
    */
   List<Long> productIdsInCategory(UnitOfWork uow, long companyId, long categoryId, int limit);
+
+  /**
+   * For the POS and document lines (docs/ARCHITECTURE.md §32.8, §33.4): what
+   * a scanned or typed code is, a live barcode of a live product (12- and
+   * 13-digit forms of one GTIN match), else a live product's number. The
+   * product may be disabled: the caller decides.
+   */
+  Optional<CodeMatch> findByCode(UnitOfWork uow, long companyId, String code);
+
+  /**
+   * @param quantity units of the product one scan stands for (1 for a product number)
+   * @param barcode  the barcode as stored; null when the code was a product number
+   */
+  record CodeMatch(long productId, BigDecimal quantity, String barcode) {
+  }
 
   /**
    * For a later module that points at products (inventory's entries and
@@ -70,10 +86,11 @@ public interface ItemsApi {
    * @param taxCategoryCode STANDARD, ZERO_RATED, EXEMPT...
    * @param type            INVENTORY, NON_INVENTORY or SERVICE (docs/ARCHITECTURE.md §30.2)
    * @param unitCost        the fallback cost in the base currency, 6 decimals; null when none was set
+   * @param primaryBarcode  the barcode shelf labels print (docs/ARCHITECTURE.md §32.8); null when it has none
    */
   record ProductInfo(long id, String productNo, String name, long unitOfMeasureId, BigDecimal unitAmount,
-      long currencyId, String currencyCode, long productCategoryId, String taxCategoryCode, String type, BigDecimal unitCost,
-      boolean isEnabled) {
+      long currencyId, String currencyCode, long productCategoryId, String taxCategoryCode, String type,
+      BigDecimal unitCost, boolean isEnabled, String primaryBarcode) {
 
     /** Whether the product has stock: only INVENTORY products do. */
     public boolean isInventory() {

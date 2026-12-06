@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.CodeMatch;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -25,14 +26,16 @@ public class ItemRepository {
     params.addAll(ids);
     return Jdbc.queryList(uow, """
         SELECT p.id, p.product_no, p.name, p.type, p.unit_of_measure_id, p.unit_amount, p.currency_id,
-               cu.code AS currency_code, p.product_category_id, p.tax_category_code, p.unit_cost, p.is_enabled
+               cu.code AS currency_code, p.product_category_id, p.tax_category_code, p.unit_cost, p.is_enabled,
+               (SELECT b.barcode FROM product_barcodes b
+                WHERE b.product_id = p.id AND b.is_primary AND b.deleted_at IS NULL LIMIT 1) AS primary_barcode
         FROM products p JOIN currencies cu ON cu.id = p.currency_id
         WHERE p.company_id = ? AND p.deleted_at IS NULL AND p.id IN ("""
         + String.join(", ", Collections.nCopies(ids.size(), "?")) + ")",
         rs -> new ProductInfo(rs.getLong("id"), rs.getString("product_no"), rs.getString("name"),
             rs.getLong("unit_of_measure_id"), rs.getBigDecimal("unit_amount"), rs.getLong("currency_id"),
             rs.getString("currency_code"), rs.getLong("product_category_id"), rs.getString("tax_category_code"), rs.getString("type"),
-            rs.getBigDecimal("unit_cost"), rs.getBoolean("is_enabled")),
+            rs.getBigDecimal("unit_cost"), rs.getBoolean("is_enabled"), rs.getString("primary_barcode")),
         params.toArray());
   }
 
@@ -66,5 +69,71 @@ public class ItemRepository {
     return Jdbc.queryFirst(uow, """
         SELECT cu.id FROM companies c JOIN currencies cu ON cu.code = c.base_currency_code
         WHERE c.id = ?""", rs -> rs.getLong("id"), companyId);
+  }
+
+  // ---- barcodes (docs/ARCHITECTURE.md §32.8) ----
+
+  /** A live barcode row as the rules need it. */
+  public record BarcodeRow(long id, long productId, String barcode, boolean isPrimary) {
+  }
+
+  /** The product number owning a live barcode with this lookup key, other than {@code excludeId}. */
+  public Optional<String> findBarcodeOwner(UnitOfWork uow, long companyId, String lookupKey, Long excludeId) {
+    return Jdbc.queryFirst(uow, """
+        SELECT p.product_no FROM product_barcodes b JOIN products p ON p.id = b.product_id
+        WHERE b.company_id = ? AND b.lookup_key = ? AND b.deleted_at IS NULL AND b.id <> ?""",
+        rs -> rs.getString(1), companyId, lookupKey, excludeId == null ? 0L : excludeId);
+  }
+
+  /** A barcode row, live or deleted, of the company. */
+  public Optional<BarcodeRow> findBarcode(UnitOfWork uow, long companyId, long id) {
+    return Jdbc.queryFirst(uow, """
+        SELECT id, product_id, barcode, is_primary FROM product_barcodes WHERE id = ? AND company_id = ?""",
+        ItemRepository::barcodeRow, id, companyId);
+  }
+
+  /** The product's live barcodes, oldest first, locked until the caller ends. */
+  public List<BarcodeRow> lockBarcodes(UnitOfWork uow, long productId) {
+    return Jdbc.queryList(uow, """
+        SELECT id, product_id, barcode, is_primary FROM product_barcodes
+        WHERE product_id = ? AND deleted_at IS NULL ORDER BY id FOR UPDATE""", ItemRepository::barcodeRow, productId);
+  }
+
+  /** Sets is_primary, as a write by the server (version, updated_at / updated_by move on). */
+  public void setPrimary(UnitOfWork uow, long id, boolean primary, Instant at, long userId) {
+    Jdbc.update(uow, """
+        UPDATE product_barcodes SET is_primary = ?, updated_at = ?, updated_by = ?, version = version + 1
+        WHERE id = ?""", primary, at, userId, id);
+  }
+
+  /** Soft-deletes a barcode, as a write by the server. */
+  public void deleteBarcode(UnitOfWork uow, long id, Instant at, long userId) {
+    Jdbc.update(uow, """
+        UPDATE product_barcodes SET deleted_at = ?, updated_at = ?, updated_by = ?, version = version + 1
+        WHERE id = ? AND deleted_at IS NULL""", at, at, userId, id);
+  }
+
+  /**
+   * What a scanned or typed code is: a live barcode of a live product (by its
+   * lookup key), else a live product's number.
+   */
+  public Optional<CodeMatch> findByCode(UnitOfWork uow, long companyId, String code) {
+    Optional<CodeMatch> barcode = Jdbc.queryFirst(uow, """
+        SELECT b.product_id, b.quantity, b.barcode FROM product_barcodes b
+        JOIN products p ON p.id = b.product_id AND p.deleted_at IS NULL
+        WHERE b.company_id = ? AND b.lookup_key = ? AND b.deleted_at IS NULL""",
+        rs -> new CodeMatch(rs.getLong("product_id"), rs.getBigDecimal("quantity"), rs.getString("barcode")),
+        companyId, Gtin.lookupKey(code));
+    if (barcode.isPresent()) {
+      return barcode;
+    }
+    return Jdbc.queryFirst(uow, """
+        SELECT id FROM products WHERE company_id = ? AND product_no = ? AND deleted_at IS NULL""",
+        rs -> new CodeMatch(rs.getLong("id"), BigDecimal.ONE, null), companyId, code);
+  }
+
+  private static BarcodeRow barcodeRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+    return new BarcodeRow(rs.getLong("id"), rs.getLong("product_id"), rs.getString("barcode"),
+        rs.getBoolean("is_primary"));
   }
 }

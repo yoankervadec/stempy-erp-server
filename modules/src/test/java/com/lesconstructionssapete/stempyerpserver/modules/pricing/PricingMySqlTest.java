@@ -501,6 +501,8 @@ class PricingMySqlTest {
   void shelfLabelsPrintOnceTheChangeIsApproved() throws Exception {
     long p = product("10.0000", null);
     long screw = product("0.0500", null);
+    ok(201, send("POST", "/masterdata/product-barcodes",
+        "{\"productId\": %d, \"barcode\": \"036000291452\"}".formatted(p), admin));
     long id = id(draft(today.plusDays(2), line(p, "12.5") + ", " + line(screw, "0.045"), admin));
     HttpResponse<String> draftPdf = send("GET", CHANGES + "/" + id + "/pdf", null, admin);
     assertEquals(409, draftPdf.statusCode(), draftPdf.body());
@@ -522,7 +524,8 @@ class PricingMySqlTest {
         Instant.parse("2026-12-06T15:00:00Z")));
     assertEquals("Étiquettes de tablette " + changeNo, printed.fileTitle());
     String body = printed.page().bodyHtml();
-    for (String s : List.of("Product " + (products - 1), "12,50\u00a0$", "0,045\u00a0$", "<svg", "Prix en vigueur le")) {
+    for (String s : List.of("Product " + (products - 1), "12,50\u00a0$", "0,045\u00a0$", "<svg", "Prix en vigueur le",
+        "<div class=\"code\">036000291452</div>")) {
       assertTrue(body.contains(s), s + " in " + body);
     }
     assertEquals(2, body.split("class=\"label\"", -1).length - 1);

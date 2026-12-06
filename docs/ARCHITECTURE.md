@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-06 (V31; dated prices and price changes, §32.9 steps 1 and 2)._
+_Last synced with the code: 2026-12-06 (V32; product barcodes, §32.8)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.17, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -44,7 +44,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 - Sales loose ends (§28.11): payments and receivables (AR), ship-to, payment terms, discounts, tax-included prices, a "credit this invoice" form, zero-rated exports.
 - **Inventory (§30)**, before the POS: steps 1 to 4 (product fields, sites, locations; the ledger, balances and `InventoryApi.post`; the inventory setup and journal, posting to the GL; availability and the ETA, what the POS calls) done 2026-12-05. The POS can start against `InventoryApi`; step 5 (reservations) comes before POS holds and layaways.
 - **Charges (§31)**, designed 2026-12-05: delivery and assembly fees as service products on lines; assembly prices by category or product, delivery rates by postal code, weight and volume; the 3PL as a vendor. Built with sales orders and the POS cart.
-- **Prices, discounts (§32) and the POS (§33)**, designed 2026-12-06. Dated prices and price changes built 2026-12-06 (§32.9 steps 1 and 2, V31), with their fill actions and shelf labels. Next: discounts with limits, staff and sales staff, inventory step 6, the POS core; §33.15.
+- **Prices, discounts (§32) and the POS (§33)**, designed 2026-12-06. Dated prices and price changes built 2026-12-06 (§32.9 steps 1 and 2, V31), with their fill actions and shelf labels; product barcodes (V32). Next: discounts with limits, staff and sales staff, inventory step 6, the POS core; §33.15.
 - Then vendors, purchasing, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7), and `sales` (§28) is the pattern to copy.
 
 ### Progress
@@ -82,6 +82,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | Inventory step 4: availability and the ETA | done 2026-12-05 | §30.11 |
 | Prices, discounts, promotions: design | designed 2026-12-06 | §32 |
 | Pricing steps 1 and 2: dated prices, price changes, fill actions, shelf labels | done 2026-12-06 | §32.9 |
+| Product barcodes and the code lookup | done 2026-12-06 | §32.8 |
 | Point of sale: design | designed 2026-12-06 | §33 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
@@ -351,6 +352,7 @@ platform/src/main/resources/
 | V29 | the inventory ledger: entries, value entries, balances | §30.11 step 2 |
 | V30 | the inventory setup; inventory journals | §30.11 step 3 |
 | V31 | product_prices (with every product's current price as INITIAL); price changes | §32.9 steps 1 and 2 |
+| V32 | product_barcodes | §32.8 |
 
 All migrations live in `platform`, including tables owned by business modules: one linear Flyway history. Revisit only if modules ever need to ship independently. A legacy MySQL dump can sit beside them as `old_schema.tmp.sql` (git-ignored via `*.tmp.*`).
 
@@ -3300,8 +3302,18 @@ Built in layers. The first is enough for most retail; each later kind is a new `
 | `promotions`, `promotion_lines` | §32.6 |
 | `reason_codes` | §32.5 |
 | `discount_limits` | §32.7 (install-wide, one row per role) |
-| `product_barcodes` | `product_id`, `barcode` (unique in the company), `unit_of_measure_id` (a case of 6 scans as 6), `is_primary`. Needed by the POS (§33.4); kept with items, not pricing |
+| `product_barcodes` | `product_id`, `barcode` (unique in the company), `quantity` (a case of 6 scans as 6), `is_primary`. Needed by the POS (§33.4); kept with items, not pricing. Built 2026-12-06 (V32), below |
 | User PINs | `users.pin_hash` (PBKDF2, as passwords), set by the user; 4 to 8 digits; used only to approve and to switch cashiers at a register |
+
+**Product barcodes as built (2026-12-06, V32)**, in the items module:
+
+- **Resource** `productBarcode` at `/masterdata/product-barcodes` (generic entity routes, permissions `masterdata.productBarcode.*`): `productId` and `barcode` (create-only: a wrong barcode is deleted and another added), `quantity` (units one scan stands for, default 1, above 0: a case's GTIN-14 scans as 6), `isPrimary`. The product page lists them (`barcodes` collection). **`quantity` instead of the planned `unit_of_measure_id`**: units of measure have no conversions, and a quantity says the same thing.
+- **Rules** (`ProductBarcodeService`): printable ASCII, no spaces at the ends (`INVALID_FORMAT`); 8, 12, 13 or 14 digits are a GTIN and need a valid GS1 check digit (`INVALID_CHECK_DIGIT`; `Gtin`); other codes (the company's own, any length up to 48) pass as is. One live product per barcode (`BARCODE_IN_USE`, `productNo`), enforced by `uq_product_barcodes_live` on a generated **`lookup_key`**: GTINs left-padded to 14 digits, so a UPC-A and its EAN-13 form (leading 0) are the same barcode, as scanners send either.
+- **One primary per product** (`PrimaryBarcodeService`, on `EntityChanged`, in the writing transaction; `KeepOnePrimaryOperation` under the product's barcode rows' lock, each moved flag audited `UPDATED isPrimary`): a product's first barcode is primary whatever the form sent; a barcode created or set primary takes the flag from the others; un-setting the primary is refused (`PRIMARY_REQUIRED`: make another one primary); deleting the primary passes it to the oldest one left. Deleting a product deletes its barcodes (audited), so another product can take them.
+- **Lookup**: `GET /masterdata/products/lookup?code=...` (`masterdata.product.read`): a live barcode of a live product (by `lookup_key`), else a product number; `{productId, productNo, name, isEnabled, quantity, barcode}` (`barcode` null for a product number), `404 NOT_FOUND`, `422 code: REQUIRED`. Registered before the products' `{id}` routes. `ItemsApi.findByCode` gives the same to modules (the POS, §33.4). A disabled product is found: the caller decides.
+- **Shelf labels** print the primary barcode (its digits under the bars), else the product number (`ProductInfo.primaryBarcode`). `Code128` uses code set C for digits (two a symbol, an odd last digit in set B), so a GTIN prints at about half the width.
+- Not built: barcodes on sales invoice lines (scanning into a document, with the POS cart), generating internal barcodes, EAN-13 / UPC-A symbology on labels (Code 128 of the digits reads on any scanner with Code 128 on, which is the default).
+- Tests: `ProductBarcodesMySqlTest` (one primary kept through create, set and delete, with the audit; check digits, formats, one product per barcode across forms, create-only barcode; the lookup by either form, by a case, by product number, its errors and permission; a deleted product's barcodes reused), `GtinTest`, `Code128Test` (set C read back by ZXing), `PricingMySqlTest` (a label with the primary barcode).
 
 ### 32.9 Implementation order
 

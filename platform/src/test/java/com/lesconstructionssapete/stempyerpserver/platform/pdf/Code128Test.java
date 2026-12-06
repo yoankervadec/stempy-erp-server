@@ -43,9 +43,19 @@ class Code128Test {
 
   @Test
   void aScannerReadsWhatWasEncoded() throws Exception {
-    for (String text : List.of("P-000123", "1001", "Abc xyz ~!", "PRODUCT_NO-42/7")) {
+    for (String text : List.of("P-000123", "1001", "Abc xyz ~!", "PRODUCT_NO-42/7", "0012345678905",
+        "012345678905", "96385074", "123")) {
       assertEquals(text, decode(Code128.svg(text).orElseThrow()), text);
     }
+  }
+
+  @Test
+  void digitsArePackedTwoASymbol() {
+    // start C (105), 12, 34, check (105 + 12 + 34 x 2) mod 103 = 82, stop
+    assertEquals(List.of(105, 12, 34, 82, 106), Code128.symbols("1234").orElseThrow());
+    // an odd digit out: CODE B (100), then '5' in set B (21)
+    assertEquals(List.of(105, 12, 34, 100, 21, (105 + 12 + 68 + 300 + 84) % 103, 106),
+        Code128.symbols("12345").orElseThrow());
   }
 
   @Test

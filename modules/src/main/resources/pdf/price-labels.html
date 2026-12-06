@@ -8,6 +8,7 @@
 .label .price { font-size: 22pt; font-weight: 800; line-height: 1.1; margin: 1mm 0; white-space: nowrap;
   font-variant-numeric: tabular-nums; }
 .label .barcode { display: block; width: 100%; height: 9mm; }
+.label .code { font-size: 6.5pt; text-align: center; letter-spacing: 1px; }
 .label .foot { display: flex; justify-content: space-between; gap: 2mm; font-size: 7pt; color: #333;
   margin-top: auto; }
 </style>
@@ -18,6 +19,7 @@
     <div class="name">{{name}}</div>
     <div class="price">{{price}}</div>
     {{{barcode}}}
+    {{#code}}<div class="code">{{.}}</div>{{/code}}
     <div class="foot"><span>{{productNo}}</span><span>{{from}}</span></div>
   </div>
 {{/labels}}

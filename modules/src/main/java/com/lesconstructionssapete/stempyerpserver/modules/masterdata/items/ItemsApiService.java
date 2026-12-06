@@ -4,7 +4,9 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindByCodeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindCategoryProductsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindProductsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.SetCurrentPriceOperation;
@@ -15,13 +17,15 @@ public class ItemsApiService implements ItemsApi {
 
   private final FindProductsOperation findProducts;
   private final FindCategoryProductsOperation findCategoryProducts;
+  private final FindByCodeOperation findByCode;
   private final SetCurrentPriceOperation setCurrentPrice;
   private final ProductUsage usage;
 
   ItemsApiService(FindProductsOperation findProducts, FindCategoryProductsOperation findCategoryProducts,
-      SetCurrentPriceOperation setCurrentPrice, ProductUsage usage) {
+      FindByCodeOperation findByCode, SetCurrentPriceOperation setCurrentPrice, ProductUsage usage) {
     this.findProducts = findProducts;
     this.findCategoryProducts = findCategoryProducts;
+    this.findByCode = findByCode;
     this.setCurrentPrice = setCurrentPrice;
     this.usage = usage;
   }
@@ -39,6 +43,11 @@ public class ItemsApiService implements ItemsApi {
   @Override
   public void addStockCheck(UsageCheck check) {
     usage.addStock(Objects.requireNonNull(check, "check"));
+  }
+
+  @Override
+  public Optional<CodeMatch> findByCode(UnitOfWork uow, long companyId, String code) {
+    return findByCode.execute(uow, new FindByCodeOperation.Input(companyId, code));
   }
 
   @Override

@@ -202,7 +202,7 @@ DELETE /auth/me/preferences/list.product
 
 ---
 
-## 5. Entity routes (products, product categories, currencies, units of measure, customers, sites, locations, product sites)
+## 5. Entity routes (products, product categories, product barcodes, currencies, units of measure, customers, sites, locations, product sites)
 
 Every entity exposed generically gets the same seven routes. `{base}` is `/masterdata/products` or `/masterdata/product-categories`.
 
@@ -325,6 +325,10 @@ A site with live locations, or that a product is replenished at or from (a produ
 | `isEnabled` | boolean | optional (default `true`) | a site's default location can't be disabled (`DEFAULT_LOCATION`) |
 
 A site's default location can't be deleted either (`409 RECORD_LOCKED`): point the site elsewhere first. Nor can a location where stock has moved: disable it instead. Permissions: `inventory.location.{read,create,update,delete}`.
+
+**Product barcode** (`/masterdata/product-barcodes`, permissions `masterdata.productBarcode.*`): `productId` and `barcode` (both create-only), `quantity` (units one scan stands for, default 1: a case's barcode with 6), `isPrimary`. 8, 12, 13 or 14 digits must be a GTIN with a valid check digit (`INVALID_CHECK_DIGIT`); other printable codes are accepted. A barcode belongs to one product: `BARCODE_IN_USE` (`productNo`), the 12-digit UPC-A and its 13-digit form counting as one. A product's first barcode is primary; making another primary takes the flag from it; un-setting the primary is `PRIMARY_REQUIRED`; deleting it passes the flag to the oldest one left. Shelf labels print the primary barcode.
+
+**Scanning**: `GET /masterdata/products/lookup?code=0036000291452` (`masterdata.product.read`) answers `{"productId", "productNo", "name", "isEnabled", "quantity", "barcode"}` for a barcode (either form of a GTIN), else for a product number (`barcode` null, `quantity` 1); `404 NOT_FOUND` when nothing matches.
 
 **Product site** (`/inventory/product-sites`): how a product is replenished at one site, and its lead time there. What the ETA of an unavailable product reads; a product with no row at a site has no lead time there.
 
