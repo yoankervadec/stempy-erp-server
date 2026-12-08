@@ -18,9 +18,10 @@ public final class CounterRepository {
   }
 
   /** Creates the counter; ignored if it exists (a duplicate takes only a shared lock). */
-  public void insertIgnoringDuplicate(UnitOfWork uow, long seriesId, String scope, long lastNumber) {
-    Jdbc.update(uow, "INSERT IGNORE INTO number_series_counters (series_id, scope, last_number) VALUES (?, ?, ?)",
-        seriesId, scope, lastNumber);
+  public void insertIgnoringDuplicate(UnitOfWork uow, long companyId, long seriesId, String scope, long lastNumber) {
+    Jdbc.update(uow, """
+        INSERT IGNORE INTO number_series_counters (company_id, series_id, scope, last_number) VALUES (?, ?, ?, ?)""",
+        companyId, seriesId, scope, lastNumber);
   }
 
   /**

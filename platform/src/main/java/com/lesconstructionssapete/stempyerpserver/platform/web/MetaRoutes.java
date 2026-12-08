@@ -760,6 +760,11 @@ public final class MetaRoutes {
       }
       out.put("values", values);
     }
+    if (!f.values().isEmpty()) {
+      out.put("type", "enum");
+      out.put("values", f.values().stream().map(value -> pair("value", value, "label",
+          messages.label(language, value, LabelKeys.fieldValue(labelKey, f.name(), value)))).toList());
+    }
     out.put("required", f.isRequired());
     out.put("unique", f.isUnique());
     putIfSet(out, "maxLength", f.maxLength());

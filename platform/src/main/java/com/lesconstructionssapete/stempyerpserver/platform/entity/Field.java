@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.platform.entity;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -50,6 +51,7 @@ public final class Field<E, V> {
   private Boolean quickEntry;
   private Supplier<? extends EntityDefinition<?>> references;
   private V defaultValue;
+  private List<String> values;
 
   Field(
       String name,
@@ -274,6 +276,29 @@ public final class Field<E, V> {
     return defaultValue;
   }
 
+  /**
+   * The values a string field may hold, known only once the server starts
+   * (the declared document types, job types): an enum whose values aren't a
+   * Java enum. Shown in /meta as type "enum" with its values, each labelled
+   * "{resource}.value.{field}.{value}" (LabelKeys.fieldValue, part of the
+   * startup check); a write of another value is 422 INVALID_VALUE. Rows
+   * already holding a value no longer in the list are still read as they
+   * are. Set before the entity's routes are registered.
+   */
+  public Field<E, V> oneOf(Collection<String> allowed) {
+    requireType(FieldType.STRING, "oneOf");
+    if (allowed.isEmpty()) {
+      throw new IllegalArgumentException(name + ": oneOf needs at least one value");
+    }
+    this.values = List.copyOf(allowed);
+    return this;
+  }
+
+  /** The values oneOf allows; empty when the field takes any value of its type. */
+  public List<String> values() {
+    return values == null ? List.of() : values;
+  }
+
   private void requireType(FieldType<?> expected, String hint) {
     if (type != expected) {
       throw new IllegalStateException(name + ": " + hint + "() needs a " + expected.name() + " field, not "
@@ -423,6 +448,9 @@ public final class Field<E, V> {
       }
       if (pattern != null) {
         v.matches(name, s, pattern);
+      }
+      if (values != null && !values.contains(s)) {
+        v.add(name, "INVALID_VALUE", "must be one of " + values, Validation.params("values", values));
       }
     }
     if (value instanceof Number n && (min != null || max != null)) {

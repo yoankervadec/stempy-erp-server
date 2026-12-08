@@ -33,9 +33,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.NumberRequest;
 
 /**
- * The numbering admin API over HTTP: permissions and company isolation,
- * validation against document types, defaults, versions, frozen patterns,
- * counters, set-next and history.
+ * The numbering admin API over HTTP: the numberSeries and
+ * numberSeriesCounter resources (generic reads, hand-written writes),
+ * permissions and company isolation, validation against document types,
+ * defaults, versions, frozen patterns, counters, set-next and history.
  *
  * Users: U1 administrator of ACME (every permission), U2 numbering manager of
  * ACME (read + manage only), U3 numbering reader of ACME, U4 numbering manager
@@ -173,6 +174,25 @@ class NumberingRoutesMySqlTest {
     return ok(200, call("GET", "/numbering/series/" + id, null, reader));
   }
 
+  /** The generic QUERY's rows; {@code where} null: every row. */
+  private static JsonNode query(String path, String where, String token) throws Exception {
+    return ok(200, call("QUERY", path, where == null ? "{}" : "{\"where\":" + where + "}", token)).get("data");
+  }
+
+  private static String whereEquals(String field, Object value) {
+    String v = value instanceof String text ? "\"" + text + "\"" : String.valueOf(value);
+    return "{\"and\":[{\"field\":\"" + field + "\",\"op\":\"equals\",\"value\":" + v + "}]}";
+  }
+
+  private static JsonNode counters(long id) throws Exception {
+    return ok(200, call("GET", "/numbering/series/" + id + "/counters", null, reader));
+  }
+
+  private static JsonNode createInvoiceSeries(String code) throws Exception {
+    return create("{\"documentType\":\"" + INVOICE + "\",\"code\":\"" + code
+        + "\",\"pattern\":\"I{SEQ:4}\",\"mode\":\"GAPLESS\"}");
+  }
+
   private static String issue(NumberRequest request) {
     return uow.execute(u -> numbers.next(u, request));
   }
@@ -181,50 +201,29 @@ class NumberingRoutesMySqlTest {
     return NumberRequest.of(ACME, ORDER).param("STORE_NO", store).param("TERMINAL_NO", terminal);
   }
 
-  // ---- the client's screen (§23.12) ----
+  // ---- the resources in /meta (§23) ----
 
-  private static JsonNode numberingScreen(String token) throws Exception {
-    for (JsonNode screen : ok(200, call("GET", "/meta", null, token)).get("screens")) {
-      if (screen.get("key").asText().equals("numberSeries")) {
-        return screen;
+  private static JsonNode resource(String key, String token) throws Exception {
+    for (JsonNode r : ok(200, call("GET", "/meta", null, token)).get("resources")) {
+      if (r.get("key").asText().equals(key)) {
+        return r;
       }
     }
     return null;
   }
 
-  private static JsonNode field(JsonNode screen, String group, String name) {
-    for (JsonNode f : screen.get("fields").get(group)) {
+  private static JsonNode field(JsonNode resource, String name) {
+    for (JsonNode f : resource.get("fields")) {
       if (f.get("name").asText().equals(name)) {
         return f;
       }
     }
-    throw new AssertionError("no field " + group + "." + name);
+    throw new AssertionError("no field " + name);
   }
 
-  @Test
-  void eachSeriesSaysWhatTheCallerMayDoAndWhatIsLocked() throws Exception {
-    JsonNode series = createOrderSeries("CO", ORDER_PATTERN, "");
-    // the first series of a type is its default: not deletable
-    assertEquals("{\"can\":{\"update\":true,\"setNext\":true,\"delete\":false,\"history\":false},"
-        + "\"locked\":[]}", series.get("_meta").toString());
-    assertTrue(createOrderSeries("CX", ORDER_PATTERN, "").get("_meta").get("can").get("delete").asBoolean());
-    long id = series.get("id").asLong();
-    assertEquals("{\"update\":false,\"setNext\":false,\"delete\":false,\"history\":false}",
-        ok(200, call("GET", "/numbering/series/" + id, null, reader)).get("_meta").get("can").toString());
-
-    ok(200, call("POST", "/numbering/series/" + id + "/counters/set-next",
-        "{\"params\":{\"STORE_NO\":\"12\",\"TERMINAL_NO\":3},\"nextNumber\":10}", manager));
-    JsonNode used = ok(200, call("GET", "/numbering/series/" + id, null, manager));
-    assertTrue(used.get("used").asBoolean());
-    assertEquals("[\"pattern\",\"mode\",\"startValue\"]", used.get("_meta").get("locked").toString());
-    // the list carries it too
-    assertEquals(used.get("_meta"), ok(200, call("GET", "/numbering/series", null, manager)).get("data").get(0)
-        .get("_meta"));
-  }
-
-  private static String value(JsonNode screen, String list, String code) {
-    for (JsonNode v : screen.get("values").get(list)) {
-      if (v.get("value").asText().equals(code)) {
+  private static String label(JsonNode field, String value) {
+    for (JsonNode v : field.get("values")) {
+      if (v.get("value").asText().equals(value)) {
         return v.get("label").asText();
       }
     }
@@ -232,43 +231,68 @@ class NumberingRoutesMySqlTest {
   }
 
   @Test
-  void metaDescribesTheNumberSeriesScreen() throws Exception {
-    JsonNode screen = numberingScreen(reader);
-    assertNotNull(screen);
-    assertEquals("Séries de numéros", screen.get("label").asText()); // ACME's language: French by default
-    assertEquals("system.numbering", screen.get("module").asText());
-    assertEquals("/numbering", screen.get("path").asText());
-    assertEquals("{\"manage\":false,\"history\":false}", screen.get("can").toString());
-    assertEquals("Prochain numéro", screen.get("texts").get("nextNumber").asText());
-    assertEquals("Code", screen.get("texts").get("code").asText()); // the shared field.code
-    assertEquals("Sans trous", value(screen, "mode", "GAPLESS"));
-    // every declared document type is named, the modules' and this test's own, and its parameters
-    assertEquals("Factures de vente", value(screen, "documentType", "sales.invoice"));
-    assertEquals("Écritures de journal", value(screen, "documentType", "gl.journal-entry"));
-    assertEquals("Commandes clients d'essai", value(screen, "documentType", "test.order"));
-    assertEquals("Magasin", value(screen, "parameter", "STORE_NO"));
-    for (JsonNode group : ok(200, call("GET", "/meta", null, reader)).get("menu")) {
-      if (group.get("module").asText().equals("system.numbering")) {
-        assertEquals("Séries de numéros", group.get("label").asText());
-        assertEquals("[\"numberSeries\"]", group.get("screens").toString());
-      }
-    }
+  void metaDescribesTheNumberSeriesResource() throws Exception {
+    JsonNode series = resource("numberSeries", reader);
+    assertNotNull(series);
+    assertEquals("Séries de numéros", series.get("label").asText()); // ACME's language: French by default
+    assertEquals("system.numbering", series.get("module").asText());
+    assertEquals("/numbering/series", series.get("path").asText());
+    assertEquals("{\"read\":true,\"create\":false,\"update\":false,\"delete\":false,\"history\":false,"
+        + "\"print\":false}", series.get("can").toString());
 
-    // the fields, as the form checks them
-    JsonNode documentType = field(screen, "series", "documentType");
+    // documentType: an enum of every declared document type, the modules' and this test's own
+    JsonNode documentType = field(series, "documentType");
     assertEquals("enum", documentType.get("type").asText());
-    assertEquals("{\"create\":false,\"update\":false}", documentType.get("writable").toString()); // a reader
-    JsonNode managerScreen = numberingScreen(manager);
-    assertEquals("{\"create\":true,\"update\":false}",
-        field(managerScreen, "series", "documentType").get("writable").toString()); // set once
-    assertEquals("{\"create\":true,\"update\":true}",
-        field(managerScreen, "series", "pattern").get("writable").toString()); // until used: _meta.locked
-    assertEquals(1, field(managerScreen, "setNext", "nextNumber").get("min").asInt());
-    assertTrue(field(screen, "documentType", "parameters").get("multiple").asBoolean());
+    assertEquals("Factures de vente", label(documentType, "sales.invoice"));
+    assertEquals("Écritures de journal", label(documentType, "gl.journal-entry"));
+    assertEquals("Commandes clients d'essai", label(documentType, "test.order"));
+    assertEquals("Sans trous", label(field(series, "mode"), "GAPLESS"));
+    assertEquals("Code", field(series, "code").get("label").asText()); // the shared field.code
 
-    assertTrue(numberingScreen(manager).get("can").get("manage").asBoolean());
-    assertTrue(numberingScreen(admin).get("can").get("history").asBoolean());
-    assertNull(numberingScreen(nobody));
+    JsonNode layout = series.get("layout");
+    JsonNode counters = layout.get("collections").get(0);
+    assertEquals("Compteurs", counters.get("label").asText());
+    assertEquals("{\"resource\":\"numberSeriesCounter\",\"field\":\"seriesId\"}", counters.get("source").toString());
+    assertEquals(0, series.get("actions").size()); // a reader may not
+
+    JsonNode managed = resource("numberSeries", manager);
+    assertEquals("setNext", managed.get("actions").get(0).get("name").asText());
+    assertEquals("Prochain numéro", managed.get("actions").get(0).get("params").get(0).get("label").asText());
+    assertTrue(managed.get("can").get("create").asBoolean());
+    assertTrue(managed.get("can").get("delete").asBoolean());
+    assertTrue(resource("numberSeries", admin).get("can").get("history").asBoolean());
+    assertEquals("{\"create\":true,\"update\":false}", field(managed, "documentType").get("writable").toString());
+    assertEquals("{\"create\":true,\"update\":true}", field(managed, "pattern").get("writable").toString());
+
+    assertNotNull(resource("numberSeriesCounter", reader));
+    assertNull(resource("numberSeries", nobody));
+    for (JsonNode screen : ok(200, call("GET", "/meta", null, admin)).get("screens")) {
+      assertFalse(screen.get("key").asText().equals("numberSeries"), "the screen is gone");
+    }
+  }
+
+  @Test
+  void eachSeriesSaysWhatTheCallerMayDoAndWhatIsLocked() throws Exception {
+    JsonNode series = createOrderSeries("CO", ORDER_PATTERN, "");
+    // the first series of a type is its default: not deletable; an order series has parameters: no setNext action
+    assertEquals("{\"can\":{\"update\":true,\"delete\":false},\"locked\":[],\"actions\":[]}",
+        series.get("_meta").toString());
+    assertTrue(createOrderSeries("CX", ORDER_PATTERN, "").get("_meta").get("can").get("delete").asBoolean());
+    long id = series.get("id").asLong();
+    assertEquals("{\"update\":false,\"delete\":false}", get(id).get("_meta").get("can").toString());
+
+    ok(200, call("POST", "/numbering/series/" + id + "/counters/set-next",
+        "{\"params\":{\"STORE_NO\":\"12\",\"TERMINAL_NO\":3},\"nextNumber\":10}", manager));
+    JsonNode used = ok(200, call("GET", "/numbering/series/" + id, null, manager));
+    assertEquals("[\"mode\",\"pattern\",\"startValue\"]", used.get("_meta").get("locked").toString());
+  }
+
+  @Test
+  void aNewSeriesStartsWithTheFieldsDefaults() throws Exception {
+    JsonNode fresh = ok(200, call("GET", "/numbering/series/new", null, manager));
+    assertEquals(1, fresh.get("startValue").asLong());
+    assertFalse(fresh.get("isDefault").asBoolean());
+    assertTrue(fresh.get("isEnabled").asBoolean());
   }
 
   // ---- document types ----
@@ -303,8 +327,7 @@ class NumberingRoutesMySqlTest {
     assertEquals(100, s.get("startValue").asLong());
     assertTrue(s.get("isDefault").asBoolean());
     assertTrue(s.get("isEnabled").asBoolean());
-    assertFalse(s.get("used").asBoolean());
-    assertTrue(s.get("typeRegistered").asBoolean());
+    assertEquals("[]", s.get("_meta").get("locked").toString()); // not used yet
     assertEquals(2, s.get("createdBy").asLong());
     // Numbers now come from it, not from the type's built-in CO.
     assertEquals("P07-00100", issue(order("7", "1")));
@@ -367,19 +390,18 @@ class NumberingRoutesMySqlTest {
   @Test
   void listIsPerCompanyAndFilterable() throws Exception {
     createOrderSeries("CO", ORDER_PATTERN, "");
-    create("{\"documentType\":\"test.invoice\",\"code\":\"INV\",\"pattern\":\"I{SEQ:4}\",\"mode\":\"GAPLESS\"}");
+    createInvoiceSeries("INV");
     ok(201, call("POST", "/numbering/series",
         "{\"documentType\":\"test.order\",\"code\":\"THEIRS\",\"pattern\":\"T{SEQ:4}\",\"mode\":\"GAPLESS\"}",
         outsider));
 
-    JsonNode all = ok(200, call("GET", "/numbering/series", null, reader));
-    assertEquals(2, all.get("data").size());
-    assertEquals(50, all.get("page").get("limit").asInt());
-    JsonNode orders = ok(200, call("GET", "/numbering/series?documentType=test.order", null, reader));
-    assertEquals(1, orders.get("data").size());
-    assertEquals("CO", orders.get("data").get(0).get("code").asText());
-    rejected(403, "PERMISSION_DENIED", call("GET", "/numbering/series", null, nobody));
-    rejected(400, "INVALID_PARAMETER", call("GET", "/numbering/series?limit=0", null, reader));
+    JsonNode all = query("/numbering/series", null, reader);
+    assertEquals(2, all.size());
+    assertEquals(INVOICE, all.get(0).get("documentType").asText()); // by document type, then code
+    JsonNode orders = query("/numbering/series", whereEquals("documentType", ORDER), reader);
+    assertEquals(1, orders.size());
+    assertEquals("CO", orders.get(0).get("code").asText());
+    rejected(403, "PERMISSION_DENIED", call("QUERY", "/numbering/series", "{}", nobody));
   }
 
   @Test
@@ -395,10 +417,10 @@ class NumberingRoutesMySqlTest {
   @Test
   void theBuiltInDefaultShowsUpOnceUsed() throws Exception {
     assertEquals("CO-00101000001", issue(order("1", "1")));
-    JsonNode s = ok(200, call("GET", "/numbering/series", null, reader)).get("data").get(0);
+    JsonNode s = query("/numbering/series", null, reader).get(0);
     assertEquals("CO", s.get("code").asText());
     assertTrue(s.get("isDefault").asBoolean());
-    assertTrue(s.get("used").asBoolean());
+    assertEquals(3, get(s.get("id").asLong()).get("_meta").get("locked").size()); // used
     // nobody asked for it in person: created by SYSTEM
     long system = uow.executeReadOnly(u -> Jdbc.queryFirst(u, "SELECT id FROM users WHERE user_no = 'SYSTEM'",
         rs -> rs.getLong(1)).orElseThrow());
@@ -423,7 +445,7 @@ class NumberingRoutesMySqlTest {
     assertEquals(204, call("DELETE", path + "?version=1", null, manager).statusCode());
     rejected(404, "NOT_FOUND", call("GET", path, null, reader));
     rejected(404, "NOT_FOUND", call("DELETE", path + "?version=2", null, manager));
-    JsonNode list = ok(200, call("GET", "/numbering/series", null, reader)).get("data");
+    JsonNode list = query("/numbering/series", null, reader);
     assertEquals(1, list.size());
     assertEquals("CO", list.get(0).get("code").asText());
     // the row stays, its code too
@@ -485,7 +507,7 @@ class NumberingRoutesMySqlTest {
   void aUsedSeriesKeepsItsShape() throws Exception {
     long id = createOrderSeries("CO", ORDER_PATTERN, "").get("id").asLong();
     issue(order("1", "1"));
-    assertTrue(get(id).get("used").asBoolean());
+    assertEquals(3, get(id).get("_meta").get("locked").size());
     for (String change : List.of("\"pattern\":\"X{SEQ:4}\"", "\"mode\":\"GAPLESS\"", "\"startValue\":7")) {
       rejected(409, "NUMBER_SERIES_IN_USE",
           call("PATCH", "/numbering/series/" + id, "{\"version\":0," + change + "}", manager));
@@ -547,15 +569,48 @@ class NumberingRoutesMySqlTest {
   }
 
   @Test
+  void countersAreAReadOnlyResourceOfTheSeriesCompany() throws Exception {
+    long id = createOrderSeries("CO", ORDER_PATTERN, "").get("id").asLong();
+    issue(order("12", "3"));
+    issue(order("12", "4"));
+    ok(201, call("POST", "/numbering/series",
+        "{\"documentType\":\"test.invoice\",\"code\":\"THEIRS\",\"pattern\":\"T{SEQ:4}\",\"mode\":\"GAPLESS\"}",
+        outsider));
+    uow.execute(u -> numbers.next(u, NumberRequest.of(OTHER, INVOICE)));
+
+    JsonNode rows = query("/numbering/counters", whereEquals("seriesId", id), reader);
+    assertEquals(2, rows.size());
+    assertEquals("STORE_NO=012;TERMINAL_NO=03", rows.get(0).get("scope").asText());
+    assertEquals(1, rows.get(0).get("lastNumber").asLong());
+    assertEquals(2, query("/numbering/counters", null, reader).size()); // not OTHER's
+    assertEquals(1, query("/numbering/counters", null, outsider).size());
+    rejected(403, "PERMISSION_DENIED", call("QUERY", "/numbering/counters", "{}", nobody));
+  }
+
+  @Test
   void setNextContinuesAnOldSystem() throws Exception {
     long id = createOrderSeries("CO", ORDER_PATTERN, "").get("id").asLong();
-    JsonNode counter = ok(200, call("POST", "/numbering/series/" + id + "/counters/set-next",
+    JsonNode series = ok(200, call("POST", "/numbering/series/" + id + "/counters/set-next",
         "{\"params\":{\"STORE_NO\":\"12\",\"TERMINAL_NO\":3},\"nextNumber\":5001}", manager));
+    assertEquals(id, series.get("id").asLong()); // answers with the series, as GET shows it
+    assertEquals(3, series.get("_meta").get("locked").size());
+    JsonNode counter = counters(id).get(0);
     assertEquals("CO-01203005001", counter.get("next").asText());
     assertEquals(5000, counter.get("lastNumber").asLong());
     assertEquals("CO-01203005001", issue(order("12", "3")));
     // Other terminals are untouched.
     assertEquals("CO-01204000001", issue(order("12", "4")));
+  }
+
+  @Test
+  void theSetNextActionIsOfferedOnSeriesWithoutParameters() throws Exception {
+    JsonNode invoices = createInvoiceSeries("INV");
+    long id = invoices.get("id").asLong();
+    assertEquals("setNext", invoices.get("_meta").get("actions").get(0).get("name").asText());
+    assertEquals("[]", get(id).get("_meta").get("actions").toString()); // a reader may not
+    // the action's dialog sends nextNumber alone
+    ok(200, call("POST", "/numbering/series/" + id + "/counters/set-next", "{\"nextNumber\":42}", manager));
+    assertEquals("I0042", uow.execute(u -> numbers.next(u, NumberRequest.of(ACME, INVOICE))));
   }
 
   @Test
@@ -567,9 +622,8 @@ class NumberingRoutesMySqlTest {
     rejected(409, "COUNTER_CANNOT_DECREASE",
         call("POST", path, "{\"params\":{\"STORE_NO\":\"1\",\"TERMINAL_NO\":\"1\"},\"nextNumber\":2}", manager));
     // The current next number: accepted, nothing changes.
-    JsonNode same = ok(200,
-        call("POST", path, "{\"params\":{\"STORE_NO\":\"1\",\"TERMINAL_NO\":\"1\"},\"nextNumber\":3}", manager));
-    assertEquals(2, same.get("lastNumber").asLong());
+    ok(200, call("POST", path, "{\"params\":{\"STORE_NO\":\"1\",\"TERMINAL_NO\":\"1\"},\"nextNumber\":3}", manager));
+    assertEquals(2, counters(id).get(0).get("lastNumber").asLong());
     ok(200, call("POST", path, "{\"params\":{\"STORE_NO\":\"1\",\"TERMINAL_NO\":\"1\"},\"nextNumber\":10}", manager));
     assertEquals("CO-00101000010", issue(order("1", "1")));
   }

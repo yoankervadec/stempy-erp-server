@@ -1,14 +1,8 @@
-# Test-only texts of NumberingRoutesMySqlTest's module: the number series screen names every
-# declared document type and parameter (docs/ARCHITECTURE.md §23.12).
-screen.numberSeries.value.documentType.test.order:
+# Test-only texts of NumberingRoutesMySqlTest's module: numberSeries.documentType names every
+# declared document type (Field.oneOf, docs/ARCHITECTURE.md §23.6).
+numberSeries.value.documentType.test.order:
   en: Test customer orders
   fr: Commandes clients d'essai
-screen.numberSeries.value.documentType.test.invoice:
+numberSeries.value.documentType.test.invoice:
   en: Test invoices
   fr: Factures d'essai
-screen.numberSeries.value.parameter.STORE_NO:
-  en: Store
-  fr: Magasin
-screen.numberSeries.value.parameter.TERMINAL_NO:
-  en: Terminal
-  fr: Terminal

@@ -6,7 +6,30 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-06 (latest): staff, sales staff and commissions
+## 2026-12-08 (latest): number series are resources
+
+First half of the roadmap ask "Scheduler and numbering as resources" (numbering; the scheduler follows).
+
+- **The `numberSeries` screen is gone** from `/meta`. Number series are now the resource **`numberSeries`**
+  (`/numbering/series`, menu group `system.numbering`): generic list (`QUERY`, filters, export), `GET /new`,
+  record page, history, and the generic form for create and update (same paths and bodies as before). Delete
+  is the generic `DELETE ?version=N`.
+- **`documentType`** is an `enum` whose `values` are the document types on this server, with their names. A
+  row may hold a value no longer listed (a type removed from the server): show it as it is.
+- **`_meta`** is a record's: `can.delete` false once used or while the default; `locked`
+  `["mode", "pattern", "startValue"]` once used. `used` and `typeRegistered` are no longer returned.
+- **Counters**: the record page's `counters` collection has `source: {resource: "numberSeriesCounter", field:
+  "seriesId"}`; list them with `QUERY /numbering/counters` (read only: `scope`, `lastNumber`, `updatedAt`).
+  `GET /numbering/series/{id}/counters` stays, with the next number as printed.
+- **`setNext` action** (dialog: `nextNumber`) in `_meta.actions` for holders of `numbering.series.manage`, on
+  series whose document type has no parameters (all of them today). `POST .../counters/set-next` now answers
+  with the series, as `GET` shows it.
+- Removed: `GET /numbering/series` (the list: use `QUERY`) and the screen's texts and value lists. So
+  `NumberSeriesScreen`, its dialogs and `api/numbering.ts` can go; nothing needs an override.
+
+---
+
+## 2026-12-06: staff, sales staff and commissions
 
 - **Sales invoices** gain `salesStaffId` on the header (in the `general` section) and on each line (a new line
   column; null means "the invoice's"), and read-only `staffId` (who posted it, in the `posting` section). A new

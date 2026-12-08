@@ -1,12 +1,12 @@
 package com.lesconstructionssapete.stempyerpserver.modules.system.numbering;
 
 import java.time.Clock;
+import java.util.List;
 
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.CreateSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.DeleteSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.FindSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.ListCountersOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.ListSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.SetNextNumberOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.UpdateSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
@@ -15,17 +15,17 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentType;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTypes;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
-import com.lesconstructionssapete.stempyerpserver.platform.security.UserDirectory;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
 /**
  * Administration of document numbering (docs/ARCHITECTURE.md §21.7): number
- * series and their counters, under /numbering, described for the client by a
- * screen (NumberingScreen, §23.12). Numbers themselves are handed
+ * series and their counters, under /numbering, as the resources numberSeries
+ * and numberSeriesCounter (generic lists and record page). Numbers themselves are handed
  * out by platform.numbering (DocumentNumbers); this module only edits its
  * tables and checks who may.
  *
@@ -56,7 +56,8 @@ public class NumberingModule implements ERPModule {
 
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
-    // none: series have their own routes (rules on patterns, defaults and counters)
+    // read generically; written by NumberingService (rules on patterns, defaults and counters)
+    entityRegistry.registerAll(NumberSeries.class, NumberSeriesCounter.class);
   }
 
   @Override
@@ -65,18 +66,20 @@ public class NumberingModule implements ERPModule {
     var audit = serviceRegistry.get(AuditLog.class);
     service = new NumberingService(serviceRegistry.get(UnitOfWorkFactory.class),
         serviceRegistry.get(DocumentTypes.class), serviceRegistry.get(PermissionChecker.class), clock,
-        new ListSeriesOperation(repository), new FindSeriesOperation(repository),
+        new FindSeriesOperation(repository),
         new CreateSeriesOperation(repository, audit), new UpdateSeriesOperation(repository, audit),
         new DeleteSeriesOperation(repository, audit), new ListCountersOperation(repository),
-        new SetNextNumberOperation(repository, audit), audit,
-        serviceRegistry.find(UserDirectory.class)); // the users module, before this one, publishes it
+        new SetNextNumberOperation(repository, audit));
   }
 
   @Override
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
-    new NumberingController(service).register(routes);
-    // document types were declared in phase 1b, so the screen can name them all
-    serviceRegistry.get(EntityEndpoints.class)
-        .screen(NumberingScreen.of(serviceRegistry.get(DocumentTypes.class).all()));
+    // document types were declared in phase 1b, so the field can list them all
+    List<String> types = serviceRegistry.get(DocumentTypes.class).all().stream().map(DocumentType::key).sorted()
+        .toList();
+    if (!types.isEmpty()) {
+      NumberSeries.DOCUMENT_TYPE.oneOf(types);
+    }
+    new NumberingController(service, serviceRegistry.get(EntityEndpoints.class)).register(routes);
   }
 }

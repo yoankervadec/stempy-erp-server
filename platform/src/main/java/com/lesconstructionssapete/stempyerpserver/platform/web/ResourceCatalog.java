@@ -529,6 +529,11 @@ public final class ResourceCatalog {
             check(texts, alternatives, language, missing);
           }
         }
+        for (Field<?, ?> f : r.entity().fields()) {
+          for (String value : f.values()) {
+            check(texts, new String[] { LabelKeys.fieldValue(r.key(), f.name(), value) }, language, missing);
+          }
+        }
         if (r.layout() != null) {
           for (RecordLayout.Section section : r.layout().sections()) {
             check(texts, LabelKeys.section(r.key(), section.name()), language, missing);

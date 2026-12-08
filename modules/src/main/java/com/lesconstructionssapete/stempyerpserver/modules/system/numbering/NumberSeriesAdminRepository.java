@@ -3,7 +3,6 @@ package com.lesconstructionssapete.stempyerpserver.modules.system.numbering;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -35,21 +34,6 @@ public class NumberSeriesAdminRepository {
   }
 
   // ---- series ----
-
-  /** The company's series, by document type then code. */
-  public List<StoredSeries> list(UnitOfWork uow, long companyId, String documentType, int limit, int offset) {
-    List<Object> params = new ArrayList<>(List.of(companyId));
-    String filter = "";
-    if (documentType != null) {
-      filter = " AND s.document_type = ?";
-      params.add(documentType);
-    }
-    params.add(limit);
-    params.add(offset);
-    return Jdbc.queryList(uow, "SELECT " + COLUMNS + " FROM number_series s WHERE s.company_id = ?"
-        + " AND s.deleted_at IS NULL" + filter
-        + " ORDER BY s.document_type, s.code LIMIT ? OFFSET ?", NumberSeriesAdminRepository::map, params.toArray());
-  }
 
   public Optional<StoredSeries> find(UnitOfWork uow, long id) {
     return Jdbc.queryFirst(uow, "SELECT " + COLUMNS + " FROM number_series s WHERE s.id = ? AND s.deleted_at IS NULL",
@@ -127,10 +111,11 @@ public class NumberSeriesAdminRepository {
   }
 
   /** Creates a counter at {@code lastNumber}; false if it already exists (it is left unchanged). */
-  public boolean insertCounterIfAbsent(UnitOfWork uow, long seriesId, String scope, long lastNumber) {
+  public boolean insertCounterIfAbsent(UnitOfWork uow, long companyId, long seriesId, String scope,
+      long lastNumber) {
     return Jdbc.update(uow, """
-        INSERT IGNORE INTO number_series_counters (series_id, scope, last_number) VALUES (?, ?, ?)""",
-        seriesId, scope, lastNumber) == 1;
+        INSERT IGNORE INTO number_series_counters (company_id, series_id, scope, last_number) VALUES (?, ?, ?, ?)""",
+        companyId, seriesId, scope, lastNumber) == 1;
   }
 
   /**
