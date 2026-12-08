@@ -1,4 +1,4 @@
-# Scheduler (docs/ARCHITECTURE.md §23.5). UTF-8.
+# Scheduler (docs/ARCHITECTURE.md §17.5, §23.5). UTF-8.
 # Each key lists its texts by language. error.* and status.* are French only: English is the code's own message.
 
 error.UNKNOWN_JOB:
@@ -15,229 +15,390 @@ module.system.scheduling:
   en: Scheduled jobs
   fr: Tâches planifiées
 
-# the scheduler's screen (SchedulingScreen, §23.12); name, description, isEnabled and the
-# created / updated fields use the shared field.* texts
-screen.schedule:
+# a company's schedules (Schedule); name, description, isEnabled and the created / updated fields use the
+# shared field.* texts, the enums their enum.* texts
+schedule:
   en: Scheduled jobs
   fr: Tâches planifiées
-
-# a schedule
-screen.schedule.text.jobKey:
+schedule.one:
+  en: Scheduled job
+  fr: Tâche planifiée
+schedule.field.jobKey:
   en: Job
   fr: Tâche
-screen.schedule.text.jobRegistered:
-  en: Job available on this server
-  fr: Tâche disponible sur ce serveur
-screen.schedule.text.scope:
-  en: Scope
-  fr: Portée
-screen.schedule.text.scheduleType:
+schedule.field.scheduleType:
   en: Schedule type
   fr: Type de planification
-screen.schedule.text.cronExpression:
+schedule.field.cronExpression:
   en: Cron expression
   fr: Expression cron
-screen.schedule.text.interval:
+schedule.field.interval:
   en: Interval
   fr: Intervalle
-screen.schedule.text.timeZone:
+schedule.field.timeZone:
   en: Time zone
   fr: Fuseau horaire
-screen.schedule.text.parameters:
+schedule.field.parameters:
   en: Parameters
   fr: Paramètres
-screen.schedule.text.startAt:
+schedule.field.startAt:
   en: Starts
   fr: Début
-screen.schedule.text.endAt:
+schedule.field.endAt:
   en: Ends
   fr: Fin
-screen.schedule.text.misfirePolicy:
+schedule.field.misfirePolicy:
   en: When a run is missed
   fr: Exécution manquée
-screen.schedule.text.misfireThresholdSeconds:
+schedule.field.misfireThresholdSeconds:
   en: Missed after (seconds)
   fr: Manquée après (secondes)
-screen.schedule.text.timeoutSeconds:
+schedule.field.timeoutSeconds:
   en: Timeout (seconds)
   fr: Délai maximal (secondes)
-screen.schedule.text.maxRetries:
+schedule.field.maxRetries:
   en: Retries
   fr: Nouvelles tentatives
-screen.schedule.text.retryBackoffSeconds:
+schedule.field.retryBackoffSeconds:
   en: Wait before retrying (seconds)
   fr: Attente avant nouvelle tentative (secondes)
-screen.schedule.text.nextRunAt:
+schedule.field.nextRunAt:
   en: Next run
   fr: Prochaine exécution
-screen.schedule.text.lastRunAt:
+schedule.field.lastRunAt:
   en: Last run
   fr: Dernière exécution
-screen.schedule.text.lastStatus:
+schedule.field.lastStatus:
   en: Last result
   fr: Dernier résultat
-screen.schedule.text.retryAttempt:
+schedule.field.retryAttempt:
   en: Retry no.
   fr: No de tentative
-screen.schedule.text.runningOn:
+schedule.field.runningOn:
   en: Running on
   fr: En cours sur
-
-# a run
-screen.schedule.text.scheduleId:
-  en: Schedule
-  fr: Planification
-screen.schedule.text.trigger:
-  en: Started by
-  fr: Déclenchement
-screen.schedule.text.requestedBy:
-  en: Requested by
-  fr: Demandée par
-screen.schedule.text.parametersOverride:
-  en: Parameters for this run
-  fr: Paramètres de cette exécution
-screen.schedule.text.status:
-  en: Status
+schedule.field.runningUntil:
+  en: Lease until
+  fr: "Bail jusqu'à"
+schedule.section.timing:
+  en: Timing
+  fr: Horaire
+schedule.section.parameters:
+  en: Parameters
+  fr: Paramètres
+schedule.section.execution:
+  en: Execution
+  fr: Exécution
+schedule.section.state:
+  en: State
   fr: État
-screen.schedule.text.attempt:
-  en: Attempt
-  fr: Tentative
-screen.schedule.text.scheduledFor:
-  en: Scheduled for
-  fr: Prévue pour
-screen.schedule.text.startedAt:
-  en: Started
-  fr: Début
-screen.schedule.text.finishedAt:
-  en: Finished
-  fr: Fin
-screen.schedule.text.durationMs:
-  en: Duration (ms)
-  fr: Durée (ms)
-screen.schedule.text.instanceId:
-  en: Server instance
-  fr: Instance du serveur
-screen.schedule.text.resultSummary:
-  en: Result
-  fr: Résultat
-screen.schedule.text.errorMessage:
-  en: Error
-  fr: Erreur
-screen.schedule.text.errorDetail:
-  en: Error details
-  fr: Détails de l'erreur
-
-# a job type
-screen.schedule.text.key:
-  en: Job
-  fr: Tâche
-screen.schedule.text.permission:
-  en: Permission needed
-  fr: Permission requise
-screen.schedule.text.defaultSchedule:
-  en: Default schedule
-  fr: Planification par défaut
-
-# headings and buttons
-screen.schedule.text.schedules:
-  en: Schedules
-  fr: Planifications
-screen.schedule.text.runs:
+schedule.collection.runs:
   en: Run history
   fr: Historique des exécutions
-screen.schedule.text.jobTypes:
-  en: Available jobs
-  fr: Tâches disponibles
-screen.schedule.text.preview:
+schedule.tab.preview:
   en: Preview
   fr: Aperçu
-screen.schedule.text.nextRuns:
+schedule.tab.preview.nextRuns:
   en: Next runs
   fr: Prochaines exécutions
-screen.schedule.text.runNow:
+schedule.tab.preview.at:
+  en: At (UTC)
+  fr: À (UTC)
+schedule.tab.preview.local:
+  en: Local time
+  fr: Heure locale
+schedule.tab.preview.none:
+  en: No upcoming run
+  fr: Aucune exécution à venir
+schedule.action.runNow:
   en: Run now
   fr: Exécuter maintenant
-screen.schedule.text.runNowConfirm:
-  en: Run this schedule now? It will act as you.
-  fr: Exécuter cette planification maintenant ? Elle agira en votre nom.
-screen.schedule.text.jobNotRegistered:
-  en: This server doesn't have this job; the schedule won't run here.
-  fr: Ce serveur n'a pas cette tâche ; la planification n'y sera pas exécutée.
+schedule.action.runNow.confirm:
+  en: "Run {name} now? It will act as you."
+  fr: "Exécuter {name} maintenant ? Elle agira en votre nom."
+schedule.action.runNow.param.parameters:
+  en: Parameters for this run
+  fr: Paramètres de cette exécution
 
-screen.schedule.value.scope.COMPANY:
-  en: This company
-  fr: Cette entreprise
-screen.schedule.value.scope.SYSTEM:
-  en: Whole installation
-  fr: Toute l'installation
+# install-wide schedules (SystemSchedule), the same texts; name, description, isEnabled and the created / updated fields use the
+# shared field.* texts, the enums their enum.* texts
+systemSchedule:
+  en: System scheduled jobs
+  fr: Tâches planifiées du système
+systemSchedule.one:
+  en: System scheduled job
+  fr: Tâche planifiée du système
+systemSchedule.field.jobKey:
+  en: Job
+  fr: Tâche
+systemSchedule.field.scheduleType:
+  en: Schedule type
+  fr: Type de planification
+systemSchedule.field.cronExpression:
+  en: Cron expression
+  fr: Expression cron
+systemSchedule.field.interval:
+  en: Interval
+  fr: Intervalle
+systemSchedule.field.timeZone:
+  en: Time zone
+  fr: Fuseau horaire
+systemSchedule.field.parameters:
+  en: Parameters
+  fr: Paramètres
+systemSchedule.field.startAt:
+  en: Starts
+  fr: Début
+systemSchedule.field.endAt:
+  en: Ends
+  fr: Fin
+systemSchedule.field.misfirePolicy:
+  en: When a run is missed
+  fr: Exécution manquée
+systemSchedule.field.misfireThresholdSeconds:
+  en: Missed after (seconds)
+  fr: Manquée après (secondes)
+systemSchedule.field.timeoutSeconds:
+  en: Timeout (seconds)
+  fr: Délai maximal (secondes)
+systemSchedule.field.maxRetries:
+  en: Retries
+  fr: Nouvelles tentatives
+systemSchedule.field.retryBackoffSeconds:
+  en: Wait before retrying (seconds)
+  fr: Attente avant nouvelle tentative (secondes)
+systemSchedule.field.nextRunAt:
+  en: Next run
+  fr: Prochaine exécution
+systemSchedule.field.lastRunAt:
+  en: Last run
+  fr: Dernière exécution
+systemSchedule.field.lastStatus:
+  en: Last result
+  fr: Dernier résultat
+systemSchedule.field.retryAttempt:
+  en: Retry no.
+  fr: No de tentative
+systemSchedule.field.runningOn:
+  en: Running on
+  fr: En cours sur
+systemSchedule.field.runningUntil:
+  en: Lease until
+  fr: "Bail jusqu'à"
+systemSchedule.section.timing:
+  en: Timing
+  fr: Horaire
+systemSchedule.section.parameters:
+  en: Parameters
+  fr: Paramètres
+systemSchedule.section.execution:
+  en: Execution
+  fr: Exécution
+systemSchedule.section.state:
+  en: State
+  fr: État
+systemSchedule.collection.runs:
+  en: Run history
+  fr: Historique des exécutions
+systemSchedule.tab.preview:
+  en: Preview
+  fr: Aperçu
+systemSchedule.tab.preview.nextRuns:
+  en: Next runs
+  fr: Prochaines exécutions
+systemSchedule.tab.preview.at:
+  en: At (UTC)
+  fr: À (UTC)
+systemSchedule.tab.preview.local:
+  en: Local time
+  fr: Heure locale
+systemSchedule.tab.preview.none:
+  en: No upcoming run
+  fr: Aucune exécution à venir
+systemSchedule.action.runNow:
+  en: Run now
+  fr: Exécuter maintenant
+systemSchedule.action.runNow.confirm:
+  en: "Run {name} now? It will act as you."
+  fr: "Exécuter {name} maintenant ? Elle agira en votre nom."
+systemSchedule.action.runNow.param.parameters:
+  en: Parameters for this run
+  fr: Paramètres de cette exécution
 
-screen.schedule.value.jobScope.SYSTEM:
-  en: Whole installation only
-  fr: Toute l'installation seulement
-screen.schedule.value.jobScope.COMPANY:
-  en: Per company
-  fr: Par entreprise
-screen.schedule.value.jobScope.ANY:
-  en: Per company or whole installation
-  fr: Par entreprise ou toute l'installation
-
-screen.schedule.value.scheduleType.CRON:
-  en: At set times (cron)
-  fr: À heures fixes (cron)
-screen.schedule.value.scheduleType.INTERVAL:
-  en: At a fixed interval
-  fr: À intervalle fixe
-
-screen.schedule.value.misfirePolicy.FIRE_ONCE:
-  en: Run once as soon as possible
-  fr: Exécuter une fois dès que possible
-screen.schedule.value.misfirePolicy.SKIP:
-  en: Skip it
-  fr: L'ignorer
-
-screen.schedule.value.status.QUEUED:
-  en: Queued
-  fr: En attente
-screen.schedule.value.status.RUNNING:
-  en: Running
-  fr: En cours
-screen.schedule.value.status.SUCCEEDED:
-  en: Succeeded
-  fr: Réussie
-screen.schedule.value.status.FAILED:
-  en: Failed
-  fr: Échouée
-screen.schedule.value.status.TIMED_OUT:
-  en: Timed out
-  fr: Délai dépassé
-screen.schedule.value.status.SKIPPED:
-  en: Skipped
-  fr: Ignorée
-screen.schedule.value.status.ABANDONED:
-  en: Abandoned
-  fr: Abandonnée
-
-screen.schedule.value.trigger.SCHEDULE:
+# a company's runs (ScheduleRun)
+scheduleRun:
+  en: Scheduled job runs
+  fr: Exécutions planifiées
+scheduleRun.one:
+  en: Scheduled job run
+  fr: Exécution planifiée
+scheduleRun.field.scheduleId:
   en: Schedule
   fr: Planification
-screen.schedule.value.trigger.RETRY:
+scheduleRun.field.jobKey:
+  en: Job
+  fr: Tâche
+scheduleRun.field.trigger:
+  en: Started by
+  fr: Déclenchement
+scheduleRun.field.requestedBy:
+  en: Requested by
+  fr: Demandée par
+scheduleRun.field.parametersOverride:
+  en: Parameters for this run
+  fr: Paramètres de cette exécution
+scheduleRun.field.status:
+  en: Status
+  fr: État
+scheduleRun.field.attempt:
+  en: Attempt
+  fr: Tentative
+scheduleRun.field.scheduledFor:
+  en: Scheduled for
+  fr: Prévue pour
+scheduleRun.field.startedAt:
+  en: Started
+  fr: Début
+scheduleRun.field.finishedAt:
+  en: Finished
+  fr: Fin
+scheduleRun.field.durationMs:
+  en: Duration (ms)
+  fr: Durée (ms)
+scheduleRun.field.instanceId:
+  en: Server instance
+  fr: Instance du serveur
+scheduleRun.field.resultSummary:
+  en: Result
+  fr: Résultat
+scheduleRun.field.errorMessage:
+  en: Error
+  fr: Erreur
+scheduleRun.field.errorDetail:
+  en: Error details
+  fr: "Détails de l'erreur"
+scheduleRun.section.timing:
+  en: Timing
+  fr: Horaire
+scheduleRun.section.result:
+  en: Result
+  fr: Résultat
+
+# install-wide runs (SystemScheduleRun), the same texts
+systemScheduleRun:
+  en: System scheduled job runs
+  fr: Exécutions planifiées du système
+systemScheduleRun.one:
+  en: System scheduled job run
+  fr: Exécution planifiée du système
+systemScheduleRun.field.scheduleId:
+  en: Schedule
+  fr: Planification
+systemScheduleRun.field.jobKey:
+  en: Job
+  fr: Tâche
+systemScheduleRun.field.trigger:
+  en: Started by
+  fr: Déclenchement
+systemScheduleRun.field.requestedBy:
+  en: Requested by
+  fr: Demandée par
+systemScheduleRun.field.parametersOverride:
+  en: Parameters for this run
+  fr: Paramètres de cette exécution
+systemScheduleRun.field.status:
+  en: Status
+  fr: État
+systemScheduleRun.field.attempt:
+  en: Attempt
+  fr: Tentative
+systemScheduleRun.field.scheduledFor:
+  en: Scheduled for
+  fr: Prévue pour
+systemScheduleRun.field.startedAt:
+  en: Started
+  fr: Début
+systemScheduleRun.field.finishedAt:
+  en: Finished
+  fr: Fin
+systemScheduleRun.field.durationMs:
+  en: Duration (ms)
+  fr: Durée (ms)
+systemScheduleRun.field.instanceId:
+  en: Server instance
+  fr: Instance du serveur
+systemScheduleRun.field.resultSummary:
+  en: Result
+  fr: Résultat
+systemScheduleRun.field.errorMessage:
+  en: Error
+  fr: Erreur
+systemScheduleRun.field.errorDetail:
+  en: Error details
+  fr: "Détails de l'erreur"
+systemScheduleRun.section.timing:
+  en: Timing
+  fr: Horaire
+systemScheduleRun.section.result:
+  en: Result
+  fr: Résultat
+
+# the scheduler's enums, wherever they are shown
+enum.ScheduleType.CRON:
+  en: At set times (cron)
+  fr: À heures fixes (cron)
+enum.ScheduleType.INTERVAL:
+  en: At a fixed interval
+  fr: À intervalle fixe
+enum.MisfirePolicy.FIRE_ONCE:
+  en: Run once as soon as possible
+  fr: Exécuter une fois dès que possible
+enum.MisfirePolicy.SKIP:
+  en: Skip it
+  fr: "L'ignorer"
+enum.RunStatus.QUEUED:
+  en: Queued
+  fr: En attente
+enum.RunStatus.RUNNING:
+  en: Running
+  fr: En cours
+enum.RunStatus.SUCCEEDED:
+  en: Succeeded
+  fr: Réussie
+enum.RunStatus.FAILED:
+  en: Failed
+  fr: Échouée
+enum.RunStatus.TIMED_OUT:
+  en: Timed out
+  fr: Délai dépassé
+enum.RunStatus.SKIPPED:
+  en: Skipped
+  fr: Ignorée
+enum.RunStatus.ABANDONED:
+  en: Abandoned
+  fr: Abandonnée
+enum.TriggerType.SCHEDULE:
+  en: Schedule
+  fr: Planification
+enum.TriggerType.RETRY:
   en: Retry
   fr: Nouvelle tentative
-screen.schedule.value.trigger.MANUAL:
+enum.TriggerType.MANUAL:
   en: Run by hand
   fr: Exécution manuelle
 
-# job types: screen.schedule.value.job.<key>, in the bundle of the module that registers the job.
-# The platform's own jobs are here (the platform has no module bundle of its own for them).
-screen.schedule.value.job.scheduler.prune-runs:
+# job types: <resource>.value.jobKey.<key>, in the bundle of the module that registers the job,
+# on schedule for COMPANY and ANY jobs, on systemSchedule for SYSTEM and ANY ones. The platform's
+# own jobs (all SYSTEM) are here: the platform has no module bundle of its own for them.
+systemSchedule.value.jobKey.scheduler.prune-runs:
   en: Delete old scheduler runs
   fr: Supprimer les anciennes exécutions planifiées
-screen.schedule.value.job.outbox.prune:
+systemSchedule.value.jobKey.outbox.prune:
   en: Delete old outbox messages
-  fr: Supprimer les anciens messages de la file d'envoi
-screen.schedule.value.job.audit.prune:
+  fr: "Supprimer les anciens messages de la file d'envoi"
+systemSchedule.value.jobKey.audit.prune:
   en: Delete old audit entries
-  fr: Supprimer les anciennes entrées du journal d'audit
-screen.schedule.value.job.idempotency.prune:
+  fr: "Supprimer les anciennes entrées du journal d'audit"
+systemSchedule.value.jobKey.idempotency.prune:
   en: Delete old idempotency keys
-  fr: Supprimer les anciennes clés d'idempotence
+  fr: "Supprimer les anciennes clés d'idempotence"

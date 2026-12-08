@@ -108,6 +108,9 @@ final class ReferenceTitles {
     if (target.companyColumn() != null) {
       select.append(target.companyColumn()).append(" = ? AND ");
     }
+    for (String c : target.onlyWhereNullColumns()) {
+      select.append(c).append(" IS NULL AND ");
+    }
     select.append(id.column()).append(" IN (");
 
     Map<Long, Map<String, Object>> out = new HashMap<>();

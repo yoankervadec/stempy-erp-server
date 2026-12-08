@@ -6,10 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
 import com.lesconstructionssapete.stempyerpserver.platform.error.FieldError;
+import com.lesconstructionssapete.stempyerpserver.platform.testsupport.TestJob;
 import com.lesconstructionssapete.stempyerpserver.platform.testsupport.TestWidget;
 
 class FieldValidationTest {
@@ -63,5 +65,23 @@ class FieldValidationTest {
   void oneOfIsForStringFieldsWithValues() {
     assertThrows(IllegalStateException.class, () -> Typed.COUNT.oneOf(List.of("1")));
     assertThrows(IllegalArgumentException.class, () -> Typed.KIND.oneOf(List.of()));
+  }
+
+  @Test
+  void aJsonFieldTakesAJsonObjectOnly() {
+    var parsed = FieldType.JSON.coerce(Map.of("days", 30));
+    assertEquals(30, parsed.get("days").intValue());
+    assertTrue(parsed.isObject());
+    assertThrows(IllegalArgumentException.class, () -> FieldType.JSON.coerce("{\"days\": 30}"));
+    assertThrows(IllegalArgumentException.class, () -> FieldType.JSON.coerce(List.of(1, 2)));
+    assertThrows(IllegalArgumentException.class, () -> FieldType.JSON.coerce(3));
+    assertEquals(null, FieldType.JSON.coerce(null));
+  }
+
+  @Test
+  void aJsonFieldIsUnsortableAndFilteredByIsNullOnly() {
+    assertEquals("json", TestJob.PARAMETERS.type().name());
+    assertTrue(!TestJob.PARAMETERS.isSortable());
+    assertEquals(java.util.Set.of(Operator.IS_NULL), TestJob.PARAMETERS.type().operators());
   }
 }

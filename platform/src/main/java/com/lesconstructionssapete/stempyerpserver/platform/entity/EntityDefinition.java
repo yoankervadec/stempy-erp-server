@@ -17,6 +17,8 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
+import com.fasterxml.jackson.databind.JsonNode;
+
 /**
  * The single place an entity is described: table, fields, relations, mappers.
  * Declared once as a static constant on the entity class.
@@ -34,6 +36,7 @@ public class EntityDefinition<E> {
 
   private String companyColumn = "company_id";
   private String softDeleteColumn;
+  private final List<String> onlyWhereNull = new ArrayList<>();
   private String createdAtColumn;
   private String createdByColumn;
   private String updatedAtColumn;
@@ -70,6 +73,25 @@ public class EntityDefinition<E> {
   /** A table shared by all companies (currencies, countries...). */
   public EntityDefinition<E> globalTable() {
     this.companyColumn = null;
+    return this;
+  }
+
+  /**
+   * This definition sees only the rows where {@code column} IS NULL: one of
+   * two resources over a table whose rows are either a company's or
+   * install-wide (scheduled_jobs: company schedules with company_id set,
+   * system ones with NULL). Used with globalTable(); the company's rows are
+   * another definition with the default company column, which never sees a
+   * NULL. Applied wherever the company and soft delete are: lists and counts,
+   * reads by id, joins and EXISTS through relations, reference titles and
+   * checks, and the generic writes' WHERE. An insert leaves the column out,
+   * so it takes its NULL default.
+   */
+  public EntityDefinition<E> onlyWhereNull(String column) {
+    String c = sqlName(column);
+    if (!onlyWhereNull.contains(c)) {
+      onlyWhereNull.add(c);
+    }
     return this;
   }
 
@@ -154,6 +176,14 @@ public class EntityDefinition<E> {
 
   public Field<E, Instant> instant(String name, String column, Function<E, Instant> g, BiConsumer<E, Instant> s) {
     return field(name, column, FieldType.INSTANT, g, s);
+  }
+
+  /**
+   * A JSON object in a JSON column (FieldType.JSON): neither sortable nor
+   * searchable, filterable only with isNull.
+   */
+  public Field<E, JsonNode> json(String name, String column, Function<E, JsonNode> g, BiConsumer<E, JsonNode> s) {
+    return field(name, column, FieldType.JSON, g, s).notSortable();
   }
 
   public <V extends Enum<V>> Field<E, V> enumeration(String name, String column, Class<V> type,
@@ -285,6 +315,25 @@ public class EntityDefinition<E> {
   /** Null for global tables. */
   public String companyColumn() {
     return companyColumn;
+  }
+
+  /** The columns onlyWhereNull named; empty for most entities. */
+  public List<String> onlyWhereNullColumns() {
+    return List.copyOf(onlyWhereNull);
+  }
+
+  /**
+   * " AND {alias}.{column} IS NULL" for each onlyWhereNull column, "" when
+   * none: appended next to the company predicate.
+   *
+   * @param alias the table's alias in the query, or null for none
+   */
+  public String onlyWhereNullSql(String alias) {
+    StringBuilder s = new StringBuilder();
+    for (String c : onlyWhereNull) {
+      s.append(" AND ").append(alias == null ? "" : alias + ".").append(c).append(" IS NULL");
+    }
+    return s.toString();
   }
 
   /** Null when the entity has no soft delete. */

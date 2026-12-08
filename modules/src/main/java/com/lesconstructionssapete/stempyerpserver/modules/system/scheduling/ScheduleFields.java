@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import com.lesconstructionssapete.stempyerpserver.platform.scheduler.DefaultSchedule;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.MisfirePolicy;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.schedule.ScheduleType;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
@@ -45,6 +46,23 @@ public record ScheduleFields(
     FieldChanges.records(before, after).forEach((field, change) ->
         out.put(field.equals("enabled") ? "isEnabled" : field, change));
     return out;
+  }
+
+  /**
+   * The audit log's entity of a schedule: its resource's name, "schedule"
+   * for a company's, "systemSchedule" for an install-wide one (so the generic
+   * history of each resource finds it).
+   */
+  public static String auditEntity(Long companyId) {
+    return companyId == null ? SystemSchedule.DEF.name() : Schedule.DEF.name();
+  }
+
+  /** These fields with a job type's default timing: its type, expression and time zone. */
+  ScheduleFields withTiming(DefaultSchedule d) {
+    boolean cron = d.type() == ScheduleType.CRON;
+    return new ScheduleFields(name, description, jobKey, d.type(), cron ? d.expression() : null,
+        cron ? null : d.expression(), d.timeZone(), parameters, enabled, startAt, endAt, misfirePolicy,
+        misfireThresholdSeconds, timeoutSeconds, maxRetries, retryBackoffSeconds);
   }
 
   /** What a new schedule starts from before the request body is applied. */

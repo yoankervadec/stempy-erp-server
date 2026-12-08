@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Test;
 
 import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
+import com.lesconstructionssapete.stempyerpserver.platform.testsupport.TestJob;
+import com.lesconstructionssapete.stempyerpserver.platform.testsupport.TestJobRun;
 import com.lesconstructionssapete.stempyerpserver.platform.testsupport.TestPart;
 import com.lesconstructionssapete.stempyerpserver.platform.testsupport.TestWidget;
 
@@ -228,5 +230,40 @@ class QueryTranslatorTest {
 
     assertThrows(ValidationFailedException.class,
         () -> translator.count(TestWidget.DEF, spec, 42L, FieldAccess.ALLOW_ALL, 10));
+  }
+
+  @Test
+  void onlyWhereNullKeepsAGlobalDefinitionToItsNullRows() {
+    SQLQuery<TestJob> q = translator.count(TestJob.DEF, parser.parse(Map.of()), 42L, FieldAccess.ALLOW_ALL, 10);
+
+    // never the caller's company: the definition sees the install-wide rows only
+    assertEquals("SELECT COUNT(*) FROM (SELECT 1 FROM jobs t0 WHERE TRUE AND t0.company_id IS NULL"
+        + " AND t0.deleted_at IS NULL LIMIT ?) counted", q.sql());
+    assertEquals(List.of(11L), q.binds().stream().map(Bind::value).toList());
+  }
+
+  @Test
+  void onlyWhereNullAlsoHoldsThroughAJoin() {
+    QuerySpec spec = parser.parse(Map.of("where", Map.of("field", "job.name", "op", "equals", "value", "x")));
+
+    SQLQuery<TestJobRun> q = translator.count(TestJobRun.DEF, spec, 42L, FieldAccess.ALLOW_ALL, 10);
+
+    assertEquals("SELECT COUNT(*) FROM (SELECT 1 FROM job_runs t0 LEFT JOIN jobs t1 ON t1.id = t0.job_id"
+        + " AND t1.company_id IS NULL AND t1.deleted_at IS NULL WHERE TRUE AND t0.company_id IS NULL"
+        + " AND t1.name = ? LIMIT ?) counted", q.sql());
+  }
+
+  @Test
+  void aJsonFieldIsFilteredOnlyByIsNullAndNeverSorted() {
+    QuerySpec isNull = parser.parse(Map.of("where", Map.of("field", "parameters", "op", "isNull", "value", true)));
+    assertTrue(translator.count(TestJob.DEF, isNull, 42L, FieldAccess.ALLOW_ALL, 10).sql()
+        .contains("t0.parameters IS NULL"));
+
+    QuerySpec equals = parser.parse(Map.of("where", Map.of("field", "parameters", "op", "equals", "value", "x")));
+    assertThrows(ValidationFailedException.class,
+        () -> translator.count(TestJob.DEF, equals, 42L, FieldAccess.ALLOW_ALL, 10));
+    QuerySpec sorted = parser.parse(Map.of("sort", List.of(Map.of("field", "parameters", "dir", "asc"))));
+    assertThrows(ValidationFailedException.class,
+        () -> translator.translate(TestJob.DEF, sorted, 42L, FieldAccess.ALLOW_ALL));
   }
 }

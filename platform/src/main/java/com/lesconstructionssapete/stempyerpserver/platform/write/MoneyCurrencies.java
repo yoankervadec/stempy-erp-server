@@ -93,6 +93,7 @@ public final class MoneyCurrencies {
       sql.append(" AND ").append(parent.companyColumn()).append(" = ?");
       binds.add(new Bind(FieldType.LONG, companyId));
     }
+    sql.append(parent.onlyWhereNullSql(null));
     if (parent.softDeleteColumn() != null) {
       sql.append(" AND ").append(parent.softDeleteColumn()).append(" IS NULL");
     }

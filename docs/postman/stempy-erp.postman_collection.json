@@ -114,12 +114,12 @@
     {
       "key": "scheduleVersion",
       "value": "",
-      "description": "Set by Create / Get / Update schedule"
+      "description": "Set by Create / Get / Update schedule and Run now"
     },
     {
       "key": "runId",
       "value": "",
-      "description": "Set by Run now"
+      "description": "Set by Query runs of this schedule"
     },
     {
       "key": "documentType",
@@ -4192,7 +4192,7 @@
     },
     {
       "name": "Scheduler",
-      "description": "Recurring jobs: job types, schedules, manual runs and history. See docs/API_GUIDE.md section 7.",
+      "description": "Recurring jobs: job types, schedules, manual runs and history. Schedules and runs are resources (/meta, QUERY, GET, history): /scheduler/system-schedules and /scheduler/system-runs for install-wide jobs, /scheduler/schedules and /scheduler/runs for a company's. These requests use the system ones, since {{jobKey}} is a SYSTEM job. See docs/API_GUIDE.md section 7.",
       "item": [
         {
           "name": "List job types",
@@ -4276,25 +4276,25 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/schedules",
+              "raw": "{{baseUrl}}/scheduler/system-schedules",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "schedules"
+                "system-schedules"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Purge sessions every 30 minutes (Postman)\",\n  \"description\": \"Created from the Postman collection\",\n  \"jobKey\": \"{{jobKey}}\",\n  \"scope\": \"SYSTEM\",\n  \"scheduleType\": \"INTERVAL\",\n  \"interval\": \"PT30M\",\n  \"maxRetries\": 1\n}",
+              "raw": "{\n  \"name\": \"Purge sessions every 30 minutes (Postman)\",\n  \"description\": \"Created from the Postman collection\",\n  \"jobKey\": \"{{jobKey}}\",\n  \"scheduleType\": \"INTERVAL\",\n  \"interval\": \"PT30M\",\n  \"maxRetries\": 1\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "scope SYSTEM needs scheduler.system.manage; drop it (default COMPANY) for a job whose scope allows companies."
+            "description": "Needs scheduler.system.manage. Leave out scheduleType, cronExpression and interval to get the job type's default timing. For a job whose scope allows companies, POST /scheduler/schedules instead (scheduler.manage)."
           },
           "event": [
             {
@@ -4313,10 +4313,15 @@
           ]
         },
         {
-          "name": "List schedules",
+          "name": "Query schedules",
           "request": {
-            "method": "GET",
+            "method": "QUERY",
             "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
               {
                 "key": "X-Company-Id",
                 "value": "{{companyId}}",
@@ -4325,26 +4330,25 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/schedules?limit=50&offset=0",
+              "raw": "{{baseUrl}}/scheduler/system-schedules",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "schedules"
-              ],
-              "query": [
-                {
-                  "key": "limit",
-                  "value": "50"
-                },
-                {
-                  "key": "offset",
-                  "value": "0"
-                }
+                "system-schedules"
               ]
             },
-            "description": "Add scope=COMPANY or scope=SYSTEM to narrow."
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"where\": {\n    \"and\": [\n      {\n        \"field\": \"jobKey\",\n        \"op\": \"equals\",\n        \"value\": \"{{jobKey}}\"\n      }\n    ]\n  },\n  \"page\": {\n    \"limit\": 50,\n    \"offset\": 0\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "The install-wide schedules, by name (the generic QUERY, API_GUIDE §6). Remove the where to list every job. Needs scheduler.system.read; QUERY /scheduler/schedules lists the company's (scheduler.read)."
           }
         },
         {
@@ -4360,16 +4364,17 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/schedules/{{scheduleId}}",
+              "raw": "{{baseUrl}}/scheduler/system-schedules/{{scheduleId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "schedules",
+                "system-schedules",
                 "{{scheduleId}}"
               ]
-            }
+            },
+            "description": "The schedule with _meta (can, actions: runNow). GET .../new gives the defaults of a new one."
           },
           "event": [
             {
@@ -4399,13 +4404,13 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/schedules/{{scheduleId}}/preview?count=5",
+              "raw": "{{baseUrl}}/scheduler/system-schedules/{{scheduleId}}/preview?count=5",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "schedules",
+                "system-schedules",
                 "{{scheduleId}}",
                 "preview"
               ],
@@ -4436,13 +4441,13 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/schedules/{{scheduleId}}",
+              "raw": "{{baseUrl}}/scheduler/system-schedules/{{scheduleId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "schedules",
+                "system-schedules",
                 "{{scheduleId}}"
               ]
             },
@@ -4485,13 +4490,13 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/schedules/{{scheduleId}}/history",
+              "raw": "{{baseUrl}}/scheduler/system-schedules/{{scheduleId}}/history",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "schedules",
+                "system-schedules",
                 "{{scheduleId}}",
                 "history"
               ]
@@ -4517,13 +4522,13 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/schedules/{{scheduleId}}",
+              "raw": "{{baseUrl}}/scheduler/system-schedules/{{scheduleId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "schedules",
+                "system-schedules",
                 "{{scheduleId}}"
               ]
             },
@@ -4554,10 +4559,15 @@
           ]
         },
         {
-          "name": "Run now (stores runId)",
+          "name": "Run now (stores version)",
           "request": {
             "method": "POST",
             "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
               {
                 "key": "X-Company-Id",
                 "value": "{{companyId}}",
@@ -4566,18 +4576,27 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/schedules/{{scheduleId}}/runs",
+              "raw": "{{baseUrl}}/scheduler/system-schedules/{{scheduleId}}/run-now",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "schedules",
+                "system-schedules",
                 "{{scheduleId}}",
-                "runs"
+                "run-now"
               ]
             },
-            "description": "Queues a run acting as you (202). Optional body: { \"parameters\": { ... } } to override the schedule's. A second request while one is queued: 409 RUN_ALREADY_QUEUED."
+            "description": "The runNow action: queues a run acting as you and answers with the schedule (200). Optional body: { \"parameters\": { ... } } to override the schedule's. A second request while one is queued: 409 RUN_ALREADY_QUEUED. Follow the run with Query runs of this schedule.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "event": [
             {
@@ -4587,7 +4606,62 @@
                 "exec": [
                   "if (pm.response.code < 300 && pm.response.text()) {",
                   "  const row = pm.response.json();",
-                  "  pm.collectionVariables.set(\"runId\", row.id);",
+                  "  pm.collectionVariables.set(\"scheduleVersion\", row.version);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Query runs of this schedule (stores runId)",
+          "request": {
+            "method": "QUERY",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/scheduler/system-runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "scheduler",
+                "system-runs"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"where\": {\n    \"and\": [\n      {\n        \"field\": \"scheduleId\",\n        \"op\": \"equals\",\n        \"value\": \"{{scheduleId}}\"\n      }\n    ]\n  },\n  \"page\": {\n    \"limit\": 20,\n    \"offset\": 0\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Newest first. Also filter on status (QUEUED, RUNNING, SUCCEEDED, FAILED, TIMED_OUT, SKIPPED, ABANDONED) or trigger. Company runs: QUERY /scheduler/runs."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300 && pm.response.text()) {",
+                  "  const page = pm.response.json();",
+                  "  if (page.data && page.data.length) {",
+                  "    pm.collectionVariables.set(\"runId\", page.data[0].id);",
+                  "  }",
                   "}"
                 ]
               }
@@ -4607,51 +4681,17 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/runs/{{runId}}",
+              "raw": "{{baseUrl}}/scheduler/system-runs/{{runId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "runs",
+                "system-runs",
                 "{{runId}}"
               ]
-            }
-          }
-        },
-        {
-          "name": "Runs of this schedule",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "X-Company-Id",
-                "value": "{{companyId}}",
-                "disabled": true,
-                "description": "Enable to act in another company"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/scheduler/runs?scheduleId={{scheduleId}}&limit=20",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "scheduler",
-                "runs"
-              ],
-              "query": [
-                {
-                  "key": "scheduleId",
-                  "value": "{{scheduleId}}"
-                },
-                {
-                  "key": "limit",
-                  "value": "20"
-                }
-              ]
             },
-            "description": "Newest first. Also: status=FAILED (QUEUED, RUNNING, SUCCEEDED, FAILED, TIMED_OUT, SKIPPED, ABANDONED)."
+            "description": "Runs are read only. errorDetail is there only for holders of scheduler.system.manage."
           }
         },
         {
@@ -4667,13 +4707,13 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/schedules/{{scheduleId}}?version={{scheduleVersion}}",
+              "raw": "{{baseUrl}}/scheduler/system-schedules/{{scheduleId}}?version={{scheduleVersion}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "schedules",
+                "system-schedules",
                 "{{scheduleId}}"
               ],
               "query": [

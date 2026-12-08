@@ -501,29 +501,36 @@ Errors in the body are `422` with per-path codes, e.g. `UNKNOWN_FIELD`, `NOT_FIL
 
 Recurring jobs ("every 15 minutes", "daily at 07:00", "first Monday of the month"). **Job types** are code: each module registers what it can run (`GET /scheduler/job-types`). **Schedules** are rows of `scheduled_jobs` saying which job runs when, for which company, with which parameters. The server re-reads them every poll (`scheduler.pollInterval`, 5 s), so a change applies without a restart, also when made with plain SQL.
 
+Schedules come in two **scopes**, each its own resource with the same fields and routes: a **company's** schedules (`{path}` = `/scheduler/schedules`, run in the request's company) and **install-wide** ones (`{path}` = `/scheduler/system-schedules`, run outside any company: the server's own housekeeping). The scope is the path's: a body never names it.
+
 | Method | Path | Body | Permission | Returns |
 | --- | --- | --- | --- | --- |
-| `GET` | `/scheduler/job-types` | – | `.read` or `system` | `200 [jobType]` |
-| `GET` | `/scheduler/schedules?scope=&limit=&offset=` | – | `.read` and/or `system` | `200 { "data": [schedule], "page": {limit, offset} }` |
-| `POST` | `/scheduler/schedules` | the schedule's fields | `.manage` (`system` for scope `SYSTEM`) | `201 schedule`, `Location` |
-| `GET` | `/scheduler/schedules/{id}` | – | `.read` (`system`) | `200 schedule` |
-| `PATCH` | `/scheduler/schedules/{id}` | `version` + only the fields to change | `.manage` (`system`) | `200 schedule` |
-| `DELETE` | `/scheduler/schedules/{id}?version=N` | – | `.manage` (`system`) | `204` |
-| `GET` | `/scheduler/schedules/{id}/history?limit=&offset=` | – | `.read` (`system`) + `audit.history.read` | `200 { "data": [entry], "page": {...} }`, newest first (§5); not for a deleted schedule |
-| `GET` | `/scheduler/schedules/{id}/preview?count=10` | – | `.read` (`system`) | `200 preview` |
+| `GET` | `/scheduler/job-types` | – | `.read` or `system.read` | `200 [jobType]` |
+| `QUERY` | `{path}` | a search (§6) | read | `200 { "data": [schedule], "page": {...} }` |
+| `GET` | `{path}/new` | – | read | `200` a new schedule's values |
+| `POST` | `{path}` | the schedule's fields | manage | `201 schedule`, `Location` |
+| `GET` | `{path}/{id}` | – | read | `200 schedule` |
+| `PATCH` | `{path}/{id}` | `version` + only the fields to change | manage | `200 schedule` |
+| `DELETE` | `{path}/{id}?version=N` | – | manage | `204` |
+| `GET` | `{path}/{id}/history?limit=&offset=` | – | read + `audit.history.read` | `200 { "data": [entry], "page": {...} }`, newest first (§5) |
+| `GET` | `{path}/{id}/preview?count=10` | – | read | `200 preview` |
+| `POST` | `{path}/{id}/run-now` | none, `{}` or `{ "parameters": {...} }` | run | `200 schedule`; the run is in its runs |
 | `POST` | `/scheduler/preview` | `scheduleType`, `cronExpression` / `interval`, `timeZone`, `startAt`, `endAt`, `count` | `.manage` or `system` | `200 preview` (nothing saved) |
-| `POST` | `/scheduler/schedules/{id}/runs` | none, or `{ "parameters": {...} }` | `.run` (`system`) | `202 run`, `Location: /scheduler/runs/{id}` |
-| `GET` | `/scheduler/runs?scheduleId=&status=&limit=&offset=` | – | `.read` and/or `system` | `200 { "data": [run], "page": {...} }`, newest first |
-| `GET` | `/scheduler/runs/{id}` | – | `.read` (`system`) | `200 run` |
+| `QUERY` | `/scheduler/runs` | a search (§6) | `.read` | `200 { "data": [run], "page": {...} }`, newest first |
+| `GET` | `/scheduler/runs/{id}` | – | `.read` | `200 run` |
+| `QUERY` | `/scheduler/system-runs` | a search (§6) | `system.read` | the same, for install-wide schedules |
+| `GET` | `/scheduler/system-runs/{id}` | – | `system.read` | `200 run` |
 
-Permissions: `scheduler.schedule.read`, `scheduler.schedule.manage`, `scheduler.schedule.run` act on **the request's company**. `scheduler.system.manage` (`system` above) covers **install-wide** schedules (scope `SYSTEM`, e.g. the server's own housekeeping). Without it they are invisible (`404`). Lists default to `limit` 50 (max 500).
+Permissions: for a company's schedules, read / manage / run are `scheduler.schedule.read`, `scheduler.schedule.manage`, `scheduler.schedule.run` (`.read` above), on **the request's company**; another company's schedule is `404`. For install-wide ones, read is `scheduler.system.read` (`system.read`) and both manage and run are `scheduler.system.manage` (`system`); without them the routes are `403`. Each path sees its own scope only: a company schedule's id under `/scheduler/system-schedules` is `404`, and the reverse. Lists default to `limit` 50 (max 500).
 
-**For the client's screen**, `/meta` has a `schedule` screen (§11, `screens`) in the menu group `system.scheduling`, shown to holders of `scheduler.schedule.read` or `scheduler.system.manage`:
+**For the generic screens** (§11, docs/ARCHITECTURE.md §23): the resources `schedule` and `scheduleRun` (a company's), `systemSchedule` and `systemScheduleRun` (install-wide), in the menu group `system.scheduling`: generic list, filters, record page and history.
 
-- `can`: `manage`, `run`, `system` (install-wide schedules, stack traces of failed runs), `history` (`audit.history.read`, for a schedule's history).
-- `fields` (§11, `screens`): `schedule` (the form and the list's columns; writable with `manage` or `system`; `scope` on create only; `cronExpression` and `interval` each `visibleWhen` its `scheduleType`), `runNow` (the "run now" body, writable with `run` or `system`), `run` and `jobType` (read-only).
-- `texts`: the fields' labels, and the headings and buttons `schedules`, `runs`, `jobTypes`, `preview`, `nextRuns`, `runNow`, `runNowConfirm` (the question before "run now"), `jobNotRegistered` (for a schedule whose `jobRegistered` is false).
-- `values`: `scope` (`COMPANY`, `SYSTEM`), `jobScope` (a job type's `scope`: `SYSTEM`, `COMPANY`, `ANY`), `scheduleType`, `misfirePolicy`, `status` (a run's `status` and a schedule's `lastStatus`), `trigger`, and `job`: the name of every job type on this server, by `jobKey`. Show those names; a job type's `description` stays English.
+- `jobKey` is an `enum` whose `values` are the job types this scope may run, each with its name (show those names; a job type's `description` stays English). A key that is no longer on this server (a schedule made by an older one) is still read as it is, and is missing from `values`. Set on create only.
+- `cronExpression` and `interval` carry `visibleWhen` (§11): each is shown only for its `scheduleType`.
+- `parameters` (and a run's `parametersOverride`) is of type `json`: a JSON object, edited as such. The job type checks it on save (`parameters.days: INVALID_TYPE`).
+- The record page has five sections, the schedule's runs (a layout collection whose `source` is `scheduleRun`, or `systemScheduleRun`, by `scheduleId`), and a custom tab `preview` the client draws from `GET {path}/{id}/preview` (its texts: `nextRuns`, `at`, `local`, `none`).
+- A schedule's `_meta.actions` offers **`runNow`** (with a confirmation naming the schedule, and an optional `parameters` object) to holders of run, when its job type is on this server and you hold the job's own permission. `_meta.can.update` and `.delete` are false without the job's permission.
+- A run is read only. Its `errorDetail` field is there only for holders of `scheduler.system.manage`.
 
 A job type may also name a **permission of its own** (`permission` in `GET /scheduler/job-types`). Creating, changing, deleting or running a schedule of that job then needs it too. Scheduled runs act as the `SYSTEM` user with every permission, so this check is what stops anyone from scheduling work they could not do themselves.
 
@@ -531,11 +538,10 @@ A job type may also name a **permission of its own** (`permission` in `GET /sche
 
 | Field | Type | Create | Rules |
 | --- | --- | --- | --- |
-| `name` | string | required | max 100, unique in the company (or among system schedules) |
+| `name` | string | required | max 100, unique in the company (or among install-wide schedules) |
 | `description` | string | optional | max 255 |
-| `jobKey` | string | required | a key from `GET /scheduler/job-types`; its `scope` must allow this schedule's scope |
-| `scope` | `COMPANY` \| `SYSTEM` | optional (default `COMPANY`) | cannot be changed afterwards |
-| `scheduleType` | `CRON` \| `INTERVAL` | required | |
+| `jobKey` | string | required | a key from `GET /scheduler/job-types` whose `scope` allows this path's (`UNKNOWN_JOB`, `NOT_ALLOWED_FOR_JOB`); cannot be changed afterwards (`READ_ONLY`) |
+| `scheduleType` | `CRON` \| `INTERVAL` | required, unless the job type has a default schedule | left out with `cronExpression` and `interval`, the job type's `defaultSchedule` gives all three and the `timeZone` |
 | `cronExpression` | string | for `CRON` | see below; must be empty (`null`) for `INTERVAL` |
 | `interval` | ISO-8601 duration | for `INTERVAL` | `PT1M` to `P366D`, e.g. `PT15M`, `PT2H`, `P1D`; must be empty for `CRON` |
 | `timeZone` | IANA zone | optional (default `America/Toronto`) | a `CRON` is evaluated in it: 07:00 stays 07:00 local across DST |
@@ -547,9 +553,9 @@ A job type may also name a **permission of its own** (`permission` in `GET /sche
 | `timeoutSeconds` | int | optional (default: the job type's, else `scheduler.defaultTimeout`) | 1 to 604800; past it the run is interrupted, `TIMED_OUT` |
 | `maxRetries`, `retryBackoffSeconds` | int | optional (0, 60) | 0 to 20; 1 to 86400. A failed run is retried after backoff × 2^n, capped at 1 hour |
 
-Returned only (sending one gives `READ_ONLY`): `id`, `version`, `jobRegistered` (false: no such job type on this server), `nextRunAt`, `lastRunAt`, `lastStatus`, `lastFailed` (the last run ended badly: `FAILED`, `TIMED_OUT` or `ABANDONED`), `retryAttempt`, `runningOn` (the server instance running it now), `createdAt`, `createdBy`, `updatedAt`, `updatedBy`, and `_meta`: what you may do with this schedule, `{"can": {"update", "delete", "run", "history"}, "locked": []}`. `can` follows the same checks as the routes: the scope's permission (`system` for install-wide ones), the job's own permission, the job on this server (to run it), `audit.history.read`. Lists carry it on every row.
+Returned only (sending one gives `READ_ONLY`): `id`, `version`, `nextRunAt` (null: disabled, past `endAt`, or not computed yet), `lastRunAt`, `lastStatus` (a run status), `retryAttempt`, `runningOn` and `runningUntil` (the server instance running it, and its lease: it is running while `runningUntil` is ahead), `createdAt`, `createdBy`, `updatedAt`, `updatedBy`, and `_meta` as every record (§11).
 
-On `PATCH`, a field left out keeps its value and `null` clears it. Switching a schedule from `CRON` to `INTERVAL` clears its `cronExpression` when you leave it out (and the reverse for `interval`); sending a value for the one the new type doesn't use is `NOT_ALLOWED`. Every problem comes back in one `422`, with codes such as `INVALID_CRON`, `INVALID_TIME_ZONE`, `NOT_ALLOWED`, `UNKNOWN_JOB`, `NOT_ALLOWED_FOR_JOB`, `ALREADY_EXISTS`, `OUT_OF_RANGE`.
+On `PATCH`, a field left out keeps its value and `null` clears it. Switching a schedule from `CRON` to `INTERVAL` clears its `cronExpression` when you leave it out (and the reverse for `interval`); sending a value for the one the new type doesn't use is `NOT_ALLOWED`. Every problem comes back in one `422`, with codes such as `INVALID_CRON`, `INVALID_TIME_ZONE`, `NOT_ALLOWED`, `UNKNOWN_JOB`, `NOT_ALLOWED_FOR_JOB`, `ALREADY_EXISTS`, `OUT_OF_RANGE`, `READ_ONLY`. A `409 VERSION_CONFLICT` carries the schedule as it is now.
 
 **Cron expressions**: five fields, `minute hour day-of-month month day-of-week`.
 
@@ -581,11 +587,11 @@ POST /scheduler/schedules
 
 ### Runs
 
-A run is one execution: `trigger` is `SCHEDULE`, `RETRY` or `MANUAL`; `status` goes `QUEUED` (manual, waiting) → `RUNNING` → `SUCCEEDED`, `FAILED`, `TIMED_OUT` or `ABANDONED` (its server stopped). `SKIPPED` is a missed fire under `misfirePolicy: SKIP`, or a queued run whose schedule was deleted. `isFinished` is false while it is `QUEUED` or `RUNNING`; `isFailure` is true for `FAILED`, `TIMED_OUT` and `ABANDONED`. A run also carries `resultSummary` and `errorMessage`. `errorDetail` (the stack trace) is shown only to holders of `scheduler.system.manage`.
+A run is one execution: `trigger` is `SCHEDULE`, `RETRY` or `MANUAL`; `status` goes `QUEUED` (manual, waiting) → `RUNNING` → `SUCCEEDED`, `FAILED`, `TIMED_OUT` or `ABANDONED` (its server stopped). `SKIPPED` is a missed fire under `misfirePolicy: SKIP`, or a queued run whose schedule was deleted. A run still going is `QUEUED` or `RUNNING`; one that ended badly is `FAILED`, `TIMED_OUT` or `ABANDONED`. A run also carries `scheduleId`, `jobKey` (as it was), `requestedBy`, `parametersOverride`, `attempt`, `scheduledFor`, `startedAt`, `finishedAt`, `durationMs`, `instanceId`, `resultSummary` and `errorMessage`; `errorDetail` (the stack trace) only for holders of `scheduler.system.manage`. Filter them like any list: by `scheduleId`, `status`, `trigger`, dates.
 
-**Run now** (`POST /scheduler/schedules/{id}/runs`) queues a run that acts **as you**. In a company it gets your own permissions there, checked again when it starts, and `requestedBy` records you. It works on a disabled schedule too, to try a job before turning it on, and it does not change the regular schedule. One queued run per schedule at a time: a second request gets `409 RUN_ALREADY_QUEUED`. If the schedule is running at that moment, the queued run starts when that run ends. Poll `GET /scheduler/runs/{id}` (the `Location` header) to see the outcome.
+**Run now** (`POST {path}/{id}/run-now`, the `runNow` action) queues a run that acts **as you**. In a company it gets your own permissions there, checked again when it starts, and `requestedBy` records you. It works on a disabled schedule too, to try a job before turning it on, and it does not change the regular schedule. One queued run per schedule at a time: a second request gets `409 RUN_ALREADY_QUEUED`. If the schedule is running at that moment, the queued run starts when that run ends. It answers with the schedule; follow the run in the schedule's runs (`QUERY /scheduler/runs` with `scheduleId`, newest first) or with `GET /scheduler/runs/{id}`.
 
-**Jobs that ship with the server** (install-wide, created on first start; change or delete them like any schedule):
+**Jobs that ship with the server** (install-wide schedules, created on first start; change or delete them like any schedule):
 
 | Job key | Default schedule | Does |
 | --- | --- | --- |
@@ -900,7 +906,8 @@ If-None-Match: "<etag>"    (optional: 304 when nothing changed)
 - **`key`** is the entity's name, the same one audit histories use. Resources are listed in the order the modules register them.
 - **`can`**: the actions you hold the permission for. `history` needs `audit.history.read`. A hand-written write counts when it accepts the generic body on the same path (accounts: `gl.account.manage`).
 - **`writable`**: whether a form may send the field when creating / updating: you can do the action, the field isn't server-managed (`id`, `version`, `createdAt`...) or immutable (on update), and you hold its write permission, if it has one. The server checks again on every write.
-- **`type`**: `string`, `integer`, `decimal`, `boolean`, `date`, `timestamp`, `enum` (with `values`), or `reference` (with `ref`, the target resource's `key`) for a foreign key whose target you can read. A foreign key to something you can't read is a plain `integer`. Some enums list what this server declares (a number series' `documentType`): a row may still hold a value that is no longer listed; show it as it is.
+- **`type`**: `string`, `integer`, `decimal`, `boolean`, `date`, `timestamp`, `enum` (with `values`), `json` (a JSON object, edited as such: a schedule's `parameters`; filterable with `isNull` only, never sorted), or `reference` (with `ref`, the target resource's `key`) for a foreign key whose target you can read. A foreign key to something you can't read is a plain `integer`. Some enums list what this server declares (a number series' `documentType`, a schedule's `jobKey`): a row may still hold a value that is no longer listed; show it as it is.
+- **`visibleWhen`** (on some fields): `{ "field", "values" }`: show the field, and send it, only while that other field of the record (an `enum`) holds one of `values`, as a schedule's `cronExpression` for `scheduleType` `CRON`. Hidden, it keeps no value of its own: the server's rules decide what a hidden field may hold (a schedule clears the expression its type doesn't use).
 - **`searchable`**: `QUERY`'s `"search"` works for this resource (§6).
 - **`layout`**: how one record is laid out. `sections` (header fields by name, on `columns` columns), `collections` (tables of child rows: `columns` described like fields, `footerSums`, `editable`; `source: {resource, field}` says where the rows are: `QUERY` that resource where `field` equals the record's id), `summary` (read-only totals), `tabs` (`[{ name, label, custom, texts }]`: `history` is built in; a `custom` tab is one the client builds itself, with the words it shows in `texts`, such as a role's `permissions` tab: `{ "permission": "Permission", "description": "Description" }`). `derived: true` when the resource declares none (its own fields, then created / updated, then one table per child resource). Each section also has `promoted` and `additional`, subsets of its `fields` by importance (NAV's): show `promoted` ones in the section's header while it is collapsed, hide `additional` ones behind "Show more"; the others are standard. Both are `[]` when nothing is marked. `factboxes`: panels beside the record, those you may open: `{name, label, link}` and, for a list, `columns` and `limit`. A report link: fill its values from the open record, `GET` the report and show its figures (a figures-only report: no rows). A list link: `QUERY` the list with its `where` (values filled in), `page.limit` = `limit`, and show those columns; "See all" opens the list with the same filter. Refresh them when the record opens or is saved. Today: on a customer, "Ventes" (their statistics) and "Dernières factures"; on a sales invoice, its customer's statistics.
 - **`reports`** (top level, and per menu group): the reports you may run, for one generic report page: `params` (the form, described like fields), `figures` (values of the whole answer, shown above the rows: an account's opening and closing), `rows` (where the rows are in the answer), `columns` (`path` into a row such as `amounts.closing`, `label`, `type`, `format`, `total`: the path of its total in `totals`), `level` (a row's indentation, e.g. the chart's depth), `emphasis` (a row field marking rows to show in bold: headings). A string parameter that names a record may have `lookup: {resource, field, where}`: offer a picker of that resource (`QUERY`) and put the chosen row's `field` in the parameter (the account ledger's `accountNo`, the dimension `code`, the value `code`). `where` narrows the picker: each `{field, value}` is an `equals` filter, each `{field, param}` an `equals` on another parameter's current value (dimension values: `dimension.code` = the `dimension` parameter), left out while that parameter is empty. Without `lookup` (the caller can't read the resource), a text box. Money columns and figures may have `currencyField`: unlike a field's, it is a path **from the answer's root** to an ISO currency **code** (`"currency": "CAD"` in both GL reports), the same for every row; without it, the company's currency. Run it with `GET {path}?param=value...`. `drillDown` on the report (a row opened: double-click, Enter), on each column (that cell clicked) and on each figure is a **link** (below) or `null`. `hidden: true`: not in the menu, opened from a record (a FactBox's). A figures-only report has `rows: null`, no `columns` and `export: []`.
@@ -928,7 +935,7 @@ Each value is `{"row": path}` (a field of the clicked row, record or report row;
 ```
 
 `error` is what the single call would have answered for that id (translated, with `errors` on a 422). One refusal doesn't undo the others: show the failures with their message and reload the list.
-- **`screens`** (top level, and per menu group): screens the client builds itself, for what is neither a resource nor a report, among those you may see. Each has `key`, `label`, `module`, `path` (where its routes start), `can` (what you may do there, such as `manage`), `texts` (every word it shows, by name) and `values` (labelled value lists). A screen's permission may be one of several: you see it if you hold any. **`fields`**: the screen's records by group (`{"schedule": [field...], "run": [...]}`), each field shaped like a resource's (§11): `name`, `label`, `type`, `values` (labelled), `required`, `maxLength` / `min` / `max` when set, `writable {create, update}` (for you: the screen gives each group to some of its capabilities), plus `multiple: true` (a list of such values), `lookup` (a picker, as for report parameters) and `visibleWhen: {field, values}` (shown and sent only while that field of the group has one of those values; `required` applies while shown). Types are those of resources, plus `json` (an object edited as such) and `map` (an object whose values are among `values`). Rows the screen's routes answer with carry `_meta` like records: `can` (what you may do with that row) and `locked` (fields fixed in its state). Today there are two: `member`, the company's members (§12), and `schedule`, the scheduler (§7):
+- **`screens`** (top level, and per menu group): screens the client builds itself, for what is neither a resource nor a report, among those you may see. Each has `key`, `label`, `module`, `path` (where its routes start), `can` (what you may do there, such as `manage`), `texts` (every word it shows, by name) and `values` (labelled value lists). A screen's permission may be one of several: you see it if you hold any. **`fields`**: the screen's records by group (`{"schedule": [field...], "run": [...]}`), each field shaped like a resource's (§11): `name`, `label`, `type`, `values` (labelled), `required`, `maxLength` / `min` / `max` when set, `writable {create, update}` (for you: the screen gives each group to some of its capabilities), plus `multiple: true` (a list of such values), `lookup` (a picker, as for report parameters) and `visibleWhen: {field, values}` (shown and sent only while that field of the group has one of those values; `required` applies while shown). Types are those of resources, plus `json` (an object edited as such) and `map` (an object whose values are among `values`). Rows the screen's routes answer with carry `_meta` like records: `can` (what you may do with that row) and `locked` (fields fixed in its state). Today there is one: `member`, the company's members (§12). (The scheduler's `schedule` screen was replaced by resources on 2026-12-08, §7.)
 
   ```json
   { "key": "member", "label": "Accès à l'entreprise", "module": "users", "path": "/access/members",
@@ -1477,10 +1484,11 @@ PUT  /access/members/{U1's id}   { "overrides": { "masterdata.product.delete": "
 
 **Scheduler**
 - [ ] `POST /scheduler/preview` with `"cronExpression": "0 9 * * MON#1"`: the first Monday of each coming month. With `"0 0 30 2 *"`: `422 INVALID_CRON` ("never fires").
-- [ ] Create a schedule with `"cronExpression": "*/1 * * * *"` and a job from `/scheduler/job-types`; within a minute `GET /scheduler/runs?scheduleId=...` shows a `SUCCEEDED` run.
+- [ ] Create a schedule with `"cronExpression": "*/1 * * * *"` and a job from `/scheduler/job-types`; within a minute `QUERY /scheduler/runs` where `scheduleId` equals it shows a `SUCCEEDED` run (`/scheduler/system-runs` for an install-wide one).
 - [ ] `PATCH` it with `"isEnabled": false`: `nextRunAt` becomes `null` within a few seconds, and no new runs appear.
 - [ ] Run now twice quickly: the second is `409 RUN_ALREADY_QUEUED`. The run's `requestedBy` is you.
-- [ ] As U2 (no `scheduler.system.manage`): the `SYSTEM` schedules are missing from the list, and `GET` on one is `404`.
+- [ ] Create an install-wide schedule of `users.purge-expired-sessions` with only `name` and `jobKey`: it takes the job's default, `CRON` `15 * * * *`.
+- [ ] As U2 (no `scheduler.system.read`): `systemSchedule` is missing from `/meta`, `QUERY /scheduler/system-schedules` is `403`, and an install-wide schedule's id under `/scheduler/schedules` is `404`.
 - [ ] Stop the server while a long job runs: its run ends `ABANDONED`, and a server still running takes the schedule over.
 
 **Searching**

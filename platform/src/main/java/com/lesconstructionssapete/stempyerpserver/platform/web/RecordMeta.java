@@ -58,7 +58,8 @@ final class RecordMeta {
     List<Map<String, Object>> actions = new ArrayList<>();
     Map<String, Object> texts = null; // the row as confirmations show it, built when one needs it
     for (ResourceAction a : r.actions()) {
-      if (a.scope() == ResourceAction.Scope.RECORD && permissions.has(rc, a.permission()) && a.appliesTo(row)) {
+      if (a.scope() == ResourceAction.Scope.RECORD && permissions.has(rc, a.permission()) && a.appliesTo(row)
+          && (rules == null || rules.canAct(uow, rc, row, a.name()))) {
         Map<String, Object> action = new LinkedHashMap<>();
         action.put("name", a.name());
         if (a.needsConfirmation() && texts == null) {

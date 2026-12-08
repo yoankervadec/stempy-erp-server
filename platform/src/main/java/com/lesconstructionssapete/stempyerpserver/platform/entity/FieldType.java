@@ -1,17 +1,5 @@
 package com.lesconstructionssapete.stempyerpserver.platform.entity;
 
-import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.CONTAINS;
-import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.EQUALS;
-import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.GREATER_THAN;
-import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.GREATER_THAN_OR_EQUALS;
-import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.IN;
-import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.IS_NULL;
-import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.LESS_THAN;
-import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.LIKE;
-import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.LESS_THAN_OR_EQUALS;
-import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.NOT_EQUALS;
-import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.STARTS_WITH;
-
 import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -26,7 +14,22 @@ import java.util.EnumSet;
 import java.util.Set;
 import java.util.function.Function;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
+import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.CONTAINS;
+import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.EQUALS;
+import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.GREATER_THAN;
+import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.GREATER_THAN_OR_EQUALS;
+import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.IN;
+import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.IS_NULL;
+import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.LESS_THAN;
+import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.LESS_THAN_OR_EQUALS;
+import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.LIKE;
+import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.NOT_EQUALS;
+import static com.lesconstructionssapete.stempyerpserver.platform.entity.Operator.STARTS_WITH;
+import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
 
 /**
  * One supported column type: how to read it from a ResultSet, bind it to a
@@ -48,6 +51,9 @@ public final class FieldType<T> {
   private static final Set<Operator> EQUALITY = EnumSet.of(EQUALS, NOT_EQUALS, IN, IS_NULL);
   private static final Set<Operator> ORDERED = EnumSet.of(EQUALS, NOT_EQUALS, GREATER_THAN, GREATER_THAN_OR_EQUALS,
       LESS_THAN, LESS_THAN_OR_EQUALS, IN, IS_NULL);
+  /** Parses and writes JSON values; no modules needed for trees. */
+  private static final ObjectMapper JSON_MAPPER = JsonMapperFactory.newObjectMapper();
+
   private static final Set<Operator> TEXT = EnumSet.of(EQUALS, NOT_EQUALS, IN, IS_NULL, CONTAINS, STARTS_WITH, LIKE);
 
   public static final FieldType<String> STRING = new FieldType<>(
@@ -109,6 +115,31 @@ public final class FieldType<T> {
       Timestamps::bind,
       FieldType::toInstant,
       ORDERED);
+
+  /**
+   * A JSON object stored as text in a JSON column (a job's parameters): read
+   * as a JsonNode, so the API shows it as nested JSON, not a string. Written
+   * from a JSON object in the body; anything else is INVALID_VALUE. What the
+   * object may hold is the module's rule (validateWrite or its own write).
+   * Only IS_NULL filters it; EntityDefinition.json() makes it unsortable.
+   * Stored text that no longer parses is read as a JSON string rather than
+   * failing the read.
+   */
+  public static final FieldType<JsonNode> JSON = new FieldType<>(
+      "json", JsonNode.class,
+      (rs, c) -> {
+        String s = rs.getString(c);
+        return s == null ? null : parseJson(s);
+      },
+      (ps, i, v) -> {
+        if (v == null) {
+          ps.setNull(i, Types.VARCHAR);
+        } else {
+          ps.setString(i, v.toString());
+        }
+      },
+      FieldType::toJson,
+      EnumSet.of(IS_NULL));
 
   /**
    * Enum stored as its name in a varchar column (avoid native Postgres enums;
@@ -252,6 +283,22 @@ public final class FieldType<T> {
       throw bad("a date (yyyy-MM-dd)");
     }
     throw bad("a date (yyyy-MM-dd)");
+  }
+
+  private static JsonNode toJson(Object raw) {
+    JsonNode node = raw instanceof JsonNode n ? n : JSON_MAPPER.valueToTree(raw);
+    if (node == null || !node.isObject()) {
+      throw bad("a JSON object");
+    }
+    return node;
+  }
+
+  private static JsonNode parseJson(String text) {
+    try {
+      return JSON_MAPPER.readTree(text);
+    } catch (JsonProcessingException e) {
+      return JSON_MAPPER.getNodeFactory().textNode(text);
+    }
   }
 
   private static Instant toInstant(Object raw) {

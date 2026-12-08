@@ -69,6 +69,14 @@ public final class ActionParam {
     return new ActionParam(name, FieldType.DATE, null);
   }
 
+  /**
+   * A JSON object (FieldType.JSON): the client edits it as JSON, the action's
+   * route checks what it may hold (a job's parameters).
+   */
+  public static ActionParam json(String name) {
+    return new ActionParam(name, FieldType.JSON, null);
+  }
+
   public static <V extends Enum<V>> ActionParam enumeration(String name, Class<V> type) {
     return new ActionParam(name, FieldType.enumOf(type), null);
   }

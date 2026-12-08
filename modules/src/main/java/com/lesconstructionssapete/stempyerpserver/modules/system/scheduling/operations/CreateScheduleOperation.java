@@ -12,7 +12,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFaile
 
 /**
  * Inserts a validated schedule; returns its id. Names are unique per company
- * (and among system schedules). Audited as CREATED (entity "schedule") with
+ * (and among system schedules). Audited as CREATED (entity "schedule", or "systemSchedule" for an install-wide one) with
  * every field set.
  */
 public class CreateScheduleOperation implements Operation<CreateScheduleOperation.Input, Long> {
@@ -35,8 +35,8 @@ public class CreateScheduleOperation implements Operation<CreateScheduleOperatio
       throw ValidationFailedException.field("name", "ALREADY_EXISTS", "another schedule already has this name");
     }
     long id = repository.insertSchedule(uow, in.companyId(), in.fields(), in.userId(), in.now());
-    audit.record(uow, new AuditEntry("schedule", id, in.companyId(), AuditEntry.CREATED, in.userId(), in.requestId(),
-        in.now(), ScheduleFields.changes(null, in.fields())));
+    audit.record(uow, new AuditEntry(ScheduleFields.auditEntity(in.companyId()), id, in.companyId(),
+        AuditEntry.CREATED, in.userId(), in.requestId(), in.now(), ScheduleFields.changes(null, in.fields())));
     return id;
   }
 }
