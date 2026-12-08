@@ -3,8 +3,6 @@ package com.lesconstructionssapete.stempyerpserver.modules.system.scheduling;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
@@ -16,13 +14,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.TriggerType
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.schedule.ScheduleType;
 
 /**
- * scheduled_jobs and scheduled_job_runs, for the admin API. Raw SQL, no
- * rules. The scheduler itself has its own queries (platform.scheduler); the
- * two only share the tables.
- *
- * Scope arguments: {@code companyId} selects that company's rows (null:
- * none), {@code system} adds the install-wide rows (company_id NULL).
- * Soft-deleted schedules are invisible.
+ * scheduled_jobs and scheduled_job_runs, for the admin API's writes. Raw
+ * SQL, no rules. Reads go through the generic routes (Schedule,
+ * SystemSchedule, ScheduleRun, SystemScheduleRun); the scheduler itself has
+ * its own queries (platform.scheduler). Soft-deleted schedules are invisible.
  */
 public class ScheduleAdminRepository {
 
@@ -32,24 +27,7 @@ public class ScheduleAdminRepository {
       timeout_seconds, max_retries, retry_backoff_seconds, next_run_at, last_run_at, last_status, retry_attempt,
       locked_by, locked_until, created_at, created_by, updated_at, updated_by""";
 
-  private static final String RUN_COLUMNS = """
-      id, schedule_id, job_key, company_id, trigger_type, requested_by, parameters_override, status, attempt,
-      scheduled_for, created_at, started_at, finished_at, duration_ms, instance_id, result_summary,
-      error_message, error_detail""";
-
   // ---- schedules ----
-
-  public List<StoredSchedule> listSchedules(UnitOfWork uow, Long companyId, boolean system, int limit, int offset) {
-    List<Object> params = new ArrayList<>();
-    String scope = scope(companyId, system, params);
-    if (scope == null) {
-      return List.of();
-    }
-    params.add(limit);
-    params.add(offset);
-    return Jdbc.queryList(uow, "SELECT " + SCHEDULE_COLUMNS + " FROM scheduled_jobs WHERE deleted_at IS NULL AND "
-        + scope + " ORDER BY name, id LIMIT ? OFFSET ?", ScheduleAdminRepository::schedule, params.toArray());
-  }
 
   public Optional<StoredSchedule> findSchedule(UnitOfWork uow, long id) {
     return Jdbc.queryFirst(uow, "SELECT " + SCHEDULE_COLUMNS + " FROM scheduled_jobs WHERE id = ? AND deleted_at IS NULL",
@@ -127,48 +105,7 @@ public class ScheduleAdminRepository {
         WHERE schedule_id = ? AND status = 'QUEUED'""", now, reason, scheduleId);
   }
 
-  /** Newest first, optionally for one schedule and one status. */
-  public List<StoredRun> listRuns(UnitOfWork uow, Long companyId, boolean system, Long scheduleId, RunStatus status,
-      int limit, int offset) {
-    List<Object> params = new ArrayList<>();
-    String scope = scope(companyId, system, params);
-    if (scope == null) {
-      return List.of();
-    }
-    StringBuilder sql = new StringBuilder("SELECT " + RUN_COLUMNS + " FROM scheduled_job_runs WHERE " + scope);
-    if (scheduleId != null) {
-      sql.append(" AND schedule_id = ?");
-      params.add(scheduleId);
-    }
-    if (status != null) {
-      sql.append(" AND status = ?");
-      params.add(status);
-    }
-    sql.append(" ORDER BY id DESC LIMIT ? OFFSET ?");
-    params.add(limit);
-    params.add(offset);
-    return Jdbc.queryList(uow, sql.toString(), ScheduleAdminRepository::run, params.toArray());
-  }
-
-  public Optional<StoredRun> findRun(UnitOfWork uow, long id) {
-    return Jdbc.queryFirst(uow, "SELECT " + RUN_COLUMNS + " FROM scheduled_job_runs WHERE id = ?",
-        ScheduleAdminRepository::run, id);
-  }
-
   // ---- mapping ----
-
-  /** "(company_id = ? OR company_id IS NULL)", or null when the caller may see nothing. */
-  private static String scope(Long companyId, boolean system, List<Object> params) {
-    List<String> parts = new ArrayList<>();
-    if (companyId != null) {
-      parts.add("company_id = ?");
-      params.add(companyId);
-    }
-    if (system) {
-      parts.add("company_id IS NULL");
-    }
-    return parts.isEmpty() ? null : "(" + String.join(" OR ", parts) + ")";
-  }
 
   private static StoredSchedule schedule(ResultSet rs) throws SQLException {
     var fields = new ScheduleFields(
@@ -203,27 +140,5 @@ public class ScheduleAdminRepository {
         rs.getObject("created_by", Long.class),
         Timestamps.read(rs, "updated_at"),
         rs.getObject("updated_by", Long.class));
-  }
-
-  private static StoredRun run(ResultSet rs) throws SQLException {
-    return new StoredRun(
-        rs.getLong("id"),
-        rs.getLong("schedule_id"),
-        rs.getString("job_key"),
-        rs.getObject("company_id", Long.class),
-        TriggerType.valueOf(rs.getString("trigger_type")),
-        rs.getObject("requested_by", Long.class),
-        rs.getString("parameters_override"),
-        RunStatus.valueOf(rs.getString("status")),
-        rs.getInt("attempt"),
-        Timestamps.read(rs, "scheduled_for"),
-        Timestamps.read(rs, "created_at"),
-        Timestamps.read(rs, "started_at"),
-        Timestamps.read(rs, "finished_at"),
-        rs.getObject("duration_ms", Long.class),
-        rs.getString("instance_id"),
-        rs.getString("result_summary"),
-        rs.getString("error_message"),
-        rs.getString("error_detail"));
   }
 }

@@ -8,6 +8,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import com.lesconstructionssapete.stempyerpserver.platform.testsupport.TestJob;
 import com.lesconstructionssapete.stempyerpserver.platform.testsupport.TestPart;
 import com.lesconstructionssapete.stempyerpserver.platform.testsupport.TestStock;
 import com.lesconstructionssapete.stempyerpserver.platform.testsupport.TestWidget;
@@ -89,5 +90,35 @@ class RecordLayoutTest {
         .section("general", 2, TestPart.CODE).promoted(TestPart.NAME));
     assertThrows(IllegalArgumentException.class, () -> RecordLayout.of(TestPart.DEF)
         .section("general", 2, TestPart.CODE).promoted(TestPart.CODE).additional(TestPart.CODE));
+  }
+
+  @Test
+  void visibleWhenNamesAnEnumOrOneOfSectionFieldAndValuesItCanHold() {
+    RecordLayout layout = RecordLayout.of(TestJob.DEF)
+        .section("general", 2, TestJob.NAME, TestJob.JOB_KEY, TestJob.KIND, TestJob.CRON, TestJob.PARAMETERS)
+        .visibleWhen(TestJob.CRON, TestJob.KIND, "CRON")
+        .visibleWhen(TestJob.PARAMETERS, TestJob.JOB_KEY, "purge", "report");
+
+    assertEquals(new RecordLayout.Visibility(TestJob.KIND, List.of("CRON")),
+        layout.visibleWhen(TestJob.CRON).orElseThrow());
+    assertEquals(List.of("purge", "report"), layout.visibleWhen(TestJob.PARAMETERS).orElseThrow().values());
+    assertTrue(layout.visibleWhen(TestJob.NAME).isEmpty());
+
+    // on a plain string field, a value the field can't hold, no value, itself, twice, outside the sections
+    assertThrows(IllegalArgumentException.class, () -> RecordLayout.of(TestJob.DEF)
+        .section("general", 2, TestJob.NAME, TestJob.CRON).visibleWhen(TestJob.CRON, TestJob.NAME, "x"));
+    assertThrows(IllegalArgumentException.class, () -> RecordLayout.of(TestJob.DEF)
+        .section("general", 2, TestJob.KIND, TestJob.CRON).visibleWhen(TestJob.CRON, TestJob.KIND, "HOURLY"));
+    assertThrows(IllegalArgumentException.class, () -> RecordLayout.of(TestJob.DEF)
+        .section("general", 2, TestJob.JOB_KEY, TestJob.CRON).visibleWhen(TestJob.CRON, TestJob.JOB_KEY, "other"));
+    assertThrows(IllegalArgumentException.class, () -> RecordLayout.of(TestJob.DEF)
+        .section("general", 2, TestJob.KIND, TestJob.CRON).visibleWhen(TestJob.CRON, TestJob.KIND));
+    assertThrows(IllegalArgumentException.class, () -> RecordLayout.of(TestJob.DEF)
+        .section("general", 2, TestJob.KIND).visibleWhen(TestJob.KIND, TestJob.KIND, "CRON"));
+    assertThrows(IllegalArgumentException.class, () -> RecordLayout.of(TestJob.DEF)
+        .section("general", 2, TestJob.KIND, TestJob.CRON).visibleWhen(TestJob.CRON, TestJob.KIND, "CRON")
+        .visibleWhen(TestJob.CRON, TestJob.KIND, "INTERVAL"));
+    assertThrows(IllegalArgumentException.class, () -> RecordLayout.of(TestJob.DEF)
+        .section("general", 2, TestJob.CRON).visibleWhen(TestJob.CRON, TestJob.KIND, "CRON"));
   }
 }

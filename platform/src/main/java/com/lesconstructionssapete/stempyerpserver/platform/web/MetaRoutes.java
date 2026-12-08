@@ -68,6 +68,7 @@ import io.javalin.http.Context;
  *                  "scale"? (decimals), "format"?, "currencyField"? ("currencyId", "order.currencyId"),
  *                  "rounded"? (money with at most its currency's decimals),
  *                  "quickEntry"? (false: Enter skips it; true: a multi-line text Enter stops on),
+ *                  "visibleWhen"? { "field", "values" } (shown only while that field holds one of the values, §23.7),
  *                  "filterable", "sortable", "operators"?, "writable": { "create", "update" } }] }] }
  * </pre>
  *
@@ -352,6 +353,11 @@ public final class MetaRoutes {
       Link drill = drillDowns.get(f.name());
       if (drill != null) {
         link(rc, drill).ifPresent(l -> field.put("drillDown", l));
+      }
+      // shown only while another field holds one of some values (§23.7), as a screen field's
+      if (r.layout() != null) {
+        r.layout().visibleWhen(f).filter(v -> access.canRead(v.on())).ifPresent(v -> field.put("visibleWhen",
+            pair("field", v.on().name(), "values", v.values())));
       }
       fields.add(field);
     }

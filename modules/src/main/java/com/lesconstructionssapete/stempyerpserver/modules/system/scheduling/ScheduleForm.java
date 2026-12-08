@@ -20,21 +20,25 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.schedule.Sc
 /**
  * Turns a create (POST) or change (PATCH) body into ScheduleFields: every
  * field is type-checked, the result is checked as a whole (cron, interval,
- * time zone, window, limits), and every problem is reported at once.
+ * time zone, window, limits), and every problem is reported at once. The
+ * field names and limits are the resources' (ScheduleColumns).
  *
  * PATCH semantics: a field left out keeps its value, a field sent as null
- * clears it (where it may be empty).
+ * clears it (where it may be empty). jobKey is set on create only; the scope
+ * is the resource's (schedule or systemSchedule), never the body's.
  */
 final class ScheduleForm {
 
   /** Sent back by the API, never accepted. */
-  private static final Set<String> READ_ONLY = Set.of("id", "jobRegistered", "nextRunAt", "lastRunAt",
-      "lastStatus", "retryAttempt", "runningOn", "createdAt", "createdBy", "updatedAt", "updatedBy");
+  private static final Set<String> READ_ONLY = Set.of("id", "nextRunAt", "lastRunAt", "lastStatus",
+      "retryAttempt", "runningOn", "runningUntil", "createdAt", "createdBy", "updatedAt", "updatedBy", "deletedAt");
 
   static final int MAX_SECONDS = 7 * 24 * 3600;
+  static final int MAX_RETRIES = 20;
+  static final int MAX_BACKOFF_SECONDS = 24 * 3600;
 
-  /** A parsed body. {@code scope} is set on create, {@code version} on change. */
-  record Result(ScheduleFields fields, ScheduleScope scope, Integer version) {
+  /** A parsed body. {@code version} is set on change. */
+  record Result(ScheduleFields fields, Integer version) {
   }
 
   /** A parsed preview body. */
@@ -46,7 +50,7 @@ final class ScheduleForm {
 
   /**
    * @param base     the current schedule (PATCH) or ScheduleFields.defaults() (POST)
-   * @param creating POST: scope may be given, version may not; PATCH: the reverse
+   * @param creating POST: jobKey may be given, version may not; PATCH: the reverse
    * @param now      the anchor of an INTERVAL without startAt on create
    * @throws ValidationFailedException listing every problem
    */
@@ -56,7 +60,6 @@ final class ScheduleForm {
     }
     var v = Validation.check();
     var b = new Builder(base);
-    ScheduleScope scope = creating ? ScheduleScope.COMPANY : null;
     Integer version = null;
 
     for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
@@ -66,7 +69,13 @@ final class ScheduleForm {
       switch (f) {
         case "name" -> b.name = text(v, f, n, false, b.name);
         case "description" -> b.description = text(v, f, n, true, b.description);
-        case "jobKey" -> b.jobKey = text(v, f, n, false, b.jobKey);
+        case "jobKey" -> {
+          if (creating) {
+            b.jobKey = text(v, f, n, false, b.jobKey);
+          } else {
+            v.add(f, "READ_ONLY", "cannot be changed; create a new schedule instead");
+          }
+        }
         case "scheduleType" -> b.scheduleType = enumValue(v, f, n, ScheduleType.class, b.scheduleType);
         case "cronExpression" -> b.cronExpression = text(v, f, n, true, b.cronExpression);
         case "interval" -> b.interval = text(v, f, n, true, b.interval);
@@ -93,16 +102,9 @@ final class ScheduleForm {
         case "misfireThresholdSeconds" -> b.misfireThresholdSeconds = integer(v, f, n, false, 0, MAX_SECONDS,
             b.misfireThresholdSeconds);
         case "timeoutSeconds" -> b.timeoutSeconds = integer(v, f, n, true, 1, MAX_SECONDS, b.timeoutSeconds);
-        case "maxRetries" -> b.maxRetries = integer(v, f, n, false, 0, 20, b.maxRetries);
-        case "retryBackoffSeconds" -> b.retryBackoffSeconds = integer(v, f, n, false, 1, 24 * 3600,
+        case "maxRetries" -> b.maxRetries = integer(v, f, n, false, 0, MAX_RETRIES, b.maxRetries);
+        case "retryBackoffSeconds" -> b.retryBackoffSeconds = integer(v, f, n, false, 1, MAX_BACKOFF_SECONDS,
             b.retryBackoffSeconds);
-        case "scope" -> {
-          if (creating) {
-            scope = enumValue(v, f, n, ScheduleScope.class, scope);
-          } else {
-            v.add(f, "READ_ONLY", "cannot be changed; create a new schedule instead");
-          }
-        }
         case "version" -> {
           if (creating) {
             v.add(f, "READ_ONLY", "is set by the server");
@@ -139,7 +141,7 @@ final class ScheduleForm {
       v.add("endAt", "BEFORE_START", "must be after startAt");
     }
     v.throwIfInvalid();
-    return new Result(b.build(), scope, version);
+    return new Result(b.build(), version);
   }
 
   /** A preview of an unsaved schedule: scheduleType, cronExpression, interval, timeZone, startAt, endAt, count. */

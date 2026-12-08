@@ -165,6 +165,7 @@ public final class QueryTranslator {
     } else {
       where.append("TRUE");
     }
+    where.append(root.onlyWhereNullSql("t0"));
     if (root.softDeleteColumn() != null) {
       where.append(" AND t0.").append(root.softDeleteColumn()).append(" IS NULL");
     }
@@ -341,6 +342,7 @@ public final class QueryTranslator {
         s.append(" AND ").append(a).append('.').append(target.companyColumn()).append(" = ?");
         whereBinds.add(new Bind(FieldType.LONG, companyId));
       }
+      s.append(target.onlyWhereNullSql(a));
       if (target.softDeleteColumn() != null) {
         s.append(" AND ").append(a).append('.').append(target.softDeleteColumn()).append(" IS NULL");
       }
@@ -362,6 +364,7 @@ public final class QueryTranslator {
         joins.append(" AND ").append(a).append('.').append(target.companyColumn()).append(" = ?");
         joinBinds.add(new Bind(FieldType.LONG, companyId));
       }
+      joins.append(target.onlyWhereNullSql(a));
       if (target.softDeleteColumn() != null) {
         joins.append(" AND ").append(a).append('.').append(target.softDeleteColumn()).append(" IS NULL");
       }

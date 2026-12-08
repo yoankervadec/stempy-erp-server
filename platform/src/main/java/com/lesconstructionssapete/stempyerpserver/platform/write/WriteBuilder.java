@@ -212,6 +212,7 @@ public final class WriteBuilder {
       where.append(" AND ").append(def.companyColumn()).append(" = ?");
       whereBinds.add(new Bind(FieldType.LONG, ctx.companyId()));
     }
+    where.append(def.onlyWhereNullSql(null));
     if (def.softDeleteColumn() != null) {
       where.append(" AND ").append(def.softDeleteColumn()).append(" IS NULL");
     }

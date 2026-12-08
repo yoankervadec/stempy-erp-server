@@ -1,10 +1,12 @@
 package com.lesconstructionssapete.stempyerpserver.platform.web;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Consumer;
 
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
@@ -27,6 +29,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
  *         .footerSum(SalesOrderLine.LINE_AMOUNT)
  *         .editable())
  *     .summary(SUBTOTAL, TAX_TOTAL, TOTAL)
+ *
+ * RecordLayout.of(Schedule.DEF)
+ *     .section("timing", 2, SCHEDULE_TYPE, CRON_EXPRESSION, INTERVAL, TIME_ZONE)
+ *     .visibleWhen(CRON_EXPRESSION, SCHEDULE_TYPE, "CRON")
  * </pre>
  *
  * Every layout ends with the HISTORY tab, after its custom tabs, unless
@@ -34,7 +40,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
  *
  * Mistakes fail when the layout is built: a field of another entity, a
  * collection through a relation that isn't this entity's one-to-many, a
- * column of another child, a footer sum that isn't a decimal column.
+ * column of another child, a footer sum that isn't a decimal column, a
+ * visibleWhen on a field that isn't an enum or oneOf, or with a value it
+ * can't hold.
  *
  * Labels (LabelKeys): "{resource}.section.{name}" else "section.{name}",
  * "{resource}.collection.{name}" else the child resource's plural, tabs
@@ -56,6 +64,14 @@ public final class RecordLayout {
 
   /** The record's change history (needs audit.history.read). */
   public static final String HISTORY = "history";
+
+  /**
+   * A section field shown only while another field of the record holds one of
+   * {@code values} (§23.7); the client hides it otherwise. Only what is shown:
+   * the server's rules on the fields stay its own.
+   */
+  public record Visibility(Field<?, ?> on, List<String> values) {
+  }
 
   /** A group of header fields shown on {@code columns} columns (1 to 4). */
   public record Section(String name, int columns, List<Field<?, ?>> fields) {
@@ -124,6 +140,7 @@ public final class RecordLayout {
   private boolean history = true;
   private final Map<String, List<String>> customTabs = new LinkedHashMap<>();
   private final Map<Field<?, ?>, Importance> importance = new LinkedHashMap<>();
+  private final Map<Field<?, ?>, Visibility> visibleWhen = new LinkedHashMap<>();
 
   private RecordLayout(EntityDefinition<?> entity) {
     this.entity = Objects.requireNonNull(entity, "entity");
@@ -177,6 +194,57 @@ public final class RecordLayout {
   /** A section field's importance; STANDARD unless marked. */
   public Importance importance(Field<?, ?> field) {
     return importance.getOrDefault(field, Importance.STANDARD);
+  }
+
+  /**
+   * Shows {@code field} only while {@code on} holds one of {@code values}
+   * (the cron expression of a CRON schedule), like a screen field's
+   * visibleWhen. Both must already be in a section; {@code on} must be an
+   * enum field or a oneOf field (set oneOf first), and each value one it can
+   * hold. One condition per field.
+   */
+  public RecordLayout visibleWhen(Field<?, ?> field, Field<?, ?> on, String... values) {
+    for (Field<?, ?> f : new Field<?, ?>[] { field, on }) {
+      if (f == null || sections.stream().noneMatch(s -> s.fields().contains(f))) {
+        throw new IllegalArgumentException(entity.name() + ": visibleWhen field "
+            + (f == null ? "null" : f.name()) + " is in none of its sections");
+      }
+    }
+    if (field == on) {
+      throw new IllegalArgumentException(entity.name() + "." + field.name() + ": visibleWhen on itself");
+    }
+    if (values.length == 0) {
+      throw new IllegalArgumentException(entity.name() + "." + field.name() + ": visibleWhen needs a value");
+    }
+    List<String> allowed = allowedValues(on);
+    if (allowed.isEmpty()) {
+      throw new IllegalArgumentException(entity.name() + "." + field.name() + ": visibleWhen needs an enum or oneOf "
+          + "field, " + on.name() + " isn't one");
+    }
+    for (String v : values) {
+      if (!allowed.contains(v)) {
+        throw new IllegalArgumentException(entity.name() + "." + field.name() + ": " + on.name()
+            + " can't hold " + v + " (one of " + allowed + ")");
+      }
+    }
+    if (visibleWhen.putIfAbsent(field, new Visibility(on, List.of(values))) != null) {
+      throw new IllegalArgumentException(entity.name() + "." + field.name() + " already has a visibleWhen");
+    }
+    return this;
+  }
+
+  /** When a section field is shown; empty when always. */
+  public Optional<Visibility> visibleWhen(Field<?, ?> field) {
+    return Optional.ofNullable(visibleWhen.get(field));
+  }
+
+  /** An enum field's constants, a oneOf field's values, else none. */
+  private static List<String> allowedValues(Field<?, ?> f) {
+    Object[] constants = f.type().javaType().getEnumConstants();
+    if (constants != null) {
+      return Arrays.stream(constants).map(c -> ((Enum<?>) c).name()).toList();
+    }
+    return f.values();
   }
 
   public RecordLayout collection(Relation<?, ?> relation, Consumer<CollectionBuilder> configure) {

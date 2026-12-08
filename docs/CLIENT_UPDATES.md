@@ -6,7 +6,55 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-08 (latest): number series are resources
+## 2026-12-08 (latest): the scheduler is resources
+
+Second half of the roadmap ask "Scheduler and numbering as resources" (the scheduler; numbering is below). The
+ask is done.
+
+- **The `schedule` screen is gone** from `/meta`. Schedules and runs are four resources, in the menu group
+  `system.scheduling`, all with the generic list (`QUERY`, filters, count, export), record page and history:
+  - **`schedule`** (`/scheduler/schedules`): the company's schedules, read with `scheduler.schedule.read`;
+  - **`systemSchedule`** (`/scheduler/system-schedules`): install-wide ones, read with the new
+    `scheduler.system.read` (whoever held `scheduler.system.manage` has it), written and run with
+    `scheduler.system.manage`;
+  - **`scheduleRun`** (`/scheduler/runs`) and **`systemScheduleRun`** (`/scheduler/system-runs`): their runs,
+    read only, newest first, filterable by `scheduleId`, `status`, `trigger`.
+- **Create, update, delete** are the generic form and `DELETE ?version=N` on each path. The scope is the
+  path's: `scope` is no longer a field (sending it is `UNKNOWN_FIELD`). `jobKey` is set on create only.
+  Leave `scheduleType`, `cronExpression` and `interval` out and the server takes the job type's default
+  schedule (the client no longer copies `defaultSchedule` into the form); without a default, `scheduleType`
+  is `REQUIRED`.
+- **Fields from `/meta`**: `jobKey` is an `enum` of the job types that scope may run, with their names (a row may
+  hold a key no longer listed: show it as it is). `cronExpression` and `interval` carry
+  `visibleWhen: {field: "scheduleType", values: [...]}`, a new hint on resource fields shaped like a screen
+  field's: show (and send) the field only while it holds. `parameters` (and a run's `parametersOverride`) has
+  the new type **`json`**: a JSON object, edited as JSON; the server checks it on save with the job type's rules
+  (`422 parameters.days: INVALID_TYPE`). A `json` field filters with `isNull` only and doesn't sort.
+- **The record page**: sections `general`, `timing`, `parameters`, `execution`, `state`; the `runs` collection
+  (`source: {resource: "scheduleRun" | "systemScheduleRun", field: "scheduleId"}`); a custom tab **`preview`**
+  (texts `nextRuns`, `at`, `local`, `none`) the client draws from `GET {path}/{id}/preview?count=` (unchanged,
+  `{timeZone, times: [{at, local}]}`); then history.
+- **`runNow` action** in `_meta.actions` (confirmed, its question names the schedule; one optional `json`
+  parameter, `parameters`): `POST {path}/{id}/run-now`, `200` with the schedule. The queued run appears in the
+  runs collection. Offered to holders of `scheduler.schedule.run` (`scheduler.system.manage` for install-wide
+  schedules) when the job is on this server and they hold the job's own permission; `_meta.can.update` and
+  `.delete` are false without that permission too. `409 RUN_ALREADY_QUEUED` as before.
+- **Changed shapes**: a schedule no longer returns `scope`, `jobRegistered` (a `jobKey` missing from the field's
+  `values` is a job this server lacks), `lastFailed` (from `lastStatus`: `FAILED`, `TIMED_OUT`, `ABANDONED`),
+  nor `runningOn` computed: `runningOn` is the lease's instance and the new `runningUntil` its end (running while
+  it is ahead). A run no longer returns `scope`, `isFinished`, `isFailure`; its `errorDetail` field is present
+  only for holders of `scheduler.system.manage`. `requestedBy` and `scheduleId` are references (`_refs`).
+- **Removed**: `GET /scheduler/schedules` (the list, and `?scope=`: use `QUERY` on each path), `GET
+  /scheduler/runs` (use `QUERY`), `POST /scheduler/schedules/{id}/runs` (use `run-now`), and the screen's texts
+  and value lists. Kept: `GET /scheduler/job-types`, `GET {path}/{id}/preview`, `POST /scheduler/preview`,
+  `GET /scheduler/runs/{id}` (now generic, company runs; `/scheduler/system-runs/{id}` for install-wide ones).
+- So **`SchedulerScreen`, its dialogs, `api/scheduler.ts` and `api/screenTypes.ts`** can go (members keep the
+  only screen: check whether `screenTypes.ts` still serves it before deleting it). What stays client-side: the
+  `preview` tab, and optionally a richer `parameters` editor as an override of the `json` input.
+
+---
+
+## 2026-12-08: number series are resources
 
 First half of the roadmap ask "Scheduler and numbering as resources" (numbering; the scheduler follows).
 

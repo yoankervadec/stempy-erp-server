@@ -201,6 +201,7 @@ public final class WriteExecutor {
       sql.append(" AND ").append(def.companyColumn()).append(" = ?");
       binds.add(new Bind(FieldType.LONG, companyId));
     }
+    sql.append(def.onlyWhereNullSql(null));
     try (PreparedStatement ps = uow.connection().prepareStatement(sql.toString())) {
       bindAll(ps, binds);
       try (ResultSet rs = ps.executeQuery()) {
@@ -225,6 +226,7 @@ public final class WriteExecutor {
       sql.append(" AND ").append(def.companyColumn()).append(" = ?");
       binds.add(new Bind(FieldType.LONG, companyId));
     }
+    sql.append(def.onlyWhereNullSql(null));
     if (excludeId != null) {
       sql.append(" AND ").append(def.id().column()).append(" <> ?");
       binds.add(new Bind(FieldType.LONG, excludeId));
@@ -241,6 +243,7 @@ public final class WriteExecutor {
       sql.append(" AND ").append(target.companyColumn()).append(" = ?");
       binds.add(new Bind(FieldType.LONG, companyId));
     }
+    sql.append(target.onlyWhereNullSql(null));
     if (target.softDeleteColumn() != null) {
       sql.append(" AND ").append(target.softDeleteColumn()).append(" IS NULL");
     }

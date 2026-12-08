@@ -36,6 +36,16 @@ public interface RecordRules {
     return true;
   }
 
+  /**
+   * False when a record action (ResourceAction.onRecord) isn't offered on
+   * this record to this caller, beyond its permission and its when(): what
+   * needs the caller or the database (run a schedule only with its job
+   * type's permission). Its route checks the same again.
+   */
+  default boolean canAct(UnitOfWork uow, RequestContext rc, Map<String, Object> row, String action) {
+    return true;
+  }
+
   /** False when this record can't be deleted in its state, permission or not. */
   default boolean canDelete(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
     return true;

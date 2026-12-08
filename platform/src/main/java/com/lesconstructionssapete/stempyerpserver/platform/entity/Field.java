@@ -294,6 +294,16 @@ public final class Field<E, V> {
     return this;
   }
 
+  /**
+   * Undoes oneOf: the field takes any value of its type again. For a module
+   * whose list turned out empty on this start, since the field is static and
+   * may still hold the list of an earlier start in the same JVM.
+   */
+  public Field<E, V> anyValue() {
+    this.values = null;
+    return this;
+  }
+
   /** The values oneOf allows; empty when the field takes any value of its type. */
   public List<String> values() {
     return values == null ? List.of() : values;

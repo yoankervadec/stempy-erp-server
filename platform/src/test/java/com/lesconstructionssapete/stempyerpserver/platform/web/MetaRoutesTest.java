@@ -31,6 +31,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.query.QueryLimits;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.testsupport.FakeDataSource;
+import com.lesconstructionssapete.stempyerpserver.platform.testsupport.TestJob;
 import com.lesconstructionssapete.stempyerpserver.platform.testsupport.TestPart;
 import com.lesconstructionssapete.stempyerpserver.platform.testsupport.TestStock;
 import com.lesconstructionssapete.stempyerpserver.platform.testsupport.TestWidget;
@@ -63,7 +64,8 @@ class MetaRoutesTest {
         .declare("part.note.write", "Write part notes")
         .declare("inv.stock.read", "View stock")
         .declare("inv.stock.manage", "Change stock")
-        .declare("stock.value.read", "See stock value");
+        .declare("stock.value.read", "See stock value")
+        .declare("sys.job.read", "View system jobs");
   }
 
   /** Test texts: i18n/metatest.yaml (test resources). */
@@ -82,6 +84,8 @@ class MetaRoutesTest {
     server.start(routes -> {
       catalog.enterModule("widgets");
       endpoints.register(routes, "/widgets", TestWidget.DEF, "widget.widget", Action.READ);
+      catalog.enterModule("system");
+      endpoints.register(routes, "/system-jobs", TestJob.DEF, "sys.job", Action.READ);
       catalog.enterModule("inventory");
       endpoints.register(routes, "/parts", TestPart.DEF, "inv.part");
       endpoints.register(routes, "/stock", TestStock.DEF, "inv.stock", Action.READ);
@@ -91,6 +95,7 @@ class MetaRoutesTest {
           .section("value", 1, TestStock.VALUE)
           .promoted(TestStock.STATUS, TestStock.VALUE)
           .additional(TestStock.QUANTITY)
+          .visibleWhen(TestStock.QUANTITY, TestStock.STATUS, "AVAILABLE")
           .summary(TestStock.VALUE)
           .customTab("moves", "note", "quantity"));
       endpoints.action(TestStock.DEF, ResourceAction.onRecord("lock").post("/lock").permission("inv.stock.manage")
@@ -440,6 +445,28 @@ class MetaRoutesTest {
     // the value needs stock.value.read: its section and the summary go
     assertEquals(1, without.get("sections").size());
     assertEquals("[]", without.get("summary").toString());
+  }
+
+  @Test
+  void aLayoutsVisibleWhenIsSentOnTheFieldLikeAScreenFields() throws Exception {
+    start();
+
+    JsonNode stock = resource(meta("inv.stock.read"), "stock");
+
+    assertEquals("{\"field\":\"status\",\"values\":[\"AVAILABLE\"]}", field(stock, "quantity").get("visibleWhen")
+        .toString());
+    assertFalse(field(stock, "status").has("visibleWhen"));
+  }
+
+  @Test
+  void aJsonFieldIsTypedJsonUnsortableAndFilteredByIsNullOnly() throws Exception {
+    start();
+
+    JsonNode parameters = field(resource(meta("sys.job.read"), "systemJob"), "parameters");
+
+    assertEquals("json", parameters.get("type").asText());
+    assertFalse(parameters.get("sortable").asBoolean());
+    assertEquals("[\"isNull\"]", parameters.get("operators").toString());
   }
 
   @Test
