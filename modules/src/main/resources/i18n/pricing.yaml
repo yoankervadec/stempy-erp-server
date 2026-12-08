@@ -313,7 +313,7 @@ error.APPROVER_LIMIT_EXCEEDED:
 error.CONFLICTING_CHANGE:
   fr: "Le changement de prix {changeNo} modifie déjà {productNo} à cette date : annulez-le ou choisissez une autre date"
 
-screen.numberSeries.value.documentType.pricing.price-change:
+numberSeries.value.documentType.pricing.price-change:
   en: Price changes
   fr: Changements de prix
 screen.schedule.value.job.pricing.apply-price-changes:

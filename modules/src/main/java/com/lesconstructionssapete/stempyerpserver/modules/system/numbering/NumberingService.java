@@ -6,25 +6,19 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.dto.CounterView;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.dto.DocumentTypeView;
-import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.dto.SeriesView;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.CreateSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.DeleteSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.FindSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.ListCountersOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.ListSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.SetNextNumberOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.UpdateSeriesOperation;
-import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditHistory;
-import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
-import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditRecord;
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
@@ -34,11 +28,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTyp
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.NumberPattern;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
-import com.lesconstructionssapete.stempyerpserver.platform.security.UserDirectory;
-import com.lesconstructionssapete.stempyerpserver.platform.web.Listing;
-import com.lesconstructionssapete.stempyerpserver.platform.web.PageRequest;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RecordRules;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
-import com.lesconstructionssapete.stempyerpserver.platform.web.RowMeta;
 
 /**
  * The numbering admin API's rules (orchestrator), docs/ARCHITECTURE.md §21.7.
@@ -52,8 +43,13 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RowMeta;
  * default instead (an unset default would bring the type's built-in default
  * back on the next number).</li>
  * </ul>
+ *
+ * Series are read through the generic routes (NumberSeries); as their
+ * RecordRules this says what a series' state allows: once it has a counter
+ * (used), its pattern, mode and start value are locked, and it can't be
+ * deleted; nor can the default. The writes below check the same again.
  */
-public class NumberingService {
+public class NumberingService implements RecordRules {
 
   public static final String READ = "numbering.series.read";
   public static final String MANAGE = "numbering.series.manage";
@@ -62,34 +58,28 @@ public class NumberingService {
   private final DocumentTypes types;
   private final PermissionChecker permissions;
   private final Clock clock;
-  private final ListSeriesOperation listSeries;
   private final FindSeriesOperation findSeries;
   private final CreateSeriesOperation createSeries;
   private final UpdateSeriesOperation updateSeries;
   private final DeleteSeriesOperation deleteSeries;
   private final ListCountersOperation listCounters;
   private final SetNextNumberOperation setNextNumber;
-  private final AuditLog audit;
-  private final Optional<UserDirectory> userDirectory;
 
   public NumberingService(UnitOfWorkFactory uowFactory, DocumentTypes types, PermissionChecker permissions,
-      Clock clock, ListSeriesOperation listSeries, FindSeriesOperation findSeries,
+      Clock clock, FindSeriesOperation findSeries,
       CreateSeriesOperation createSeries, UpdateSeriesOperation updateSeries, DeleteSeriesOperation deleteSeries,
       ListCountersOperation listCounters,
-      SetNextNumberOperation setNextNumber, AuditLog audit, Optional<UserDirectory> userDirectory) {
+      SetNextNumberOperation setNextNumber) {
     this.uowFactory = uowFactory;
     this.types = types;
     this.permissions = permissions;
     this.clock = clock;
-    this.listSeries = listSeries;
     this.findSeries = findSeries;
     this.createSeries = createSeries;
     this.updateSeries = updateSeries;
     this.deleteSeries = deleteSeries;
     this.listCounters = listCounters;
     this.setNextNumber = setNextNumber;
-    this.audit = audit;
-    this.userDirectory = userDirectory;
   }
 
   // ---- document types ----
@@ -107,20 +97,8 @@ public class NumberingService {
 
   // ---- series ----
 
-  /** @param documentType null: every type */
-  public Listing<SeriesView> listSeries(RequestContext rc, String documentType, PageRequest page) {
-    permissions.require(rc, READ);
-    var input = new ListSeriesOperation.Input(rc.companyId(), documentType, page.limit(), page.offset());
-    List<SeriesView> rows = uowFactory.executeReadOnly(uow -> listSeries.execute(uow, input)).stream()
-        .map(s -> view(rc, s)).toList();
-    return new Listing<>(rows, page);
-  }
-
-  public SeriesView getSeries(RequestContext rc, long id) {
-    return view(rc, visibleSeries(rc, id));
-  }
-
-  public SeriesView createSeries(RequestContext rc, JsonNode body) {
+  /** Creates a series (POST /numbering/series): its id. */
+  public long createSeries(RequestContext rc, JsonNode body) {
     permissions.require(rc, MANAGE);
     SeriesForm.Result form = SeriesForm.apply(body, null);
     var v = Validation.check();
@@ -135,12 +113,12 @@ public class NumberingService {
     v.throwIfInvalid();
 
     Instant now = clock.instant();
-    long id = uowFactory.execute(uow -> createSeries.execute(uow, new CreateSeriesOperation.Input(rc.companyId(),
+    return uowFactory.execute(uow -> createSeries.execute(uow, new CreateSeriesOperation.Input(rc.companyId(),
         form.documentType(), form.fields(), form.defaultGiven(), rc.userId(), rc.requestId(), now)));
-    return getSeries(rc, id);
   }
 
-  public SeriesView updateSeries(RequestContext rc, long id, JsonNode body) {
+  /** Changes a series (PATCH /numbering/series/{id}, { version, field: value }). */
+  public void updateSeries(RequestContext rc, long id, JsonNode body) {
     StoredSeries current = visibleSeries(rc, id);
     permissions.require(rc, MANAGE);
     SeriesForm.Result form = SeriesForm.apply(body, current.fields());
@@ -163,7 +141,6 @@ public class NumberingService {
     Instant now = clock.instant();
     uowFactory.run(uow -> updateSeries.execute(uow, new UpdateSeriesOperation.Input(id, form.version(), after,
         rc.userId(), rc.requestId(), now)));
-    return getSeries(rc, id);
   }
 
   /**
@@ -182,25 +159,6 @@ public class NumberingService {
         new DeleteSeriesOperation.Input(id, version, rc.userId(), rc.requestId(), now)));
   }
 
-  /**
-   * The series' audit entries, newest first: who created or changed it, and
-   * which counters were moved. Needs audit.history.read on top of read.
-   */
-  public Listing<Map<String, Object>> seriesHistory(RequestContext rc, long id, PageRequest page) {
-    StoredSeries s = visibleSeries(rc, id);
-    permissions.require(rc, AuditLog.READ_PERMISSION);
-    List<Map<String, Object>> items = uowFactory.executeReadOnly(uow -> {
-      List<AuditRecord> records = audit.history(uow, SeriesFields.AUDIT_ENTITY, id, s.companyId(), page.limit(),
-          page.offset());
-      Set<Long> userIds = records.stream().map(AuditRecord::userId).filter(Objects::nonNull)
-          .collect(Collectors.toSet());
-      Map<Long, UserDirectory.UserSummary> users = userIds.isEmpty() ? Map.of()
-          : userDirectory.map(d -> d.find(uow, userIds)).orElse(Map.of());
-      return AuditHistory.view(records, users);
-    });
-    return new Listing<>(items, page);
-  }
-
   // ---- counters ----
 
   public List<CounterView> counters(RequestContext rc, long id) {
@@ -213,9 +171,9 @@ public class NumberingService {
 
   /**
    * Moves one counter so its next number is {@code nextNumber} (to continue an
-   * old system's numbering), creating it if needed. Returns that counter.
+   * old system's numbering), creating it if needed: the setNext action.
    */
-  public CounterView setNextNumber(RequestContext rc, long id, JsonNode body) {
+  public void setNextNumber(RequestContext rc, long id, JsonNode body) {
     StoredSeries s = visibleSeries(rc, id);
     permissions.require(rc, MANAGE);
     SeriesForm.SetNext form = SeriesForm.setNext(body);
@@ -226,8 +184,35 @@ public class NumberingService {
     Instant now = clock.instant();
     uowFactory.execute(uow -> setNextNumber.execute(uow, new SetNextNumberOperation.Input(id, s.companyId(), scope,
         form.nextNumber(), rc.userId(), rc.requestId(), now)));
-    return counters(rc, id).stream().filter(c -> c.scope().equals(scope)).findFirst()
-        .orElseThrow(() -> new IllegalStateException("counter " + id + "/" + scope + " not found after setting it"));
+  }
+
+  /**
+   * Whether the setNext action applies to a series as the generic routes show
+   * it: its type is on this server and has no parameters (the action takes
+   * only nextNumber; a series with parameters is moved with POST
+   * .../counters/set-next and its params).
+   */
+  public boolean canSetNextWithoutParams(Map<String, Object> row) {
+    return row.get(NumberSeries.DOCUMENT_TYPE.name()) instanceof String key
+        && types.find(key).map(t -> t.parameters().isEmpty()).orElse(false);
+  }
+
+  // ---- what a series' state allows (RecordRules) ----
+
+  @Override
+  public Set<String> locked(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
+    return stored(uow, row).filter(StoredSeries::used)
+        .map(used -> Set.of(NumberSeries.PATTERN.name(), NumberSeries.MODE.name(), NumberSeries.START_VALUE.name()))
+        .orElse(Set.of());
+  }
+
+  @Override
+  public boolean canDelete(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
+    return stored(uow, row).map(s -> !s.used() && !s.fields().isDefault()).orElse(true);
+  }
+
+  private Optional<StoredSeries> stored(UnitOfWork uow, Map<String, Object> row) {
+    return row.get("id") instanceof Number id ? findSeries.execute(uow, id.longValue()) : Optional.empty();
   }
 
   // ---- rules ----
@@ -267,24 +252,6 @@ public class NumberingService {
   }
 
   // ---- views ----
-
-  private SeriesView view(RequestContext rc, StoredSeries s) {
-    SeriesFields f = s.fields();
-    return new SeriesView(s.id(), s.version(), s.documentType(), types.find(s.documentType()).isPresent(), f.code(),
-        f.description(), f.pattern(), f.mode(), f.startValue(), f.isDefault(), f.isEnabled(), s.used(),
-        s.createdAt(), s.createdBy(), s.updatedAt(), s.updatedBy(), meta(rc, s));
-  }
-
-  /** What the caller may do with this series, by the checks its routes make; what a used series locks. */
-  private RowMeta meta(RequestContext rc, StoredSeries s) {
-    boolean manage = permissions.has(rc, MANAGE);
-    Map<String, Boolean> can = new LinkedHashMap<>();
-    can.put("update", manage);
-    can.put("setNext", manage);
-    can.put("delete", manage && !s.used() && !s.fields().isDefault());
-    can.put("history", permissions.has(rc, AuditLog.READ_PERMISSION));
-    return new RowMeta(can, s.used() ? List.of("pattern", "mode", "startValue") : List.of());
-  }
 
   private static CounterView view(StoredCounter c, Optional<NumberPattern> pattern) {
     Map<String, String> params = scopeValues(c.scope());

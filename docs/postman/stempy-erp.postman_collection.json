@@ -4771,10 +4771,15 @@
           ]
         },
         {
-          "name": "List series",
+          "name": "Query series",
           "request": {
-            "method": "GET",
+            "method": "QUERY",
             "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "disabled": false
+              },
               {
                 "key": "X-Company-Id",
                 "value": "{{companyId}}",
@@ -4783,30 +4788,25 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/numbering/series?documentType={{documentType}}&limit=50&offset=0",
+              "raw": "{{baseUrl}}/numbering/series",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "numbering",
                 "series"
-              ],
-              "query": [
-                {
-                  "key": "documentType",
-                  "value": "{{documentType}}"
-                },
-                {
-                  "key": "limit",
-                  "value": "50"
-                },
-                {
-                  "key": "offset",
-                  "value": "0"
-                }
               ]
             },
-            "description": "The company's series, by document type then code. Filter with documentType."
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"where\": {\n    \"and\": [\n      {\n        \"field\": \"documentType\",\n        \"op\": \"equals\",\n        \"value\": \"{{documentType}}\"\n      }\n    ]\n  },\n  \"page\": {\n    \"limit\": 50,\n    \"offset\": 0\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "The company's series, by document type then code (the generic QUERY, API_GUIDE §6). Remove the where to list every type."
           }
         },
         {
@@ -5023,7 +5023,7 @@
                 }
               }
             },
-            "description": "Moves one counter up so its next number is nextNumber; creates it if needed. params: the values of the pattern's parameters ({} when it has none). Lowering a counter is refused (409 COUNTER_CANNOT_DECREASE)."
+            "description": "Moves one counter up so its next number is nextNumber; creates it if needed. params: the values of the pattern's parameters ({} when it has none). Lowering a counter is refused (409 COUNTER_CANNOT_DECREASE). Answers with the series, as GET shows it."
           }
         },
         {

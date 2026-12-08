@@ -135,6 +135,6 @@ public final class JdbcDocumentNumbers implements DocumentNumbers {
   }
 
   private void createCounter(SeriesRow row, String scope) {
-    uowFactory.autonomous().run(u -> counters.insertIgnoringDuplicate(u, row.id(), scope, row.startValue() - 1));
+    uowFactory.autonomous().run(u -> counters.insertIgnoringDuplicate(u, row.companyId(), row.id(), scope, row.startValue() - 1));
   }
 }

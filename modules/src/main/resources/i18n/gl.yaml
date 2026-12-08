@@ -399,7 +399,7 @@ cue.glOpenPeriods:
   en: Open periods
   fr: Périodes ouvertes
 
-# the number series screen names each document type (system.numbering, NumberingScreen)
-screen.numberSeries.value.documentType.gl.journal-entry:
+# numberSeries.documentType names each document type (system.numbering, Field.oneOf)
+numberSeries.value.documentType.gl.journal-entry:
   en: Journal entries
   fr: Écritures de journal

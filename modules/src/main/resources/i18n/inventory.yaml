@@ -326,7 +326,7 @@ error.INVENTORY_SETUP_EXISTS:
   fr: "L'entreprise a déjà des paramètres des stocks : modifiez-les"
 error.INVENTORY_SETUP_INCOMPLETE:
   fr: "Il manque aux paramètres des stocks les comptes de ce journal : {missing}"
-screen.numberSeries.value.documentType.inventory.journal:
+numberSeries.value.documentType.inventory.journal:
   en: Inventory journals
   fr: Journaux de stocks
 

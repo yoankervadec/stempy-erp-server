@@ -35,6 +35,14 @@ public final class LabelKeys {
     return "enum." + value.getDeclaringClass().getSimpleName() + "." + value.name();
   }
 
+  /**
+   * One value of a field whose values are known at startup (Field.oneOf):
+   * "numberSeries.value.documentType.gl.journal-entry".
+   */
+  public static String fieldValue(String resourceKey, String fieldName, String value) {
+    return resourceKey + ".value." + fieldName + "." + value;
+  }
+
   /** A resource action's button ("Reverse"). */
   public static String action(String resourceKey, String action) {
     return resourceKey + ".action." + action;
