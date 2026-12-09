@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.pricing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
@@ -507,7 +508,12 @@ class PricingMySqlTest {
     HttpResponse<String> draftPdf = send("GET", CHANGES + "/" + id + "/pdf", null, admin);
     assertEquals(409, draftPdf.statusCode(), draftPdf.body());
     assertEquals("NOT_APPROVED_YET", MySqlTestStack.json(draftPdf).get("code").asText());
+    // _meta.can.print says the same before it is offered
+    assertFalse(ok(200, send("GET", CHANGES + "/" + id, null, admin)).get("_meta").get("can").get("print")
+        .asBoolean());
     String changeNo = ok(200, action(id, "approve", admin)).get("changeNo").asText();
+    assertTrue(ok(200, send("GET", CHANGES + "/" + id, null, admin)).get("_meta").get("can").get("print")
+        .asBoolean());
 
     var print = new PriceChangeLabelsService(stack.services().get(
         com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints.class),

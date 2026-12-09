@@ -26,11 +26,12 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * attached to single-record answers as "_meta":
  *
  * <pre>
- * "_meta": { "can": { "update": true, "delete": false }, "locked": ["accountType"],
+ * "_meta": { "can": { "update": true, "delete": false, "print": true }, "locked": ["accountType"],
  *            "actions": [{ "name": "reverse", "confirm": "Contrepasser l'écriture JE00000012 ?" }] }
  * </pre>
  *
- * can = the permission AND the resource's RecordRules; locked = the fields the
+ * can = the permission AND the resource's RecordRules (print: false on a
+ * resource that doesn't print); locked = the fields the
  * record's state freezes ("*": all); actions = the record actions the caller
  * holds the permission for and that apply to this row, with their
  * confirmation text filled from the row (null when the action asks none, or
@@ -43,11 +44,13 @@ final class RecordMeta {
   private final PermissionChecker permissions;
   private final Messages messages;
   private final MoneyCurrencies currencies;
+  private final ResourceCatalog catalog;
 
-  RecordMeta(PermissionChecker permissions, Messages messages, MoneyCurrencies currencies) {
+  RecordMeta(PermissionChecker permissions, Messages messages, MoneyCurrencies currencies, ResourceCatalog catalog) {
     this.permissions = Objects.requireNonNull(permissions, "permissions");
     this.messages = Objects.requireNonNull(messages, "messages");
     this.currencies = Objects.requireNonNull(currencies, "currencies");
+    this.catalog = Objects.requireNonNull(catalog, "catalog");
   }
 
   Map<String, Object> describe(UnitOfWork uow, Resource r, Map<String, Object> row, RequestContext rc) {
@@ -55,6 +58,8 @@ final class RecordMeta {
     Map<String, Object> can = new LinkedHashMap<>();
     can.put("update", holds(rc, r, Action.UPDATE) && (rules == null || rules.canUpdate(uow, rc, row)));
     can.put("delete", holds(rc, r, Action.DELETE) && (rules == null || rules.canDelete(uow, rc, row)));
+    can.put("print", catalog.printPermission(r).map(p -> permissions.has(rc, p)).orElse(false)
+        && (rules == null || rules.canPrint(uow, rc, row)));
     List<Map<String, Object>> actions = new ArrayList<>();
     Map<String, Object> texts = null; // the row as confirmations show it, built when one needs it
     for (ResourceAction a : r.actions()) {

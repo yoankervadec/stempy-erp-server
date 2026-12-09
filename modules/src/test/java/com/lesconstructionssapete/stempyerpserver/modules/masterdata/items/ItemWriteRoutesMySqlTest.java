@@ -531,8 +531,8 @@ class ItemWriteRoutesMySqlTest {
     JsonNode editorMeta = MySqlTestStack.json(send("GET", PRODUCTS + "/1", null, editor)).get("_meta");
     JsonNode readerMeta = MySqlTestStack.json(send("GET", PRODUCTS + "/1", null, reader)).get("_meta");
 
-    assertEquals("{\"update\":true,\"delete\":true}", editorMeta.get("can").toString());
-    assertEquals("{\"update\":false,\"delete\":false}", readerMeta.get("can").toString());
+    assertEquals("{\"update\":true,\"delete\":true,\"print\":false}", editorMeta.get("can").toString());
+    assertEquals("{\"update\":false,\"delete\":false,\"print\":false}", readerMeta.get("can").toString());
     assertEquals("[]", editorMeta.get("locked").toString());
     assertEquals("[]", editorMeta.get("actions").toString());
   }

@@ -6,7 +6,20 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-08 (latest): the scheduler is resources
+## 2026-12-08 (latest): `_meta.can.print` per record
+
+Roadmap ask "Per-record print permission on price changes".
+
+- **Every record's `_meta.can` has `print`**: whether this record prints now (`GET {path}/{id}/pdf`): the
+  resource prints (`/meta` `can.print`), you hold its permission, and its state allows it. Always false on a
+  resource that doesn't print.
+- **Price changes**: false on a draft and a cancelled change, true once approved or applied (the route still
+  answers `409 NOT_APPROVED_YET` otherwise). Sales invoices: true for every invoice you can read, drafts included
+  (they print with their watermark).
+- **Client**: offer "Print" on a record page when `_meta.can.print` is true, rather than `/meta` `can.print`
+  alone. Bulk print is unchanged: records that don't print are left out and named in `X-Skipped-Ids`.
+
+## 2026-12-08: the scheduler is resources
 
 Second half of the roadmap ask "Scheduler and numbering as resources" (the scheduler; numbering is below). The
 ask is done.

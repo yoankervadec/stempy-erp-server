@@ -80,6 +80,17 @@ public class PriceChangeService implements DocumentRules {
     return draft(row);
   }
 
+  /** Shelf labels print once approved, and not for a cancelled change (PriceChangeLabelsService). */
+  @Override
+  public boolean canPrint(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
+    return printable(row);
+  }
+
+  static boolean printable(Map<String, Object> row) {
+    String status = String.valueOf(row.get(PriceChange.STATUS.name()));
+    return PriceChangeStatus.APPROVED.name().equals(status) || PriceChangeStatus.APPLIED.name().equals(status);
+  }
+
   static boolean draft(Map<String, Object> row) {
     return PriceChangeStatus.DRAFT.name().equals(String.valueOf(row.get(PriceChange.STATUS.name())));
   }
