@@ -18,7 +18,6 @@ CREATE TABLE `commission_plans` (
   `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
 
   UNIQUE KEY `uq_commission_plans_live` (`company_id`, `code`, `live_key`),
-  CONSTRAINT `chk_commission_plans_rate` CHECK (`default_rate_percent` BETWEEN 0 AND 100),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
@@ -42,8 +41,6 @@ CREATE TABLE `commission_plan_rates` (
 
   UNIQUE KEY `uq_commission_plan_rates_category` (`plan_id`, `product_category_id`, `live_key`),
   UNIQUE KEY `uq_commission_plan_rates_product` (`plan_id`, `product_id`, `live_key`),
-  CONSTRAINT `chk_commission_plan_rates_rate` CHECK (`rate_percent` BETWEEN 0 AND 100),
-  CONSTRAINT `chk_commission_plan_rates_target` CHECK ((`product_category_id` IS NULL) <> (`product_id` IS NULL)),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`plan_id`) REFERENCES `commission_plans`(`id`),
   FOREIGN KEY (`product_category_id`) REFERENCES `product_categories`(`id`),
@@ -186,11 +183,6 @@ CREATE TABLE `sales_invoices` (
   KEY `ix_sales_invoices_customer` (`company_id`, `customer_id`, `invoice_date`),
   KEY `ix_sales_invoices_date` (`company_id`, `invoice_date`),
   KEY `ix_sales_invoices_credited` (`company_id`, `credited_invoice_id`),
-  CONSTRAINT `chk_sales_invoices_credited` CHECK (`credited_total` = 0 OR (`credited_total` > 0 AND `credited_total` <= `total`)),
-  CONSTRAINT `chk_sales_invoices_dates` CHECK (`due_date` >= `invoice_date`),
-  CONSTRAINT `chk_sales_invoices_discount` CHECK ( (`discount_percent` IS NULL OR `discount_percent` BETWEEN 0 AND 100) AND (`discount_amount` IS NULL OR `discount_amount` >= 0)),
-  CONSTRAINT `chk_sales_invoices_kind` CHECK (`kind` IN ('INVOICE', 'CREDIT_NOTE')),
-  CONSTRAINT `chk_sales_invoices_status` CHECK (`status` IN ('DRAFT', 'POSTED', 'CANCELLED')),
   CONSTRAINT `fk_sales_invoices_credited` FOREIGN KEY (`credited_invoice_id`) REFERENCES `sales_invoices`(`id`),
   CONSTRAINT `fk_sales_invoices_discount_approved_by` FOREIGN KEY (`discount_approved_by_user_id`) REFERENCES `users`(`id`),
   CONSTRAINT `fk_sales_invoices_sales_staff` FOREIGN KEY (`sales_staff_id`) REFERENCES `sales_staff`(`id`),
@@ -236,7 +228,6 @@ CREATE TABLE `sales_invoice_lines` (
   `deleted_at` DATETIME NULL,
 
   KEY `ix_sales_invoice_lines_invoice` (`invoice_id`, `line_no`),
-  CONSTRAINT `chk_sales_invoice_lines_discount` CHECK ( (`discount_percent` IS NULL OR `discount_percent` BETWEEN 0 AND 100) AND (`discount_amount` IS NULL OR `discount_amount` >= 0)),
   CONSTRAINT `fk_sales_invoice_lines_approved_by` FOREIGN KEY (`approved_by_user_id`) REFERENCES `users`(`id`),
   CONSTRAINT `fk_sales_invoice_lines_sales_staff` FOREIGN KEY (`sales_staff_id`) REFERENCES `sales_staff`(`id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),

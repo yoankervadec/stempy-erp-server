@@ -131,17 +131,6 @@ class SchedulerStoreMySqlTest {
   }
 
   @Test
-  void checkConstraintsRejectIncompleteSchedules() {
-    assertThrows(DataAccessException.class, () -> uow.run(u -> Jdbc.update(u,
-        "INSERT INTO scheduled_jobs (job_key, name, schedule_type) VALUES ('test.job', 'No cron', 'CRON')")));
-    assertThrows(DataAccessException.class, () -> uow.run(u -> Jdbc.update(u,
-        "INSERT INTO scheduled_jobs (job_key, name, schedule_type) VALUES ('test.job', 'No interval', 'INTERVAL')")));
-    assertThrows(DataAccessException.class, () -> uow.run(u -> Jdbc.update(u, """
-        INSERT INTO scheduled_jobs (job_key, name, schedule_type, interval_value, start_at, end_at)
-        VALUES ('test.job', 'Backwards', 'INTERVAL', 'PT1H', '2026-02-01', '2026-01-01')""")));
-  }
-
-  @Test
   void namesAreUniqueAmongSystemJobsAndPerCompanyUntilDeleted() {
     long first = insertDue("Nightly");
     assertThrows(DataAccessException.class, () -> insertDue("Nightly"));

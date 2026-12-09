@@ -98,13 +98,13 @@ Each section also ends with its own "Known gaps and limits": §5.4, §16.15, §1
 - **Login throttling** keys failures on user + client IP. Behind Caddy the IP is now the real one (`server.behindProxy=true`, taken from `X-Forwarded-For`). Still missing: a per-user cap independent of IP, and recording the failure before the hash check so parallel attempts can't exceed the limit.
 - **Only with several instances:** the in-memory login throttle (`LoginThrottle`), the per-instance permission cache (`CachedCompanyAccess`; the `assign-role` CLI never invalidates the running server's), the `MAX(id)+1` SYSTEM user insert (`UserAccountRepository`).
 - **Hand-written GL lookups by id** filter on `company_id` in SQL, so another company's row is never returned or changed. A locking read can still wait on another company's locked row with that id (InnoDB locks the row before checking the condition); harmless, and short.
-- **A database `CHECK` that fails is a 500**: MySQL's 3819 isn't mapped by `ErrorTranslator` (1062 and 1452 are, §5.3). The rules catch what the checks guard, so it only shows a bug.
 - **Smaller ones:** Jackson 2.17 is old; one query per dimension set in the account ledger and the journal entry view; no upper bound on `offset`; no security headers (`X-Content-Type-Options`, `Cache-Control`); `PasswordHasher.needsRehash` is never called, so raising the iteration count never upgrades existing hashes; a CORS preflight skips `RequestIdFilter.after` (the request id stays in that thread's MDC); `/health/ready` hits the database on every call; no company-consistency foreign keys on the GL link tables (V11, V13); period close/reopen take no `version` (the same-status check stops a double close).
 
 **Rules to remember** (not gaps, but easy to break):
 - **Standard columns** (schema audit, 2026-12-05, V27): a table people edit has all of `id`, `company_id` (unless install-wide), `version`, `created_at/by`, `updated_at/by`, `deleted_at`. Tables that are left out on purpose: the posted ledger (`gl_journal_*`, reversed instead), immutable or status-only rows (`gl_fiscal_years`, `gl_periods`, `gl_dimension_set*`, `sales_invoice_line_taxes`), logs and queues (`audit_log`, `outbox`, `scheduled_job_runs`, `idempotency_keys`, `user_sessions`), link tables replaced whole and audited on their parent, one-row-per-parent tables (`company_logos`, `user_preferences`, `number_series_counters`), and the seeded `tax_*` tables (no write API yet). `companies` has no `deleted_at`: a company with books is disabled, never deleted. `created_by` / `updated_by` stay **nullable** on install-wide tables (`companies`, `currencies`, `units_of_measure`, `roles`, `number_series`, `scheduled_jobs`): V4 seeds a role and the first company is inserted before any user exists. Everything else writes a user, SYSTEM when nobody asked in person (V27 filled the old NULLs).
 - **No unique `(invoice_id, line_no)` on document lines.** Line numbers follow the array's order on every save, and MySQL checks a unique key row by row (no deferred constraints), so reordering two lines would collide. `gl_journal_lines` has one because entries are written once.
 - **Every migration has a description** (`V5__master_data.sql`). Flyway validates them, so never rename an applied one.
+- **No `CHECK` constraints** (FOUNDATION.md F3, 2026-12-09): allowed values, ranges and cross-column rules live in field validation and the `*Rules` / services, each with a test. Keep the database to keys, `NOT NULL` and indexes. `SchemaConventionsMySqlTest` checks this and the other schema conventions (FOUNDATION.md F2).
 - **Date-times are `DATETIME` holding UTC** (since V15), never `TIMESTAMP` (it ends in 2038). Correct only because every connection forces its session time zone to UTC (`db.properties`); don't remove those URL parameters. Bind times from Java, never `NOW()` in SQL (§8.4).
 - **Before merging to main:** `./mvnw verify -Dtests.requireDb=true -Dtests.requirePdf=true` (no CI).
 
@@ -1042,7 +1042,7 @@ user_company_roles (
 
 user_permission_overrides (
   user_id, company_id, permission VARCHAR(150),
-  effect VARCHAR(5) NOT NULL CHECK (effect IN ('GRANT','DENY')),
+  effect VARCHAR(5) NOT NULL,                   -- GRANT or DENY (AccessForms)
   created_at, created_by,
   PRIMARY KEY (user_id, company_id, permission),
   FOREIGN KEY (user_id, company_id) REFERENCES user_companies (user_id, company_id)
@@ -1222,7 +1222,7 @@ Runs recurring jobs ("every 15 minutes", "daily at 07:00", "every Tuesday", "the
 | `locked_by`, `locked_until` | The lease: which instance runs it, until when unless renewed. |
 | `last_run_at`, `last_status` | Denormalized for lists. |
 
-Names are unique per company and among system rows: a stored generated `company_key = COALESCE(company_id, 0)` plus a `name_key` that is NULL once soft-deleted, under one unique key. CHECK constraints require the expression for its type and `end_at > start_at`. `updated_at` has no `ON UPDATE`, so the scheduler's own writes do not look like edits.
+Names are unique per company and among system rows: a stored generated `company_key = COALESCE(company_id, 0)` plus a `name_key` that is NULL once soft-deleted, under one unique key. `ScheduleForm` requires the expression for its type and `end_at > start_at`. `updated_at` has no `ON UPDATE`, so the scheduler's own writes do not look like edits.
 
 `scheduled_job_runs` copies `job_key` and `company_id` so history survives edits. `fire_key = "<scheduled_for epoch>:<attempt>"`, unique per schedule, makes **the database itself refuse to run the same fire twice**, a backstop under the lease. Manual runs have no fire key. Finished runs older than `scheduler.runRetention` are pruned by `scheduler.prune-runs`.
 
@@ -2484,7 +2484,7 @@ No POST or DELETE: making or closing a company is install-level work, and no ins
 | `startingDate` | required; one live rate per currency and date (`RATE_EXISTS`) |
 | `rate` | required, above zero, at most 10 decimals (`DECIMAL(20, 10)`) |
 
-Table (V17): `exchange_rates` with the standard columns, `CHECK (rate > 0)`, and a unique key on `(company_id, currency_id, starting_date, live_key)`, where `live_key` is a stored generated column, 1 while the row is live and NULL once deleted. A concurrent duplicate that passes `RATE_EXISTS` hits the key (409 `DUPLICATE_VALUE`); a deleted rate can be entered again. V17 also gives `companies` the `version`, `created_by`, `updated_at` and `updated_by` columns the generic update needs (authors NULL for existing companies).
+Table (V17): `exchange_rates` with the standard columns, `rate` above zero (field validation), and a unique key on `(company_id, currency_id, starting_date, live_key)`, where `live_key` is a stored generated column, 1 while the row is live and NULL once deleted. A concurrent duplicate that passes `RATE_EXISTS` hits the key (409 `DUPLICATE_VALUE`); a deleted rate can be entered again. V17 also gives `companies` the `version`, `created_by`, `updated_at` and `updated_by` columns the generic update needs (authors NULL for existing companies).
 
 ### 25.4 Using it from another module
 
@@ -2573,7 +2573,7 @@ In `modules/users` (§4.4): `PreferencesController`, `PreferencesService`, `Pref
 
 ### 27.2 Table (V19)
 
-`user_preferences`: `user_id` (FK `users`, cascade), `pref_key` `VARCHAR(100)` (binary collation), `value_json` `MEDIUMTEXT` (`CHECK JSON_VALID`), `updated_at`. Primary key `(user_id, pref_key)`.
+`user_preferences`: `user_id` (FK `users`, cascade), `pref_key` `VARCHAR(100)` (binary collation), `value_json` `MEDIUMTEXT` (always written by the server's JSON writer), `updated_at`. Primary key `(user_id, pref_key)`.
 
 ### 27.3 Tests
 

@@ -71,7 +71,6 @@ CREATE TABLE `user_permission_overrides` (
   `created_by` BIGINT UNSIGNED NULL,
 
   PRIMARY KEY (`user_id`, `company_id`, `permission`),
-  CONSTRAINT `ck_user_permission_overrides_effect` CHECK (`effect` IN ('GRANT', 'DENY')),
   FOREIGN KEY (`user_id`, `company_id`) REFERENCES `user_companies`(`user_id`, `company_id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );

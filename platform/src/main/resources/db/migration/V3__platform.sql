@@ -120,9 +120,6 @@ CREATE TABLE `scheduled_jobs` (
   UNIQUE KEY `uq_scheduled_jobs_company_name` (`company_key`, `name_key`),
   KEY `ix_scheduled_jobs_due` (`is_enabled`, `next_run_at`),
   KEY `ix_scheduled_jobs_job_key` (`job_key`),
-  CONSTRAINT `chk_scheduled_jobs_cron` CHECK (`schedule_type` <> 'CRON' OR `cron_expression` IS NOT NULL),
-  CONSTRAINT `chk_scheduled_jobs_interval` CHECK (`schedule_type` <> 'INTERVAL' OR `interval_value` IS NOT NULL),
-  CONSTRAINT `chk_scheduled_jobs_window` CHECK (`start_at` IS NULL OR `end_at` IS NULL OR `end_at` > `start_at`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
@@ -193,7 +190,6 @@ CREATE TABLE `number_series` (
 
   UNIQUE KEY `uq_number_series` (`company_id`, `document_type`, `code`),
   UNIQUE KEY `uq_number_series_default` (`company_id`, `default_key`),
-  CONSTRAINT `chk_number_series_start` CHECK (`start_value` >= 1),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)

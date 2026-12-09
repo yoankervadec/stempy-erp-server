@@ -26,7 +26,6 @@ CREATE TABLE `sites` (
 
   UNIQUE KEY `uq_sites_company_code` (`company_id`, `code`),
   KEY `fk_sites_default_location` (`default_location_id`),
-  CONSTRAINT `chk_sites_kind` CHECK (`kind` IN ('STORE', 'WAREHOUSE')),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
@@ -53,9 +52,6 @@ CREATE TABLE `locations` (
 
   UNIQUE KEY `uq_locations_company_code` (`company_id`, `code`),
   KEY `ix_locations_site` (`site_id`),
-  CONSTRAINT `chk_locations_negative_policy` CHECK (`negative_policy` IS NULL OR `negative_policy` IN ('ALLOW', 'WARN', 'BLOCK')),
-  CONSTRAINT `chk_locations_purpose` CHECK (`purpose` IN ('STOCK', 'DISPLAY', 'DEFECTIVE', 'RECEIVING')),
-  CONSTRAINT `chk_locations_sellable_purpose` CHECK (`is_sellable` = FALSE OR `purpose` IN ('STOCK', 'DISPLAY')),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`site_id`) REFERENCES `sites`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
@@ -86,8 +82,6 @@ CREATE TABLE `product_sites` (
   UNIQUE KEY `uq_product_sites_live` (`product_id`, `site_id`, `live_key`),
   KEY `ix_product_sites_site` (`site_id`),
   KEY `ix_product_sites_from_site` (`replenished_from_site_id`),
-  CONSTRAINT `chk_product_sites_lead_time_days` CHECK (`lead_time_days` IS NULL OR `lead_time_days` <= 3650),
-  CONSTRAINT `chk_product_sites_replenishment` CHECK ( (`replenishment` = 'PURCHASE' AND `replenished_from_site_id` IS NULL) OR (`replenishment` = 'TRANSFER' AND `replenished_from_site_id` IS NOT NULL AND `replenished_from_site_id` <> `site_id`)),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`product_id`) REFERENCES `products`(`id`),
   FOREIGN KEY (`site_id`) REFERENCES `sites`(`id`),
@@ -113,7 +107,6 @@ CREATE TABLE `inventory_setup` (
   `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
 
   UNIQUE KEY `uq_inventory_setup_live` (`company_id`, `live_key`),
-  CONSTRAINT `chk_inventory_setup_negative_policy` CHECK (`negative_policy` IN ('ALLOW', 'WARN', 'BLOCK')),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`inventory_account_id`) REFERENCES `gl_accounts`(`id`),
   FOREIGN KEY (`cogs_account_id`) REFERENCES `gl_accounts`(`id`),
@@ -177,8 +170,6 @@ CREATE TABLE `inventory_entries` (
   KEY `ix_inventory_entries_product` (`company_id`, `product_id`, `location_id`, `id`),
   KEY `ix_inventory_entries_location` (`company_id`, `location_id`, `id`),
   KEY `ix_inventory_entries_source` (`company_id`, `source_type`, `source_id`),
-  CONSTRAINT `chk_inventory_entries_quantity` CHECK (`quantity` <> 0),
-  CONSTRAINT `chk_inventory_entries_type` CHECK (`entry_type` IN ('OPENING', 'POSITIVE_ADJ', 'NEGATIVE_ADJ', 'COUNT', 'SALE', 'SALE_RETURN', 'TRANSFER_OUT', 'TRANSFER_IN')),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`product_id`) REFERENCES `products`(`id`),
   FOREIGN KEY (`location_id`) REFERENCES `locations`(`id`),
@@ -202,8 +193,6 @@ CREATE TABLE `inventory_balances` (
 
   UNIQUE KEY `uq_inventory_balances` (`product_id`, `location_id`),
   KEY `ix_inventory_balances_location` (`company_id`, `location_id`),
-  CONSTRAINT `chk_inventory_balances_reserved` CHECK (`reserved` >= 0),
-  CONSTRAINT `chk_inventory_balances_zero` CHECK (`on_hand` <> 0 OR `value` = 0),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`product_id`) REFERENCES `products`(`id`),
   FOREIGN KEY (`location_id`) REFERENCES `locations`(`id`)
@@ -225,7 +214,6 @@ CREATE TABLE `inventory_value_entries` (
   `created_by` BIGINT UNSIGNED NOT NULL,
 
   KEY `ix_inventory_value_entries_entry` (`entry_id`),
-  CONSTRAINT `chk_inventory_value_entries_kind` CHECK (`kind` IN ('DIRECT', 'ADJUSTMENT')),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`entry_id`) REFERENCES `inventory_entries`(`id`),
   FOREIGN KEY (`journal_entry_id`) REFERENCES `gl_journal_entries`(`id`),
@@ -254,7 +242,6 @@ CREATE TABLE `inventory_journals` (
 
   UNIQUE KEY `uq_inventory_journals_no` (`company_id`, `journal_no`),
   KEY `ix_inventory_journals_date` (`company_id`, `posting_date`),
-  CONSTRAINT `chk_inventory_journals_status` CHECK (`status` IN ('DRAFT', 'POSTED')),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`posted_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`journal_entry_id`) REFERENCES `gl_journal_entries`(`id`),
@@ -288,7 +275,6 @@ CREATE TABLE `inventory_journal_lines` (
   `deleted_at` DATETIME NULL,
 
   KEY `ix_inventory_journal_lines_journal` (`journal_id`, `line_no`),
-  CONSTRAINT `chk_inventory_journal_lines_type` CHECK (`line_type` IN ('OPENING', 'ADJUSTMENT')),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`journal_id`) REFERENCES `inventory_journals`(`id`),
   FOREIGN KEY (`product_id`) REFERENCES `products`(`id`),

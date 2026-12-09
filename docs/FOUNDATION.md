@@ -13,8 +13,8 @@ Section numbers (`§16.5`) point into [ARCHITECTURE.md](ARCHITECTURE.md). Items 
 | Item | Topic | State | Depends on |
 | --- | --- | --- | --- |
 | F1 | A new schema baseline (squash V1 to V36) | done | - |
-| F2 | A schema convention test | open | F1 |
-| F3 | No logic in the database | open | F1, F2 |
+| F2 | A schema convention test | done | F1 |
+| F3 | No logic in the database | CHECKs done; defaults, `ON UPDATE`, cascade open | F1, F2 |
 | F4 | Java enums, no `ENUM` and no `CHECK ... IN` | open | F1, F2 |
 | F5 | Soft delete, `is_enabled` and `live_key` | open | F1, F2 |
 | F6 | The SYSTEM user and company; `created_by` never null | open | F1, F2 |
@@ -30,6 +30,7 @@ F3, F4 and F5 rewrite the same `CREATE TABLE` statements, so they can be done in
 ### Done
 
 - **F1 (2026-12-09).** V1 to V36 became nine area files, `V1__users_and_companies` to `V9__sales` (table in ARCHITECTURE.md §3.1). They give the same `information_schema` as the old history: columns, indexes, foreign keys (MySQL renumbers its own `_ibfk_N` names), checks, and the same seed rows (the `ADMINISTRATOR` role and the tax data, the only seeds left on an empty database; the SYSTEM user, number series and jobs are created by the code). Migrations stay in `platform` (F10). The V26 backfill test went with V26; the test-only tables use `DATETIME`.
+- **F2 (2026-12-09).** `SchemaConventionsMySqlTest` (modules) reads `information_schema` and checks one rule per convention: `COMPANY_ID` (F7), `CREATED_BY` and `UPDATED_BY` (F6), `CHECK`, `DEFAULT`, `ON_UPDATE`, `FK_ACTION` (F3), `ENUM` (F4), `GENERATED`, `IS_ENABLED`, `LIVE_KEY` (F5), `TIMESTAMP`, `DECIMAL` (F10: the nine types in use until a short list is agreed). Today's violations are in `ALLOWED`, one entry per rule and table, each rule marked with its item; an entry that stops being a violation fails the test, so whoever fixes a table deletes its entry. `CREATED_BY` also requires `created_at`, as F6 decided.
 
 ---
 
@@ -64,33 +65,14 @@ The general rule (asked for on 2026-12-09): validation and logic live in Java; t
 
 ---
 
-## F2. A schema convention test
-
-**Why.** Principle 8 (§1): boundaries are enforced by tests, not by memory. Every convention below will drift back unless a test reads the real schema.
-
-**Steps.** One MySQL test that reads `information_schema` and fails on any:
-- table without `company_id BIGINT UNSIGNED NOT NULL` with a foreign key to `companies` (F7);
-- `created_by` or `updated_by` that is nullable or has no foreign key to `users` (F6);
-- `CHECK` constraint, `ENUM` column, `ON UPDATE`, `ON DELETE` / `ON UPDATE` action other than `RESTRICT` (F3, F4);
-- generated column (F5);
-- `TIMESTAMP` column (ARCHITECTURE.md, "Rules to remember");
-- table with `deleted_at` but no `is_enabled`, or a unique key that doesn't end with `live_key` (F5);
-- `DECIMAL` type outside the agreed list (F10).
-
-Start it with an explicit allow-list of today's violations, one entry per table and rule; each later item deletes its entries. The list reaching zero is how F3 to F7 are known to be done.
-
----
-
 ## F3. No logic in the database
 
-**Current state (2026-12-09).** 55 `CHECK` constraints across 20 migrations: ranges (`unit_price >= 0`), date orders (`ends_on >= starts_on`), allowed values (`status IN (...)`, see F4), and cross-column rules. A failing `CHECK` is MySQL error 3819, which `ErrorTranslator` doesn't map, so it's a 500 (Open gaps). ARCHITECTURE says "the rules catch what the checks guard"; nobody has checked that claim one by one.
+**CHECKs: done (2026-12-09).** All 55 removed. Each was first matched to the code that covers it: field validation (`enumeration`, `min`/`max`, `pattern`) for the generic routes; `ScheduleForm`, `SeriesForm`, `AccessForms`, `CompanyLogoService`, `PreferencesService` for the hand-written ones; `LocationService`, `ProductSiteService`, `CommissionPlanRules`, `SalesInvoiceService` and posting (`DUE_BEFORE_INVOICE`, `TOTAL_NOT_POSITIVE`, `CREDIT_EXCEEDS_INVOICE`) for cross-column rules; `JournalPostingService` (`BOTH_SIDES`, `NO_AMOUNT`, `NEGATIVE`) and `InventoryPostingService` (`ZERO`) for the ledgers. Each of these has a test asserting its error code. The rest guard values the code computes, never takes as input (fiscal years and their 12 periods, balances at zero value when empty, value entry kinds, price end dates), or tables with no write path yet (`tax_*`, F11). Open gaps no longer has the 3819 line.
 
-**Steps.**
-1. Make a table: each `CHECK`, the code rule that covers it (field validation or a `*Rules` class), and the test that proves it. Write the missing rules and tests **before** removing the checks.
-2. Remove the checks, the defaults, `ON UPDATE`, the cascade (see the table above). For each default, confirm the entity framework or the repository sets the value; a missing one fails on `NOT NULL`, which is the point of keeping it.
-3. Drop the 3819 line from Open gaps.
+**Left.**
+1. Remove the defaults, `ON UPDATE`, the cascade (see the table above). For each default, confirm the entity framework or the repository sets the value; a missing one fails on `NOT NULL`, which is the point of keeping it. Many test seeds insert with columns left out; they change too.
 
-**Done when.** The F2 allow-list has no `CHECK`, default or `ON UPDATE` entries left.
+**Done when.** `SchemaConventionsMySqlTest.ALLOWED` has no `DEFAULT`, `ON_UPDATE` or `FK_ACTION` entries left.
 
 ---
 
@@ -100,7 +82,7 @@ Start it with an explicit allow-list of today's violations, one entry per table 
 
 **Decision (proposed).** Every such column is `VARCHAR(32) NOT NULL` holding the Java enum constant's `name()`, never its ordinal. The Java enum is the only list of allowed values; the entity framework (or the repository, for hand-written SQL) rejects anything else. Renaming a constant needs a data migration that rewrites stored values, like renaming a permission (§16.3).
 
-**Steps.** Make sure every one of these columns has a Java enum (some may be plain strings today), change the columns, remove the `CHECK ... IN`s, and check that hand-written repositories read them through `Enum.valueOf`.
+**Steps.** Make sure every one of these columns has a Java enum (some may be plain strings today), change the columns (their `CHECK ... IN`s went in F3), and check that hand-written repositories read them through `Enum.valueOf`.
 
 ---
 

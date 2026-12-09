@@ -46,9 +46,6 @@ CREATE TABLE `tax_rates` (
   `is_enabled` BOOLEAN NOT NULL,
 
   UNIQUE KEY `code` (`code`),
-  CONSTRAINT `chk_tax_rates_rate` CHECK (`rate` >= 0 AND `rate` <= 100),
-  CONSTRAINT `chk_tax_rates_recoverable` CHECK (`recoverable_percent` >= 0 AND `recoverable_percent` <= 100),
-  CONSTRAINT `chk_tax_rates_validity` CHECK (`valid_to_date` IS NULL OR `valid_to_date` >= `valid_from_date`),
   CONSTRAINT `fk_tax_rates_jurisdiction` FOREIGN KEY (`jurisdiction_id`) REFERENCES `tax_jurisdictions`(`id`)
 );
 
@@ -88,7 +85,6 @@ CREATE TABLE `tax_rules` (
   `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
 
   UNIQUE KEY `uq_tax_rules` (`jurisdiction_id`, `tax_category_id`, `valid_from_date`),
-  CONSTRAINT `chk_tax_rules_validity` CHECK (`valid_to_date` IS NULL OR `valid_to_date` >= `valid_from_date`),
   FOREIGN KEY (`jurisdiction_id`) REFERENCES `tax_jurisdictions`(`id`),
   FOREIGN KEY (`tax_category_id`) REFERENCES `tax_categories`(`id`),
   FOREIGN KEY (`tax_group_id`) REFERENCES `tax_groups`(`id`)

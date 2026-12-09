@@ -18,9 +18,6 @@ CREATE TABLE `product_prices` (
 
   KEY `ix_product_prices_lookup` (`company_id`, `product_id`, `price_type`, `starts_on`),
   KEY `ix_product_prices_source` (`source_type`, `source_id`),
-  CONSTRAINT `chk_product_prices_dates` CHECK (`ends_on` IS NULL OR `ends_on` >= `starts_on`),
-  CONSTRAINT `chk_product_prices_price` CHECK (`unit_price` >= 0),
-  CONSTRAINT `chk_product_prices_type` CHECK (`price_type` IN ('REGULAR', 'SALE')),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`product_id`) REFERENCES `products`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
@@ -48,7 +45,6 @@ CREATE TABLE `price_changes` (
 
   UNIQUE KEY `uq_price_changes_no` (`company_id`, `change_no`),
   KEY `ix_price_changes_due` (`status`, `effective_date`),
-  CONSTRAINT `chk_price_changes_status` CHECK (`status` IN ('DRAFT', 'APPROVED', 'APPLIED', 'CANCELLED')),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`approved_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`cancelled_by`) REFERENCES `users`(`id`),
@@ -80,7 +76,6 @@ CREATE TABLE `price_change_lines` (
 
   KEY `ix_price_change_lines_change` (`change_id`, `line_no`),
   KEY `ix_price_change_lines_product` (`product_id`),
-  CONSTRAINT `chk_price_change_lines_price` CHECK (`new_price` >= 0),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`change_id`) REFERENCES `price_changes`(`id`),
   FOREIGN KEY (`product_id`) REFERENCES `products`(`id`),
@@ -131,7 +126,6 @@ CREATE TABLE `discount_limits` (
   `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
 
   UNIQUE KEY `uq_discount_limits_live` (`role_id`, `live_key`),
-  CONSTRAINT `chk_discount_limits_percents` CHECK ( `max_line_discount_percent` BETWEEN 0 AND 100 AND `max_document_discount_percent` BETWEEN 0 AND 100 AND `max_price_override_percent` BETWEEN 0 AND 100),
   FOREIGN KEY (`role_id`) REFERENCES `roles`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)

@@ -20,7 +20,6 @@ CREATE TABLE `users` (
 
   UNIQUE KEY `user_no` (`user_no`),
   KEY `fk_users_default_company` (`default_company_id`),
-  CONSTRAINT `chk_users_language` CHECK (`language` IS NULL OR `language` IN ('fr', 'en')),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -72,7 +71,6 @@ CREATE TABLE `companies` (
   `qst_number` VARCHAR(20) NULL,
 
   UNIQUE KEY `code` (`code`),
-  CONSTRAINT `chk_companies_default_language` CHECK (`default_language` IN ('fr', 'en')),
   CONSTRAINT `fk_companies_base_currency` FOREIGN KEY (`base_currency_code`) REFERENCES `currencies`(`code`),
   CONSTRAINT `fk_companies_created_by` FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   CONSTRAINT `fk_companies_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
@@ -90,8 +88,6 @@ CREATE TABLE `company_logos` (
   `updated_by` BIGINT UNSIGNED NULL,
 
   PRIMARY KEY (`company_id`),
-  CONSTRAINT `chk_company_logos_size` CHECK (LENGTH(`image`) BETWEEN 1 AND 512000),
-  CONSTRAINT `chk_company_logos_type` CHECK (`content_type` IN ('image/png', 'image/jpeg')),
   CONSTRAINT `fk_company_logos_company` FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   CONSTRAINT `fk_company_logos_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -134,7 +130,6 @@ CREATE TABLE `user_preferences` (
   `updated_at` DATETIME NOT NULL,
 
   PRIMARY KEY (`user_id`, `pref_key`),
-  CONSTRAINT `chk_user_preferences_value_json` CHECK (JSON_VALID(`value_json`)),
   FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 );
 
