@@ -29,8 +29,8 @@ public class Dimension extends StandardEntity {
       "name", "name", Dimension::name, Dimension::setName)
       .required().maxLength(100);
 
-  public static final Field<Dimension, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", Dimension::isEnabled, Dimension::setEnabled);
+  public static final Field<Dimension, Boolean> IS_ENABLED = DEF.enabled(
+      Dimension::isEnabled, Dimension::setEnabled);
 
   /** The dimension's values (its page's table; filters like "values.code"). */
   public static final Relation<Dimension, DimensionValue> VALUES_REL = DEF.oneToMany(
@@ -38,7 +38,6 @@ public class Dimension extends StandardEntity {
 
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {
-    IS_ENABLED.defaultValue(true);
     DEF.subtitleField(NAME).listColumns(CODE, NAME, IS_ENABLED).defaultSort(SortKey.asc(CODE));
   }
 

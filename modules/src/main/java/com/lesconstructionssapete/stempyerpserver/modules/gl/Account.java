@@ -50,15 +50,14 @@ public class Account extends StandardEntity {
   public static final Field<Account, Boolean> MANUAL_POSTING = DEF.bool(
       "manualPosting", "manual_posting", Account::manualPosting, Account::setManualPosting);
 
-  public static final Field<Account, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", Account::isEnabled, Account::setEnabled);
+  public static final Field<Account, Boolean> IS_ENABLED = DEF.enabled(
+      Account::isEnabled, Account::setEnabled);
 
   /** UI hints (docs/ARCHITECTURE.md §23.4): the chart in number order; a new account's values (AccountForm's). */
   static {
     DESCRIPTION.multiline();
     IS_HEADING.defaultValue(false);
     MANUAL_POSTING.defaultValue(true);
-    IS_ENABLED.defaultValue(true);
     DEF.subtitleField(NAME)
         .listColumns(ACCOUNT_NO, NAME, ACCOUNT_TYPE, PARENT_ID, IS_HEADING, MANUAL_POSTING, IS_ENABLED)
         .defaultSort(SortKey.asc(ACCOUNT_NO));

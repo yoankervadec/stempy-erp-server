@@ -17,8 +17,9 @@ CREATE TABLE `roles` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
 
-  UNIQUE KEY `code` (`code`),
+  UNIQUE KEY `code` (`code`, `live_key`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -77,6 +78,7 @@ CREATE TABLE `user_permission_overrides` (
 
 -- Assigned to nobody: bootstrap the first administrator with
 --   java -jar stempy-erp-server.jar assign-role USER_NO COMPANY_CODE ADMINISTRATOR
-INSERT INTO `roles` (`version`, `code`, `name`, `description`, `all_permissions`, `is_enabled`, `created_at`, `updated_at`)
+INSERT INTO `roles` (`version`, `code`, `name`, `description`, `all_permissions`, `is_enabled`, `created_at`, `updated_at`,
+                     `live_key`)
 VALUES (0, 'ADMINISTRATOR', 'Administrator', 'Every permission, including those added by future releases', TRUE, TRUE,
-        UTC_TIMESTAMP(), UTC_TIMESTAMP());
+        UTC_TIMESTAMP(), UTC_TIMESTAMP(), 1);

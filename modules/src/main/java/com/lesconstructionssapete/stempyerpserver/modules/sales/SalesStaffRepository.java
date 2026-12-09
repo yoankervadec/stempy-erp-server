@@ -97,7 +97,7 @@ public class SalesStaffRepository {
     record Rate(long planId, Long categoryId, Long productId, BigDecimal rate) {
     }
     Jdbc.queryList(uow, "SELECT plan_id, product_category_id, product_id, rate_percent FROM commission_plan_rates"
-        + " WHERE deleted_at IS NULL AND plan_id IN (" + marks(out.size()) + ")",
+        + " WHERE deleted_at IS NULL AND is_enabled AND plan_id IN (" + marks(out.size()) + ")",
         rs -> new Rate(rs.getLong(1), rs.getObject(2, Long.class), rs.getObject(3, Long.class), rs.getBigDecimal(4)),
         out.keySet().toArray()).forEach(r -> {
           PlanRates p = out.get(r.planId());
@@ -114,7 +114,7 @@ public class SalesStaffRepository {
     Jdbc.update(uow, """
         INSERT INTO commission_entries (company_id, version, sales_staff_id, invoice_id, line_id, entry_date, kind,
           commission_plan_id, basis_amount, rate_percent, commission_amount, created_at, created_by, updated_at,
-          updated_by) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+          updated_by, live_key) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
         e.companyId(), e.salesStaffId(), e.invoiceId(), e.lineId(), e.entryDate(), e.kind().name(), e.planId(),
         e.basisAmount(), e.ratePercent(), e.commissionAmount(), at, userId, at, userId);
   }

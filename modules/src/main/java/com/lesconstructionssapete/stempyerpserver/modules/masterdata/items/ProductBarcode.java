@@ -29,6 +29,10 @@ public class ProductBarcode extends StandardEntity {
       "barcode", "barcode", ProductBarcode::barcode, ProductBarcode::setBarcode)
       .required().immutable().maxLength(48);
 
+  /** The key the barcode is found by (Gtin.lookupKey), written on create (ProductBarcodeService). */
+  public static final Field<ProductBarcode, String> LOOKUP_KEY = DEF.string(
+      "lookupKey", "lookup_key", b -> b.lookupKey, (b, v) -> b.lookupKey = v).internal().immutable();
+
   /** Units of the product one scan stands for: 6 for a case of 6. */
   public static final Field<ProductBarcode, BigDecimal> QUANTITY = DEF.decimal(
       "quantity", "quantity", ProductBarcode::quantity, ProductBarcode::setQuantity)
@@ -42,18 +46,23 @@ public class ProductBarcode extends StandardEntity {
   public static final Relation<ProductBarcode, Product> PRODUCT_REL = DEF.manyToOne(
       "product", () -> Product.DEF, "product_id");
 
+  public static final Field<ProductBarcode, Boolean> IS_ENABLED = DEF.enabled(
+      b -> b.isEnabled, (b, x) -> b.isEnabled = x);
+
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {
     QUANTITY.defaultValue(BigDecimal.ONE);
     IS_PRIMARY.defaultValue(false);
-    DEF.titleField(BARCODE).listColumns(PRODUCT_ID, BARCODE, QUANTITY, IS_PRIMARY)
+    DEF.titleField(BARCODE).listColumns(PRODUCT_ID, BARCODE, QUANTITY, IS_PRIMARY, IS_ENABLED)
         .defaultSort(SortKey.asc(PRODUCT_ID), SortKey.asc(BARCODE));
   }
 
   private Long productId;
   private String barcode;
+  private String lookupKey;
   private BigDecimal quantity;
   private boolean isPrimary;
+  private Boolean isEnabled;
 
   public Long productId() {
     return productId;

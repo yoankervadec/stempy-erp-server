@@ -27,11 +27,12 @@ import com.lesconstructionssapete.stempyerpserver.platform.query.Bind;
  * Runs SQLWrites in the caller's transaction, after the checks that need the
  * database:
  *
- * - unique fields: no other row of the company has the value (422
+ * - unique fields: no other live row of the company has the value (422
  * ALREADY_EXISTS);
  * - references: a value written to a many-to-one relation's foreign key points
  * at a live row of the SAME company (422 INVALID_REFERENCE), so a client can't
- * link to another company's data;
+ * link to another company's data, and at an enabled one unless the row
+ * already pointed at it (422 DISABLED; References, docs/FOUNDATION.md F5);
  * - rounded money: an amount has at most its currency's decimals (422
  * TOO_MANY_DECIMALS), the currency taken from the written values, the stored
  * row or its parent (docs/ARCHITECTURE.md §5.4).
@@ -134,9 +135,19 @@ public final class WriteExecutor {
           errors.add(new FieldError(f.name(), "ALREADY_EXISTS", "is already used"));
         }
         for (Relation<E, ?> r : def.relations()) {
-          if (r.kind() == Relation.Kind.MANY_TO_ONE && r.foreignKey().equals(f.column())
-              && !referenceExists(uow, r.target(), value, companyId)) {
-            errors.add(new FieldError(f.name(), "INVALID_REFERENCE", "does not exist"));
+          if (r.kind() != Relation.Kind.MANY_TO_ONE || !r.foreignKey().equals(f.column())) {
+            continue;
+          }
+          switch (References.state(uow, r.target(), value, companyId)) {
+            case LIVE -> {
+            }
+            case MISSING -> errors.add(References.missing(f.name()));
+            // A disabled row the row already pointed at stays valid; only a new choice is refused.
+            case DISABLED -> {
+              if (excludeId == null || !value.equals(stored(uow, def, f, excludeId, companyId))) {
+                errors.add(References.disabled(f.name()));
+              }
+            }
           }
         }
       }
@@ -216,7 +227,7 @@ public final class WriteExecutor {
     }
   }
 
-  /** Soft-deleted rows count: the database's unique index includes them. */
+  /** Live rows only: the database's unique key ends with live_key, NULL on a deleted row. */
   private static <E> boolean taken(UnitOfWork uow, EntityDefinition<E> def, Field<E, ?> f, Object value,
       long companyId, Long excludeId) throws SQLException {
     StringBuilder sql = new StringBuilder("SELECT 1 FROM ").append(def.table())
@@ -227,6 +238,9 @@ public final class WriteExecutor {
       binds.add(new Bind(FieldType.LONG, companyId));
     }
     sql.append(def.onlyWhereNullSql(null));
+    if (def.liveKeyColumn() != null) {
+      sql.append(" AND ").append(def.liveKeyColumn()).append(" IS NOT NULL");
+    }
     if (excludeId != null) {
       sql.append(" AND ").append(def.id().column()).append(" <> ?");
       binds.add(new Bind(FieldType.LONG, excludeId));
@@ -234,20 +248,23 @@ public final class WriteExecutor {
     return exists(uow, sql + " LIMIT 1", binds);
   }
 
-  private static boolean referenceExists(UnitOfWork uow, EntityDefinition<?> target, Object id, long companyId)
+  /** The stored value of one field of the row being updated; null if no such row. */
+  private static <E> Object stored(UnitOfWork uow, EntityDefinition<E> def, Field<E, ?> f, long id, long companyId)
       throws SQLException {
-    StringBuilder sql = new StringBuilder("SELECT 1 FROM ").append(target.table())
-        .append(" WHERE ").append(target.id().column()).append(" = ?");
+    StringBuilder sql = new StringBuilder("SELECT ").append(f.column()).append(" FROM ").append(def.table())
+        .append(" WHERE ").append(def.id().column()).append(" = ?");
     List<Bind> binds = new ArrayList<>(List.of(new Bind(FieldType.LONG, id)));
-    if (target.companyColumn() != null) {
-      sql.append(" AND ").append(target.companyColumn()).append(" = ?");
+    if (def.companyColumn() != null) {
+      sql.append(" AND ").append(def.companyColumn()).append(" = ?");
       binds.add(new Bind(FieldType.LONG, companyId));
     }
-    sql.append(target.onlyWhereNullSql(null));
-    if (target.softDeleteColumn() != null) {
-      sql.append(" AND ").append(target.softDeleteColumn()).append(" IS NULL");
+    sql.append(def.onlyWhereNullSql(null));
+    try (PreparedStatement ps = uow.connection().prepareStatement(sql.toString())) {
+      bindAll(ps, binds);
+      try (ResultSet rs = ps.executeQuery()) {
+        return rs.next() ? f.type().read(rs, f.column()) : null;
+      }
     }
-    return exists(uow, sql.toString(), binds);
   }
 
   private static boolean exists(UnitOfWork uow, String sql, List<Bind> binds) throws SQLException {

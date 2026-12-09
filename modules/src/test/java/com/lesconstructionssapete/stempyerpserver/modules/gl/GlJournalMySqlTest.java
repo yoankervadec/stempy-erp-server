@@ -698,7 +698,8 @@ class GlJournalMySqlTest {
     assertEquals("opening", meta.get("reports").get(1).get("figures").get(0).get("path").asText());
     assertEquals("currency", meta.get("reports").get(1).get("figures").get(0).get("currencyField").asText());
     assertEquals("currency", trial.get("columns").get(3).get("currencyField").asText());
-    assertEquals("{\"resource\":\"glAccount\",\"field\":\"accountNo\",\"where\":[{\"field\":\"isHeading\",\"value\":false}]}",
+    assertEquals("{\"resource\":\"glAccount\",\"field\":\"accountNo\",\"where\":[{\"field\":\"isHeading\",\"value\":false},"
+        + "{\"field\":\"isEnabled\",\"value\":true}]}",
         meta.get("reports").get(1).get("params").get(0).get("lookup").toString());
     for (JsonNode group : meta.get("menu")) {
       if (group.get("module").asText().equals("gl")) {

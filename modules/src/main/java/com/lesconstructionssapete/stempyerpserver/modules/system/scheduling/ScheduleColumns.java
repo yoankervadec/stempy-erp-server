@@ -66,7 +66,7 @@ public final class ScheduleColumns<E extends ScheduleRecord> {
     interval = def.string("interval", "interval_value", s -> s.interval, (s, v) -> s.interval = v).maxLength(30);
     timeZone = def.string("timeZone", "time_zone", s -> s.timeZone, (s, v) -> s.timeZone = v).maxLength(50);
     parameters = def.json("parameters", "parameters", s -> s.parameters, (s, v) -> s.parameters = v);
-    isEnabled = def.bool("isEnabled", "is_enabled", s -> s.isEnabled, (s, v) -> s.isEnabled = v);
+    isEnabled = def.enabled(s -> s.isEnabled, (s, v) -> s.isEnabled = v);
     startAt = def.instant("startAt", "start_at", s -> s.startAt, (s, v) -> s.startAt = v);
     endAt = def.instant("endAt", "end_at", s -> s.endAt, (s, v) -> s.endAt = v);
     misfirePolicy = def.enumeration("misfirePolicy", "misfire_policy", MisfirePolicy.class, s -> s.misfirePolicy,

@@ -47,8 +47,8 @@ public class Location extends StandardEntity {
       "negativePolicy", "negative_policy", NegativeStockPolicy.class, Location::negativePolicy,
       Location::setNegativePolicy);
 
-  public static final Field<Location, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", Location::isEnabled, Location::setEnabled);
+  public static final Field<Location, Boolean> IS_ENABLED = DEF.enabled(
+      Location::isEnabled, Location::setEnabled);
 
   /** Filters and sorts like "site.code". */
   public static final Relation<Location, Site> SITE_REL = DEF.manyToOne(
@@ -58,7 +58,6 @@ public class Location extends StandardEntity {
   static {
     PURPOSE.defaultValue(LocationPurpose.STOCK);
     IS_SELLABLE.defaultValue(true);
-    IS_ENABLED.defaultValue(true);
     DEF.subtitleField(NAME)
         .listColumns(CODE, NAME, SITE_ID, PURPOSE, IS_SELLABLE, IS_ENABLED)
         .defaultSort(SortKey.asc(CODE));

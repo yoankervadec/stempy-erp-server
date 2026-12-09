@@ -36,6 +36,8 @@ public class EntityDefinition<E> {
 
   private String companyColumn = "company_id";
   private String softDeleteColumn;
+  private String liveKeyColumn;
+  private Field<E, Boolean> enabledField;
   private final List<String> onlyWhereNull = new ArrayList<>();
   private String createdAtColumn;
   private String createdByColumn;
@@ -95,9 +97,16 @@ public class EntityDefinition<E> {
     return this;
   }
 
-  /** A row is live while this nullable timestamp column is NULL. */
-  public EntityDefinition<E> softDelete(String column) {
+  /**
+   * A row is live while the nullable timestamp {@code column} is NULL.
+   * {@code liveKeyColumn} is 1 while the row is live and NULL once deleted,
+   * written by the generic writes (1 on insert, NULL on soft delete); every
+   * unique key of the table ends with it, so a deleted row's code is free
+   * again (docs/FOUNDATION.md F5).
+   */
+  public EntityDefinition<E> softDelete(String column, String liveKeyColumn) {
     this.softDeleteColumn = sqlName(column);
+    this.liveKeyColumn = sqlName(liveKeyColumn);
     return this;
   }
 
@@ -189,6 +198,22 @@ public class EntityDefinition<E> {
   public <V extends Enum<V>> Field<E, V> enumeration(String name, String column, Class<V> type,
       Function<E, V> g, BiConsumer<E, V> s) {
     return field(name, column, FieldType.enumOf(type), g, s);
+  }
+
+  /**
+   * The row's enabled flag, {@code isEnabled} on {@code is_enabled}, true on
+   * create unless the body says otherwise. The framework owns what it means
+   * (docs/FOUNDATION.md F5): lists show disabled rows, pickers and lookups
+   * leave them out, and a write may not newly point at one (422 DISABLED); a
+   * row that already pointed at it keeps it.
+   */
+  public Field<E, Boolean> enabled(Function<E, Boolean> g, BiConsumer<E, Boolean> s) {
+    if (enabledField != null) {
+      throw new IllegalStateException("Second enabled field on " + name);
+    }
+    enabledField = bool("isEnabled", "is_enabled", g, s);
+    enabledField.defaultValue(true);
+    return enabledField;
   }
 
   // ---- UI hints (docs/ARCHITECTURE.md §23.4) ----
@@ -339,6 +364,16 @@ public class EntityDefinition<E> {
   /** Null when the entity has no soft delete. */
   public String softDeleteColumn() {
     return softDeleteColumn;
+  }
+
+  /** Null when the entity has no soft delete. */
+  public String liveKeyColumn() {
+    return liveKeyColumn;
+  }
+
+  /** The enabled flag declared with enabled(...); empty when the entity has none. */
+  public Optional<Field<E, Boolean>> enabledField() {
+    return Optional.ofNullable(enabledField);
   }
 
   /** The audit columns are null when the entity has no audit(...). */

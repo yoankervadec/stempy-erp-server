@@ -120,8 +120,8 @@ public class Company {
       "qstNumber", "qst_number", Company::qstNumber, Company::setQstNumber)
       .maxLength(20).pattern(QST_PATTERN);
 
-  public static final Field<Company, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", Company::isEnabled, Company::setEnabled)
+  public static final Field<Company, Boolean> IS_ENABLED = DEF.enabled(
+      Company::isEnabled, Company::setEnabled)
       .readOnly();
 
   public static final Field<Company, Instant> CREATED_AT = DEF.instant(

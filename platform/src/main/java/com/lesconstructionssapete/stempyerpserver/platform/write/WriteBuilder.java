@@ -26,11 +26,15 @@ import com.lesconstructionssapete.stempyerpserver.platform.query.Bind;
  * definition, values are bound.
  *
  * The server's columns are added here: company_id, the audit columns, the
- * version (0 on insert, then bumped), and on insert each declared default the
+ * version (0 on insert, then bumped), live_key (1 on insert, NULL on soft
+ * delete), and on insert each declared default the
  * body left out: the schema has none. Rows are addressed by id + company (+ not soft-deleted) and
  * guarded by the version the client last read.
  */
 public final class WriteBuilder {
+
+  /** live_key of a live row; NULL once deleted (docs/FOUNDATION.md F5). */
+  public static final long LIVE = 1L;
 
   public <E> SQLWrite<E> insert(EntityDefinition<E> def, Map<String, ?> body, WriteContext ctx,
       FieldAccess access) {
@@ -76,6 +80,10 @@ public final class WriteBuilder {
     if (def.companyColumn() != null) {
       columns.add(def.companyColumn());
       binds.add(new Bind(FieldType.LONG, ctx.companyId()));
+    }
+    if (def.liveKeyColumn() != null) {
+      columns.add(def.liveKeyColumn());
+      binds.add(new Bind(FieldType.LONG, LIVE));
     }
     addAudit(def.createdAtColumn(), def.createdByColumn(), ctx, columns, binds);
     addAudit(def.updatedAtColumn(), def.updatedByColumn(), ctx, columns, binds);
@@ -123,14 +131,14 @@ public final class WriteBuilder {
     return guarded(def, id, expectedVersion, ctx, new ArrayList<>(), new ArrayList<>(), Map.of());
   }
 
-  /** Sets the soft-delete column; refuses entities without one. */
+  /** Sets the soft-delete column and clears live_key; refuses entities without one. */
   public <E> SQLWrite<E> softDelete(EntityDefinition<E> def, long id, Long expectedVersion, WriteContext ctx) {
     if (def.softDeleteColumn() == null) {
       throw new IllegalStateException(def.name() + " has no soft-delete column");
     }
     requireVersion(def, expectedVersion);
     return guarded(def, id, expectedVersion, ctx,
-        new ArrayList<>(List.of(def.softDeleteColumn() + " = ?")),
+        new ArrayList<>(List.of(def.softDeleteColumn() + " = ?", def.liveKeyColumn() + " = NULL")),
         new ArrayList<>(List.of(new Bind(FieldType.INSTANT, ctx.now()))), Map.of());
   }
 

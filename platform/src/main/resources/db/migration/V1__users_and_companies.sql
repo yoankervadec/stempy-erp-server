@@ -1,5 +1,9 @@
 -- Users, companies and currencies: who signs in, and the companies they work in.
 -- users and companies refer to each other, so the foreign key from users to companies is added last.
+--
+-- Soft delete (docs/FOUNDATION.md F5): a table with deleted_at has live_key, 1 while the row is live and
+-- NULL once deleted, written by the code. Every unique key ends with it, so a deleted row's code is free
+-- again: MySQL has no partial index, but ignores rows with a NULL in a unique key.
 
 CREATE TABLE `users` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
@@ -17,8 +21,9 @@ CREATE TABLE `users` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
 
-  UNIQUE KEY `user_no` (`user_no`),
+  UNIQUE KEY `user_no` (`user_no`, `live_key`),
   KEY `fk_users_default_company` (`default_company_id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
@@ -34,8 +39,11 @@ CREATE TABLE `currencies` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
   `is_enabled` BOOLEAN NOT NULL,
 
+  -- Without live_key: companies.base_currency_code refers to it, and MySQL 8.4 wants a foreign key's target
+  -- to be a whole unique key. Currencies are never deleted; F7 makes them per company.
   UNIQUE KEY `code` (`code`),
   CONSTRAINT `fk_currencies_created_by` FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   CONSTRAINT `fk_currencies_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
@@ -99,7 +107,7 @@ CREATE TABLE `user_credentials` (
   `is_enabled` BOOLEAN NOT NULL,
   `created_at` DATETIME NOT NULL,
   `deleted_at` DATETIME NULL,
-  `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
+  `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_user_credentials_live` (`user_id`, `live_key`),
   FOREIGN KEY (`user_id`) REFERENCES `users`(`id`)

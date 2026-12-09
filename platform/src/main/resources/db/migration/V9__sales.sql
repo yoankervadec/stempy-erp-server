@@ -15,7 +15,8 @@ CREATE TABLE `commission_plans` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
-  `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
+  `is_enabled` BOOLEAN NOT NULL,
+  `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_commission_plans_live` (`company_id`, `code`, `live_key`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
@@ -37,7 +38,8 @@ CREATE TABLE `commission_plan_rates` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
-  `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
+  `is_enabled` BOOLEAN NOT NULL,
+  `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_commission_plan_rates_category` (`plan_id`, `product_category_id`, `live_key`),
   UNIQUE KEY `uq_commission_plan_rates_product` (`plan_id`, `product_id`, `live_key`),
@@ -64,7 +66,7 @@ CREATE TABLE `sales_staff` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
-  `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
+  `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_sales_staff_live` (`company_id`, `code`, `live_key`),
   UNIQUE KEY `uq_sales_staff_user` (`company_id`, `user_id`, `live_key`),
@@ -90,7 +92,7 @@ CREATE TABLE `sales_setup` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
-  `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
+  `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_sales_setup_live` (`company_id`, `live_key`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
@@ -116,7 +118,8 @@ CREATE TABLE `sales_category_accounts` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
-  `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
+  `is_enabled` BOOLEAN NOT NULL,
+  `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_sales_category_accounts_live` (`setup_id`, `product_category_id`, `live_key`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
@@ -178,8 +181,9 @@ CREATE TABLE `sales_invoices` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
 
-  UNIQUE KEY `uq_sales_invoices_no` (`company_id`, `invoice_no`),
+  UNIQUE KEY `uq_sales_invoices_no` (`company_id`, `invoice_no`, `live_key`),
   KEY `ix_sales_invoices_customer` (`company_id`, `customer_id`, `invoice_date`),
   KEY `ix_sales_invoices_date` (`company_id`, `invoice_date`),
   KEY `ix_sales_invoices_credited` (`company_id`, `credited_invoice_id`),
@@ -226,6 +230,7 @@ CREATE TABLE `sales_invoice_lines` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
 
   KEY `ix_sales_invoice_lines_invoice` (`invoice_id`, `line_no`),
   CONSTRAINT `fk_sales_invoice_lines_approved_by` FOREIGN KEY (`approved_by_user_id`) REFERENCES `users`(`id`),
@@ -281,6 +286,7 @@ CREATE TABLE `commission_entries` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
 
   KEY `ix_commission_entries_staff_date` (`company_id`, `sales_staff_id`, `entry_date`),
   KEY `ix_commission_entries_line` (`line_id`),

@@ -33,7 +33,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceCatalog.R
  * For every reference field of the row (ResourceCatalog.referenceOf) whose
  * target the caller can read: one SELECT ... WHERE id IN (...) per target
  * entity and page, in the caller's company. Deleted targets are named too (a
- * row may still point at them) and marked "deleted": true. The title and
+ * row may still point at them) and marked "deleted": true; disabled ones are
+ * marked "disabled": true (docs/FOUNDATION.md F5). The title and
  * subtitle follow the target's hints and the caller's field permissions: an
  * unreadable title is the id, an unreadable subtitle is left out.
  *
@@ -98,11 +99,15 @@ final class ReferenceTitles {
     Field<?, ?> title = readable(target.titleField(), access) ? target.titleField() : id;
     Optional<? extends Field<?, ?>> subtitle = target.subtitleField().filter(f -> readable(f, access));
     String deleted = target.softDeleteColumn();
+    String enabled = target.enabledField().map(Field::column).orElse(null);
 
     StringBuilder select = new StringBuilder("SELECT ").append(id.column()).append(", ").append(title.column());
     subtitle.ifPresent(f -> select.append(", ").append(f.column()));
     if (deleted != null) {
       select.append(", ").append(deleted).append(" IS NOT NULL AS ref_deleted");
+    }
+    if (enabled != null) {
+      select.append(", NOT ").append(enabled).append(" AS ref_disabled");
     }
     select.append(" FROM ").append(target.table()).append(" WHERE ");
     if (target.companyColumn() != null) {
@@ -124,7 +129,7 @@ final class ReferenceTitles {
       params.addAll(chunk);
       String sql = select + String.join(", ", Collections.nCopies(chunk.size(), "?")) + ")";
       for (Map<String, Object> ref : Jdbc.queryList(uow, sql,
-          rs -> ref(rs, id, title, subtitle.orElse(null), deleted != null), params.toArray())) {
+          rs -> ref(rs, id, title, subtitle.orElse(null), deleted != null, enabled != null), params.toArray())) {
         out.put((Long) ref.get("id"), ref);
       }
     }
@@ -132,7 +137,7 @@ final class ReferenceTitles {
   }
 
   private static Map<String, Object> ref(ResultSet rs, Field<?, ?> id, Field<?, ?> title, Field<?, ?> subtitle,
-      boolean softDelete) throws SQLException {
+      boolean softDelete, boolean canDisable) throws SQLException {
     Map<String, Object> ref = new LinkedHashMap<>();
     ref.put("id", id.type().read(rs, id.column()));
     ref.put("title", title.type().read(rs, title.column()));
@@ -141,6 +146,9 @@ final class ReferenceTitles {
     }
     if (softDelete && rs.getBoolean("ref_deleted")) {
       ref.put("deleted", true);
+    }
+    if (canDisable && rs.getBoolean("ref_disabled")) {
+      ref.put("disabled", true);
     }
     return ref;
   }

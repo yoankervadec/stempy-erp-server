@@ -242,9 +242,10 @@ public class SalesModule implements ERPModule {
         Link.value(kind.name()));
   }
 
+  /** The codes of that kind; /meta keeps the picker to enabled ones, as for every lookup. */
   private static <E> void reasonLookup(EntityEndpoints entities, EntityDefinition<E> entity,
       Field<E, String> field, ReasonKind kind) {
     entities.lookup(entity, field, () -> ReasonCode.DEF, ReasonCode.CODE.name(),
-        Map.of(ReasonCode.KIND.name(), kind.name(), ReasonCode.IS_ENABLED.name(), true));
+        Map.of(ReasonCode.KIND.name(), kind.name()));
   }
 }

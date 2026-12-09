@@ -16,8 +16,8 @@ public class ProductCategory extends StandardEntity {
   public static final EntityDefinition<ProductCategory> DEF = Entities.define(
       "productCategory", "product_categories", ProductCategory::new);
 
-  public static final Field<ProductCategory, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", ProductCategory::isEnabled, ProductCategory::setEnabled);
+  public static final Field<ProductCategory, Boolean> IS_ENABLED = DEF.enabled(
+      ProductCategory::isEnabled, ProductCategory::setEnabled);
 
   public static final Field<ProductCategory, String> CODE = DEF.string(
       "code", "code", ProductCategory::code, ProductCategory::setCode)
@@ -33,7 +33,6 @@ public class ProductCategory extends StandardEntity {
 
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {
-    IS_ENABLED.defaultValue(true);
     DEF.subtitleField(DESCRIPTION).listColumns(CODE, DESCRIPTION, IS_ENABLED).defaultSort(SortKey.asc(CODE));
   }
 

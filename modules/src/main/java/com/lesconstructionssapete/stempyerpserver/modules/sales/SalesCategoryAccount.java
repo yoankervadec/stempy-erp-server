@@ -24,6 +24,9 @@ public final class SalesCategoryAccount extends StandardEntity {
   public static final Field<SalesCategoryAccount, Long> REVENUE_ACCOUNT_ID = DEF.integer("revenueAccountId",
       "revenue_account_id", a -> a.revenueAccountId, (a, v) -> a.revenueAccountId = v).required();
 
+  public static final Field<SalesCategoryAccount, Boolean> IS_ENABLED = DEF.enabled(
+      a -> a.isEnabled, (a, x) -> a.isEnabled = x);
+
   public static final Relation<SalesCategoryAccount, SalesSetup> SETUP_REL = DEF.manyToOne("setup",
       () -> SalesSetup.DEF, "setup_id");
   public static final Relation<SalesCategoryAccount, ProductCategory> PRODUCT_CATEGORY_REL = DEF.manyToOne(
@@ -32,10 +35,11 @@ public final class SalesCategoryAccount extends StandardEntity {
       () -> Account.DEF, "revenue_account_id");
 
   static {
-    DEF.listColumns(PRODUCT_CATEGORY_ID, REVENUE_ACCOUNT_ID);
+    DEF.listColumns(PRODUCT_CATEGORY_ID, REVENUE_ACCOUNT_ID, IS_ENABLED);
   }
 
   private Long setupId;
   private Long productCategoryId;
   private Long revenueAccountId;
+  private Boolean isEnabled;
 }

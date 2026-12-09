@@ -44,9 +44,9 @@ class WriteBuilderTest {
     body.put("name", "Bolt");
     SQLWrite<TestPart> w = builder.insert(TestPart.DEF, body, CTX, FieldAccess.ALLOW_ALL);
 
-    assertEquals("INSERT INTO parts (code, name, version, company_id, created_at, created_by, updated_at, updated_by)"
-        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", w.sql());
-    assertEquals(List.of("P1", "Bolt", 0L, 42L, NOW, 7L, NOW, 7L), values(w.binds()));
+    assertEquals("INSERT INTO parts (code, name, version, company_id, live_key, created_at, created_by, updated_at,"
+        + " updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", w.sql());
+    assertEquals(List.of("P1", "Bolt", 0L, 42L, 1L, NOW, 7L, NOW, 7L), values(w.binds()));
   }
 
   static final class Flagged {
@@ -141,10 +141,10 @@ class WriteBuilderTest {
   // ---- soft delete ----
 
   @Test
-  void softDeleteSetsDeletedAtUnderTheSameGuard() {
+  void softDeleteSetsDeletedAtAndClearsLiveKeyUnderTheSameGuard() {
     SQLWrite<TestPart> w = builder.softDelete(TestPart.DEF, 5, 3L, CTX);
 
-    assertEquals("UPDATE parts SET deleted_at = ?, updated_at = ?, updated_by = ?, version = version + 1"
+    assertEquals("UPDATE parts SET deleted_at = ?, live_key = NULL, updated_at = ?, updated_by = ?, version = version + 1"
         + " WHERE id = ? AND company_id = ? AND deleted_at IS NULL AND version = ?", w.sql());
     assertEquals(List.of(NOW, NOW, 7L, 5L, 42L, 3L), values(w.binds()));
     assertEquals(null, w.beforeSql()); // no client field changes: nothing to read before

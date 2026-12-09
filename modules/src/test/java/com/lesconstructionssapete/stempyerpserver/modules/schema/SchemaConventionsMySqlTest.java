@@ -22,6 +22,8 @@ import org.junit.jupiter.api.Test;
 
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 
 /**
  * The schema conventions (docs/FOUNDATION.md F2), checked on the schema the
@@ -55,16 +57,32 @@ class SchemaConventionsMySqlTest {
   static final String GENERATED = "GENERATED";
   /** No TIMESTAMP column: DATETIME holding UTC (ARCHITECTURE.md, "Rules to remember"). */
   static final String TIMESTAMP = "TIMESTAMP";
-  /** A table with deleted_at has is_enabled (F5). */
+  /**
+   * A table with deleted_at has is_enabled, except NO_IS_ENABLED; an entity declares it with enabled(...) where
+   * its table has the column, and only there (F5).
+   */
   static final String IS_ENABLED = "IS_ENABLED";
   /** A table with deleted_at has live_key, and every unique key but the primary key ends with it (F5). */
   static final String LIVE_KEY = "LIVE_KEY";
+  /**
+   * A unique() field has the unique key it promises: the company column (if the entity has one), the field's
+   * column, then live_key on a soft-deleted entity (F5).
+   */
+  static final String UNIQUE = "UNIQUE";
   /** DECIMAL columns use one of DECIMALS (F10). */
   static final String DECIMAL = "DECIMAL";
 
   /** The DECIMAL types in use today; F10 agrees on a short list and narrows this to it. */
   static final Set<String> DECIMALS = Set.of("decimal(19,4)", "decimal(19,6)", "decimal(19,2)", "decimal(19,3)",
       "decimal(20,10)", "decimal(9,6)", "decimal(9,2)", "decimal(7,4)", "decimal(5,2)");
+
+  /**
+   * Soft-deleted tables without is_enabled, for good (F5, decided 2026-12-09): documents and their lines have a
+   * status, the setup tables one row per company, so "disabled" means nothing there.
+   */
+  static final Set<String> NO_IS_ENABLED = Set.of("commission_entries", "inventory_journal_lines",
+      "inventory_journals", "inventory_setup", "price_change_lines", "price_changes", "sales_invoice_lines",
+      "sales_invoices", "sales_setup");
 
   /** Today's violations: rule -> tables. */
   static final Map<String, Set<String>> ALLOWED = Map.ofEntries(
@@ -88,27 +106,9 @@ class SchemaConventionsMySqlTest {
           "tax_rates", "tax_rules", "units_of_measure", "user_companies",
           "user_company_roles", "user_credentials", "user_permission_overrides", "user_preferences",
           "user_sessions")),
-      // F5
-      Map.entry(GENERATED, Set.of(
-          "commission_plan_rates", "commission_plans", "discount_limits", "exchange_rates",
-          "inventory_category_accounts", "inventory_setup", "number_series", "product_barcodes",
-          "product_sites", "reason_codes", "sales_category_accounts", "sales_setup",
-          "sales_staff", "scheduled_jobs", "user_credentials")),
-      // F5
-      Map.entry(IS_ENABLED, Set.of(
-          "commission_entries", "commission_plan_rates", "commission_plans", "discount_limits",
-          "exchange_rates", "inventory_category_accounts", "inventory_journal_lines", "inventory_journals",
-          "inventory_setup", "price_change_lines", "price_changes", "product_barcodes",
-          "product_sites", "sales_category_accounts", "sales_invoice_lines", "sales_invoices",
-          "sales_setup")),
-      // F5
-      Map.entry(LIVE_KEY, Set.of(
-          "commission_entries", "currencies", "customers", "gl_accounts",
-          "gl_dimension_values", "gl_dimensions", "inventory_journal_lines", "inventory_journals",
-          "locations", "number_series", "price_change_lines", "price_changes",
-          "product_categories", "products", "roles", "sales_invoice_lines",
-          "sales_invoices", "scheduled_jobs", "sites", "units_of_measure",
-          "users")),
+      // F7: companies.base_currency_code refers to currencies (code), so that key can't end with live_key
+      Map.entry(LIVE_KEY, Set.of("currencies")),
+      Map.entry(UNIQUE, Set.of("currencies")),
       // F6
       Map.entry(UPDATED_BY, Set.of(
           "companies", "company_logos", "currencies", "number_series",
@@ -244,8 +244,11 @@ class SchemaConventionsMySqlTest {
       }
 
       if (columns.containsKey("deleted_at")) {
-        if (!columns.containsKey("is_enabled")) {
+        if (!columns.containsKey("is_enabled") && !NO_IS_ENABLED.contains(table)) {
           v.add(IS_ENABLED, "deleted_at without is_enabled");
+        }
+        if (columns.containsKey("is_enabled") && NO_IS_ENABLED.contains(table)) {
+          v.add(IS_ENABLED, "is_enabled on a table listed in NO_IS_ENABLED");
         }
         if (!columns.containsKey("live_key")) {
           v.add(LIVE_KEY, "deleted_at without live_key");
@@ -257,6 +260,35 @@ class SchemaConventionsMySqlTest {
         });
       }
     });
+
+    for (EntityDefinition<?> def : stack.host().entities().all()) {
+      Map<String, Column> columns = tables.get(def.table());
+      if (columns == null || NOT_CHECKED.contains(def.table())) {
+        continue;
+      }
+      Violations v = new Violations(found, def.table());
+      boolean declared = def.enabledField().isPresent();
+      if (columns.containsKey("is_enabled") != declared) {
+        v.add(IS_ENABLED, def.name() + (declared ? " declares enabled(...) without is_enabled"
+            : " has is_enabled but doesn't declare it with enabled(...)"));
+      }
+      for (Field<?, ?> f : def.fields()) {
+        if (!f.isUnique()) {
+          continue;
+        }
+        List<String> expected = new ArrayList<>();
+        if (def.companyColumn() != null) {
+          expected.add(def.companyColumn());
+        }
+        expected.add(f.column());
+        if (def.liveKeyColumn() != null) {
+          expected.add(def.liveKeyColumn());
+        }
+        if (!uniqueKeys.getOrDefault(def.table(), Map.of()).containsValue(expected)) {
+          v.add(UNIQUE, def.name() + "." + f.name() + " is unique() but no unique key is " + expected);
+        }
+      }
+    }
 
     List<String> problems = new ArrayList<>();
     found.forEach((rule, byTable) -> byTable.forEach((table, what) -> {

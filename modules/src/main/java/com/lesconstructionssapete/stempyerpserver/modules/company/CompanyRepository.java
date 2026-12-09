@@ -110,11 +110,11 @@ public class CompanyRepository {
         .isPresent();
   }
 
-  /** The live rate of the currency that applies on the date: the latest starting on or before it. */
+  /** The live, enabled rate of the currency that applies on the date: the latest starting on or before it. */
   public Optional<BigDecimal> findRate(UnitOfWork uow, long companyId, String currencyCode, LocalDate date) {
     return Jdbc.queryFirst(uow, """
         SELECT r.rate FROM exchange_rates r JOIN currencies c ON c.id = r.currency_id
-        WHERE r.company_id = ? AND c.code = ? AND r.starting_date <= ? AND r.deleted_at IS NULL
+        WHERE r.company_id = ? AND c.code = ? AND r.starting_date <= ? AND r.deleted_at IS NULL AND r.is_enabled
         ORDER BY r.starting_date DESC LIMIT 1""", rs -> rs.getBigDecimal(1), companyId, currencyCode, date);
   }
 }

@@ -201,8 +201,8 @@ class SchedulerEngineMySqlTest {
   private long insertSchedule(String jobKey, String name, Duration nextRunFromNow, String... columns) {
     return uow.execute(u -> {
       long id = Jdbc.insert(u, """
-          INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, version, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, updated_at)
-          VALUES (?, ?, 'CRON', '*/15 * * * *', 'UTC', 0, TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())""", jobKey, name);
+          INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, version, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, updated_at, company_key, live_key)
+          VALUES (?, ?, 'CRON', '*/15 * * * *', 'UTC', 0, TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 0, 1)""", jobKey, name);
       if (columns.length > 0) {
         Jdbc.update(u, "UPDATE scheduled_jobs SET " + String.join(", ", columns) + " WHERE id = ?", id);
       }
@@ -322,8 +322,8 @@ class SchedulerEngineMySqlTest {
   @Test
   void sqlEditsAreRecomputedAndDisablingStopsTheRow() {
     long id = uow.execute(u -> Jdbc.insert(u, """
-        INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, version, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, updated_at)
-        VALUES ('test.record', 'Edited', 'CRON', '0 0 1 1 *', 'UTC', 0, TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())"""));
+        INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, version, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, updated_at, company_key, live_key)
+        VALUES ('test.record', 'Edited', 'CRON', '0 0 1 1 *', 'UTC', 0, TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 0, 1)"""));
     Instant newYear = CronExpression.parse("0 0 1 1 *").nextAfter(Instant.now(), ZoneOffset.UTC).orElseThrow();
     await("first recompute", () -> newYear.equals(row(id).nextRunAt()));
 

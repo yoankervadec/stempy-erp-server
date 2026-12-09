@@ -28,7 +28,7 @@ public final class SalesStaff extends StandardEntity {
       (s, v) -> s.userId = v).unique();
   public static final Field<SalesStaff, Long> COMMISSION_PLAN_ID = DEF.integer("commissionPlanId",
       "commission_plan_id", s -> s.commissionPlanId, (s, v) -> s.commissionPlanId = v);
-  public static final Field<SalesStaff, Boolean> IS_ENABLED = DEF.bool("isEnabled", "is_enabled", s -> s.isEnabled,
+  public static final Field<SalesStaff, Boolean> IS_ENABLED = DEF.enabled(s -> s.isEnabled,
       (s, v) -> s.isEnabled = v);
 
   public static final Relation<SalesStaff, User> USER_REL = DEF.manyToOne("user", () -> User.DEF, "user_id");
@@ -37,7 +37,6 @@ public final class SalesStaff extends StandardEntity {
 
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {
-    IS_ENABLED.defaultValue(true);
     DEF.subtitleField(NAME).listColumns(CODE, NAME, USER_ID, COMMISSION_PLAN_ID, IS_ENABLED)
         .defaultSort(SortKey.asc(CODE));
   }

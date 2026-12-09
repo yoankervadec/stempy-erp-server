@@ -99,8 +99,8 @@ public class Customer extends StandardEntity {
       "notes", "notes", Customer::notes, Customer::setNotes)
       .maxLength(2000);
 
-  public static final Field<Customer, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", Customer::isEnabled, Customer::setEnabled);
+  public static final Field<Customer, Boolean> IS_ENABLED = DEF.enabled(
+      Customer::isEnabled, Customer::setEnabled);
 
   /** Filters and sorts like "currency.code". */
   public static final Relation<Customer, Currency> CURRENCY_REL = DEF.manyToOne(
@@ -112,7 +112,7 @@ public class Customer extends StandardEntity {
     NOTES.multiline();
     ADDRESS_LINE2.quickEntry(false);
     COUNTRY_CODE.defaultValue("CA");
-    IS_ENABLED.defaultValue(true); // a new customer's currency: the company's (CustomerService)
+    // a new customer's currency: the company's (CustomerService)
     DEF.subtitleField(NAME)
         .listColumns(CUSTOMER_NO, NAME, CITY, PHONE, EMAIL, IS_ENABLED)
         .defaultSort(SortKey.asc(CUSTOMER_NO));

@@ -55,6 +55,8 @@ import io.javalin.http.Context;
  *     "printBulk": null | { "path": "{path}/pdf/bulk", "max" } (several records in one PDF, §29.8),
  *     "title": "productNo", "subtitle": "name", "listColumns": [...], "defaultSort": [{ "field", "dir" }],
  *     "searchable": true (QUERY's "search" works),
+ *     "enabledField": "isEnabled" | null (a picker of this resource offers only rows where it is true; lists
+ *                     show every row, docs/FOUNDATION.md F5),
  *     "layout": { "derived", "sections", "collections", "summary", "tabs", "factboxes" } (§23.7; a FactBox is
  *                 { "name", "label", "link", "columns"?, "limit"? }, §23.15 D16; a section is
  *                 { "name", "label", "columns", "fields", "promoted", "additional" }, the last two
@@ -383,6 +385,7 @@ public final class MetaRoutes {
     RecordLayout layout = r.layout() != null ? r.layout() : derivedLayout(entity);
     Map<String, Object> described = layout(rc, r, layout, access, create, update, (Boolean) can.get("history"));
     out.put("searchable", !QueryTranslator.searchFields(entity, access).isEmpty());
+    out.put("enabledField", enabledField(entity, access).orElse(null));
     out.put("fields", fields);
     out.put("layout", described);
     out.put("actions", actions(rc, r));
@@ -715,6 +718,11 @@ public final class MetaRoutes {
     return out;
   }
 
+  /** The entity's enabled flag, when it has one the caller can read and filter on. */
+  private static Optional<String> enabledField(EntityDefinition<?> entity, FieldAccess access) {
+    return entity.enabledField().filter(f -> access.canRead(f) && f.isFilterable()).map(Field::name);
+  }
+
   /**
    * A lookup(...) parameter's picker: only when the caller can read the
    * target resource and the looked-up field; otherwise the
@@ -739,6 +747,10 @@ public final class MetaRoutes {
       where.add(c.param() != null ? pair("field", c.field(), "param", c.param())
           : pair("field", c.field(), "value", c.value()));
     }
+    // A picker offers enabled rows only (docs/FOUNDATION.md F5), whether or not the lookup says so.
+    enabledField(entity, access)
+        .filter(name -> p.lookupWhere().stream().noneMatch(c -> c.field().equals(name)))
+        .ifPresent(name -> where.add(pair("field", name, "value", true)));
     out.put("where", where);
     return Optional.of(out);
   }

@@ -36,12 +36,16 @@ public final class CommissionPlan extends StandardEntity {
   public static final Relation<CommissionPlan, CommissionPlanRate> RATES_REL = DEF.oneToMany("rates",
       () -> CommissionPlanRate.DEF, "plan_id");
 
+  public static final Field<CommissionPlan, Boolean> IS_ENABLED = DEF.enabled(
+      p -> p.isEnabled, (p, x) -> p.isEnabled = x);
+
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {
     BASIS.defaultValue(CommissionBasis.NET_SALES);
     EARNED_ON.defaultValue(CommissionEarnedOn.INVOICED);
     DEFAULT_RATE_PERCENT.defaultValue(BigDecimal.ZERO);
-    DEF.subtitleField(NAME).listColumns(CODE, NAME, BASIS, DEFAULT_RATE_PERCENT).defaultSort(SortKey.asc(CODE));
+    DEF.subtitleField(NAME).listColumns(CODE, NAME, BASIS, DEFAULT_RATE_PERCENT, IS_ENABLED)
+        .defaultSort(SortKey.asc(CODE));
   }
 
   private String code;
@@ -49,4 +53,5 @@ public final class CommissionPlan extends StandardEntity {
   private CommissionBasis basis;
   private CommissionEarnedOn earnedOn;
   private BigDecimal defaultRatePercent;
+  private Boolean isEnabled;
 }

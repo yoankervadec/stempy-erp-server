@@ -68,8 +68,8 @@ public class AccountRepository {
   public long insert(UnitOfWork uow, long companyId, AccountFields f, long userId, Instant now) {
     return Jdbc.insert(uow, """
         INSERT INTO gl_accounts (company_id, version, account_no, name, description, account_type, parent_id,
-          is_heading, manual_posting, is_enabled, created_at, created_by, updated_at, updated_by)
-        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+          is_heading, manual_posting, is_enabled, created_at, created_by, updated_at, updated_by, live_key)
+        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
         companyId, f.accountNo(), f.name(), f.description(), f.accountType(), f.parentId(), f.isHeading(),
         f.manualPosting(), f.isEnabled(), now, userId, now, userId);
   }

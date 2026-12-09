@@ -30,6 +30,9 @@ public final class InventoryCategoryAccount extends StandardEntity {
       "adjustmentAccountId", "adjustment_account_id", a -> a.adjustmentAccountId,
       (a, v) -> a.adjustmentAccountId = v);
 
+  public static final Field<InventoryCategoryAccount, Boolean> IS_ENABLED = DEF.enabled(
+      a -> a.isEnabled, (a, x) -> a.isEnabled = x);
+
   public static final Relation<InventoryCategoryAccount, InventorySetup> SETUP_REL = DEF.manyToOne("setup",
       () -> InventorySetup.DEF, "setup_id");
   public static final Relation<InventoryCategoryAccount, ProductCategory> PRODUCT_CATEGORY_REL = DEF.manyToOne(
@@ -42,7 +45,7 @@ public final class InventoryCategoryAccount extends StandardEntity {
       "adjustmentAccount", () -> Account.DEF, "adjustment_account_id");
 
   static {
-    DEF.listColumns(PRODUCT_CATEGORY_ID, INVENTORY_ACCOUNT_ID, COGS_ACCOUNT_ID, ADJUSTMENT_ACCOUNT_ID);
+    DEF.listColumns(PRODUCT_CATEGORY_ID, INVENTORY_ACCOUNT_ID, COGS_ACCOUNT_ID, ADJUSTMENT_ACCOUNT_ID, IS_ENABLED);
   }
 
   private Long setupId;
@@ -50,4 +53,5 @@ public final class InventoryCategoryAccount extends StandardEntity {
   private Long inventoryAccountId;
   private Long cogsAccountId;
   private Long adjustmentAccountId;
+  private Boolean isEnabled;
 }

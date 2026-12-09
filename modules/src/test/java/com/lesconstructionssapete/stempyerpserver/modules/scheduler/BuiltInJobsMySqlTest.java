@@ -123,8 +123,8 @@ class BuiltInJobsMySqlTest {
   @Test
   void pruneDeletesOnlyFinishedRunsOlderThanTheRetention() {
     long target = uow.execute(u -> Jdbc.insert(u, """
-        INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, is_enabled, version, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, updated_at)
-        VALUES ('some.job', 'History', 'CRON', '0 0 * * *', 'UTC', FALSE, 0, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())"""));
+        INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, is_enabled, version, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, updated_at, company_key, live_key)
+        VALUES ('some.job', 'History', 'CRON', '0 0 * * *', 'UTC', FALSE, 0, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 0, 1)"""));
     uow.run(u -> {
       Instant now = schedules.now(u);
       for (int days : new int[] { 200, 100, 31, 5 }) {

@@ -53,8 +53,8 @@ public class RoleRepository {
   public long insert(UnitOfWork uow, RoleFields f, long userId, Instant now) {
     return Jdbc.insert(uow, """
         INSERT INTO roles (version, code, name, description, all_permissions, is_enabled, created_at, created_by,
-          updated_at, updated_by)
-        VALUES (0, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+          updated_at, updated_by, live_key)
+        VALUES (0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
         f.code(), f.name(), f.description(), f.allPermissions(), f.isEnabled(), now, userId, now, userId);
   }
 

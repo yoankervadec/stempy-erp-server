@@ -121,7 +121,8 @@ public class InventoryRepository {
     return Jdbc.queryList(uow, """
         SELECT product_id, site_id, replenishment, replenished_from_site_id, lead_time_days, expected_restock_date
         FROM product_sites
-        WHERE company_id = ? AND deleted_at IS NULL AND product_id IN (""" + marks(productIds.size()) + ")",
+        WHERE company_id = ? AND deleted_at IS NULL AND is_enabled
+          AND product_id IN (""" + marks(productIds.size()) + ")",
         rs -> new ProductSiteRow(rs.getLong("product_id"), rs.getLong("site_id"),
             Replenishment.valueOf(rs.getString("replenishment")),
             rs.getObject("replenished_from_site_id", Long.class), rs.getObject("lead_time_days", Integer.class),

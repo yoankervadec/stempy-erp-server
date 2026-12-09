@@ -47,17 +47,21 @@ public class ExchangeRate extends StandardEntity {
   public static final Relation<ExchangeRate, Currency> CURRENCY_REL = DEF.manyToOne(
       "currency", () -> Currency.DEF, "currency_id");
 
+  public static final Field<ExchangeRate, Boolean> IS_ENABLED = DEF.enabled(
+      r -> r.isEnabled, (r, x) -> r.isEnabled = x);
+
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {
     RATE.scale(RATE_SCALE);
     DEF.titleField(STARTING_DATE)
-        .listColumns(CURRENCY_ID, STARTING_DATE, RATE)
+        .listColumns(CURRENCY_ID, STARTING_DATE, RATE, IS_ENABLED)
         .defaultSort(SortKey.desc(STARTING_DATE));
   }
 
   private Long currencyId;
   private LocalDate startingDate;
   private BigDecimal rate;
+  private Boolean isEnabled;
 
   public Long currencyId() {
     return currencyId;

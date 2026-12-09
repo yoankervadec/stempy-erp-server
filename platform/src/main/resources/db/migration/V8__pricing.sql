@@ -42,8 +42,9 @@ CREATE TABLE `price_changes` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
 
-  UNIQUE KEY `uq_price_changes_no` (`company_id`, `change_no`),
+  UNIQUE KEY `uq_price_changes_no` (`company_id`, `change_no`, `live_key`),
   KEY `ix_price_changes_due` (`status`, `effective_date`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`approved_by`) REFERENCES `users`(`id`),
@@ -73,6 +74,7 @@ CREATE TABLE `price_change_lines` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
 
   KEY `ix_price_change_lines_change` (`change_id`, `line_no`),
   KEY `ix_price_change_lines_product` (`product_id`),
@@ -98,7 +100,7 @@ CREATE TABLE `reason_codes` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
-  `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
+  `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_reason_codes_live` (`company_id`, `code`, `live_key`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
@@ -123,7 +125,8 @@ CREATE TABLE `discount_limits` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
-  `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
+  `is_enabled` BOOLEAN NOT NULL,
+  `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_discount_limits_live` (`role_id`, `live_key`),
   FOREIGN KEY (`role_id`) REFERENCES `roles`(`id`),

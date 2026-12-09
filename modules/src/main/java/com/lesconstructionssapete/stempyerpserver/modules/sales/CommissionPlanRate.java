@@ -29,6 +29,9 @@ public final class CommissionPlanRate extends StandardEntity {
       "rate_percent", r -> r.ratePercent, (r, v) -> r.ratePercent = v).required().scale(4).min("0").max("100")
       .percent();
 
+  public static final Field<CommissionPlanRate, Boolean> IS_ENABLED = DEF.enabled(
+      r -> r.isEnabled, (r, x) -> r.isEnabled = x);
+
   public static final Relation<CommissionPlanRate, CommissionPlan> PLAN_REL = DEF.manyToOne("plan",
       () -> CommissionPlan.DEF, "plan_id");
   public static final Relation<CommissionPlanRate, ProductCategory> PRODUCT_CATEGORY_REL = DEF.manyToOne(
@@ -37,11 +40,12 @@ public final class CommissionPlanRate extends StandardEntity {
       () -> Product.DEF, "product_id");
 
   static {
-    DEF.listColumns(PRODUCT_CATEGORY_ID, PRODUCT_ID, RATE_PERCENT);
+    DEF.listColumns(PRODUCT_CATEGORY_ID, PRODUCT_ID, RATE_PERCENT, IS_ENABLED);
   }
 
   private Long planId;
   private Long productCategoryId;
   private Long productId;
   private BigDecimal ratePercent;
+  private Boolean isEnabled;
 }

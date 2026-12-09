@@ -38,12 +38,11 @@ public class Role extends StandardEntity {
   public static final Field<Role, Boolean> ALL_PERMISSIONS = DEF.bool(
       "allPermissions", "all_permissions", Role::allPermissions, Role::setAllPermissions);
 
-  public static final Field<Role, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", Role::isEnabled, Role::setEnabled);
+  public static final Field<Role, Boolean> IS_ENABLED = DEF.enabled(
+      Role::isEnabled, Role::setEnabled);
 
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {
-    IS_ENABLED.defaultValue(true);
     ALL_PERMISSIONS.defaultValue(false);
     DEF.subtitleField(NAME).listColumns(CODE, NAME, ALL_PERMISSIONS, IS_ENABLED).defaultSort(SortKey.asc(CODE));
   }
