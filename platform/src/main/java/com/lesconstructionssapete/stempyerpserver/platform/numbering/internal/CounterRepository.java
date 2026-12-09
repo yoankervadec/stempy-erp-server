@@ -4,7 +4,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /**
- * SQL for number_series_counters (V9). Rows are created with INSERT IGNORE
+ * SQL for number_series_counters. Rows are created with INSERT IGNORE
  * and incremented with a plain UPDATE, never with INSERT ... ON DUPLICATE KEY
  * UPDATE: under REPEATABLE READ, concurrent first inserts of one key take
  * shared locks that then deadlock when they upgrade.

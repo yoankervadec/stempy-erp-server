@@ -3,7 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.masterdata.items;
 /**
  * GS1 item numbers (GTIN-8, UPC-A, EAN-13, GTIN-14) in product barcodes
  * (docs/ARCHITECTURE.md §32.8): which codes are GTINs, their check digit, and
- * the key a barcode is looked up by, the same as the column lookup_key (V32).
+ * the key a barcode is looked up by, the same as product_barcodes.lookup_key.
  */
 public final class Gtin {
 

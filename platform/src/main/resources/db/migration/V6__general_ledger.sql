@@ -1,0 +1,207 @@
+-- General ledger: accounts, dimensions, fiscal years and periods, journal entries.
+
+CREATE TABLE `gl_accounts` (
+  `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `company_id` BIGINT UNSIGNED NOT NULL,
+  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  -- Free text, unique in the company; sorted as text, so keep a fixed width.
+  `account_no` VARCHAR(20) NOT NULL,
+  `name` VARCHAR(100) NOT NULL,
+  `description` VARCHAR(255) NULL,
+  -- Normal balance: debit for ASSET and EXPENSE, credit for the others.
+  `account_type` ENUM('ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE') NOT NULL,
+  -- A heading account of the same company, for grouping in reports.
+  `parent_id` BIGINT UNSIGNED NULL,
+  -- A heading groups accounts and never takes postings.
+  `is_heading` BOOLEAN NOT NULL DEFAULT FALSE,
+  -- FALSE for control accounts (receivables, payables, tax): only the module
+  -- that owns them posts there, never a manual journal entry.
+  `manual_posting` BOOLEAN NOT NULL DEFAULT TRUE,
+  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_by` BIGINT UNSIGNED NOT NULL,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_by` BIGINT UNSIGNED NOT NULL,
+  `deleted_at` DATETIME NULL,
+
+  UNIQUE KEY `uq_gl_accounts_company_no` (`company_id`, `account_no`),
+  KEY `ix_gl_accounts_parent` (`parent_id`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
+  FOREIGN KEY (`parent_id`) REFERENCES `gl_accounts`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
+  FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
+);
+
+CREATE TABLE `gl_dimensions` (
+  `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `company_id` BIGINT UNSIGNED NOT NULL,
+  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `code` VARCHAR(20) NOT NULL,
+  `name` VARCHAR(100) NOT NULL,
+  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_by` BIGINT UNSIGNED NOT NULL,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_by` BIGINT UNSIGNED NOT NULL,
+  `deleted_at` DATETIME NULL,
+
+  UNIQUE KEY `uq_gl_dimensions_company_code` (`company_id`, `code`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
+  FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
+);
+
+CREATE TABLE `gl_dimension_values` (
+  `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `company_id` BIGINT UNSIGNED NOT NULL,
+  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `dimension_id` BIGINT UNSIGNED NOT NULL,
+  `code` VARCHAR(50) NOT NULL,
+  `name` VARCHAR(100) NOT NULL,
+  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_by` BIGINT UNSIGNED NOT NULL,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_by` BIGINT UNSIGNED NOT NULL,
+  `deleted_at` DATETIME NULL,
+
+  UNIQUE KEY `uq_gl_dimension_values_code` (`dimension_id`, `code`),
+  KEY `ix_gl_dimension_values_company` (`company_id`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
+  FOREIGN KEY (`dimension_id`) REFERENCES `gl_dimensions`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
+  FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
+);
+
+-- Per account: a dimension every line must carry (REQUIRED) or may not carry
+-- (NOT_ALLOWED). No row: optional. Replaced as a whole with the account
+-- (PUT /gl/accounts/{id}/dimension-rules), checked at posting.
+CREATE TABLE `gl_account_dimension_rules` (
+  `account_id` BIGINT UNSIGNED NOT NULL,
+  `dimension_id` BIGINT UNSIGNED NOT NULL,
+  `rule_type` ENUM('REQUIRED', 'NOT_ALLOWED') NOT NULL,
+
+  PRIMARY KEY (`account_id`, `dimension_id`),
+  FOREIGN KEY (`account_id`) REFERENCES `gl_accounts`(`id`),
+  FOREIGN KEY (`dimension_id`) REFERENCES `gl_dimensions`(`id`)
+);
+
+-- A combination of (dimension, value) pairs, one value per dimension. Created
+-- on first use (INSERT IGNORE on the hash, in a short transaction of its own),
+-- never changed or deleted.
+CREATE TABLE `gl_dimension_sets` (
+  `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `company_id` BIGINT UNSIGNED NOT NULL,
+  -- SHA-256 (hex) of the sorted pairs 'dimensionId=valueId;...'.
+  `set_hash` CHAR(64) NOT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+  UNIQUE KEY `uq_gl_dimension_sets_hash` (`company_id`, `set_hash`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`)
+);
+
+CREATE TABLE `gl_dimension_set_entries` (
+  `set_id` BIGINT UNSIGNED NOT NULL,
+  `dimension_id` BIGINT UNSIGNED NOT NULL,
+  `value_id` BIGINT UNSIGNED NOT NULL,
+
+  PRIMARY KEY (`set_id`, `dimension_id`),
+  KEY `ix_gl_dimension_set_entries_value` (`value_id`, `set_id`),
+  FOREIGN KEY (`set_id`) REFERENCES `gl_dimension_sets`(`id`),
+  FOREIGN KEY (`dimension_id`) REFERENCES `gl_dimensions`(`id`),
+  FOREIGN KEY (`value_id`) REFERENCES `gl_dimension_values`(`id`)
+);
+
+CREATE TABLE `gl_fiscal_years` (
+  `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `company_id` BIGINT UNSIGNED NOT NULL,
+  `start_date` DATE NOT NULL,
+  `end_date` DATE NOT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_by` BIGINT UNSIGNED NOT NULL,
+
+  UNIQUE KEY `uq_gl_fiscal_years_start` (`company_id`, `start_date`),
+  CONSTRAINT `chk_gl_fiscal_years_dates` CHECK (`end_date` > `start_date`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
+);
+
+CREATE TABLE `gl_periods` (
+  `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `company_id` BIGINT UNSIGNED NOT NULL,
+  `fiscal_year_id` BIGINT UNSIGNED NOT NULL,
+  `period_no` TINYINT UNSIGNED NOT NULL,
+  `start_date` DATE NOT NULL,
+  `end_date` DATE NOT NULL,
+  -- Posting locks the period FOR SHARE; closing and reopening FOR UPDATE.
+  `status` ENUM('OPEN', 'CLOSED') NOT NULL DEFAULT 'OPEN',
+  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  -- The last close or reopen (the audit log keeps every one).
+  `status_changed_at` DATETIME NULL,
+  `status_changed_by` BIGINT UNSIGNED NULL,
+
+  UNIQUE KEY `uq_gl_periods_start` (`company_id`, `start_date`),
+  UNIQUE KEY `uq_gl_periods_year_no` (`fiscal_year_id`, `period_no`),
+  KEY `ix_gl_periods_dates` (`company_id`, `end_date`),
+  CONSTRAINT `chk_gl_periods_dates` CHECK (`end_date` >= `start_date`),
+  CONSTRAINT `chk_gl_periods_no` CHECK (`period_no` BETWEEN 1 AND 12),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
+  FOREIGN KEY (`fiscal_year_id`) REFERENCES `gl_fiscal_years`(`id`),
+  FOREIGN KEY (`status_changed_by`) REFERENCES `users`(`id`)
+);
+
+CREATE TABLE `gl_journal_entries` (
+  `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `company_id` BIGINT UNSIGNED NOT NULL,
+  `entry_no` VARCHAR(50) NOT NULL,
+  `posting_date` DATE NOT NULL,
+  `period_id` BIGINT UNSIGNED NOT NULL,
+  `description` VARCHAR(255) NOT NULL,
+  -- MANUAL, or the posting module's document type (e.g. sales.invoice) with
+  -- that document's id and number.
+  `source_type` VARCHAR(100) NOT NULL,
+  `source_id` BIGINT UNSIGNED NULL,
+  `source_no` VARCHAR(50) NULL,
+  `reversal_of_id` BIGINT UNSIGNED NULL,
+  `reversed_by_id` BIGINT UNSIGNED NULL,
+  `currency_code` CHAR(3) NOT NULL,
+  -- Sum of the debits (= sum of the credits).
+  `total` DECIMAL(19, 4) NOT NULL,
+  `posted_at` DATETIME NOT NULL,
+  `posted_by` BIGINT UNSIGNED NOT NULL,
+
+  UNIQUE KEY `uq_gl_journal_entries_no` (`company_id`, `entry_no`),
+  UNIQUE KEY `uq_gl_journal_entries_reversal_of` (`reversal_of_id`),
+  UNIQUE KEY `uq_gl_journal_entries_reversed_by` (`reversed_by_id`),
+  KEY `ix_gl_journal_entries_date` (`company_id`, `posting_date`),
+  KEY `ix_gl_journal_entries_source` (`company_id`, `source_type`, `source_id`),
+  CONSTRAINT `chk_gl_journal_entries_total` CHECK (`total` > 0),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
+  FOREIGN KEY (`period_id`) REFERENCES `gl_periods`(`id`),
+  FOREIGN KEY (`reversal_of_id`) REFERENCES `gl_journal_entries`(`id`),
+  FOREIGN KEY (`reversed_by_id`) REFERENCES `gl_journal_entries`(`id`),
+  FOREIGN KEY (`posted_by`) REFERENCES `users`(`id`)
+);
+
+CREATE TABLE `gl_journal_lines` (
+  `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `entry_id` BIGINT UNSIGNED NOT NULL,
+  `line_no` INT UNSIGNED NOT NULL,
+  -- Copied from the entry, for the report index below.
+  `company_id` BIGINT UNSIGNED NOT NULL,
+  `posting_date` DATE NOT NULL,
+  `account_id` BIGINT UNSIGNED NOT NULL,
+  `debit` DECIMAL(19, 4) NOT NULL DEFAULT 0.0000,
+  `credit` DECIMAL(19, 4) NOT NULL DEFAULT 0.0000,
+  `description` VARCHAR(255) NULL,
+  -- NULL: no dimensions.
+  `dimension_set_id` BIGINT UNSIGNED NULL,
+
+  UNIQUE KEY `uq_gl_journal_lines_no` (`entry_id`, `line_no`),
+  KEY `ix_gl_journal_lines_account` (`company_id`, `account_id`, `posting_date`),
+  CONSTRAINT `chk_gl_journal_lines_sides` CHECK ( `debit` >= 0 AND `credit` >= 0 AND ((`debit` > 0 AND `credit` = 0) OR (`credit` > 0 AND `debit` = 0))),
+  FOREIGN KEY (`entry_id`) REFERENCES `gl_journal_entries`(`id`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
+  FOREIGN KEY (`account_id`) REFERENCES `gl_accounts`(`id`),
+  FOREIGN KEY (`dimension_set_id`) REFERENCES `gl_dimension_sets`(`id`)
+);

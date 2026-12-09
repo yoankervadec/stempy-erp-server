@@ -1,88 +1,78 @@
--- Sales tax data for the tax engine (modules/tax, docs/ARCHITECTURE.md §19),
--- and each company's base currency.
---
--- How a line's taxes are found:
---   place of supply (tax_jurisdictions, e.g. CA-ON)
---   + what is supplied (tax_categories, e.g. STANDARD)
---   + the document date
---   -> tax_rules -> a tax_group (or none: zero-rated / exempt)
---   -> its tax_rates valid on that date (tax_group_lines).
---
--- Install-wide: government rates are the same for every company.
--- Rates are PERCENT: 5.000000 is 5 %, 9.975000 is 9.975 %.
--- A rate change is a NEW tax_rates row (new code, valid_from_date) in the
--- same group, with valid_to_date set on the old one; documents already
--- issued keep the rate they stored.
---
--- The seeded rates (current as of 2026) must be checked against CRA and the
--- provinces before production use. Only the current rates are seeded:
--- documents dated before a rule's valid_from_date find no rule and fail.
-
--- ----------------------------------------------------
--- Companies: base currency (ISO 4217, validated by the server)
--- ----------------------------------------------------
-
-ALTER TABLE `companies`
-  ADD COLUMN `base_currency_code` CHAR(3) NOT NULL DEFAULT 'CAD' AFTER `description`;
-
--- ----------------------------------------------------
--- Jurisdictions: where a tax applies / where a supply is made
--- ----------------------------------------------------
+-- Sales tax (docs/ARCHITECTURE.md §27): jurisdictions, categories, rates, groups and the rules that
+-- pick a group for a place of supply, with the Canadian data.
 
 -- ISO 3166 codes: CA for federal taxes, CA-QC ... for provinces and territories.
 CREATE TABLE `tax_jurisdictions` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
-  `code` VARCHAR(50) NOT NULL UNIQUE,
+  `code` VARCHAR(50) NOT NULL,
   `name` VARCHAR(255) NOT NULL,
-  `parent_id` BIGINT UNSIGNED NULL,                  -- CA-QC -> CA
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `parent_id` BIGINT UNSIGNED NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+
+  UNIQUE KEY `code` (`code`),
   FOREIGN KEY (`parent_id`) REFERENCES `tax_jurisdictions`(`id`)
 );
-
--- ----------------------------------------------------
--- Categories: what kind of supply a line is
--- ----------------------------------------------------
 
 -- ZERO_RATED and EXEMPT both charge no tax, but differ for input tax credits
 -- (zero-rated supplies allow them, exempt ones do not), so they stay distinct.
 CREATE TABLE `tax_categories` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
-  `code` VARCHAR(50) NOT NULL UNIQUE,
-  `description` VARCHAR(255),
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE
+  `code` VARCHAR(50) NOT NULL,
+  `description` VARCHAR(255) NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+
+  UNIQUE KEY `code` (`code`)
 );
 
--- ----------------------------------------------------
--- Rates (V1 table): who levies them, what kind, how much is recoverable
--- ----------------------------------------------------
-
-ALTER TABLE `tax_rates`
+CREATE TABLE `tax_rates` (
+  `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `code` VARCHAR(50) NOT NULL,
+  `description` VARCHAR(255) NULL,
   -- The jurisdiction that levies it: CA for GST, CA-QC for QST, CA-ON for Ontario HST.
-  ADD COLUMN `jurisdiction_id` BIGINT UNSIGNED NOT NULL AFTER `description`,
+  `jurisdiction_id` BIGINT UNSIGNED NOT NULL,
   -- For returns: GST and HST go to CRA, QST to Revenu Quebec, PST/RST to the province.
-  ADD COLUMN `tax_kind` ENUM('GST', 'HST', 'QST', 'PST') NOT NULL AFTER `jurisdiction_id`,
+  `tax_kind` ENUM('GST', 'HST', 'QST', 'PST') NOT NULL,
+  `rate` DECIMAL(9, 6) NOT NULL,
+  `is_compound` BOOLEAN NOT NULL,
   -- Share a registered buyer can usually claim back on purchases (ITC / ITR).
   -- 100 for GST/HST/QST, 0 for PST. Restrictions per purchase are business logic.
-  ADD COLUMN `recoverable_percent` DECIMAL(9, 6) NOT NULL DEFAULT 100 AFTER `is_compound`,
-  ADD CONSTRAINT `fk_tax_rates_jurisdiction` FOREIGN KEY (`jurisdiction_id`) REFERENCES `tax_jurisdictions`(`id`),
-  ADD CONSTRAINT `chk_tax_rates_rate` CHECK (`rate` >= 0 AND `rate` <= 100),
-  ADD CONSTRAINT `chk_tax_rates_recoverable` CHECK (`recoverable_percent` >= 0 AND `recoverable_percent` <= 100),
-  ADD CONSTRAINT `chk_tax_rates_validity` CHECK (`valid_to_date` IS NULL OR `valid_to_date` >= `valid_from_date`);
+  `recoverable_percent` DECIMAL(9, 6) NOT NULL DEFAULT 100.000000,
+  `calculation_order` INT NOT NULL DEFAULT 0,
+  `valid_from_date` DATE NOT NULL,
+  `valid_to_date` DATE NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `is_enabled` BOOLEAN NOT NULL,
 
--- ----------------------------------------------------
--- Group lines (V1 table): the missing keys
--- ----------------------------------------------------
+  UNIQUE KEY `code` (`code`),
+  CONSTRAINT `chk_tax_rates_rate` CHECK (`rate` >= 0 AND `rate` <= 100),
+  CONSTRAINT `chk_tax_rates_recoverable` CHECK (`recoverable_percent` >= 0 AND `recoverable_percent` <= 100),
+  CONSTRAINT `chk_tax_rates_validity` CHECK (`valid_to_date` IS NULL OR `valid_to_date` >= `valid_from_date`),
+  CONSTRAINT `fk_tax_rates_jurisdiction` FOREIGN KEY (`jurisdiction_id`) REFERENCES `tax_jurisdictions`(`id`)
+);
 
-ALTER TABLE `tax_group_lines`
-  ADD CONSTRAINT `uq_tax_group_lines` UNIQUE (`tax_group_id`, `tax_rate_id`),
-  ADD CONSTRAINT `fk_tax_group_lines_group` FOREIGN KEY (`tax_group_id`) REFERENCES `tax_groups`(`id`),
-  ADD CONSTRAINT `fk_tax_group_lines_rate` FOREIGN KEY (`tax_rate_id`) REFERENCES `tax_rates`(`id`);
+CREATE TABLE `tax_groups` (
+  `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `code` VARCHAR(50) NOT NULL,
+  `description` VARCHAR(255) NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `is_enabled` BOOLEAN NOT NULL,
 
--- ----------------------------------------------------
--- Rules: (place of supply, category, date) -> tax group
--- ----------------------------------------------------
+  UNIQUE KEY `code` (`code`)
+);
+
+-- Map `tax_rates` to `tax_groups`
+CREATE TABLE `tax_group_lines` (
+  `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `tax_group_id` BIGINT UNSIGNED NOT NULL,
+  `tax_rate_id` BIGINT UNSIGNED NOT NULL,
+  `sort_order` INT NOT NULL DEFAULT 0,
+
+  UNIQUE KEY `uq_tax_group_lines` (`tax_group_id`, `tax_rate_id`),
+  CONSTRAINT `fk_tax_group_lines_group` FOREIGN KEY (`tax_group_id`) REFERENCES `tax_groups`(`id`),
+  CONSTRAINT `fk_tax_group_lines_rate` FOREIGN KEY (`tax_rate_id`) REFERENCES `tax_rates`(`id`)
+);
 
 -- Exactly one rule must apply to a (jurisdiction, category, date); the
 -- engine rejects overlaps and gaps. tax_group_id NULL means "no tax"
@@ -94,8 +84,9 @@ CREATE TABLE `tax_rules` (
   `tax_group_id` BIGINT UNSIGNED NULL,
   `valid_from_date` DATE NOT NULL,
   `valid_to_date` DATE NULL,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+
   UNIQUE KEY `uq_tax_rules` (`jurisdiction_id`, `tax_category_id`, `valid_from_date`),
   CONSTRAINT `chk_tax_rules_validity` CHECK (`valid_to_date` IS NULL OR `valid_to_date` >= `valid_from_date`),
   FOREIGN KEY (`jurisdiction_id`) REFERENCES `tax_jurisdictions`(`id`),

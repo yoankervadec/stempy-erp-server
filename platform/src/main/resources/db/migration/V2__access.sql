@@ -1,0 +1,82 @@
+-- Access (docs/ARCHITECTURE.md §16): memberships, roles and per-user permission overrides.
+-- Permission names are plain strings declared in code (PermissionRegistry), not rows of a
+-- permissions table: the code is the source of truth, and grants naming a permission the code no
+-- longer declares are ignored.
+
+CREATE TABLE `roles` (
+  `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `code` VARCHAR(50) NOT NULL,
+  `name` VARCHAR(255) NOT NULL,
+  `description` VARCHAR(255) NULL,
+  -- Every permission the code declares, including ones added by later releases.
+  `all_permissions` BOOLEAN NOT NULL DEFAULT FALSE,
+  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_by` BIGINT UNSIGNED NULL,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `updated_by` BIGINT UNSIGNED NULL,
+  `deleted_at` DATETIME NULL,
+
+  UNIQUE KEY `code` (`code`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
+  FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
+);
+
+CREATE TABLE `role_permissions` (
+  `role_id` BIGINT UNSIGNED NOT NULL,
+  `permission` VARCHAR(150) NOT NULL,
+
+  PRIMARY KEY (`role_id`, `permission`),
+  FOREIGN KEY (`role_id`) REFERENCES `roles`(`id`)
+);
+
+CREATE TABLE `user_companies` (
+  `user_id` BIGINT UNSIGNED NOT NULL,
+  `company_id` BIGINT UNSIGNED NOT NULL,
+  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_by` BIGINT UNSIGNED NULL,
+
+  PRIMARY KEY (`user_id`, `company_id`),
+  KEY `ix_user_companies_company_id` (`company_id`),
+  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
+);
+
+-- "Marie is ACCOUNTANT in company 1 and CLERK in company 2."
+CREATE TABLE `user_company_roles` (
+  `user_id` BIGINT UNSIGNED NOT NULL,
+  `company_id` BIGINT UNSIGNED NOT NULL,
+  `role_id` BIGINT UNSIGNED NOT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_by` BIGINT UNSIGNED NULL,
+
+  PRIMARY KEY (`user_id`, `company_id`, `role_id`),
+  KEY `ix_user_company_roles_role_id` (`role_id`),
+  FOREIGN KEY (`user_id`, `company_id`) REFERENCES `user_companies`(`user_id`, `company_id`),
+  FOREIGN KEY (`role_id`) REFERENCES `roles`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
+);
+
+-- One permission explicitly granted to, or taken away from, one user in one
+-- company. DENY beats everything, including an all_permissions role.
+CREATE TABLE `user_permission_overrides` (
+  `user_id` BIGINT UNSIGNED NOT NULL,
+  `company_id` BIGINT UNSIGNED NOT NULL,
+  `permission` VARCHAR(150) NOT NULL,
+  `effect` VARCHAR(5) NOT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_by` BIGINT UNSIGNED NULL,
+
+  PRIMARY KEY (`user_id`, `company_id`, `permission`),
+  CONSTRAINT `ck_user_permission_overrides_effect` CHECK (`effect` IN ('GRANT', 'DENY')),
+  FOREIGN KEY (`user_id`, `company_id`) REFERENCES `user_companies`(`user_id`, `company_id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
+);
+
+-- Assigned to nobody: bootstrap the first administrator with
+--   java -jar stempy-erp-server.jar assign-role USER_NO COMPANY_CODE ADMINISTRATOR
+INSERT INTO `roles` (`code`, `name`, `description`, `all_permissions`)
+VALUES ('ADMINISTRATOR', 'Administrator', 'Every permission, including those added by future releases', TRUE);

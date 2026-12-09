@@ -6,7 +6,7 @@ import java.util.Optional;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
-/** SQL for idempotency_keys (V12). */
+/** SQL for idempotency_keys. */
 final class IdempotencyRepository {
 
   record Stored(String requestHash, String result) {

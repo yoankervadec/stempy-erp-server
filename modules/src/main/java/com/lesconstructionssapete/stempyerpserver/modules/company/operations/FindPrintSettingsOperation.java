@@ -6,7 +6,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyRepository;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
-/** What printed pages say about the company (V24); empty for an unknown company. */
+/** What printed pages say about the company; empty for an unknown company. */
 public class FindPrintSettingsOperation implements Operation<Long, Optional<CompanyRepository.PrintSettings>> {
 
   private final CompanyRepository companies;

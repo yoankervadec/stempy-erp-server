@@ -12,8 +12,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 
 /**
- * SQL for the numbering admin API, on the V9 tables (number_series,
- * number_series_counters). The numbering engine (platform.numbering.internal)
+ * SQL for the numbering admin API, on the tables number_series and
+ * number_series_counters. The numbering engine (platform.numbering.internal)
  * has its own; this one never takes numbers.
  */
 public class NumberSeriesAdminRepository {

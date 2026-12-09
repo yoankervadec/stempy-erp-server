@@ -3,7 +3,6 @@ package com.lesconstructionssapete.stempyerpserver.modules.sales;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.InputStream;
 import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.net.http.HttpResponse;
@@ -34,9 +33,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory
 /**
  * Sales figures in the base currency, FactBoxes and the sales KPI
  * (docs/ARCHITECTURE.md §23.15 D16) against the real schema: base amounts
- * written at posting (and by V26 for invoices posted before it), a
- * customer's statistics across currencies and years, the period's, the
- * FactBoxes as /meta gives them run as the client does, the KPI on /home.
+ * written at posting, a customer's statistics across currencies and years,
+ * the period's, the FactBoxes as /meta gives them run as the client does, the
+ * KPI on /home.
  *
  * The books: a US customer invoiced 100 USD this year (credited 40) and
  * 50 USD last year, at 1.37; a Quebec customer invoiced 200 CAD this year;
@@ -225,31 +224,6 @@ class SalesStatisticsMySqlTest {
     BigDecimal[] credit = baseAmounts(usCredit);
     assertAmount("54.80", credit[0]);
     assertAmount(credit[2].toPlainString(), credit[1]);
-  }
-
-  @Test
-  void documentsPostedBeforeV26GetTheirBaseAmountsFromTheirEntries() throws Exception {
-    List<BigDecimal[]> before = new ArrayList<>();
-    for (long id : List.of(usInvoice, usCredit, cadInvoice, usLastYear)) {
-      before.add(baseAmounts(id));
-    }
-    String migration;
-    try (InputStream in = getClass().getClassLoader()
-        .getResourceAsStream("db/migration/V26__sales_invoice_base_amounts.sql")) {
-      migration = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-    }
-    String backfill = migration.substring(migration.indexOf("UPDATE `sales_invoices`"));
-    try (Connection c = stack.dataSource().getConnection(); Statement st = c.createStatement()) {
-      st.execute("UPDATE sales_invoices SET base_subtotal = NULL, base_total = NULL");
-      st.execute(backfill.substring(0, backfill.lastIndexOf(';')));
-    }
-
-    List<Long> ids = List.of(usInvoice, usCredit, cadInvoice, usLastYear);
-    for (int i = 0; i < ids.size(); i++) {
-      BigDecimal[] after = baseAmounts(ids.get(i));
-      assertAmount(before.get(i)[0].toPlainString(), after[0]);
-      assertAmount(before.get(i)[1].toPlainString(), after[1]);
-    }
   }
 
   @Test

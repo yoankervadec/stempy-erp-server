@@ -17,7 +17,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxKind;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
 
 /**
- * The tax data in memory (enabled rows of the V7 tables), with the two
+ * The tax data in memory (enabled rows of the tax_* tables), with the two
  * lookups the calculator needs. Pure: built by the repository from the
  * database, or by hand in tests.
  *

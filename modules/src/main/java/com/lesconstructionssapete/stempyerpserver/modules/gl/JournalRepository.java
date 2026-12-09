@@ -13,7 +13,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
-/** SQL for gl_journal_entries and gl_journal_lines (V13). */
+/** SQL for gl_journal_entries and gl_journal_lines. */
 public class JournalRepository {
 
   private static final String ENTRY_COLUMNS = """

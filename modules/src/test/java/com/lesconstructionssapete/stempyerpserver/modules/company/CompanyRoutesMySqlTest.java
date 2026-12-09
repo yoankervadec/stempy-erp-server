@@ -167,7 +167,7 @@ class CompanyRoutesMySqlTest {
   @Test
   void theTimeZoneIsARegionAndANewOneIsUsedAtOnce() throws Exception {
     JsonNode acme = ok(200, send("GET", COMPANIES + "/1", null, editor));
-    assertEquals("America/Toronto", acme.get("timeZone").asText()); // the default (V25)
+    assertEquals("America/Toronto", acme.get("timeZone").asText()); // the column's default
     long version = acme.get("version").asLong();
     for (String zone : new String[] { "-05:00", "EST", "Etc/GMT+5", "America/Nowhere" }) {
       assertEquals(Map.of("timeZone", "UNKNOWN_TIME_ZONE"),

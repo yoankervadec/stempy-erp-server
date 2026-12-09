@@ -16,7 +16,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.NumberReque
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.internal.SeriesRepository.SeriesRow;
 
 /**
- * DocumentNumbers on the V9 tables (docs/ARCHITECTURE.md §21.5).
+ * DocumentNumbers on number_series and number_series_counters (docs/ARCHITECTURE.md §21.5).
  *
  * The connection pool runs REPEATABLE READ, which shapes every step:
  * <ol>

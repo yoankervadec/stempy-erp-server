@@ -8,7 +8,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistr
 
 /**
  * Sales taxes (docs/ARCHITECTURE.md §19): publishes TaxApi. No routes and no
- * entities yet; the tax data is maintained with migrations (V7) or SQL.
+ * entities yet; the tax data is maintained with migrations (V4) or SQL.
  */
 public class TaxModule implements ERPModule {
 
