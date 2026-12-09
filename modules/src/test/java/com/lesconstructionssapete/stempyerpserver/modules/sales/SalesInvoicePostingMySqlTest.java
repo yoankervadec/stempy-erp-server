@@ -595,6 +595,9 @@ class SalesInvoicePostingMySqlTest {
   @Test
   void anInvoicePrintsThroughItsRoute() throws Exception {
     long id = quebecDraft();
+    // a draft prints too (with its watermark): no rules turn it down
+    assertTrue(ok(200, send("GET", INVOICES + "/" + id, null, admin)).get("_meta").get("can").get("print")
+        .asBoolean());
     String number = ok(200, post(id, "{}", admin)).get("invoiceNo").asText();
     JsonNode meta = ok(200, send("GET", "/meta", null, admin)).get("resources");
     for (JsonNode r : meta) {

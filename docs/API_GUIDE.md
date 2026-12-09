@@ -236,11 +236,11 @@ Permissions are `masterdata.product.read|create|update|delete` and `masterdata.p
 **What you may do with one record.** `GET {base}/{id}` and the answers of `POST` / `PATCH` carry `_meta` (lists don't):
 
 ```json
-"_meta": { "can": { "update": true, "delete": false }, "locked": ["accountType", "isHeading"],
+"_meta": { "can": { "update": true, "delete": false, "print": false }, "locked": ["accountType", "isHeading"],
            "actions": [{ "name": "reverse", "confirm": "Contrepasser l'écriture JE00000012 ?" }] }
 ```
 
-`can`: your permission **and** the record's state (an account is never deleted). `locked`: fields this record's state freezes (`"*"`: all): an account with postings keeps its type, a heading with sub-accounts stays one. `actions`: the actions of the resource (listed in `/meta`, §11) you may run on this record now, each with its confirmation question already worded for it (`null`: none). The server still checks everything when you write.
+`can`: your permission **and** the record's state (an account is never deleted). `can.print`: this record prints now (`GET {base}/{id}/pdf`), always false on a resource that doesn't print; a price change's shelf labels only once it is approved. `locked`: fields this record's state freezes (`"*"`: all): an account with postings keeps its type, a heading with sub-accounts stays one. `actions`: the actions of the resource (listed in `/meta`, §11) you may run on this record now, each with its confirmation question already worded for it (`null`: none). The server still checks everything when you write.
 
 **Documents** (a header and its lines, e.g. an order with lines and payments) use the same routes plus `POST {base}/calculate` and `POST {base}/{id}/calculate`, and are read and written **whole**:
 
@@ -1327,7 +1327,7 @@ POST /pricing/price-changes/{id}/adjust-prices
 - `adjust-prices` sets each line's `newPrice`, on every line or only the category's. With `percent` (-99.99 to 1000): the **current** price raised by it, so running it twice doesn't compound. Then `ending` (0 to 0.99: 0.99 gives 12.99, 0 whole dollars) brings it to that ending, `rounding` `UP` (default), `NEAREST` or `DOWN`. Without `percent`, the line's new price as it is gets the ending. 5% then .99 up: 10.00 gives 10.99, 7.50 gives 7.99.
 - Refusals: `409 NOT_A_DRAFT` and `409 VERSION_CONFLICT` (with `current`); `422 productCategoryId: NO_PRODUCTS` (nothing to add), `422 percent: REQUIRED` (neither a percentage nor an ending), `422 lines` or `productCategoryId: NO_LINES` (no line to adjust).
 
-**Shelf labels**: `GET /pricing/price-changes/{id}/pdf` (`pricing.priceChange.read`; `?language=en`, `?download=true`, and `POST /pricing/price-changes/pdf/bulk` like every print) is a sheet of labels to cut, three across, one per line: the product's name, the new price, the product number as a Code 128 barcode and in text, and the date it takes effect. Only an approved or applied change prints (`409 NOT_APPROVED_YET`).
+**Shelf labels**: `GET /pricing/price-changes/{id}/pdf` (`pricing.priceChange.read`; `?language=en`, `?download=true`, and `POST /pricing/price-changes/pdf/bulk` like every print) is a sheet of labels to cut, three across, one per line: the product's name, the new price, the product number as a Code 128 barcode and in text, and the date it takes effect. Only an approved or applied change prints (`409 NOT_APPROVED_YET`): its `_meta.can.print` is false before that, and after a cancel.
 
 A sales invoice line takes the product's price **on the invoice date**: a backdated invoice gets the price of that day.
 

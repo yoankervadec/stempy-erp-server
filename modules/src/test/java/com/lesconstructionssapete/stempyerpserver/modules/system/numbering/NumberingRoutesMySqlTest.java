@@ -275,11 +275,11 @@ class NumberingRoutesMySqlTest {
   void eachSeriesSaysWhatTheCallerMayDoAndWhatIsLocked() throws Exception {
     JsonNode series = createOrderSeries("CO", ORDER_PATTERN, "");
     // the first series of a type is its default: not deletable; an order series has parameters: no setNext action
-    assertEquals("{\"can\":{\"update\":true,\"delete\":false},\"locked\":[],\"actions\":[]}",
+    assertEquals("{\"can\":{\"update\":true,\"delete\":false,\"print\":false},\"locked\":[],\"actions\":[]}",
         series.get("_meta").toString());
     assertTrue(createOrderSeries("CX", ORDER_PATTERN, "").get("_meta").get("can").get("delete").asBoolean());
     long id = series.get("id").asLong();
-    assertEquals("{\"update\":false,\"delete\":false}", get(id).get("_meta").get("can").toString());
+    assertEquals("{\"update\":false,\"delete\":false,\"print\":false}", get(id).get("_meta").get("can").toString());
 
     ok(200, call("POST", "/numbering/series/" + id + "/counters/set-next",
         "{\"params\":{\"STORE_NO\":\"12\",\"TERMINAL_NO\":3},\"nextNumber\":10}", manager));

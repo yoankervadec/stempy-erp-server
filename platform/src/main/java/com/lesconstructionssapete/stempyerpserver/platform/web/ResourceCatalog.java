@@ -178,21 +178,26 @@ public final class ResourceCatalog {
     byKey.put(r.key(), r.withLayout(layout));
   }
 
-  /** From EntityEndpoints.report(). */
-  private final java.util.Set<String> printable = new java.util.HashSet<>();
+  /** From EntityEndpoints.print(): each printable resource's print permission. */
+  private final Map<String, String> printable = new java.util.HashMap<>();
 
   /** The resource's records print as PDFs (EntityEndpoints.print): /meta says can.print. */
-  synchronized void printable(EntityDefinition<?> entity) {
+  synchronized void printable(EntityDefinition<?> entity, String permission) {
     requireOpen();
     if (forEntity(entity).isEmpty()) {
       throw new IllegalStateException(entity.name() + " is not a resource: register its routes before print(...)");
     }
-    printable.add(entity.name());
+    printable.put(entity.name(), permission);
   }
 
   /** Whether the resource's records print (GET {path}/{id}/pdf). */
   public synchronized boolean isPrintable(Resource r) {
-    return printable.contains(r.key());
+    return printable.containsKey(r.key());
+  }
+
+  /** The permission printing the resource's records needs; empty when they don't print. */
+  synchronized Optional<String> printPermission(Resource r) {
+    return Optional.ofNullable(printable.get(r.key()));
   }
 
   synchronized void report(Report report) {

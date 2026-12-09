@@ -46,6 +46,16 @@ public interface RecordRules {
     return true;
   }
 
+  /**
+   * False when this record doesn't print in its state, permission or not (a
+   * price change's shelf labels before it is approved): _meta.can.print. Only
+   * asked for a resource that prints (EntityEndpoints.print); its
+   * DocumentPrint refuses the same records itself.
+   */
+  default boolean canPrint(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
+    return true;
+  }
+
   /** False when this record can't be deleted in its state, permission or not. */
   default boolean canDelete(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
     return true;

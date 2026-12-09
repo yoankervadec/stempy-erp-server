@@ -31,7 +31,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  *
  * <p>
  * Only an approved or applied change prints (409 NOT_APPROVED_YET): a draft's
- * prices may still change, and a cancelled change's never take effect.
+ * prices may still change, and a cancelled change's never take effect. The
+ * same rule makes _meta.can.print false (PriceChangeService.canPrint).
  */
 public class PriceChangeLabelsService implements DocumentPrint {
 
@@ -53,8 +54,7 @@ public class PriceChangeLabelsService implements DocumentPrint {
   @Override
   public Printed print(RequestContext rc, long id, Context c) {
     Map<String, Object> doc = documents.read(rc, changes, id);
-    String status = String.valueOf(doc.get(PriceChange.STATUS.name()));
-    if (!PriceChangeStatus.APPROVED.name().equals(status) && !PriceChangeStatus.APPLIED.name().equals(status)) {
+    if (!PriceChangeService.printable(doc)) {
       throw new ConflictException("NOT_APPROVED_YET",
           "Shelf labels print once the price change is approved, and not for a cancelled one");
     }

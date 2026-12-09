@@ -336,18 +336,19 @@ class SchedulingRoutesMySqlTest {
   @Test
   void eachScheduleSaysWhatTheCallerMayDoWithIt() throws Exception {
     JsonNode mine = createCompanySchedule(null);
-    assertEquals("{\"can\":{\"update\":true,\"delete\":true},\"locked\":[],\"actions\":[{\"name\":\"runNow\","
+    assertEquals("{\"can\":{\"update\":true,\"delete\":true,\"print\":false},\"locked\":[],"
+        + "\"actions\":[{\"name\":\"runNow\","
         + "\"confirm\":\"Exécuter " + mine.get("name").asText() + " maintenant ? Elle agira en votre nom.\"}]}",
         mine.get("_meta").toString());
     long id = mine.get("id").asLong();
-    assertEquals("{\"can\":{\"update\":false,\"delete\":false},\"locked\":[],\"actions\":[]}",
+    assertEquals("{\"can\":{\"update\":false,\"delete\":false,\"print\":false},\"locked\":[],\"actions\":[]}",
         ok(200, call("GET", SCHEDULES + "/" + id, null, reader)).get("_meta").toString());
 
     // a job with a permission of its own (test.report: masterdata.product.update) the manager doesn't hold
     JsonNode report = ok(201, call("POST", SCHEDULES, "{\"name\": \"Report " + (++counter)
         + "\", \"jobKey\": \"test.report\", \"scheduleType\": \"INTERVAL\", \"interval\": \"PT1H\"}", admin));
     JsonNode asManager = ok(200, call("GET", SCHEDULES + "/" + report.get("id").asLong(), null, manager));
-    assertEquals("{\"can\":{\"update\":false,\"delete\":false},\"locked\":[],\"actions\":[]}",
+    assertEquals("{\"can\":{\"update\":false,\"delete\":false,\"print\":false},\"locked\":[],\"actions\":[]}",
         asManager.get("_meta").toString());
     rejected(403, "PERMISSION_DENIED", call("POST", SCHEDULES + "/" + report.get("id").asLong() + "/run-now",
         null, manager)); // what _meta says is what the route does

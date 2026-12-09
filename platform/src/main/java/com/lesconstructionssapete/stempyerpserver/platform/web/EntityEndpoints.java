@@ -191,7 +191,7 @@ public final class EntityEndpoints {
     this.catalog = Objects.requireNonNull(catalog, "catalog");
     this.messages = Objects.requireNonNull(messages, "messages");
     this.references = new ReferenceTitles(catalog, permissions);
-    this.recordMeta = new RecordMeta(permissions, messages, currencies);
+    this.recordMeta = new RecordMeta(permissions, messages, currencies, catalog);
     this.bulkActions = new BulkActions(permissions, messages);
     this.parser = new QuerySpecParser(limits);
     this.translator = new QueryTranslator(limits);
@@ -394,7 +394,9 @@ public final class EntityEndpoints {
    * {@code print}, with the read {@code permission}. In the caller's language
    * unless ?language=fr|en asks for another (an English customer's invoice);
    * inline (a preview opens it) unless ?download=true. /meta says can.print
-   * on the resource.
+   * on the resource, and each record's _meta.can.print says whether this one
+   * prints now (the permission and RecordRules.canPrint); {@code print}
+   * refuses the ones canPrint turns down itself (409, as their state says).
    *
    * <p>
    * Also POST {path}/pdf/bulk (§29.8), {"ids": [...], "language"?: "en"}, the
@@ -406,7 +408,7 @@ public final class EntityEndpoints {
    */
   public void print(Routes routes, String path, EntityDefinition<?> entity, String permission, DocumentPrint print) {
     permissions.requireDeclared(permission);
-    catalog.printable(entity);
+    catalog.printable(entity, permission);
     // before {id}/pdf is irrelevant: different methods; ResourceAction reserves the "/pdf" record suffix
     routes.post(path + "/pdf/bulk", ctx -> printBulk(ctx, entity, permission, print));
     routes.get(path + "/{id}/pdf", ctx -> {

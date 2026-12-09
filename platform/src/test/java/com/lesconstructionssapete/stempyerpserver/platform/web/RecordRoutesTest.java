@@ -172,6 +172,8 @@ class RecordRoutesTest {
     assertTrue(meta.get("can").get("update").asBoolean());
     // the permission is there, the rules say no
     assertFalse(meta.get("can").get("delete").asBoolean());
+    // parts don't print (no EntityEndpoints.print)
+    assertFalse(meta.get("can").get("print").asBoolean());
     assertEquals("[\"name\"]", meta.get("locked").toString());
     // the confirmation filled from the record, in the caller's language (French by default)
     assertEquals("[{\"name\":\"archive\",\"confirm\":\"Archiver la pièce L-1 ?\"}]", meta.get("actions").toString());
