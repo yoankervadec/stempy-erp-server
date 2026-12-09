@@ -340,7 +340,7 @@ The baseline (2026-12-09, FOUNDATION.md F1) replaced the history V1 to V36 with 
 | V1 | users, currencies, companies, company_logos, user_credentials, user_sessions, user_preferences | §3.4, §24.2, §25.2 |
 | V2 | roles, role_permissions, user_companies, user_company_roles, user_permission_overrides; the `ADMINISTRATOR` role | §16.6 |
 | V3 | audit_log, idempotency_keys, outbox, scheduled_jobs, scheduled_job_runs, number_series, number_series_counters | §17.3, §18.3, §20.3, §21.6 |
-| V4 | tax_jurisdictions, tax_categories, tax_rates, tax_groups, tax_group_lines, tax_rules; the Canadian tax data | §19.3 |
+| V4 | tax_jurisdictions, tax_categories, tax_rates, tax_groups, tax_group_lines, tax_rules (empty) | §19.3 |
 | V5 | units_of_measure, exchange_rates, customers, product_categories, products, product_barcodes | §24.2, §25.3, §26.2, §32.8 |
 | V6 | the `gl_*` tables | §22.8 |
 | V7 | sites, locations, product_sites, the `inventory_*` tables | §30.11 |
@@ -1464,6 +1464,8 @@ r.lines();                   // per line, per rate: the snapshot to store
 - Errors: `ValidationFailedException` lists every bad field (unknown place / category / group, wrong currency, unrounded amount, duplicate key); `ConflictException` `TAX_RULE_NOT_FOUND` / `TAX_RATE_NOT_FOUND` for gaps; `IllegalStateException` for inconsistent data (overlapping rules, two rates of one kind in a group on one date).
 
 ### 19.3 Tables (V7)
+
+No migration fills them since 2026-12-09: the Canadian data below is the test stack's seed (`modules/src/test/resources/seed/tax.sql`) until setup profiles provide it (FOUNDATION.md F11). A new install has no tax data until then.
 
 | Table | Holds |
 | --- | --- |

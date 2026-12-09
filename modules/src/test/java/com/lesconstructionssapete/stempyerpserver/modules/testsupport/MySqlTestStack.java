@@ -1,10 +1,13 @@
 package com.lesconstructionssapete.stempyerpserver.modules.testsupport;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -241,8 +244,8 @@ public final class MySqlTestStack implements AutoCloseable {
   // ---- setup ----
 
   /**
-   * The schema as the migrations left it, captured once per JVM: every table
-   * with its rows (the reference data the migrations insert) and its next
+   * The schema as the migrations and the seed files left it, captured once per
+   * JVM: every table with its rows (the reference data inserted) and its next
    * AUTO_INCREMENT value.
    */
   private record Baseline(Map<String, TableRows> tables) {
@@ -254,6 +257,32 @@ public final class MySqlTestStack implements AutoCloseable {
   private static final String FLYWAY_HISTORY = "flyway_schema_history";
 
   private static Baseline baseline;
+
+  /**
+   * Runs a seed file from the test resources: reference data that setup
+   * profiles (docs/FOUNDATION.md F11) will provide, inserted until then as the
+   * migrations used to. Statements end with a semicolon at the end of a line.
+   */
+  private static void loadSeed(DatabaseConfig db, String resource) throws SQLException {
+    String sql;
+    try (InputStream in = MySqlTestStack.class.getClassLoader().getResourceAsStream(resource)) {
+      if (in == null) {
+        throw new IllegalStateException("No test resource " + resource);
+      }
+      sql = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    try (Connection c = DriverManager.getConnection(db.jdbcUrl(), db.user(), db.password());
+        Statement st = c.createStatement()) {
+      for (String statement : sql.split(";\\s*(\\R|$)")) {
+        String body = statement.lines().filter(l -> !l.strip().startsWith("--")).reduce("", (a, b) -> a + b + "\n");
+        if (!body.isBlank()) {
+          st.execute(body);
+        }
+      }
+    }
+  }
 
   /**
    * Gives the calling class the database exactly as the migrations leave it.
@@ -271,6 +300,7 @@ public final class MySqlTestStack implements AutoCloseable {
           .load()
           .clean();
       DatabaseMigrator.migrate(db);
+      loadSeed(db, "seed/tax.sql");
       baseline = capture(db);
       return;
     }
