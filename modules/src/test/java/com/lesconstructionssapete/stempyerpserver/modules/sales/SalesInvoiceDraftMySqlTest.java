@@ -22,7 +22,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 
 /**
  * Draft sales invoices (docs/ARCHITECTURE.md §28.4) against MySQL, with the
- * tax data V4 seeds: defaults from the customer and the product, Quebec and
+ * tax data of the test seed: defaults from the customer and the product, Quebec and
  * Ontario taxes, zero-rated and negative lines, an invoice in USD, tax gaps
  * as warnings, the rules that refuse a draft, and a posted invoice locked.
  */
