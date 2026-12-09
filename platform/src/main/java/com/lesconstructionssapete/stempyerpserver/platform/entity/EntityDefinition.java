@@ -469,7 +469,7 @@ public class EntityDefinition<E> {
         }
       } else {
         Relation<?, ?> parent = source.parent();
-        if (!relations.containsValue(parent) || parent.kind() != Relation.Kind.MANY_TO_ONE) {
+        if (relations.get(parent.name()) != parent || parent.kind() != Relation.Kind.MANY_TO_ONE) {
           throw new IllegalStateException(at + "currency relation " + parent.name()
               + " is not a many-to-one relation of " + name);
         }
