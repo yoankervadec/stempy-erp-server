@@ -61,7 +61,7 @@ class ReferenceDataRoutesMySqlTest {
 
   private static void seed(Statement st) throws SQLException {
     st.execute("INSERT INTO companies (id, code, is_enabled) VALUES (1, 'ACME', TRUE), (2, 'OTHER', TRUE)");
-    // like rows from before V16: nobody recorded as their creator (created_by NULL)
+    // nobody recorded as their creator (created_by NULL), as for rows the server seeds
     st.execute("INSERT INTO currencies (id, code, name, is_enabled) VALUES (1, 'CAD', 'CAD', TRUE)");
     st.execute("INSERT INTO units_of_measure (id, code, description, is_enabled) VALUES (1, 'UN', 'UN', TRUE)");
     st.execute("""

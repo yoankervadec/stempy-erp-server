@@ -85,7 +85,7 @@ class AccessRoutesMySqlTest {
           (4, 1, TRUE),
           (5, 1, FALSE), (5, 2, TRUE),
           (6, 4, TRUE)""");
-    // ADMINISTRATOR (all permissions) is seeded by the V4 migration
+    // ADMINISTRATOR (all permissions) is seeded by the V2 migration
     st.execute("""
         INSERT INTO roles (id, code, name, is_enabled) VALUES
           (10, 'READER', 'Reader', TRUE), (11, 'CATALOG', 'Catalog', TRUE), (12, 'OLD', 'Old', TRUE),

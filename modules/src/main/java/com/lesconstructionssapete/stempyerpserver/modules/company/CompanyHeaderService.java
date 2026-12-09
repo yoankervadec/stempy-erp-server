@@ -10,7 +10,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfPages;
 
 /**
  * The platform's CompanyHeaders (docs/ARCHITECTURE.md §29): what printed pages
- * say about the company, from its print settings (V24): its legal name (else
+ * say about the company, from its print settings: its legal name (else
  * its description, else its code), address, phone, email, GST/QST numbers and
  * logo. Runs in the caller's transaction.
  */

@@ -20,7 +20,7 @@ public class CompanyRepository {
         rs -> rs.getString(1), companyId);
   }
 
-  /** What printed pages say about the company (V24); the name is its legal name, else its description, else its code. */
+  /** What printed pages say about the company; the name is its legal name, else its description, else its code. */
   public record PrintSettings(String name, List<String> addressLines, String phone, String email, String gstNumber,
       String qstNumber) {
   }
@@ -61,7 +61,7 @@ public class CompanyRepository {
     return out;
   }
 
-  /** A company's logo (company_logos, V24). */
+  /** A company's logo (company_logos). */
   public record StoredLogo(String contentType, byte[] image, int width, int height, Instant updatedAt) {
   }
 

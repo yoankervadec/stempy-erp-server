@@ -11,7 +11,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /**
- * Reads the tax data (V7 tables), enabled rows only. Install-wide: no
+ * Reads the tax data (the tax_* tables), enabled rows only. Install-wide: no
  * company filter, government rates are the same for every company.
  *
  * A row that refers to a disabled row drops out with it: a group line whose

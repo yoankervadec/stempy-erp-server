@@ -38,7 +38,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.internal.Sc
 import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
- * The scheduler's tables (migration V5), its repositories against real MySQL
+ * The scheduler's tables (migration V3), its repositories against real MySQL
  * (row locking, leases, the duplicate-fire guard) and the SYSTEM user.
  */
 class SchedulerStoreMySqlTest {

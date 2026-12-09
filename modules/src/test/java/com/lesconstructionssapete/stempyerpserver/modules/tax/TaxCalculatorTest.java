@@ -29,7 +29,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFaile
 import com.lesconstructionssapete.stempyerpserver.shared.Money;
 
 /**
- * The calculator on hand-built tax data shaped like V7 (a few provinces), plus
+ * The calculator on hand-built tax data shaped like the seeded data (a few provinces), plus
  * a historical compound rate. Expected amounts are worked out in the comments.
  */
 class TaxCalculatorTest {
@@ -48,7 +48,7 @@ class TaxCalculatorTest {
     return rate(code, kind, percent, order, recoverable, from, null, false);
   }
 
-  /** V7's shape, for QC, ON, NS, BC and AB; plus OLD_QC, a compound QST like Quebec's before 2013. */
+  /** The seeded data's shape, for QC, ON, NS, BC and AB; plus OLD_QC, a compound QST like Quebec's before 2013. */
   static final TaxRuleSet RULES = new TaxRuleSet(
       List.of("CA", "CA-QC", "CA-ON", "CA-NS", "CA-BC", "CA-AB"),
       List.of("STANDARD", "ZERO_RATED", "EXEMPT"),

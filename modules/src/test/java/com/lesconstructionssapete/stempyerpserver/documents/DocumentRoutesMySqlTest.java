@@ -60,11 +60,11 @@ class DocumentRoutesMySqlTest {
       `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
       `company_id` BIGINT UNSIGNED NOT NULL,
       `version` INT UNSIGNED NOT NULL DEFAULT 0,
-      `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       `created_by` BIGINT UNSIGNED NOT NULL,
-      `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       `updated_by` BIGINT UNSIGNED NOT NULL,
-      `deleted_at` TIMESTAMP NULL DEFAULT NULL,""";
+      `deleted_at` DATETIME NULL,""";
 
   private static void seed(Statement st) throws SQLException {
     st.execute("CREATE TABLE test_orders (" + STANDARD + """

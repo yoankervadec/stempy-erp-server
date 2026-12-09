@@ -29,7 +29,7 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
 
 /**
  * TaxApi as other modules get it (from the ServiceRegistry), on the rates and
- * rules V7 seeds: one document per province, the Nova Scotia rate change,
+ * rules V4 seeds: one document per province, the Nova Scotia rate change,
  * zero-rated and exempt supplies, and disabled rows.
  */
 class TaxApiMySqlTest {

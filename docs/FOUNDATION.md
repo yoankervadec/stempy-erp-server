@@ -12,7 +12,7 @@ Section numbers (`§16.5`) point into [ARCHITECTURE.md](ARCHITECTURE.md). Items 
 
 | Item | Topic | State | Depends on |
 | --- | --- | --- | --- |
-| F1 | A new schema baseline (squash V1 to V36) | open | - |
+| F1 | A new schema baseline (squash V1 to V36) | done | - |
 | F2 | A schema convention test | open | F1 |
 | F3 | No logic in the database | open | F1, F2 |
 | F4 | Java enums, no `ENUM` and no `CHECK ... IN` | open | F1, F2 |
@@ -29,7 +29,7 @@ F3, F4 and F5 rewrite the same `CREATE TABLE` statements, so they can be done in
 
 ### Done
 
-(Nothing yet.)
+- **F1 (2026-12-09).** V1 to V36 became nine area files, `V1__users_and_companies` to `V9__sales` (table in ARCHITECTURE.md §3.1). They give the same `information_schema` as the old history: columns, indexes, foreign keys (MySQL renumbers its own `_ibfk_N` names), checks, and the same seed rows (the `ADMINISTRATOR` role and the tax data, the only seeds left on an empty database; the SYSTEM user, number series and jobs are created by the code). Migrations stay in `platform` (F10). The V26 backfill test went with V26; the test-only tables use `DATETIME`.
 
 ---
 
@@ -61,21 +61,6 @@ The general rule (asked for on 2026-12-09): validation and logic live in Java; t
 | `ON UPDATE CURRENT_TIMESTAMP` (5 tables) | `updated_at` bound from Java, as §8.4 already says |
 | `ON DELETE CASCADE` (`user_preferences`) | An explicit delete in the code that deletes the parent |
 | Generated columns (`live_key`, `lookup_key`, `company_key`, `name_key`, `default_key`) | Plain columns written by the code (F5) |
-
----
-
-## F1. A new schema baseline
-
-**Why.** 36 migrations, several of which only repair earlier ones (V15 `TIMESTAMP` to `DATETIME`, V27 the schema audit, V35, V36). Every later item rewrites tables, and doing that as `ALTER`s on top of history is slower and harder to read than editing one `CREATE TABLE`.
-
-**Steps.**
-1. Dump the current schema with no data (`mysqldump --no-data` from the migrated test database) as the starting point.
-2. Rewrite it as a few files in dependency order, one per area (platform, users and access, company and reference data, GL, items, inventory, pricing, sales...), each with a description: `V1__platform.sql`, `V2__users_and_access.sql`... This also ends the `V1__.sql` exception (ARCHITECTURE.md, "Rules to remember").
-3. Carry over every seed (`INSERT`) from the old migrations: roles, the SYSTEM user, tax data, number series, scheduled jobs. List them first; a forgotten seed shows up only as a failing test. They stay in the migrations only until F11 moves the company data into setup profiles; after that, migrations seed only the SYSTEM company, the SYSTEM user and the install-wide jobs.
-4. Rewrite the test-only migrations too (`test_orders`, `test_order_lines`, `test_payments`, `test_prices` still use `TIMESTAMP`).
-5. Delete V1 to V36. `./dev deps reset`, then the full verify.
-
-**Done when.** The new files produce a schema identical to the old one (compare the two `information_schema` dumps), and the full test run passes.
 
 ---
 
@@ -235,7 +220,6 @@ Take any of these when they fit.
 - **Decimal types.** Nine precisions in use: `(19,4)` 43 columns, `(19,6)` 4, `(19,2)` 4, `(19,3)` 1, `(20,10)` 2, `(9,6)` 4, `(9,2)` 2, `(7,4)` 3, `(5,2)` 5. Agree on a short list (amount, unit price, quantity, percent, rate, exchange rate), map the entity field kinds to them, and have F2 check it.
 - **Jackson 2.17** is old (Open gaps): upgrade while nothing depends on its quirks.
 - **`PasswordHasher.needsRehash`** is never called, so raising the iteration count never upgrades existing hashes (Open gaps): call it after a successful login.
-- **Migrations live in `platform`** although most tables belong to modules. One Flyway location per module is possible; probably not worth it while there is one baseline. Decide during F1.
 - **Several instances** (Open gaps: in-memory login throttle, per-instance permission cache): not needed yet, but list what F7's SYSTEM company changes about them.
 
 ---

@@ -150,7 +150,7 @@ class ItemRoutesMySqlTest {
     assertTrue(row.get("isEnabled").asBoolean());
     assertEquals(0, row.get("version").asLong());
     assertEquals(1, row.get("productCategoryId").asLong());
-    Instant.parse(row.get("createdAt").asText()); // TIMESTAMP -> ISO-8601 instant
+    Instant.parse(row.get("createdAt").asText()); // DATETIME (UTC) -> ISO-8601 instant
     assertTrue(row.get("deletedAt").isNull());
     assertFalse(row.has("companyId"), "internal fields are never returned");
   }

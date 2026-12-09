@@ -9,7 +9,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentType;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 
-/** SQL for number_series (V9). No rules: JdbcDocumentNumbers decides. Deleted series (V27) are invisible. */
+/** SQL for number_series. No rules: JdbcDocumentNumbers decides. Deleted series (V27) are invisible. */
 public final class SeriesRepository {
 
   /** One number_series row, as numbering needs it. */

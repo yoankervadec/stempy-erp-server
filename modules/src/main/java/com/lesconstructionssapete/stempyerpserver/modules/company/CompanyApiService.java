@@ -33,7 +33,7 @@ public class CompanyApiService implements CompanyApi, CurrencyResolver {
     this.findCurrencyCode = findCurrencyCode;
   }
 
-  /** CurrencyResolver: a live currencies row's ISO currency (V16 keeps its code ISO 4217). */
+  /** CurrencyResolver: a live currencies row's ISO currency (its code is ISO 4217). */
   @Override
   public Optional<Currency> currency(UnitOfWork uow, long currencyId) {
     return findCurrencyCode.execute(uow, currencyId).map(code -> {

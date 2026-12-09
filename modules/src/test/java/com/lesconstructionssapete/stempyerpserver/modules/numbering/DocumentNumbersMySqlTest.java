@@ -38,7 +38,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.NumberRequest;
 
 /**
- * DocumentNumbers as modules get it, on the V9 tables, with test-only document
+ * DocumentNumbers as modules get it, on the number_series tables, with test-only document
  * types: both modes, rollbacks, scopes, companies, default series, explicit
  * series, bad data, and concurrency.
  */

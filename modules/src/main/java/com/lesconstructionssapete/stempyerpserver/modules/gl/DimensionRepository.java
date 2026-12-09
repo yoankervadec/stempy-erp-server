@@ -10,7 +10,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /**
  * SQL for what the generic entity routes don't cover: account dimension rules
- * and dimension sets (V11). Dimensions and values themselves are generic
+ * and dimension sets. Dimensions and values themselves are generic
  * entities.
  */
 public class DimensionRepository {

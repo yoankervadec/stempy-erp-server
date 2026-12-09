@@ -2,7 +2,7 @@
 
 How the staging server is built and run: from an empty AWS account to `https://stempy.api.lesconstructionssapete.com`, then how to ship new versions, read logs and take backups.
 
-**Current state (2026-12-04):** `./deploy.sh push` hasn't been checked end to end since `feat/deployment` was merged on 2026-12-03; the next deploy applies V24 to V26 (V26 fills the base amounts of invoices already posted). PDFs are off (t4g.small, no `pdf` profile) until section 9 is done.
+**Current state (2026-12-04):** `./deploy.sh push` hasn't been checked end to end since `feat/deployment` was merged on 2026-12-03; its database (last migrated to the old V23) must be dropped before the next deploy: the schema was rebuilt as a new baseline on 2026-12-09 (FOUNDATION.md F1), which won't validate against it. PDFs are off (t4g.small, no `pdf` profile) until section 9 is done.
 
 ---
 

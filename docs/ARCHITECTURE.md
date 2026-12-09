@@ -23,7 +23,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 **Feature work is paused (2026-12-09)** for the foundation work in [FOUNDATION.md](FOUNDATION.md): a new schema baseline, no logic in the database, the SYSTEM user and company, `company_id` on every table, permissions, events. Its decisions are folded back into the sections below as each item is done.
 
 **Operations (no code)**
-- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24 to V30.
+- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). Its database is dropped before the next deploy: the 2026-12-09 baseline (FOUNDATION.md F1) won't validate against the old history.
 - **Turn PDFs on in staging:** move the VM to t4g.medium, set `COMPOSE_PROFILES=pdf` in the server's `.env`, push (DEPLOYMENT.md section 9). Until then every PDF is `503 PDF_UNAVAILABLE`.
 - **Desktop client:** `docs/CLIENT_UPDATES.md` lists what it has to pick up (screen fields and per-row `_meta`, the scheduler's and number series' screens, the `like` operator, report `currencyField` and `lookup`, removing `presentation`, list and report exports, PDF previews, `can.print`, the company's print fields and logo tab).
 
@@ -104,7 +104,7 @@ Each section also ends with its own "Known gaps and limits": §5.4, §16.15, §1
 **Rules to remember** (not gaps, but easy to break):
 - **Standard columns** (schema audit, 2026-12-05, V27): a table people edit has all of `id`, `company_id` (unless install-wide), `version`, `created_at/by`, `updated_at/by`, `deleted_at`. Tables that are left out on purpose: the posted ledger (`gl_journal_*`, reversed instead), immutable or status-only rows (`gl_fiscal_years`, `gl_periods`, `gl_dimension_set*`, `sales_invoice_line_taxes`), logs and queues (`audit_log`, `outbox`, `scheduled_job_runs`, `idempotency_keys`, `user_sessions`), link tables replaced whole and audited on their parent, one-row-per-parent tables (`company_logos`, `user_preferences`, `number_series_counters`), and the seeded `tax_*` tables (no write API yet). `companies` has no `deleted_at`: a company with books is disabled, never deleted. `created_by` / `updated_by` stay **nullable** on install-wide tables (`companies`, `currencies`, `units_of_measure`, `roles`, `number_series`, `scheduled_jobs`): V4 seeds a role and the first company is inserted before any user exists. Everything else writes a user, SYSTEM when nobody asked in person (V27 filled the old NULLs).
 - **No unique `(invoice_id, line_no)` on document lines.** Line numbers follow the array's order on every save, and MySQL checks a unique key row by row (no deferred constraints), so reordering two lines would collide. `gl_journal_lines` has one because entries are written once.
-- **`V1__.sql` has no description.** Leave it: Flyway validates descriptions, so renaming an applied migration fails on every existing database. Give future migrations a description.
+- **Every migration has a description** (`V5__master_data.sql`). Flyway validates them, so never rename an applied one.
 - **Date-times are `DATETIME` holding UTC** (since V15), never `TIMESTAMP` (it ends in 2038). Correct only because every connection forces its session time zone to UTC (`db.properties`); don't remove those URL parameters. Bind times from Java, never `NOW()` in SQL (§8.4).
 - **Before merging to main:** `./mvnw verify -Dtests.requireDb=true -Dtests.requirePdf=true` (no CI).
 
@@ -333,34 +333,19 @@ platform/src/main/resources/
 └── db/migration/                 Flyway, versioned; never edit an applied migration.
 ```
 
-| Migration | Creates or changes | Section |
+The baseline (2026-12-09, FOUNDATION.md F1) replaced the history V1 to V36 with one file per area. Edited in place until FOUNDATION.md F12 freezes it. Where a section below names one of the old migrations (V2 to V36), it means that history, not these files.
+
+| Migration | Tables | Section |
 | --- | --- | --- |
-| V1 | companies, currencies, units_of_measure, tax_groups, tax_rates, tax_group_lines | |
-| V2, V3 | users, user_credentials, product_categories, products; user_sessions | §3.4 |
-| V4 | install-wide users, memberships, roles, overrides | §16.6 |
-| V5 | scheduled_jobs, scheduled_job_runs | §17.3 |
-| V6 | outbox | §18.3 |
-| V7 | tax jurisdictions, categories, rules, rate kinds, seeded Canadian rates, companies.base_currency_code | §19.3 |
-| V8 | audit_log | §20.3 |
-| V9 | number_series, number_series_counters | §21.6 |
-| V10 to V13 | GL accounts, fiscal years, periods; dimensions; idempotency_keys; journal entries | §22.8 |
-| V14 | users.language, companies.default_language | §23.5 |
-| V15 | every `TIMESTAMP` becomes `DATETIME` (UTC); utf8mb4 | Status, rules |
-| V16 | currencies and units of measure as full entities | §24.2 |
-| V17 | exchange_rates; standard columns on companies | §25.3 |
-| V18 | customers | §26.2 |
-| V19 | user_preferences | §27.2 |
-| V20 to V23 | products.tax_category_code; sales setup; sales invoices; credit notes | §28.8 |
-| V24 | company print settings, company_logos | §25.2 |
-| V28 | products' inventory fields; sites, locations | §30.11 step 1 |
-| V29 | the inventory ledger: entries, value entries, balances | §30.11 step 2 |
-| V30 | the inventory setup; inventory journals | §30.11 step 3 |
-| V31 | product_prices (with every product's current price as INITIAL); price changes | §32.9 steps 1 and 2 |
-| V32 | product_barcodes | §32.8 |
-| V33 | reason_codes, discount_limits, users' PINs; discounts on sales invoices and their lines | §32.9 step 3 |
-| V34 | commission_plans and their rates, sales_staff, commission_entries; staff and sales staff on sales invoices and their lines | §33.11 |
-| V35 | number_series_counters.company_id | §21.7 |
-| V36 | `scheduler.system.read` for holders of `scheduler.system.manage`; install-wide schedules' audit entries under `systemSchedule` | §17.5 |
+| V1 | users, currencies, companies, company_logos, user_credentials, user_sessions, user_preferences | §3.4, §24.2, §25.2 |
+| V2 | roles, role_permissions, user_companies, user_company_roles, user_permission_overrides; the `ADMINISTRATOR` role | §16.6 |
+| V3 | audit_log, idempotency_keys, outbox, scheduled_jobs, scheduled_job_runs, number_series, number_series_counters | §17.3, §18.3, §20.3, §21.6 |
+| V4 | tax_jurisdictions, tax_categories, tax_rates, tax_groups, tax_group_lines, tax_rules; the Canadian tax data | §19.3 |
+| V5 | units_of_measure, exchange_rates, customers, product_categories, products, product_barcodes | §24.2, §25.3, §26.2, §32.8 |
+| V6 | the `gl_*` tables | §22.8 |
+| V7 | sites, locations, product_sites, the `inventory_*` tables | §30.11 |
+| V8 | product_prices, price_changes, price_change_lines, reason_codes, discount_limits | §32.9 |
+| V9 | commission_plans, commission_plan_rates, sales_staff, sales_setup, sales_category_accounts, the `sales_invoice*` tables, commission_entries | §28.8, §33.11 |
 
 All migrations live in `platform`, including tables owned by business modules: one linear Flyway history. Revisit only if modules ever need to ship independently. A legacy MySQL dump can sit beside them as `old_schema.tmp.sql` (git-ignored via `*.tmp.*`).
 
