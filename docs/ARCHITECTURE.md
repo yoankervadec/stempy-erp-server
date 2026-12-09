@@ -20,6 +20,8 @@ Update this block with every merge. Each line points at its design.
 
 Everything in "Progress" marked done is merged into `main` and pushed.
 
+**Feature work is paused (2026-12-09)** for the foundation work in [FOUNDATION.md](FOUNDATION.md): a new schema baseline, no logic in the database, the SYSTEM user and company, `company_id` on every table, permissions, events. Its decisions are folded back into the sections below as each item is done.
+
 **Operations (no code)**
 - **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). The next deploy applies V24 to V30.
 - **Turn PDFs on in staging:** move the VM to t4g.medium, set `COMPOSE_PROFILES=pdf` in the server's `.env`, push (DEPLOYMENT.md section 9). Until then every PDF is `503 PDF_UNAVAILABLE`.
