@@ -198,6 +198,7 @@ The MySQL end-to-end tests use the database named by `TEST_DATABASE_NAME` and ar
 ## Documentation
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): what's in progress and what's next (at the top), then layout, layer rules, entity framework, and the design of each part
+- [docs/FOUNDATION.md](docs/FOUNDATION.md): the foundation work in progress (schema rebuild, permissions, events), one item per session
 - [docs/API_GUIDE.md](docs/API_GUIDE.md): how to call the API by hand
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): the AWS staging server, from an empty account to deploying a new version
 - [docs/CLIENT_UPDATES.md](docs/CLIENT_UPDATES.md): what changed on the server for the desktop client, newest first
