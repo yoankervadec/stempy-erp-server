@@ -78,7 +78,8 @@ public final class QueryTranslator {
     Build<E> b = new Build<>(root, access, companyId);
     StringBuilder where = where(b, root, spec);
 
-    // 3. Client sort (else the entity's declared default order, on what the caller can read), then the id as a
+    // 3. Client sort (else the entity's declared default order, on what the caller
+    // can read), then the id as a
     // deterministic tiebreaker.
     List<String> order = new ArrayList<>();
     boolean sortedById = false;
@@ -155,7 +156,10 @@ public final class QueryTranslator {
     return new SQLQuery<>(root, sql, binds, List.of(), List.of());
   }
 
-  /** The WHERE clause: the company and soft delete first (never the client's), then the filter and search. */
+  /**
+   * The WHERE clause: the company and soft delete first (never the client's),
+   * then the filter and search.
+   */
   private <E> StringBuilder where(Build<E> b, EntityDefinition<E> root, QuerySpec spec) {
     // 1. Server-owned predicates come first and are never client-controlled.
     StringBuilder where = new StringBuilder();
@@ -170,7 +174,8 @@ public final class QueryTranslator {
       where.append(" AND t0.").append(root.softDeleteColumn()).append(" IS NULL");
     }
 
-    // 2. Client filter, then the quick search (title starts with OR subtitle contains).
+    // 2. Client filter, then the quick search (title starts with OR subtitle
+    // contains).
     if (spec.where() != null) {
       where.append(" AND ").append(b.render(spec.where()));
     }
@@ -217,17 +222,16 @@ public final class QueryTranslator {
     StringBuilder out = new StringBuilder(pattern.length() + 8);
     for (int i = 0; i < pattern.length(); i++) {
       char ch = pattern.charAt(i);
-      if (ch == '\\') {
-        if (++i == pattern.length()) {
-          return null;
+      switch (ch) {
+        case '\\' -> {
+          if (++i == pattern.length()) {
+            return null;
+          }
+          out.append(escapeLike(String.valueOf(pattern.charAt(i))));
         }
-        out.append(escapeLike(String.valueOf(pattern.charAt(i))));
-      } else if (ch == '*') {
-        out.append('%');
-      } else if (ch == '?') {
-        out.append('_');
-      } else {
-        out.append(escapeLike(String.valueOf(ch)));
+        case '*' -> out.append('%');
+        case '?' -> out.append('_');
+        default -> out.append(escapeLike(String.valueOf(ch)));
       }
     }
     return out.toString();
