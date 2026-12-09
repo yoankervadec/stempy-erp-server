@@ -47,12 +47,12 @@ public class ScheduleAdminRepository {
         INSERT INTO scheduled_jobs (company_id, job_key, name, description, schedule_type, cron_expression,
           interval_value, time_zone, parameters, is_enabled, start_at, end_at, misfire_policy,
           misfire_threshold_seconds, timeout_seconds, max_retries, retry_backoff_seconds, retry_attempt, version,
-          created_at, created_by, updated_at, updated_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)""",
+          created_at, created_by, updated_at, updated_by, company_key, live_key)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, 1)""",
         companyId, f.jobKey(), f.name(), f.description(), f.scheduleType(), f.cronExpression(), f.interval(),
         f.timeZone(), f.parameters(), f.enabled(), f.startAt(), f.endAt(), f.misfirePolicy(),
         f.misfireThresholdSeconds(), f.timeoutSeconds(), f.maxRetries(), f.retryBackoffSeconds(),
-        now, userId, now, userId);
+        now, userId, now, userId, companyId == null ? 0L : companyId);
   }
 
   /**
@@ -76,7 +76,7 @@ public class ScheduleAdminRepository {
   /** Soft delete if still at {@code version}; it stops firing at once. Returns the rows changed. */
   public int softDeleteSchedule(UnitOfWork uow, long id, int version, long userId, Instant now) {
     return Jdbc.update(uow, """
-        UPDATE scheduled_jobs SET deleted_at = ?, next_run_at = NULL, version = version + 1,
+        UPDATE scheduled_jobs SET deleted_at = ?, live_key = NULL, next_run_at = NULL, version = version + 1,
           updated_at = ?, updated_by = ?
         WHERE id = ? AND version = ? AND deleted_at IS NULL""", now, now, userId, id, version);
   }

@@ -16,7 +16,7 @@ Section numbers (`§16.5`) point into [ARCHITECTURE.md](ARCHITECTURE.md). Items 
 | F2 | A schema convention test | done | F1 |
 | F3 | No logic in the database | done | F1, F2 |
 | F4 | Java enums, no `ENUM` and no `CHECK ... IN` | done | F1, F2 |
-| F5 | Soft delete, `is_enabled` and `live_key` | open | F1, F2 |
+| F5 | Soft delete, `is_enabled` and `live_key` | done | F1, F2 |
 | F6 | The SYSTEM user and company; `created_by` never null | open | F1, F2 |
 | F7 | `company_id` on every table | open | F6 |
 | F8 | Permissions per action and per field | open | F7 (roles' scope) |
@@ -33,6 +33,7 @@ F3, F4 and F5 rewrite the same `CREATE TABLE` statements, so they can be done in
 - **F2 (2026-12-09).** `SchemaConventionsMySqlTest` (modules) reads `information_schema` and checks one rule per convention: `COMPANY_ID` (F7), `CREATED_BY` and `UPDATED_BY` (F6), `CHECK`, `DEFAULT`, `ON_UPDATE`, `FK_ACTION` (F3), `ENUM` (F4), `GENERATED`, `IS_ENABLED`, `LIVE_KEY` (F5), `TIMESTAMP`, `DECIMAL` (F10: the nine types in use until a short list is agreed). Today's violations are in `ALLOWED`, one entry per rule and table, each rule marked with its item; an entry that stops being a violation fails the test, so whoever fixes a table deletes its entry. `CREATED_BY` also requires `created_at`, as F6 decided.
 - **F3 (2026-12-09).** No `CHECK`, column `DEFAULT`, `ON UPDATE` or cascade left. The CHECKs went first, each matched to the code that covers it and a test asserting its error code (field validation, the hand-written forms, the cross-column `*Rules` and services, the posting services); the rest guarded values the code computes, or tables with no write path yet (`tax_*`, F11). For the defaults: `Field.defaultValue` is now what a create writes for a field it leaves out (`WriteBuilder`, which also writes `version = 0`), no longer only a form's starting value; the entities whose columns had a default declare the same value (invoice totals, line amounts and `isPrimary` were added). Every hand-written insert lists every `NOT NULL` column, with times bound from Java (`JdbcDocumentNumbers` and `SystemUserService` now take the clock); the `INSERT IGNORE` ones were checked by hand, since they turn a missing value into a silent zero. Hand-written updates of the five tables that had `ON UPDATE` set `updated_at`, except `users.default_company_id` and `pin_hash`, which never were edits. Users are never hard-deleted, so the `user_preferences` cascade needed no replacement. Test seeds give the old default values explicitly, until F7's seeding class.
 - **F4 (2026-12-09).** The 10 `ENUM` columns and the 23 other columns holding a fixed set of values are `VARCHAR(32)` holding the Java enum constant's `name()`, never its ordinal: the enum is the only list of allowed values, and renaming a constant needs a data migration that rewrites stored values, like renaming a permission (§16.3). The two that may be empty (`locations.negative_policy`, `scheduled_jobs.last_status`) stay nullable. Four had no Java enum: `OverrideEffect` (GRANT, DENY; the access screen's value list now comes from it, `Screen.values(list, EnumClass)`), `ValueEntryKind` (DIRECT, ADJUSTMENT), and the inventory entry type and line tax kind, which existed (`InventoryApi.EntryType`, `TaxApi.TaxKind`) but were passed as strings. Hand-written repositories now read every one of them into its enum (`valueOf`, `RunStatus.orNull` for the nullable status) instead of carrying the name as a `String`. Not enums, so left as they are: language codes (`fr`, `en`: an ISO code that `Language.code()` maps, like country and currency codes), MIME types, audit actions, event types, and document and source types (declared at runtime).
+- **F5 (2026-12-09).** Every soft-deleted table has a plain `live_key TINYINT NULL`, 1 while live and NULL once deleted, and every unique key ends with it: a deleted row's code or number is free again. The one exception is `currencies (code)`, which `companies.base_currency_code` references; MySQL 8.4 wants a foreign key to target a whole unique key, so it waits for F7 (`LIVE_KEY` and `UNIQUE` in `ALLOWED`). The generic writes set `live_key` (`EntityDefinition.softDelete(column, liveKeyColumn)`, `WriteBuilder`); so do the hand-written inserts and deletes; `MySqlTestStack` checks every row when a test class closes, and sets it on what seeds insert. The generated columns became plain ones written by the code: `product_barcodes.lookup_key` (`ProductBarcodeService.assignOnCreate`), `number_series.default_key` (decided: a column, not a lock), `scheduled_jobs.company_key` (until F7), and `name_key` became `name` in the key. `is_enabled` is on every soft-deleted table but nine, kept as F2's `NO_IS_ENABLED` (decided: documents and their lines, `commission_entries`, `sales_setup`, `inventory_setup`). The 8 tables that gained it ignore disabled rows in their lookups (exchange rates, barcode scans, commission rates, category accounts, discount limits, product sites in availability). The framework owns the rule: `DEF.enabled(...)` declares the flag; lists show disabled rows; `/meta` gives `enabledField` per resource and adds it to every lookup's `where`; `_refs` marks `"disabled": true`; `WriteExecutor` refuses a reference newly pointing at a disabled row (`422 DISABLED`) through `References`, which hand-written writes can call. `unique()` fields are checked among live rows, and F2 checks each against the schema's unique key (`UNIQUE`) and each entity's `enabled(...)` against its table. Kept on purpose: the modules' own stricter codes (`ACCOUNT_DISABLED` at posting, `SALES_STAFF_DISABLED`, `LOCATION_DISABLED`, `CUSTOMER_DISABLED`, a disabled reason code on every save), which carry params and translations; they now sit on top of the generic rule. Changed behaviour: a new product can no longer pick a disabled unit or currency, and deleted customers', products' and sites' codes can be reused. The desktop client should filter its reference pickers on `enabledField`.
 
 ---
 
@@ -64,39 +65,6 @@ The general rule (asked for on 2026-12-09): validation and logic live in Java; t
 | `ON UPDATE CURRENT_TIMESTAMP` (5 tables) | `updated_at` bound from Java, as §8.4 already says |
 | `ON DELETE CASCADE` (`user_preferences`) | An explicit delete in the code that deletes the parent |
 | Generated columns (`live_key`, `lookup_key`, `company_key`, `name_key`, `default_key`) | Plain columns written by the code (F5) |
-
----
-
-## F5. Soft delete, `is_enabled` and `live_key`
-
-**Decided (2026-12-09).** Soft deletes stay, and every table with `deleted_at` also has `is_enabled`. The two mean different things:
-
-| | Disabled (`is_enabled = false`) | Deleted (`deleted_at` set) |
-| --- | --- | --- |
-| Lists and `QUERY` | Shown (filterable on `isEnabled`) | Gone |
-| Pickers and lookups | Hidden | Gone |
-| Chosen on a new row, or newly chosen on a changed one | Refused | Refused |
-| Already on an existing row or a posted document | Still shown, still valid | Still shown in history |
-| Can come back | Enable it again | No |
-| Its unique code | Still taken | Free again (`live_key`) |
-
-**`is_enabled` today.** 24 tables have it, and each module handles it its own way (scheduler and numbering repositories, field validation); the entity framework has no common rule. 17 soft-deleted tables don't have it: `commission_entries`, `commission_plan_rates`, `commission_plans`, `discount_limits`, `exchange_rates`, `inventory_category_accounts`, `inventory_journal_lines`, `inventory_journals`, `inventory_setup`, `price_change_lines`, `price_changes`, `product_barcodes`, `product_sites`, `sales_category_accounts`, `sales_invoice_lines`, `sales_invoices`, `sales_setup`.
-
-**Steps for `is_enabled`.**
-- `is_enabled BOOLEAN NOT NULL` on every table with `deleted_at`, set to true on create by the entity framework (no column default, F3).
-- The framework owns the rule in the table above: `QueryTranslator` leaves disabled rows in lists, lookups and reference titles leave them out, and `WriteExecutor` refuses a reference to a disabled row unless the row being written already pointed at it. Hand-written writes (posting, journals) use the same check through one helper. Then the per-module handling goes away.
-- F2 fails on a table with `deleted_at` and no `is_enabled`.
-- **To confirm in that session:** documents and their lines (`sales_invoices`, `price_changes`, `inventory_journals` and their lines) and one-row setup tables (`sales_setup`, `inventory_setup`) already have a status or exist once per company, so "disabled" has no clear meaning there. The decision is "always"; if a meaning still can't be found for those, list them as the only exceptions.
-
-**Why `live_key` exists.** A table with `deleted_at` usually wants "code is unique among live rows": a deleted product's code can be used again. PostgreSQL would use a partial index; MySQL has none. The trick: `live_key` is 1 while the row is live and `NULL` once deleted, every unique key ends with it, and MySQL ignores rows with a `NULL` in a unique key.
-
-**Current state.** 13 tables use `live_key` (`exchange_rates`, `user_credentials`, `sales_setup`, `product_barcodes`, `reason_codes`, `discount_limits`, `commission_plan_rates`...). The same idea appears under other names: `scheduled_jobs.name_key` and `company_key`, `number_series.default_key` (one default series per document type). Other soft-deleted tables with a unique business key may have no protection at all, or a unique key that blocks reusing a deleted row's code; to be listed.
-
-**Decision (proposed): standardize.**
-- Every table with `deleted_at` has `live_key TINYINT NULL`.
-- It is a **plain column written by the code**, not a generated one: `WriteExecutor` sets it to 1 on create and `NULL` on soft delete; hand-written deletes do the same (F2 can't check that; a test per repository can).
-- Every unique business key on such a table ends with `live_key`. The entity declares its unique keys in Java (`DEF.unique(CODE)`), so the framework can check before writing and give a field error, and F2 can compare the declaration with the schema.
-- `name_key` and `default_key` become `live_key` plus an ordinary unique key; `company_key` goes away with F7 (`company_id` no longer nullable). "One default per document type" becomes a code rule with a lock on the series being changed, or a `default_key` column written by the code; decide when doing it.
 
 ---
 
@@ -217,10 +185,10 @@ Take any of these when they fit.
 ## Decisions
 
 - **2026-12-09: roles are per company** (F7), with cross-company assignment for users who work in several companies.
-- **2026-12-09: soft delete stays, and every soft-deleted table also has `is_enabled`** (F5). Documents, their lines and one-row setup tables to confirm in F5.
+- **2026-12-09: soft delete stays, and every soft-deleted table also has `is_enabled`** (F5), except documents, their lines and the one-row setup tables (nine tables, confirmed in F5).
+- **2026-12-09: one default number series per document type is a `default_key` column written by the code** (F5).
 - **2026-12-09: a new company starts from setup profiles it chooses** (F11).
 
 ## Open questions
 
 - Setup profiles: file format, and applying a profile to an existing company (F11).
-- One default number series per document type: a code rule with a lock, or a `default_key` written by the code (F5).

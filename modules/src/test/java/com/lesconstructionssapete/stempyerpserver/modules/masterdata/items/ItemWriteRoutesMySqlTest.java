@@ -203,9 +203,11 @@ class ItemWriteRoutesMySqlTest {
   }
 
   @Test
-  void codesAreUniquePerCompanyIncludingDeletedRows() throws Exception {
+  void codesAreUniqueAmongTheCompanysLiveRows() throws Exception {
     assertEquals(Map.of("productNo", "ALREADY_EXISTS"), fieldErrors(send("POST", PRODUCTS, product("P-001"), editor)));
-    assertEquals(Map.of("productNo", "ALREADY_EXISTS"), fieldErrors(send("POST", PRODUCTS, product("P-DEL"), editor)));
+    // a soft-deleted product's number is free again (FOUNDATION F5)
+    HttpResponse<String> again = send("POST", PRODUCTS, product("P-DEL"), editor);
+    assertEquals(201, again.statusCode(), again.body());
 
     // another company may use the same number
     HttpResponse<String> r = send("POST", PRODUCTS, product("P-001", "productCategoryId", 2), other);
@@ -306,8 +308,8 @@ class ItemWriteRoutesMySqlTest {
     assertRejected(404, "NOT_FOUND", send("GET", one, null, editor));
     assertRejected(404, "NOT_FOUND", send("DELETE", one + "?version=1", null, editor));
     assertTrue(eventsFor(id).getLast() instanceof EntityChanged.Deleted);
-    // the number stays taken: the row still exists, soft-deleted
-    assertEquals(Map.of("productNo", "ALREADY_EXISTS"), fieldErrors(send("POST", PRODUCTS, product("P-DELME"), editor)));
+    // the row still exists, soft-deleted, and its number is free again (FOUNDATION F5)
+    assertEquals(201, send("POST", PRODUCTS, product("P-DELME"), editor).statusCode());
   }
 
   // ---- permissions ----

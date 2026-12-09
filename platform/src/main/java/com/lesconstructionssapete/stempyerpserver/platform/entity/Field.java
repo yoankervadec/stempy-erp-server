@@ -108,10 +108,11 @@ public final class Field<E, V> {
   }
 
   /**
-   * No two rows of the company (of the table, for a global table) share this
-   * value, soft-deleted rows included, matching the database's unique index.
-   * Checked before writing, so the client gets a field error instead of a
-   * constraint violation.
+   * No two live rows of the company (of the table, for a global table) share
+   * this value, matching the database's unique key, which ends with live_key
+   * on a soft-deleted table: a deleted row's value is free again. Checked
+   * before writing, so the client gets a field error instead of a constraint
+   * violation.
    */
   public Field<E, V> unique() {
     this.unique = true;

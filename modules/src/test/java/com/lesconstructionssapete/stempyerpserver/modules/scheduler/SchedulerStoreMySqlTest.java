@@ -92,8 +92,8 @@ class SchedulerStoreMySqlTest {
   /** A due system CRON schedule; returns its id. */
   private long insertDue(String name) {
     return uow.execute(u -> Jdbc.insert(u, """
-        INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, next_run_at, version, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, updated_at)
-        VALUES ('test.job', ?, 'CRON', '*/15 * * * *', 'UTC', UTC_TIMESTAMP() - INTERVAL 1 MINUTE, 0, TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())""", name));
+        INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, next_run_at, version, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, updated_at, company_key, live_key)
+        VALUES ('test.job', ?, 'CRON', '*/15 * * * *', 'UTC', UTC_TIMESTAMP() - INTERVAL 1 MINUTE, 0, TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 0, 1)""", name));
   }
 
   /**
@@ -136,10 +136,10 @@ class SchedulerStoreMySqlTest {
     assertThrows(DataAccessException.class, () -> insertDue("Nightly"));
     // the same name in a company is fine
     uow.run(u -> Jdbc.update(u, """
-        INSERT INTO scheduled_jobs (company_id, job_key, name, schedule_type, cron_expression, version, time_zone, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, updated_at)
-        VALUES (1, 'test.job', 'Nightly', 'CRON', '0 0 * * *', 0, 'America/Toronto', TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())"""));
+        INSERT INTO scheduled_jobs (company_id, job_key, name, schedule_type, cron_expression, version, time_zone, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, updated_at, company_key, live_key)
+        VALUES (1, 'test.job', 'Nightly', 'CRON', '0 0 * * *', 0, 'America/Toronto', TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 1, 1)"""));
     // a soft-deleted schedule frees its name
-    uow.run(u -> Jdbc.update(u, "UPDATE scheduled_jobs SET deleted_at = UTC_TIMESTAMP() WHERE id = ?", first));
+    uow.run(u -> Jdbc.update(u, "UPDATE scheduled_jobs SET deleted_at = UTC_TIMESTAMP(), live_key = NULL WHERE id = ?", first));
     insertDue("Nightly");
     assertEquals(2, uow.executeReadOnly(schedules::findAll).size()); // the deleted one is invisible
   }

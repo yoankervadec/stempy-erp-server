@@ -48,6 +48,9 @@ public final class DiscountLimit extends StandardEntity {
 
   public static final Relation<DiscountLimit, Role> ROLE_REL = DEF.manyToOne("role", () -> Role.DEF, "role_id");
 
+  public static final Field<DiscountLimit, Boolean> IS_ENABLED = DEF.enabled(
+      d -> d.isEnabled, (d, x) -> d.isEnabled = x);
+
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {
     for (Field<DiscountLimit, BigDecimal> f : List.of(MAX_LINE_DISCOUNT_PERCENT, MAX_DOCUMENT_DISCOUNT_PERCENT,
@@ -59,7 +62,7 @@ public final class DiscountLimit extends StandardEntity {
       f.defaultValue(false);
     }
     DEF.titleField(ROLE_ID).listColumns(ROLE_ID, MAX_LINE_DISCOUNT_PERCENT, MAX_DOCUMENT_DISCOUNT_PERCENT,
-        MAY_OVERRIDE_PRICE, MAX_PRICE_OVERRIDE_PERCENT, MAY_SELL_BELOW_COST)
+        MAY_OVERRIDE_PRICE, MAX_PRICE_OVERRIDE_PERCENT, MAY_SELL_BELOW_COST, IS_ENABLED)
         .defaultSort(SortKey.asc(ROLE_ID));
   }
 
@@ -71,4 +74,5 @@ public final class DiscountLimit extends StandardEntity {
   private Boolean maySellBelowCost;
   private Boolean mayUseHistoricalPrice;
   private Boolean mayAdjustPrice;
+  private Boolean isEnabled;
 }

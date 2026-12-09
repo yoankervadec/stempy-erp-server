@@ -17,7 +17,7 @@ public final class TestJob {
   }
 
   public static final EntityDefinition<TestJob> DEF = EntityDefinition.of("systemJob", "jobs", TestJob::new)
-      .globalTable().onlyWhereNull("company_id").softDelete("deleted_at");
+      .globalTable().onlyWhereNull("company_id").softDelete("deleted_at", "live_key");
 
   public static final Field<TestJob, Long> ID = DEF.id("id", j -> j.id, (j, v) -> j.id = v);
   public static final Field<TestJob, String> NAME = DEF.string("name", "name", j -> j.name, (j, v) -> j.name = v)

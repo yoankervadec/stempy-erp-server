@@ -29,8 +29,8 @@ public class User extends StandardEntity {
   public static final EntityDefinition<User> DEF = StandardEntity.defineGlobal(
       "user", "users", User::new);
 
-  public static final Field<User, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", User::isEnabled, User::setEnabled);
+  public static final Field<User, Boolean> IS_ENABLED = DEF.enabled(
+      User::isEnabled, User::setEnabled);
 
   public static final Field<User, String> USER_NO = DEF.string(
       "userNo", "user_no", User::userNo, User::setUserNo)
@@ -42,7 +42,6 @@ public class User extends StandardEntity {
 
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {
-    IS_ENABLED.defaultValue(true);
     DEF.subtitleField(NAME).listColumns(USER_NO, NAME, IS_ENABLED).defaultSort(SortKey.asc(USER_NO));
   }
 

@@ -42,12 +42,11 @@ public class Currency extends StandardEntity {
       "name", "name", Currency::name, Currency::setName)
       .required().maxLength(100);
 
-  public static final Field<Currency, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", Currency::isEnabled, Currency::setEnabled);
+  public static final Field<Currency, Boolean> IS_ENABLED = DEF.enabled(
+      Currency::isEnabled, Currency::setEnabled);
 
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {
-    IS_ENABLED.defaultValue(true);
     DEF.subtitleField(NAME).listColumns(CODE, NAME, IS_ENABLED).defaultSort(SortKey.asc(CODE));
   }
 

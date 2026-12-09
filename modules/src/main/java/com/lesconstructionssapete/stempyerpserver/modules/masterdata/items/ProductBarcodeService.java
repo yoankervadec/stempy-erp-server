@@ -20,6 +20,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  * <li>the primary barcode stays primary until another one is made primary
  * (PRIMARY_REQUIRED).</li>
  * </ul>
+ * A new barcode's lookup key (Gtin.lookupKey) is written with it; the barcode
+ * never changes afterwards.
  */
 public class ProductBarcodeService implements RecordRules {
 
@@ -29,6 +31,13 @@ public class ProductBarcodeService implements RecordRules {
   ProductBarcodeService(FindBarcodeOwnerOperation findOwner, FindBarcodeOperation findBarcode) {
     this.findOwner = findOwner;
     this.findBarcode = findBarcode;
+  }
+
+  @Override
+  public Map<String, Object> assignOnCreate(UnitOfWork uow, RequestContext rc, Map<String, Object> record) {
+    return record.get(ProductBarcode.BARCODE.name()) instanceof String barcode
+        ? Map.of(ProductBarcode.LOOKUP_KEY.name(), Gtin.lookupKey(barcode))
+        : Map.of();
   }
 
   @Override

@@ -238,6 +238,7 @@ public final class MySqlTestStack implements AutoCloseable {
           host.services().get(Outbox.class).stop(); // likewise
         }
       }
+      checkLiveKeys(); // once nothing writes any more
     }
   }
 
@@ -386,11 +387,61 @@ public final class MySqlTestStack implements AutoCloseable {
       st.execute("SET FOREIGN_KEY_CHECKS = 0");
       try {
         seeder.seed(st);
+        setLiveKeys(st);
         c.commit();
       } finally {
         st.execute("SET FOREIGN_KEY_CHECKS = 1"); // session-scoped: restore before returning it to the pool
       }
     }
+  }
+
+  /** live_key's rule (docs/FOUNDATION.md F5): 1 while deleted_at is NULL, NULL once it is set. */
+  private static final String LIVE_KEY_WRONG = "NOT (live_key <=> CASE WHEN deleted_at IS NULL THEN 1 END)";
+
+  /**
+   * Seeds leave live_key out: it is set here on what they inserted, as the
+   * code writes it, until seeding goes through one class (docs/FOUNDATION.md
+   * F7). Two live seed rows sharing a unique key fail here.
+   */
+  private static void setLiveKeys(Statement st) throws SQLException {
+    for (String table : liveKeyTables(st)) {
+      st.executeUpdate("UPDATE `" + table + "` SET live_key = CASE WHEN deleted_at IS NULL THEN 1 END WHERE "
+          + LIVE_KEY_WRONG);
+    }
+  }
+
+  /**
+   * Every row's live_key follows deleted_at, whatever wrote it: checked when
+   * a class closes its stack, so a write path (generic or hand-written) that
+   * forgets live_key fails the class that used it.
+   */
+  private void checkLiveKeys() {
+    List<String> wrong = new ArrayList<>();
+    try (Connection c = dataSource.getConnection(); Statement st = c.createStatement()) {
+      for (String table : liveKeyTables(st)) {
+        try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM `" + table + "` WHERE " + LIVE_KEY_WRONG)) {
+          if (rs.next() && rs.getLong(1) > 0) {
+            wrong.add(table + " (" + rs.getLong(1) + ")");
+          }
+        }
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+    if (!wrong.isEmpty()) {
+      throw new AssertionError("live_key doesn't follow deleted_at in " + String.join(", ", wrong));
+    }
+  }
+
+  private static List<String> liveKeyTables(Statement st) throws SQLException {
+    List<String> out = new ArrayList<>();
+    try (ResultSet rs = st.executeQuery("SELECT table_name FROM information_schema.columns "
+        + "WHERE table_schema = DATABASE() AND column_name = 'live_key' ORDER BY table_name")) {
+      while (rs.next()) {
+        out.add(rs.getString(1));
+      }
+    }
+    return out;
   }
 
   private static DatabaseConfig config(Class<?> testClass) {

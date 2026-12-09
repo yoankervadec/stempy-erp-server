@@ -64,7 +64,8 @@ class DocumentRoutesMySqlTest {
       `created_by` BIGINT UNSIGNED NOT NULL,
       `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       `updated_by` BIGINT UNSIGNED NOT NULL,
-      `deleted_at` DATETIME NULL,""";
+      `deleted_at` DATETIME NULL,
+      `live_key` TINYINT NULL,""";
 
   private static void seed(Statement st) throws SQLException {
     st.execute("CREATE TABLE test_orders (" + STANDARD + """

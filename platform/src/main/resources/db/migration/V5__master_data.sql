@@ -10,9 +10,10 @@ CREATE TABLE `units_of_measure` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
   `is_enabled` BOOLEAN NOT NULL,
 
-  UNIQUE KEY `code` (`code`),
+  UNIQUE KEY `code` (`code`, `live_key`),
   CONSTRAINT `fk_units_of_measure_created_by` FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   CONSTRAINT `fk_units_of_measure_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -29,7 +30,8 @@ CREATE TABLE `exchange_rates` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
-  `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
+  `is_enabled` BOOLEAN NOT NULL,
+  `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_exchange_rates_live` (`company_id`, `currency_id`, `starting_date`, `live_key`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
@@ -66,8 +68,9 @@ CREATE TABLE `customers` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
 
-  UNIQUE KEY `uq_customers_company_no` (`company_id`, `customer_no`),
+  UNIQUE KEY `uq_customers_company_no` (`company_id`, `customer_no`, `live_key`),
   KEY `ix_customers_company_name` (`company_id`, `name`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`currency_id`) REFERENCES `currencies`(`id`),
@@ -87,8 +90,9 @@ CREATE TABLE `product_categories` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
 
-  UNIQUE KEY `uq_product_categories_company_code` (`company_id`, `code`),
+  UNIQUE KEY `uq_product_categories_company_code` (`company_id`, `code`, `live_key`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
@@ -114,8 +118,9 @@ CREATE TABLE `products` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
 
-  UNIQUE KEY `uq_products_company_product_no` (`company_id`, `product_no`),
+  UNIQUE KEY `uq_products_company_product_no` (`company_id`, `product_no`, `live_key`),
   CONSTRAINT `fk_products_tax_category` FOREIGN KEY (`tax_category_code`) REFERENCES `tax_categories`(`code`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
@@ -132,8 +137,9 @@ CREATE TABLE `product_barcodes` (
   `product_id` BIGINT UNSIGNED NOT NULL,
   -- As entered: printable ASCII; 8, 12, 13 or 14 digits are GTINs with a valid check digit.
   `barcode` VARCHAR(48) NOT NULL,
-  -- GTINs padded to 14 digits (UPC-A, EAN-13 and GTIN-14 of one item match), anything else as is.
-  `lookup_key` VARCHAR(48) GENERATED ALWAYS AS (CASE WHEN `barcode` REGEXP '^([0-9]{8}|[0-9]{12,14})$' THEN LPAD(`barcode`, 14, '0') ELSE `barcode` END) STORED,
+  -- GTINs padded to 14 digits (UPC-A, EAN-13 and GTIN-14 of one item match), anything else as is;
+  -- written by the code (Barcodes.lookupKey).
+  `lookup_key` VARCHAR(48) NOT NULL,
   -- Units of the product one scan stands for.
   `quantity` DECIMAL(19, 4) NOT NULL,
   `is_primary` BOOLEAN NOT NULL,
@@ -142,7 +148,8 @@ CREATE TABLE `product_barcodes` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
-  `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
+  `is_enabled` BOOLEAN NOT NULL,
+  `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_product_barcodes_live` (`company_id`, `lookup_key`, `live_key`),
   KEY `ix_product_barcodes_product` (`product_id`, `is_primary`),

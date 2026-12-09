@@ -127,7 +127,7 @@ class SalesDiscountsMySqlTest {
       }
     }
     String discount = "{\"resource\":\"reasonCode\",\"field\":\"code\",\"where\":["
-        + "{\"field\":\"isEnabled\",\"value\":true},{\"field\":\"kind\",\"value\":\"DISCOUNT\"}]}";
+        + "{\"field\":\"kind\",\"value\":\"DISCOUNT\"},{\"field\":\"isEnabled\",\"value\":true}]}";
     assertEquals(discount, named(invoice.get("fields"), "discountReasonCode").get("lookup").toString());
     JsonNode lines = named(invoice.get("layout").get("collections"), "lines").get("columns");
     assertEquals(discount, named(lines, "discountReasonCode").get("lookup").toString());

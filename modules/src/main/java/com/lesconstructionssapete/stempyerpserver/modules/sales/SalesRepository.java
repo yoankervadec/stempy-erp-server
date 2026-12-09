@@ -124,7 +124,7 @@ public class SalesRepository {
     Map<Long, Long> out = new HashMap<>();
     Jdbc.queryList(uow, """
         SELECT product_category_id, revenue_account_id FROM sales_category_accounts
-        WHERE setup_id = ? AND deleted_at IS NULL""",
+        WHERE setup_id = ? AND deleted_at IS NULL AND is_enabled""",
         rs -> Map.entry(rs.getLong(1), rs.getLong(2)), setupId).forEach(e -> out.put(e.getKey(), e.getValue()));
     return out;
   }

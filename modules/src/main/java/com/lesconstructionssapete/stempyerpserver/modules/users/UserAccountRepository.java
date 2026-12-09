@@ -94,8 +94,8 @@ public class UserAccountRepository {
   public void insertSelfCreatedDisabledUser(UnitOfWork uow, String userNo, String name, Instant now) {
     Jdbc.update(uow, """
         INSERT IGNORE INTO users (id, version, user_no, name, is_enabled, created_at, created_by, updated_at,
-          updated_by)
-        SELECT n.id, 0, ?, ?, FALSE, ?, n.id, ?, n.id
+          updated_by, live_key)
+        SELECT n.id, 0, ?, ?, FALSE, ?, n.id, ?, n.id, 1
         FROM (SELECT COALESCE(MAX(id), 0) + 1 AS id FROM users) n""",
         userNo, name, now, now);
   }
@@ -175,10 +175,12 @@ public class UserAccountRepository {
 
   /** Soft-deletes the current credential(s) and inserts the new one (keeps history). */
   public void replacePassword(UnitOfWork uow, UserRef user, String passwordHash, Instant now) {
-    Jdbc.update(uow, "UPDATE user_credentials SET deleted_at = ? WHERE user_id = ? AND deleted_at IS NULL",
+    Jdbc.update(uow, """
+        UPDATE user_credentials SET deleted_at = ?, live_key = NULL WHERE user_id = ? AND deleted_at IS NULL""",
         now, user.id());
-    Jdbc.update(uow, "INSERT INTO user_credentials (user_id, password_hash, is_enabled, created_at) VALUES (?, ?, TRUE, ?)",
-        user.id(), passwordHash, now);
+    Jdbc.update(uow, """
+        INSERT INTO user_credentials (user_id, password_hash, is_enabled, created_at, live_key)
+        VALUES (?, ?, TRUE, ?, 1)""", user.id(), passwordHash, now);
   }
 
   private static UserProfile profile(ResultSet rs) throws SQLException {
@@ -200,8 +202,9 @@ public class UserAccountRepository {
 
   public long insertUser(UnitOfWork uow, UserFields f, long actingUserId, Instant now) {
     return Jdbc.insert(uow, """
-        INSERT INTO users (version, user_no, name, is_enabled, created_at, created_by, updated_at, updated_by)
-        VALUES (0, ?, ?, ?, ?, ?, ?, ?)""",
+        INSERT INTO users (version, user_no, name, is_enabled, created_at, created_by, updated_at, updated_by,
+          live_key)
+        VALUES (0, ?, ?, ?, ?, ?, ?, ?, 1)""",
         f.userNo(), f.name(), f.isEnabled(), now, actingUserId, now, actingUserId);
   }
 

@@ -37,7 +37,7 @@ public class NumberSeries extends StandardEntity {
       s -> s.startValue, (s, v) -> s.startValue = v).min("1").max(String.valueOf(SeriesForm.MAX_NUMBER));
   public static final Field<NumberSeries, Boolean> IS_DEFAULT = DEF.bool("isDefault", "is_default",
       s -> s.isDefault, (s, v) -> s.isDefault = v);
-  public static final Field<NumberSeries, Boolean> IS_ENABLED = DEF.bool("isEnabled", "is_enabled",
+  public static final Field<NumberSeries, Boolean> IS_ENABLED = DEF.enabled(
       s -> s.isEnabled, (s, v) -> s.isEnabled = v);
 
   /** The series' counters, one per parameter values (its page's table). */
@@ -48,7 +48,6 @@ public class NumberSeries extends StandardEntity {
   static {
     START_VALUE.defaultValue(1L);
     IS_DEFAULT.defaultValue(false);
-    IS_ENABLED.defaultValue(true);
     DEF.titleField(CODE).subtitleField(DESCRIPTION)
         .listColumns(DOCUMENT_TYPE, CODE, DESCRIPTION, PATTERN, MODE, IS_DEFAULT, IS_ENABLED)
         .defaultSort(SortKey.asc(DOCUMENT_TYPE), SortKey.asc(CODE));

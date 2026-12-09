@@ -390,7 +390,8 @@ class AccessAdminRoutesMySqlTest {
     assertEquals("{\"create\":true,\"update\":true}", fields.get(3).get("writable").toString());
     JsonNode roles = fields.get(4);
     assertTrue(roles.get("multiple").asBoolean());
-    assertEquals("{\"resource\":\"role\",\"field\":\"code\",\"where\":[]}", roles.get("lookup").toString());
+    assertEquals("{\"resource\":\"role\",\"field\":\"code\",\"where\":[{\"field\":\"isEnabled\",\"value\":true}]}",
+        roles.get("lookup").toString());
     assertEquals("map", fields.get(5).get("type").asText());
     assertEquals("Accordée", fields.get(5).get("values").get(0).get("label").asText());
     assertEquals("Rôles", roles.get("label").asText());

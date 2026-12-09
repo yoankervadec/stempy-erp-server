@@ -101,14 +101,13 @@ public class Product extends StandardEntity {
   public static final Relation<Product, ProductBarcode> BARCODES_REL = DEF.oneToMany(
       "barcodes", () -> ProductBarcode.DEF, "product_id");
 
-  public static final Field<Product, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", Product::isEnabled, Product::setEnabled);
+  public static final Field<Product, Boolean> IS_ENABLED = DEF.enabled(
+      Product::isEnabled, Product::setEnabled);
 
   /** UI hints (docs/ARCHITECTURE.md §23.4). unit_amount is DECIMAL(19, 4). */
   static {
     UNIT_AMOUNT.scale(4).money(CURRENCY_ID);
     UNIT_COST.scale(6).money();
-    IS_ENABLED.defaultValue(true);
     TYPE.defaultValue(ProductType.INVENTORY);
     COSTING_METHOD.defaultValue(CostingMethod.AVERAGE);
     TAX_CATEGORY_CODE.defaultValue("STANDARD"); // a new product's currency: the company's (ProductService)

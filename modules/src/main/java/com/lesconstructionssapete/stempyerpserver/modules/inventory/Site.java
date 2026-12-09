@@ -63,8 +63,8 @@ public class Site extends StandardEntity {
   public static final Field<Site, Long> DEFAULT_LOCATION_ID = DEF.integer(
       "defaultLocationId", "default_location_id", Site::defaultLocationId, Site::setDefaultLocationId);
 
-  public static final Field<Site, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", Site::isEnabled, Site::setEnabled);
+  public static final Field<Site, Boolean> IS_ENABLED = DEF.enabled(
+      Site::isEnabled, Site::setEnabled);
 
   /** Filters and sorts like "defaultLocation.code". */
   public static final Relation<Site, Location> DEFAULT_LOCATION_REL = DEF.manyToOne(
@@ -78,7 +78,6 @@ public class Site extends StandardEntity {
   static {
     KIND.defaultValue(SiteKind.STORE);
     COUNTRY_CODE.defaultValue("CA");
-    IS_ENABLED.defaultValue(true);
     ADDRESS_LINE2.quickEntry(false);
     DEF.subtitleField(NAME)
         .listColumns(CODE, NAME, KIND, CITY, DEFAULT_LOCATION_ID, IS_ENABLED)

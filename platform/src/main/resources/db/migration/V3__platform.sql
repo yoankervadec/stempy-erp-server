@@ -112,11 +112,12 @@ CREATE TABLE `scheduled_jobs` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NULL,
   `deleted_at` DATETIME NULL,
-  -- Names are unique per company, and among system jobs (NULLs never collide in a UNIQUE key).
-  `company_key` BIGINT UNSIGNED GENERATED ALWAYS AS (coalesce(`company_id`,0)) STORED,
-  `name_key` VARCHAR(100) GENERATED ALWAYS AS (if((`deleted_at` is null),`name`,NULL)) STORED,
+  `live_key` TINYINT NULL,
+  -- company_id, or 0 for a system job, written by the code: names are unique per company and among
+  -- system jobs (NULLs never collide in a UNIQUE key). Goes away when company_id is never NULL (F7).
+  `company_key` BIGINT UNSIGNED NOT NULL,
 
-  UNIQUE KEY `uq_scheduled_jobs_company_name` (`company_key`, `name_key`),
+  UNIQUE KEY `uq_scheduled_jobs_company_name` (`company_key`, `name`, `live_key`),
   KEY `ix_scheduled_jobs_due` (`is_enabled`, `next_run_at`),
   KEY `ix_scheduled_jobs_job_key` (`job_key`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
@@ -184,11 +185,13 @@ CREATE TABLE `number_series` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NULL,
   `deleted_at` DATETIME NULL,
-  -- At most one default per (company, document type): NULLs never collide in a UNIQUE key.
-  `default_key` VARCHAR(100) GENERATED ALWAYS AS (if(`is_default`,`document_type`,NULL)) STORED,
+  `live_key` TINYINT NULL,
+  -- document_type while is_default, else NULL, written by the code: at most one default per
+  -- (company, document type), since NULLs never collide in a UNIQUE key.
+  `default_key` VARCHAR(100) NULL,
 
-  UNIQUE KEY `uq_number_series` (`company_id`, `document_type`, `code`),
-  UNIQUE KEY `uq_number_series_default` (`company_id`, `default_key`),
+  UNIQUE KEY `uq_number_series` (`company_id`, `document_type`, `code`, `live_key`),
+  UNIQUE KEY `uq_number_series_default` (`company_id`, `default_key`, `live_key`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)

@@ -38,15 +38,14 @@ public class DimensionValue extends StandardEntity {
       "name", "name", DimensionValue::name, DimensionValue::setName)
       .required().maxLength(100);
 
-  public static final Field<DimensionValue, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", DimensionValue::isEnabled, DimensionValue::setEnabled);
+  public static final Field<DimensionValue, Boolean> IS_ENABLED = DEF.enabled(
+      DimensionValue::isEnabled, DimensionValue::setEnabled);
 
   /**
    * UI hints (docs/ARCHITECTURE.md §23.4). The code is unique within its
    * dimension only, so it is declared as the title.
    */
   static {
-    IS_ENABLED.defaultValue(true);
     DEF.titleField(CODE).subtitleField(NAME)
         .listColumns(DIMENSION_ID, CODE, NAME, IS_ENABLED)
         .defaultSort(SortKey.asc(DIMENSION_ID), SortKey.asc(CODE));

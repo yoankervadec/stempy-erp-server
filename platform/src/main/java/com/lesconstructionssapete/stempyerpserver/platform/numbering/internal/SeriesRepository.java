@@ -67,8 +67,9 @@ public final class SeriesRepository {
     DocumentType.DefaultSeries d = type.defaultSeries();
     Jdbc.update(uow, """
         INSERT IGNORE INTO number_series (company_id, version, document_type, code, description, pattern, mode,
-          start_value, is_default, is_enabled, created_at, created_by, updated_at, updated_by)
-        VALUES (?, 0, ?, ?, ?, ?, ?, 1, TRUE, TRUE, ?, ?, ?, ?)""",
-        companyId, type.key(), d.code(), type.description(), d.pattern(), d.mode(), now, createdBy, now, createdBy);
+          start_value, is_default, is_enabled, created_at, created_by, updated_at, updated_by, default_key, live_key)
+        VALUES (?, 0, ?, ?, ?, ?, ?, 1, TRUE, TRUE, ?, ?, ?, ?, ?, 1)""",
+        companyId, type.key(), d.code(), type.description(), d.pattern(), d.mode(), now, createdBy, now, createdBy,
+        type.key());
   }
 }

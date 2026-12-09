@@ -70,34 +70,41 @@ public class NumberSeriesAdminRepository {
       Instant now) {
     return Jdbc.insert(uow, """
         INSERT INTO number_series (company_id, version, document_type, code, description, pattern, mode,
-          start_value, is_default, is_enabled, created_at, created_by, updated_at, updated_by)
-        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+          start_value, is_default, is_enabled, created_at, created_by, updated_at, updated_by, default_key, live_key)
+        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
         companyId, documentType, f.code(), f.description(), f.pattern(), f.mode(), f.startValue(), f.isDefault(),
-        f.isEnabled(), now, userId, now, userId);
+        f.isEnabled(), now, userId, now, userId, f.isDefault() ? documentType : null);
   }
 
-  /** Replaces the editable columns if the row is still at {@code version}. Returns the rows changed. */
+  /**
+   * Replaces the editable columns if the row is still at {@code version}, and
+   * default_key with them (the document type while the series is the default).
+   * Returns the rows changed.
+   */
   public int update(UnitOfWork uow, long id, int version, SeriesFields f, long userId, Instant now) {
     return Jdbc.update(uow, """
         UPDATE number_series
            SET description = ?, pattern = ?, mode = ?, start_value = ?, is_default = ?, is_enabled = ?,
+               default_key = CASE WHEN ? THEN document_type END,
                version = version + 1, updated_at = ?, updated_by = ?
          WHERE id = ? AND version = ?""",
-        f.description(), f.pattern(), f.mode(), f.startValue(), f.isDefault(), f.isEnabled(), now, userId, id,
-        version);
+        f.description(), f.pattern(), f.mode(), f.startValue(), f.isDefault(), f.isEnabled(), f.isDefault(), now,
+        userId, id, version);
   }
 
   /** Takes the default flag off a series (another one becomes the default). */
   public void clearDefault(UnitOfWork uow, long id, long userId, Instant now) {
     Jdbc.update(uow, """
-        UPDATE number_series SET is_default = FALSE, version = version + 1, updated_at = ?, updated_by = ?
+        UPDATE number_series SET is_default = FALSE, default_key = NULL, version = version + 1, updated_at = ?,
+               updated_by = ?
          WHERE id = ?""", now, userId, id);
   }
 
-  /** Soft delete if still at {@code version}. Returns the rows changed. */
+  /** Soft delete if still at {@code version}: its code is free again. Returns the rows changed. */
   public int softDelete(UnitOfWork uow, long id, int version, long userId, Instant now) {
     return Jdbc.update(uow, """
-        UPDATE number_series SET deleted_at = ?, version = version + 1, updated_at = ?, updated_by = ?
+        UPDATE number_series SET deleted_at = ?, live_key = NULL, version = version + 1, updated_at = ?,
+               updated_by = ?
          WHERE id = ? AND version = ? AND deleted_at IS NULL""", now, now, userId, id, version);
   }
 

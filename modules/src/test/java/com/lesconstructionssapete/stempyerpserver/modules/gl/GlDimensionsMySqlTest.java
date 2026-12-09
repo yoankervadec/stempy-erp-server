@@ -213,14 +213,28 @@ class GlDimensionsMySqlTest {
   @Test
   void codesCantChangeButNamesCan() throws Exception {
     long store = dimension("STORE");
+    long v = value(store, "012");
     assertTrue(errors(call("PATCH", "/gl/dimensions/" + store, "{\"version\":0,\"code\":\"SHOP\"}", accountant))
         .stream().allMatch(e -> e.startsWith("code:")));
     JsonNode d = ok(200, call("PATCH", "/gl/dimensions/" + store,
         "{\"version\":0,\"name\":\"Stores\",\"isEnabled\":false}", accountant));
     assertEquals("Stores", d.get("name").asText());
-    long v = value(store, "012");
     assertTrue(errors(call("PATCH", "/gl/dimension-values/" + v, "{\"version\":0,\"code\":\"013\"}", accountant))
         .stream().allMatch(e -> e.startsWith("code:")));
+    // a value already under the disabled dimension keeps it, named as disabled; a new one can't choose it
+    // (FOUNDATION F5), and pickers leave it out
+    JsonNode kept = ok(200, call("PATCH", "/gl/dimension-values/" + v, "{\"version\":0,\"name\":\"Still here\"}",
+        accountant));
+    assertTrue(kept.get("_refs").get("dimensionId").get("disabled").asBoolean(), kept.toString());
+    JsonNode dimensions = null;
+    for (JsonNode r : ok(200, call("GET", "/meta", null, accountant)).get("resources")) {
+      if (r.get("key").asText().equals("glDimension")) {
+        dimensions = r;
+      }
+    }
+    assertEquals("isEnabled", dimensions.get("enabledField").asText());
+    assertEquals(List.of("dimensionId:DISABLED"), errors(call("POST", "/gl/dimension-values",
+        "{\"dimensionId\":" + store + ",\"code\":\"013\",\"name\":\"x\"}", accountant)));
   }
 
   @Test

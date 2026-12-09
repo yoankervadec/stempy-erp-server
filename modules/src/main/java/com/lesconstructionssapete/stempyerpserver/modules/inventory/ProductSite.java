@@ -61,11 +61,13 @@ public class ProductSite extends StandardEntity {
   public static final Relation<ProductSite, Site> REPLENISHED_FROM_SITE_REL = DEF.manyToOne(
       "replenishedFromSite", () -> Site.DEF, "replenished_from_site_id");
 
+  public static final Field<ProductSite, Boolean> IS_ENABLED = DEF.enabled(s -> s.isEnabled, (s, x) -> s.isEnabled = x);
+
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {
     REPLENISHMENT.defaultValue(Replenishment.PURCHASE);
     DEF.listColumns(PRODUCT_ID, SITE_ID, REPLENISHMENT, REPLENISHED_FROM_SITE_ID, LEAD_TIME_DAYS,
-        EXPECTED_RESTOCK_DATE)
+        EXPECTED_RESTOCK_DATE, IS_ENABLED)
         .defaultSort(SortKey.asc(PRODUCT_ID), SortKey.asc(SITE_ID));
   }
 
@@ -75,6 +77,7 @@ public class ProductSite extends StandardEntity {
   private Long replenishedFromSiteId;
   private Long leadTimeDays;
   private LocalDate expectedRestockDate;
+  private Boolean isEnabled;
 
   public Long productId() {
     return productId;

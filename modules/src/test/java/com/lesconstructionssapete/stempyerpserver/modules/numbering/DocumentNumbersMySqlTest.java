@@ -144,8 +144,9 @@ class DocumentNumbersMySqlTest {
       boolean isDefault, boolean enabled, long startValue) {
     uow.run(u -> Jdbc.update(u, """
         INSERT INTO number_series (company_id, document_type, code, pattern, mode, is_default, is_enabled,
-          start_value, version, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())""", company, type, code, pattern, mode, isDefault, enabled, startValue));
+          start_value, version, created_at, updated_at, default_key, live_key)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?, 1)""", company, type, code, pattern, mode,
+        isDefault, enabled, startValue, isDefault ? type : null));
   }
 
   private static String conflictCode(NumberRequest request) {

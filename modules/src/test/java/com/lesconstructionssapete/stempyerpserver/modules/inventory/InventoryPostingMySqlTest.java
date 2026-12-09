@@ -375,8 +375,9 @@ class InventoryPostingMySqlTest {
 
     // a product with only a product site can't be deleted either; one with nothing can, and change type
     uow.run(u -> Jdbc.update(u, """
-        INSERT INTO product_sites (company_id, product_id, site_id, created_by, updated_by, version, replenishment, created_at, updated_at)
-        VALUES (1, 13, 1, 1, 1, 0, 'PURCHASE', UTC_TIMESTAMP(), UTC_TIMESTAMP())"""));
+        INSERT INTO product_sites (company_id, product_id, site_id, created_by, updated_by, version, replenishment, created_at, updated_at,
+                                   is_enabled, live_key)
+        VALUES (1, 13, 1, 1, 1, 0, 'PURCHASE', UTC_TIMESTAMP(), UTC_TIMESTAMP(), TRUE, 1)"""));
     assertEquals(409, stack.send("DELETE", "/masterdata/products/13?version=0", null, admin).statusCode());
     assertEquals(200, stack.send("PATCH", "/masterdata/products/13", "{\"version\":0,\"type\":\"NON_INVENTORY\"}",
         admin).statusCode());
@@ -386,8 +387,9 @@ class InventoryPostingMySqlTest {
   @Test
   void aLocationWhereStockMovedCantBeDeleted() throws Exception {
     long id = uow.execute(u -> Jdbc.insert(u, """
-        INSERT INTO locations (company_id, site_id, code, name, purpose, is_sellable, created_by, updated_by, version, is_enabled, created_at, updated_at)
-        VALUES (1, 1, 'WH-TMP', 'Temporary', 'STOCK', TRUE, 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())"""));
+        INSERT INTO locations (company_id, site_id, code, name, purpose, is_sellable, created_by, updated_by, version, is_enabled, created_at, updated_at,
+                               live_key)
+        VALUES (1, 1, 'WH-TMP', 'Temporary', 'STOCK', TRUE, 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 1)"""));
     post(in(EntryType.OPENING, 15, id, "1", "1"), out(EntryType.NEGATIVE_ADJ, 15, id, "1"));
     assertAmount("0", balance(15, id).onHand());
     assertEquals(409, stack.send("DELETE", "/inventory/locations/" + id + "?version=0", null, admin).statusCode());

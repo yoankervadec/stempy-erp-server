@@ -246,7 +246,7 @@ public class PricingRepository {
     return Jdbc.queryList(uow, """
         SELECT max_line_discount_percent, max_document_discount_percent, may_override_price,
                max_price_override_percent, may_sell_below_cost, may_use_historical_price, may_adjust_price
-        FROM discount_limits WHERE deleted_at IS NULL AND role_id IN ("""
+        FROM discount_limits WHERE deleted_at IS NULL AND is_enabled AND role_id IN ("""
         + String.join(", ", Collections.nCopies(roleIds.size(), "?")) + ")",
         rs -> new Limits(false, rs.getBigDecimal("max_line_discount_percent"),
             rs.getBigDecimal("max_document_discount_percent"), rs.getBoolean("may_override_price"),

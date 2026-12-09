@@ -64,7 +64,7 @@ public class InventoryJournalRepository {
     Map<Long, CategoryAccounts> out = new HashMap<>();
     Jdbc.queryList(uow, """
         SELECT product_category_id, inventory_account_id, cogs_account_id, adjustment_account_id
-        FROM inventory_category_accounts WHERE setup_id = ? AND deleted_at IS NULL""",
+        FROM inventory_category_accounts WHERE setup_id = ? AND deleted_at IS NULL AND is_enabled""",
         rs -> Map.entry(rs.getLong(1), new CategoryAccounts(rs.getObject(2, Long.class), rs.getObject(3, Long.class),
             rs.getObject(4, Long.class))),
         setupId).forEach(e -> out.put(e.getKey(), e.getValue()));

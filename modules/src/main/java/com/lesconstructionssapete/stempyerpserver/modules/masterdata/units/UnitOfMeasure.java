@@ -31,12 +31,11 @@ public class UnitOfMeasure extends StandardEntity {
       "description", "description", UnitOfMeasure::description, UnitOfMeasure::setDescription)
       .required().maxLength(255);
 
-  public static final Field<UnitOfMeasure, Boolean> IS_ENABLED = DEF.bool(
-      "isEnabled", "is_enabled", UnitOfMeasure::isEnabled, UnitOfMeasure::setEnabled);
+  public static final Field<UnitOfMeasure, Boolean> IS_ENABLED = DEF.enabled(
+      UnitOfMeasure::isEnabled, UnitOfMeasure::setEnabled);
 
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {
-    IS_ENABLED.defaultValue(true);
     DEF.subtitleField(DESCRIPTION).listColumns(CODE, DESCRIPTION, IS_ENABLED).defaultSort(SortKey.asc(CODE));
   }
 

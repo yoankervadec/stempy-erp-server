@@ -195,6 +195,25 @@ class ProductBarcodesMySqlTest {
   }
 
   @Test
+  void aDisabledBarcodeNoLongerScansButStaysTakenADeletedOneIsFree() throws Exception {
+    long p = product();
+    long other = product();
+    String code = gtin();
+    long id = ok(201, addBarcode(p, code, null)).get("id").asLong();
+    assertEquals(p, ok(200, lookup(code, reader)).get("productId").asLong());
+
+    long version = ok(200, send("GET", BARCODES + "/" + id, null, admin)).get("version").asLong();
+    ok(200, send("PATCH", BARCODES + "/" + id, "{\"version\": %d, \"isEnabled\": false}".formatted(version), admin));
+    assertEquals(404, lookup(code, reader).statusCode());
+    assertEquals(Map.of("barcode", "BARCODE_IN_USE"), fieldErrors(addBarcode(other, code, null)));
+
+    version = ok(200, send("GET", BARCODES + "/" + id, null, admin)).get("version").asLong();
+    assertEquals(204, send("DELETE", BARCODES + "/" + id + "?version=" + version, null, admin).statusCode());
+    ok(201, addBarcode(other, code, null));
+    assertEquals(other, ok(200, lookup(code, reader)).get("productId").asLong());
+  }
+
+  @Test
   void aScanFindsTheProductByBarcodeThenByProductNumber() throws Exception {
     long p = product();
     ok(201, addBarcode(p, "036000291452", null));

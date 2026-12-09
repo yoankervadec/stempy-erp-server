@@ -121,6 +121,8 @@ error.ALREADY_EXISTS:
   fr: est déjà utilisé
 error.INVALID_REFERENCE:
   fr: désigne un enregistrement qui n'existe pas
+error.DISABLED:
+  fr: désigne un enregistrement désactivé
 error.EMPTY_PATCH:
   fr: Aucun champ à modifier
 error.INVALID_PARAMETER:

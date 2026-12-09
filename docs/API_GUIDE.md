@@ -85,7 +85,7 @@ Every error has the same shape (RFC 7807, `Content-Type: application/problem+jso
 | 403 | `PERMISSION_DENIED`, `COMPANY_ACCESS_DENIED` | Missing permission (named in `detail`), not a member of that company |
 | 404 | `NOT_FOUND` | No such row **in your company** (another company's row is also 404) |
 | 409 | `VERSION_CONFLICT`, `RECORD_LOCKED`, `DUPLICATE_VALUE`, `RUN_ALREADY_QUEUED`, `TOO_MANY_PREFERENCES` | Someone changed the row since you read it (`current` has it as it is now); the record can't change in its state (a posted document); concurrent duplicate; a manual run of that schedule is already waiting; 500 preferences already |
-| 422 | `VALIDATION_FAILED` (see `errors`: `REQUIRED`, `ALREADY_EXISTS`, `INVALID_REFERENCE`, `LOCKED`, `UNKNOWN_LINE`, ...), `INVALID_REFERENCE` | Field problems (`LOCKED`: a field the record's state freezes, see its `_meta.locked`); a reference the pre-checks couldn't see |
+| 422 | `VALIDATION_FAILED` (see `errors`: `REQUIRED`, `ALREADY_EXISTS`, `INVALID_REFERENCE`, `DISABLED`, `LOCKED`, `UNKNOWN_LINE`, ...), `INVALID_REFERENCE` | Field problems (`LOCKED`: a field the record's state freezes, see its `_meta.locked`); a reference the pre-checks couldn't see |
 | 429 | `LOGIN_RATE_LIMITED` | 5 failed logins for one user from one IP: locked 15 minutes |
 | 503 | `DATABASE_BUSY` | Retry |
 
@@ -259,6 +259,18 @@ PATCH /sales/orders/12
 
 **New records.** `GET {base}/new` gives the starting values of a create form: `isEnabled: true`, a new product's `currencyId` in the company's currency, a new account's `manualPosting: true`... It saves nothing; `POST` does.
 
+**Disabled and deleted.** A record with `isEnabled` can be disabled (`isEnabled: false`) and enabled again; a deleted one is gone for good.
+
+| | Disabled | Deleted |
+| --- | --- | --- |
+| Lists and `QUERY` | shown (filter on `isEnabled`) | gone |
+| Pickers and lookups | left out: `/meta` gives the resource's `enabledField`, and every `lookup.where` already asks for it to be `true` | gone |
+| Newly chosen on a row (a create, or a changed reference) | `422 DISABLED` | `422 INVALID_REFERENCE` |
+| Already on a row or a posted document | still valid, named in `_refs` with `"disabled": true` | named in `_refs` with `"deleted": true` |
+| Its code or number | still taken | free again |
+
+Some resources refuse a disabled record in more places, under their own code (`ACCOUNT_DISABLED` at posting, `SALES_STAFF_DISABLED`, a disabled reason code on every save): those are listed with the resource.
+
 ### Fields
 
 Server-managed on every row (returned, never accepted in a body: sending one gives `READ_ONLY`):
@@ -294,7 +306,7 @@ Currencies and units have no `DELETE` (`404`): disable them (`isEnabled: false`)
 
 | Field | Type | Create | Rules |
 | --- | --- | --- | --- |
-| `customerNo` | string | optional | left out: the next number of the company's series (`CA000123` by default; change it under `/numbering`, document type `masterdata.customer`). Typed in: kept, max 20, no leading or trailing spaces. Unique in the company, a deleted customer's number stays taken; can't change once created |
+| `customerNo` | string | optional | left out: the next number of the company's series (`CA000123` by default; change it under `/numbering`, document type `masterdata.customer`). Typed in: kept, max 20, no leading or trailing spaces. Unique among the company's live customers (a deleted customer's number may be used again); can't change once created |
 | `name` | string | required | max 100 |
 | `contactName` | string | optional | max 100 |
 | `email` | string | optional | `name@domain.tld`, max 254 |
@@ -316,7 +328,7 @@ The address is checked as a whole: changing only `provinceCode` is checked again
 
 | Field | Type | Create | Rules |
 | --- | --- | --- | --- |
-| `code` | string | required | max 20, no leading or trailing spaces, unique in the company (deleted sites included); can't change once created |
+| `code` | string | required | max 20, no leading or trailing spaces, unique among the company's live sites; can't change once created |
 | `name` | string | required | max 100 |
 | `kind` | string | required | `STORE` or `WAREHOUSE`; `GET /new` gives `STORE` |
 | `addressLine1`, `addressLine2`, `city`, `provinceCode`, `postalCode`, `countryCode` | string | `countryCode` required | as a customer's address (`GET /new` gives `CA`); where the site's sales are taxed |
@@ -329,7 +341,7 @@ A site with live locations, or that a product is replenished at or from (a produ
 
 | Field | Type | Create | Rules |
 | --- | --- | --- | --- |
-| `code` | string | required | max 20, unique in the **company** (not only the site; deleted locations included), so a code alone names a place; can't change once created |
+| `code` | string | required | max 20, unique among the **company's** live locations (not only the site's), so a code alone names a place; can't change once created |
 | `name` | string | required | max 100 |
 | `siteId` | integer | required | a live site of your company (`site.code` in filters and sorts); can't change once created |
 | `purpose` | string | required | `STOCK`, `DISPLAY` (floor models), `DEFECTIVE`, `RECEIVING`; `GET /new` gives `STOCK` |
@@ -399,7 +411,7 @@ Returns the updated row with `version: 1`. Send that `1` next time. If someone (
 DELETE /masterdata/products/7?version=1
 ```
 
-`204`. The row disappears from `GET` and `QUERY` but stays in the table, so its `productNo` stays taken (creating it again gives `ALREADY_EXISTS`).
+`204`. The row disappears from `GET` and `QUERY` but stays in the table (its history too); its `productNo` is free again. A disabled product (`isEnabled: false`) keeps its number.
 
 ### History: who changed what
 
@@ -482,7 +494,7 @@ Through **relations** (one hop is enough today, two allowed): `category.code`, `
   "_refs": { "productCategoryId": { "id": 1, "title": "HW", "subtitle": "Hardware" } } }
 ```
 
-A deleted record still has its name, with `"deleted": true`. A reference you can't read (no read permission on its resource) isn't named, and a row with no nameable reference has no `_refs`. `GET {base}/{id}` and the answers of `POST` / `PATCH` carry `_refs` too.
+A deleted record still has its name, with `"deleted": true`; a disabled one is named too, with `"disabled": true`. A reference you can't read (no read permission on its resource) isn't named, and a row with no nameable reference has no `_refs`. `GET {base}/{id}` and the answers of `POST` / `PATCH` carry `_refs` too.
 
 Errors in the body are `422` with per-path codes, e.g. `UNKNOWN_FIELD`, `NOT_FILTERABLE`, `NOT_SORTABLE`, `UNKNOWN_OPERATOR`, `INVALID_VALUE`, `TOO_DEEP`, `TOO_MANY_CONDITIONS`.
 
@@ -622,7 +634,7 @@ Declared document types: `gl.journal-entry` (`JE{SEQ:8}`), `masterdata.customer`
 | `GET` | `/numbering/series/{id}/history?limit=&offset=` | – | `.read` + `audit.history.read` | `200 { "data": [entry], "page": {...} }`, newest first (§5) |
 | `QUERY` | `/numbering/counters` | a search (§6) | `.read` | `200 { "data": [counter], "page": {...} }` |
 
-Permissions: `numbering.series.read` and `numbering.series.manage`, on **the request's company**. Another company's series is `404`. A series that has issued numbers (it has a counter: "used") is never deleted: set `isEnabled` to `false`. An unused one that isn't the default can be deleted (`DELETE ?version=` with the version you last read): `409 NUMBER_SERIES_IN_USE` once used, `409 NUMBER_SERIES_IS_DEFAULT` for the default (make another series the default first), `409 VERSION_CONFLICT`. A deleted series is gone from every route, and its code can't be used again for that document type.
+Permissions: `numbering.series.read` and `numbering.series.manage`, on **the request's company**. Another company's series is `404`. A series that has issued numbers (it has a counter: "used") is never deleted: set `isEnabled` to `false`. An unused one that isn't the default can be deleted (`DELETE ?version=` with the version you last read): `409 NUMBER_SERIES_IN_USE` once used, `409 NUMBER_SERIES_IS_DEFAULT` for the default (make another series the default first), `409 VERSION_CONFLICT`. A deleted series is gone from every route, and its code is free again for that document type.
 
 **For the generic screens** (§11, docs/ARCHITECTURE.md §23): series are the resource `numberSeries` (`/numbering/series`) and their counters the read-only resource `numberSeriesCounter` (`/numbering/counters`), both in the menu group `system.numbering`: generic list, filters, record page and history. `documentType` is an `enum` whose `values` are the document types on this server, each with its name. The record page lists its counters (a layout collection whose `source` is `numberSeriesCounter` by `seriesId`). A series' `_meta.actions` offers **`setNext`** (a dialog with `nextNumber`) to holders of `.manage` when its document type has no parameters; a series whose type has parameters is moved with `set-next` and its `params`.
 

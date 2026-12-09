@@ -6,10 +6,10 @@ import java.util.function.Supplier;
 /**
  * Base class for entities on a standard business table, i.e. one with the
  * columns: id, company_id, version, created_at, created_by, updated_at,
- * updated_by, deleted_at.
+ * updated_by, deleted_at, live_key.
  *
  * Build the DEF with {@link #define}, which declares those eight fields and
- * the soft-delete / updated-at behaviour; the entity then declares only its
+ * the soft-delete (with live_key, never mapped) / updated-at behaviour; the entity then declares only its
  * own columns:
  *
  * <pre>
@@ -50,7 +50,7 @@ public abstract class StandardEntity {
   }
 
   private static <E extends StandardEntity> EntityDefinition<E> standard(EntityDefinition<E> def, boolean company) {
-    def.softDelete("deleted_at").audit("created_at", "created_by", "updated_at", "updated_by");
+    def.softDelete("deleted_at", "live_key").audit("created_at", "created_by", "updated_at", "updated_by");
     def.id("id", StandardEntity::id, StandardEntity::setId);
     if (company) {
       def.companyId(StandardEntity::companyId, StandardEntity::setCompanyId);

@@ -106,8 +106,8 @@ public class ScheduleRepository {
     Jdbc.update(uow, """
         INSERT IGNORE INTO scheduled_jobs (version, job_key, name, schedule_type, cron_expression, interval_value,
           time_zone, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds,
-          retry_attempt, created_at, created_by, updated_at, updated_by)
-        VALUES (0, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?, 0, ?, ?, ?, ?)""",
+          retry_attempt, created_at, created_by, updated_at, updated_by, company_key, live_key)
+        VALUES (0, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, 1)""",
         jobKey, name, type, type == ScheduleType.CRON ? expression : null,
         type == ScheduleType.INTERVAL ? expression : null, timeZone, DefaultSchedule.MISFIRE_POLICY,
         DefaultSchedule.MISFIRE_THRESHOLD_SECONDS, DefaultSchedule.MAX_RETRIES, DefaultSchedule.RETRY_BACKOFF_SECONDS,

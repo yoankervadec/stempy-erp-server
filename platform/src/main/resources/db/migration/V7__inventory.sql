@@ -23,8 +23,9 @@ CREATE TABLE `sites` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
 
-  UNIQUE KEY `uq_sites_company_code` (`company_id`, `code`),
+  UNIQUE KEY `uq_sites_company_code` (`company_id`, `code`, `live_key`),
   KEY `fk_sites_default_location` (`default_location_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
@@ -49,8 +50,9 @@ CREATE TABLE `locations` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
 
-  UNIQUE KEY `uq_locations_company_code` (`company_id`, `code`),
+  UNIQUE KEY `uq_locations_company_code` (`company_id`, `code`, `live_key`),
   KEY `ix_locations_site` (`site_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`site_id`) REFERENCES `sites`(`id`),
@@ -76,8 +78,8 @@ CREATE TABLE `product_sites` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
-  -- 1 while the row is live, NULL once deleted, so only live rows count in the unique key.
-  `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
+  `is_enabled` BOOLEAN NOT NULL,
+  `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_product_sites_live` (`product_id`, `site_id`, `live_key`),
   KEY `ix_product_sites_site` (`site_id`),
@@ -104,7 +106,7 @@ CREATE TABLE `inventory_setup` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
-  `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
+  `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_inventory_setup_live` (`company_id`, `live_key`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
@@ -130,7 +132,8 @@ CREATE TABLE `inventory_category_accounts` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
-  `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
+  `is_enabled` BOOLEAN NOT NULL,
+  `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_inventory_category_accounts_live` (`setup_id`, `product_category_id`, `live_key`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
@@ -239,8 +242,9 @@ CREATE TABLE `inventory_journals` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
 
-  UNIQUE KEY `uq_inventory_journals_no` (`company_id`, `journal_no`),
+  UNIQUE KEY `uq_inventory_journals_no` (`company_id`, `journal_no`, `live_key`),
   KEY `ix_inventory_journals_date` (`company_id`, `posting_date`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`posted_by`) REFERENCES `users`(`id`),
@@ -273,6 +277,7 @@ CREATE TABLE `inventory_journal_lines` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
 
   KEY `ix_inventory_journal_lines_journal` (`journal_id`, `line_no`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),

@@ -136,10 +136,10 @@ class AvailabilityMySqlTest {
           (1, 1, 5, 4, 0, 40, 10, 0, UTC_TIMESTAMP()), (1, 2, 1, 1, 0, 2, 2, 0, UTC_TIMESTAMP()), (1, 3, 6, -2, 0, -20, 10, 0, UTC_TIMESTAMP())""");
     st.execute("""
         INSERT INTO product_sites (company_id, product_id, site_id, replenishment, replenished_from_site_id,
-                                   lead_time_days, expected_restock_date, created_by, updated_by, version, created_at, updated_at) VALUES
-          (1, 1, 1, 'PURCHASE', NULL, 21, NULL, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (1, 1, 2, 'TRANSFER', 1, 2, NULL, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (1, 1, 3, 'TRANSFER', 1, 3, NULL, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (1, 2, 1, 'PURCHASE', NULL, 14, '2026-12-10', 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (1, 2, 2, 'TRANSFER', 1, 2, NULL, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+                                   lead_time_days, expected_restock_date, created_by, updated_by, version, created_at, updated_at, is_enabled) VALUES
+          (1, 1, 1, 'PURCHASE', NULL, 21, NULL, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), TRUE), (1, 1, 2, 'TRANSFER', 1, 2, NULL, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), TRUE),
+          (1, 1, 3, 'TRANSFER', 1, 3, NULL, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), TRUE),
+          (1, 2, 1, 'PURCHASE', NULL, 14, '2026-12-10', 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), TRUE), (1, 2, 2, 'TRANSFER', 1, 2, NULL, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), TRUE)""");
   }
 
   // ---- helpers ----

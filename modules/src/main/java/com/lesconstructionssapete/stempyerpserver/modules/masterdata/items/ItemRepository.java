@@ -110,7 +110,8 @@ public class ItemRepository {
   /** Soft-deletes a barcode, as a write by the server. */
   public void deleteBarcode(UnitOfWork uow, long id, Instant at, long userId) {
     Jdbc.update(uow, """
-        UPDATE product_barcodes SET deleted_at = ?, updated_at = ?, updated_by = ?, version = version + 1
+        UPDATE product_barcodes SET deleted_at = ?, live_key = NULL, updated_at = ?, updated_by = ?,
+               version = version + 1
         WHERE id = ? AND deleted_at IS NULL""", at, at, userId, id);
   }
 
@@ -122,7 +123,7 @@ public class ItemRepository {
     Optional<CodeMatch> barcode = Jdbc.queryFirst(uow, """
         SELECT b.product_id, b.quantity, b.barcode FROM product_barcodes b
         JOIN products p ON p.id = b.product_id AND p.deleted_at IS NULL
-        WHERE b.company_id = ? AND b.lookup_key = ? AND b.deleted_at IS NULL""",
+        WHERE b.company_id = ? AND b.lookup_key = ? AND b.deleted_at IS NULL AND b.is_enabled""",
         rs -> new CodeMatch(rs.getLong("product_id"), rs.getBigDecimal("quantity"), rs.getString("barcode")),
         companyId, Gtin.lookupKey(code));
     if (barcode.isPresent()) {

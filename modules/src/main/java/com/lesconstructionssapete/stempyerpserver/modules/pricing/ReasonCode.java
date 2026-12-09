@@ -27,12 +27,10 @@ public final class ReasonCode extends StandardEntity {
       (r, v) -> r.name = v).required().maxLength(255);
   public static final Field<ReasonCode, ReasonKind> KIND = DEF.enumeration("kind", "kind", ReasonKind.class,
       r -> r.kind, (r, v) -> r.kind = v).required();
-  public static final Field<ReasonCode, Boolean> IS_ENABLED = DEF.bool("isEnabled", "is_enabled",
-      r -> r.isEnabled, (r, v) -> r.isEnabled = v);
+  public static final Field<ReasonCode, Boolean> IS_ENABLED = DEF.enabled(r -> r.isEnabled, (r, v) -> r.isEnabled = v);
 
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {
-    IS_ENABLED.defaultValue(true);
     DEF.subtitleField(NAME).listColumns(CODE, NAME, KIND, IS_ENABLED)
         .defaultSort(SortKey.asc(KIND), SortKey.asc(CODE));
   }

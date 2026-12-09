@@ -23,8 +23,9 @@ CREATE TABLE `gl_accounts` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
 
-  UNIQUE KEY `uq_gl_accounts_company_no` (`company_id`, `account_no`),
+  UNIQUE KEY `uq_gl_accounts_company_no` (`company_id`, `account_no`, `live_key`),
   KEY `ix_gl_accounts_parent` (`parent_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`parent_id`) REFERENCES `gl_accounts`(`id`),
@@ -44,8 +45,9 @@ CREATE TABLE `gl_dimensions` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
 
-  UNIQUE KEY `uq_gl_dimensions_company_code` (`company_id`, `code`),
+  UNIQUE KEY `uq_gl_dimensions_company_code` (`company_id`, `code`, `live_key`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
@@ -64,8 +66,9 @@ CREATE TABLE `gl_dimension_values` (
   `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
+  `live_key` TINYINT NULL,
 
-  UNIQUE KEY `uq_gl_dimension_values_code` (`dimension_id`, `code`),
+  UNIQUE KEY `uq_gl_dimension_values_code` (`dimension_id`, `code`, `live_key`),
   KEY `ix_gl_dimension_values_company` (`company_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`dimension_id`) REFERENCES `gl_dimensions`(`id`),

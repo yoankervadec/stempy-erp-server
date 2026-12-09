@@ -141,15 +141,20 @@ class CustomerRoutesMySqlTest {
   }
 
   @Test
-  void aNumberIsUniqueInTheCompanyAndNeverReused() throws Exception {
+  void aNumberIsUniqueAmongTheCompanysLiveCustomers() throws Exception {
     JsonNode first = created(customer("C-DUP"), editor);
     assertEquals(Map.of("customerNo", "ALREADY_EXISTS"), fieldErrors(send("POST", CUSTOMERS, customer("C-DUP"), editor)));
     created(customer("C-DUP", "currencyId", USD), other); // another company
 
-    assertEquals(204, send("DELETE", CUSTOMERS + "/" + first.get("id").asLong() + "?version=0", null, editor)
-        .statusCode());
+    // disabled: still taken
+    assertEquals(200, send("PATCH", CUSTOMERS + "/" + first.get("id").asLong(),
+        Map.of("version", 0, "isEnabled", false), editor).statusCode());
     assertEquals(Map.of("customerNo", "ALREADY_EXISTS"), fieldErrors(send("POST", CUSTOMERS, customer("C-DUP"), editor)));
+    // deleted: free again (FOUNDATION F5)
+    assertEquals(204, send("DELETE", CUSTOMERS + "/" + first.get("id").asLong() + "?version=1", null, editor)
+        .statusCode());
     assertEquals(404, send("GET", CUSTOMERS + "/" + first.get("id").asLong(), null, editor).statusCode());
+    created(customer("C-DUP"), editor);
   }
 
   @Test
