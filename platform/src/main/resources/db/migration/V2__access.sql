@@ -66,7 +66,7 @@ CREATE TABLE `user_permission_overrides` (
   `user_id` BIGINT UNSIGNED NOT NULL,
   `company_id` BIGINT UNSIGNED NOT NULL,
   `permission` VARCHAR(150) NOT NULL,
-  `effect` VARCHAR(5) NOT NULL,
+  `effect` VARCHAR(32) NOT NULL,
   `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NULL,
 

@@ -89,12 +89,12 @@ public interface ItemsApi {
    * @param primaryBarcode  the barcode shelf labels print (docs/ARCHITECTURE.md §32.8); null when it has none
    */
   record ProductInfo(long id, String productNo, String name, long unitOfMeasureId, BigDecimal unitAmount,
-      long currencyId, String currencyCode, long productCategoryId, String taxCategoryCode, String type,
+      long currencyId, String currencyCode, long productCategoryId, String taxCategoryCode, ProductType type,
       BigDecimal unitCost, boolean isEnabled, String primaryBarcode) {
 
     /** Whether the product has stock: only INVENTORY products do. */
     public boolean isInventory() {
-      return "INVENTORY".equals(type);
+      return type == ProductType.INVENTORY;
     }
   }
 }

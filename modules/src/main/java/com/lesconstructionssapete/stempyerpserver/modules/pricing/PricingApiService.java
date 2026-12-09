@@ -49,7 +49,7 @@ public class PricingApiService implements PricingApi {
   public Map<String, Reason> reasons(UnitOfWork uow, long companyId, Collection<String> codes) {
     Map<String, Reason> out = new LinkedHashMap<>();
     findReasons.execute(uow, new FindReasonCodesOperation.Input(companyId, codes)).forEach(r -> out.put(r.code(),
-        new Reason(r.code(), r.name(), ReasonKind.valueOf(r.kind()), r.isEnabled())));
+        new Reason(r.code(), r.name(), r.kind(), r.isEnabled())));
     return out;
   }
 

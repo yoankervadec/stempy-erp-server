@@ -15,6 +15,11 @@ public enum RunStatus {
   /** The instance running it stopped renewing its lease (crash, lost database). */
   ABANDONED;
 
+  /** The status stored under {@code name}; null for null (a schedule that never ran). */
+  public static RunStatus orNull(String name) {
+    return name == null ? null : valueOf(name);
+  }
+
   /** Whether the run is over; FAILED, TIMED_OUT and ABANDONED count as failures for retries. */
   public boolean isFinished() {
     return this != QUEUED && this != RUNNING;

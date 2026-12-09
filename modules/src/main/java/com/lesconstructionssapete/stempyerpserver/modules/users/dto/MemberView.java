@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.users.dto;
 import java.util.List;
 import java.util.Map;
 
+import com.lesconstructionssapete.stempyerpserver.modules.users.OverrideEffect;
 import com.lesconstructionssapete.stempyerpserver.modules.users.RoleRepository.RoleRef;
 
 /**
@@ -15,5 +16,5 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.RoleRepository.R
  * @param permissions what that gives them here now, sorted; empty when either flag is off
  */
 public record MemberView(long userId, String userNo, String name, boolean userEnabled, boolean isEnabled,
-    List<RoleRef> roles, Map<String, String> overrides, List<String> permissions) {
+    List<RoleRef> roles, Map<String, OverrideEffect> overrides, List<String> permissions) {
 }

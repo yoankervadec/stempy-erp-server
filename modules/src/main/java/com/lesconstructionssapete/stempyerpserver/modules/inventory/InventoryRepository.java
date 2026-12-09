@@ -79,7 +79,7 @@ public class InventoryRepository {
   }
 
   /** A live product site: how the product is replenished at the site. */
-  public record ProductSiteRow(long productId, long siteId, String replenishment, Long fromSiteId,
+  public record ProductSiteRow(long productId, long siteId, Replenishment replenishment, Long fromSiteId,
       Integer leadTimeDays, LocalDate expectedRestockDate) {
   }
 
@@ -122,7 +122,8 @@ public class InventoryRepository {
         SELECT product_id, site_id, replenishment, replenished_from_site_id, lead_time_days, expected_restock_date
         FROM product_sites
         WHERE company_id = ? AND deleted_at IS NULL AND product_id IN (""" + marks(productIds.size()) + ")",
-        rs -> new ProductSiteRow(rs.getLong("product_id"), rs.getLong("site_id"), rs.getString("replenishment"),
+        rs -> new ProductSiteRow(rs.getLong("product_id"), rs.getLong("site_id"),
+            Replenishment.valueOf(rs.getString("replenishment")),
             rs.getObject("replenished_from_site_id", Long.class), rs.getObject("lead_time_days", Integer.class),
             rs.getObject("expected_restock_date", LocalDate.class)),
         params.toArray());

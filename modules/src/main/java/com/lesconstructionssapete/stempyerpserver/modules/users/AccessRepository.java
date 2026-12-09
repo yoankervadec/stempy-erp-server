@@ -85,7 +85,8 @@ public class AccessRepository {
     Set<String> granted = new HashSet<>();
     Set<String> denied = new HashSet<>();
     Jdbc.queryList(uow, "SELECT permission, effect FROM user_permission_overrides WHERE user_id = ? AND company_id = ?",
-        rs -> ("DENY".equals(rs.getString("effect")) ? denied : granted).add(rs.getString("permission")),
+        rs -> (OverrideEffect.valueOf(rs.getString("effect")) == OverrideEffect.DENY ? denied : granted)
+            .add(rs.getString("permission")),
         userId, companyId);
     return new Overrides(granted, denied);
   }
@@ -195,10 +196,10 @@ public class AccessRepository {
   }
 
   /** permission -> GRANT or DENY, by permission. */
-  public Map<String, String> overrideEffects(UnitOfWork uow, long userId, long companyId) {
-    Map<String, String> out = new TreeMap<>();
+  public Map<String, OverrideEffect> overrideEffects(UnitOfWork uow, long userId, long companyId) {
+    Map<String, OverrideEffect> out = new TreeMap<>();
     Jdbc.queryList(uow, "SELECT permission, effect FROM user_permission_overrides WHERE user_id = ? AND company_id = ?",
-        rs -> out.put(rs.getString("permission"), rs.getString("effect")), userId, companyId);
+        rs -> out.put(rs.getString("permission"), OverrideEffect.valueOf(rs.getString("effect"))), userId, companyId);
     return out;
   }
 
@@ -213,7 +214,7 @@ public class AccessRepository {
   }
 
   /** Adds the override or changes its effect. */
-  public void setOverride(UnitOfWork uow, long userId, long companyId, String permission, String effect,
+  public void setOverride(UnitOfWork uow, long userId, long companyId, String permission, OverrideEffect effect,
       Long actingUserId, Instant now) {
     Jdbc.update(uow, """
         INSERT INTO user_permission_overrides (user_id, company_id, permission, effect, created_at, created_by)

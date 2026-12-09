@@ -334,7 +334,7 @@ class PricingMySqlTest {
     assertEquals(0, new BigDecimal("10").compareTo(prices(1, List.of(p), today.minusDays(1)).get(p).unitPrice()));
     Price now = prices(1, List.of(p), today).get(p);
     assertEquals(0, new BigDecimal("12.5").compareTo(now.unitPrice()));
-    assertEquals("PRICE_CHANGE", now.source());
+    assertEquals(PriceSource.PRICE_CHANGE, now.source());
     assertEquals(id, now.sourceId());
     // before the first price: the first price
     assertEquals(0, new BigDecimal("10").compareTo(prices(1, List.of(p), LocalDate.of(2020, 1, 1)).get(p)

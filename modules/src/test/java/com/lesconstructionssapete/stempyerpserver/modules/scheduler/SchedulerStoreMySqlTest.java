@@ -222,7 +222,7 @@ class SchedulerStoreMySqlTest {
     ScheduleRow row = find(id);
     assertNull(row.lockedBy());
     assertNull(row.lockedUntil());
-    assertEquals("SUCCEEDED", row.lastStatus());
+    assertEquals(RunStatus.SUCCEEDED, row.lastStatus());
     assertEquals(now, row.lastRunAt());
   }
 

@@ -180,7 +180,7 @@ public final class SchedulerEngine {
         var abandoned = runs.abandonRunning(uow, row.id(), now,
             "Lease of " + row.lockedBy() + " expired: the instance stopped or lost the database");
         RunStatus last = abandoned.isEmpty()
-            ? (row.lastStatus() == null ? null : RunStatus.valueOf(row.lastStatus()))
+            ? row.lastStatus()
             : RunStatus.ABANDONED;
         schedules.clearLease(uow, row.id(), abandoned.isEmpty() ? row.lastRunAt() : now, last);
         LOGGER.warn("Schedule {} ({}): lease of {} expired, {} run(s) abandoned", row.id(), row.name(),

@@ -111,7 +111,7 @@ public class PriceChangeApplyService {
       }
       boolean done = uowFactory.execute(uow -> lockChange.execute(uow,
           new LockPriceChangeOperation.Input(d.companyId(), d.id()))
-          .filter(l -> PriceChangeStatus.APPROVED.name().equals(l.change().status()))
+          .filter(l -> l.change().status() == PriceChangeStatus.APPROVED)
           .map(l -> {
             apply(uow, l, userId, requestId);
             return true;

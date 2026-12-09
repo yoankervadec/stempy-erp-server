@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.EntryType;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
@@ -26,7 +27,7 @@ public class LedgerRepository {
   }
 
   /** What a posting needs of a location. */
-  public record LocationRow(long id, boolean isEnabled, String negativePolicy) {
+  public record LocationRow(long id, boolean isEnabled, NegativeStockPolicy negativePolicy) {
   }
 
   /** An entry a return applies to: its product, quantity and the sum of its value entries. */
@@ -45,7 +46,7 @@ public class LedgerRepository {
     for (LocationRow row : Jdbc.queryList(uow, """
         SELECT id, is_enabled, negative_policy FROM locations
         WHERE company_id = ? AND deleted_at IS NULL AND id IN (""" + marks(ids.size()) + ")",
-        rs -> new LocationRow(rs.getLong("id"), rs.getBoolean("is_enabled"), rs.getString("negative_policy")),
+        rs -> new LocationRow(rs.getLong("id"), rs.getBoolean("is_enabled"), policy(rs.getString("negative_policy"))),
         params.toArray())) {
       out.put(row.id(), row);
     }
@@ -82,7 +83,7 @@ public class LedgerRepository {
         productId, locationId).orElseThrow();
   }
 
-  public long insertEntry(UnitOfWork uow, long companyId, long productId, long locationId, String entryType,
+  public long insertEntry(UnitOfWork uow, long companyId, long productId, long locationId, EntryType entryType,
       BigDecimal quantity, LocalDate postingDate, String sourceType, Long sourceId, String sourceNo,
       Long sourceLineId, Long appliesToEntryId, boolean costedWhileNegative, Instant at, long userId) {
     return Jdbc.insert(uow, """
@@ -94,7 +95,7 @@ public class LedgerRepository {
         sourceLineId, appliesToEntryId, costedWhileNegative, at, userId);
   }
 
-  public void insertValueEntry(UnitOfWork uow, long companyId, long entryId, String kind, BigDecimal costAmount,
+  public void insertValueEntry(UnitOfWork uow, long companyId, long entryId, ValueEntryKind kind, BigDecimal costAmount,
       LocalDate postingDate, Instant at, long userId) {
     Jdbc.update(uow, """
         INSERT INTO inventory_value_entries (company_id, entry_id, kind, cost_amount, posting_date, created_at,
@@ -132,10 +133,15 @@ public class LedgerRepository {
   }
 
   /** The negative stock policy of the company's live inventory setup, if it has one. */
-  public Optional<String> companyPolicy(UnitOfWork uow, long companyId) {
+  public Optional<NegativeStockPolicy> companyPolicy(UnitOfWork uow, long companyId) {
     return Jdbc.queryFirst(uow,
         "SELECT negative_policy FROM inventory_setup WHERE company_id = ? AND deleted_at IS NULL",
-        rs -> rs.getString(1), companyId);
+        rs -> NegativeStockPolicy.valueOf(rs.getString(1)), companyId);
+  }
+
+  /** A location's own policy; null: the company's. */
+  private static NegativeStockPolicy policy(String name) {
+    return name == null ? null : NegativeStockPolicy.valueOf(name);
   }
 
   /** What is on hand of each product at each location, read without locks; absent: none ever. */

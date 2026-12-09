@@ -108,7 +108,7 @@ public class InventoryJournalPostingService {
         .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "inventoryJournal not found"));
     JournalRow journal = loaded.journal();
     List<JournalLineRow> lines = loaded.lines();
-    if (!JournalStatus.DRAFT.name().equals(journal.status())) {
+    if (journal.status() != JournalStatus.DRAFT) {
       throw new ConflictException("ALREADY_POSTED", "The journal is already posted");
     }
     if (expectedVersion != null && expectedVersion != journal.version()) {
@@ -205,11 +205,11 @@ public class InventoryJournalPostingService {
   }
 
   private static boolean opening(JournalLineRow line) {
-    return JournalLineType.OPENING.name().equals(line.lineType());
+    return line.lineType() == JournalLineType.OPENING;
   }
 
   /** The category's account, else the setup's; null where neither has one. */
-  private static LineAccounts accounts(PostingSetup setup, ProductInfo product, String lineType) {
+  private static LineAccounts accounts(PostingSetup setup, ProductInfo product, JournalLineType lineType) {
     if (setup == null) {
       return new LineAccounts(null, null, null);
     }
@@ -217,7 +217,7 @@ public class InventoryJournalPostingService {
     Long inventoryAccount = c != null && c.inventoryAccountId() != null ? c.inventoryAccountId()
         : setup.inventoryAccountId();
     Long cogs = c != null && c.cogsAccountId() != null ? c.cogsAccountId() : setup.cogsAccountId();
-    Long other = JournalLineType.OPENING.name().equals(lineType) ? setup.openingAccountId()
+    Long other = lineType == JournalLineType.OPENING ? setup.openingAccountId()
         : c != null && c.adjustmentAccountId() != null ? c.adjustmentAccountId() : setup.adjustmentAccountId();
     return new LineAccounts(inventoryAccount, other, cogs);
   }
