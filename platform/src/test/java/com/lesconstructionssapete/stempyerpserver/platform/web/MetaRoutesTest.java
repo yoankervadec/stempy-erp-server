@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldType;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Format;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
@@ -86,6 +87,7 @@ class MetaRoutesTest {
       endpoints.register(routes, "/widgets", TestWidget.DEF, "widget.widget", Action.READ);
       catalog.enterModule("system");
       endpoints.register(routes, "/system-jobs", TestJob.DEF, "sys.job", Action.READ);
+      endpoints.lookup(TestJob.DEF, TestJob.CRON, () -> TestPart.DEF, "code", Map.of("name", "Cron", "code", "C"));
       catalog.enterModule("inventory");
       endpoints.register(routes, "/parts", TestPart.DEF, "inv.part");
       endpoints.register(routes, "/stock", TestStock.DEF, "inv.stock", Action.READ);
@@ -513,6 +515,37 @@ class MetaRoutesTest {
     assertEquals("{\"resource\":\"part\",\"field\":\"code\",\"where\":[{\"field\":\"name\",\"param\":\"partName\"},"
         + "{\"field\":\"code\",\"value\":\"A\"}]}", param.get("lookup").toString());
     assertFalse(meta("inv.stock.read").get("reports").get(0).get("params").get(1).has("lookup"));
+  }
+
+  @Test
+  void aFieldLookupOffersAPickerOnlyToACallerWhoCanReadTheTarget() throws Exception {
+    start();
+
+    JsonNode cron = field(resource(meta("sys.job.read, inv.part.read"), "systemJob"), "cron");
+    assertEquals("string", cron.get("type").asText());
+    // the conditions sorted by field
+    assertEquals("{\"resource\":\"part\",\"field\":\"code\",\"where\":[{\"field\":\"code\",\"value\":\"C\"},"
+        + "{\"field\":\"name\",\"value\":\"Cron\"}]}", cron.get("lookup").toString());
+    assertFalse(field(resource(meta("sys.job.read"), "systemJob"), "cron").has("lookup"));
+    assertFalse(field(resource(meta("sys.job.read, inv.part.read"), "systemJob"), "name").has("lookup"));
+  }
+
+  @Test
+  void aFieldLookupIsCheckedWhenDeclared() {
+    var endpoints = new EntityEndpoints(new UnitOfWorkFactory(new FakeDataSource(List.of())), QueryLimits.defaults(),
+        new PermissionChecker(permissions()), new EventBus(), Clock.systemUTC(), new AuditLog(JSON), Optional::empty,
+        new ResourceCatalog(), messages);
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    Field<TestJob, String> partCode = (Field) TestPart.CODE;
+    // not a field of that entity, no such target field, a target field that doesn't filter, a bad condition
+    assertThrows(IllegalArgumentException.class, () -> endpoints.lookup(TestJob.DEF, partCode, () -> TestPart.DEF,
+        "code", Map.of()));
+    assertThrows(IllegalStateException.class, () -> endpoints.lookup(TestJob.DEF, TestJob.CRON, () -> TestPart.DEF,
+        "nope", Map.of()));
+    assertThrows(IllegalStateException.class, () -> endpoints.lookup(TestJob.DEF, TestJob.CRON, () -> TestPart.DEF,
+        "note", Map.of()));
+    assertThrows(IllegalStateException.class, () -> endpoints.lookup(TestJob.DEF, TestJob.CRON, () -> TestPart.DEF,
+        "code", Map.of("missing", "x")));
   }
 
   @Test

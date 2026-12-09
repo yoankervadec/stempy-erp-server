@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -562,6 +563,29 @@ public final class EntityEndpoints {
    */
   public void kpi(Kpi kpi) {
     catalog.kpi(kpi);
+  }
+
+  /**
+   * A picker on a string field that names a record of {@code target} by its
+   * {@code targetField} (docs/ARCHITECTURE.md §23.6): a sales line's discount
+   * reason by its code, among the enabled DISCOUNT reasons. GET /meta gives
+   * the field "lookup": {resource, field, where: [{field, value}]}, shaped
+   * like an action parameter's, when the caller can read that resource and
+   * field; otherwise it stays a text box. {@code where} narrows the picker
+   * to target records whose field (a path, through many-to-one relations)
+   * equals the value. The value stays a string: the module still checks it
+   * on save. For a resource's field or a collection's column ({@code entity}
+   * the line's).
+   */
+  public <E> void lookup(EntityDefinition<E> entity, Field<E, String> field,
+      Supplier<? extends EntityDefinition<?>> target, String targetField, Map<String, ?> where) {
+    if (!entity.fields().contains(field)) {
+      throw new IllegalArgumentException(field.name() + " is not a field of " + entity.name());
+    }
+    ActionParam lookup = ActionParam.string(field.name()).lookup(target, targetField);
+    new TreeMap<String, Object>(where).forEach(lookup::lookupWhereValue);
+    lookup.checkLookup("Field " + entity.name() + "." + field.name(), List.of(lookup));
+    catalog.lookup(entity, field, lookup);
   }
 
   /**

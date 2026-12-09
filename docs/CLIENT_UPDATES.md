@@ -6,7 +6,20 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-08 (latest): the scheduler is resources
+## 2026-12-08 (latest): lookups on resource fields; reason code pickers
+
+Roadmap ask "Lookup on the reason code fields, filtered by kind".
+
+- **`lookup` on resource fields and collection columns** in `/meta`, shaped exactly like a report or action
+  parameter's: `{resource, field, where: [{field, value}]}` (fixed values only, so no `param` conditions here).
+  Offer the same picker the client already builds for parameters: it lists `resource` narrowed by `where` and
+  fills the field with the chosen record's `field`. The value stays a string and the server checks it on save.
+  Sent only to callers who can read the target resource and field; without it, the field is a text box as before.
+- **Sales invoices**: `discountReasonCode` (invoice and lines) picks among the enabled `DISCOUNT` reason codes,
+  the lines' `priceOverrideReasonCode` among the enabled `PRICE_OVERRIDE` ones (`reasonCode` by `code`, where
+  `isEnabled = true` and `kind` = the kind).
+
+## 2026-12-08: the scheduler is resources
 
 Second half of the roadmap ask "Scheduler and numbering as resources" (the scheduler; numbering is below). The
 ask is done.

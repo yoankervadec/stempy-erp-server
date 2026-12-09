@@ -249,6 +249,21 @@ public final class ResourceCatalog {
     return Collections.unmodifiableCollection(cues.values());
   }
 
+  /** From EntityEndpoints.lookup(): pickers on string fields, by "entity.field". */
+  private final Map<String, ActionParam> lookups = new LinkedHashMap<>();
+
+  synchronized void lookup(EntityDefinition<?> entity, Field<?, ?> field, ActionParam lookup) {
+    requireOpen();
+    if (lookups.putIfAbsent(entity.name() + "." + field.name(), lookup) != null) {
+      throw new IllegalStateException(entity.name() + "." + field.name() + " already has a lookup");
+    }
+  }
+
+  /** The field's picker, as an action parameter's lookup; empty without one. */
+  synchronized Optional<ActionParam> lookupOf(EntityDefinition<?> entity, Field<?, ?> field) {
+    return Optional.ofNullable(lookups.get(entity.name() + "." + field.name()));
+  }
+
   /** From EntityEndpoints.factbox(): a panel beside the resource's records, declared by any module. */
   synchronized void factbox(EntityDefinition<?> entity, FactBox factbox) {
     Resource r = existing(entity);

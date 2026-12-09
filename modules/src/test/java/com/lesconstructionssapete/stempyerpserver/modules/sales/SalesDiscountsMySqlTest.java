@@ -119,6 +119,32 @@ class SalesDiscountsMySqlTest {
   // ---- tests ----
 
   @Test
+  void theReasonFieldsPickAmongTheEnabledReasonsOfTheirKind() throws Exception {
+    JsonNode invoice = null;
+    for (JsonNode r : ok(200, send("GET", "/meta", null, admin)).get("resources")) {
+      if (r.get("key").asText().equals("salesInvoice")) {
+        invoice = r;
+      }
+    }
+    String discount = "{\"resource\":\"reasonCode\",\"field\":\"code\",\"where\":["
+        + "{\"field\":\"isEnabled\",\"value\":true},{\"field\":\"kind\",\"value\":\"DISCOUNT\"}]}";
+    assertEquals(discount, named(invoice.get("fields"), "discountReasonCode").get("lookup").toString());
+    JsonNode lines = named(invoice.get("layout").get("collections"), "lines").get("columns");
+    assertEquals(discount, named(lines, "discountReasonCode").get("lookup").toString());
+    assertEquals(discount.replace("DISCOUNT", "PRICE_OVERRIDE"),
+        named(lines, "priceOverrideReasonCode").get("lookup").toString());
+  }
+
+  private static JsonNode named(JsonNode list, String name) {
+    for (JsonNode n : list) {
+      if (n.get("name").asText().equals(name)) {
+        return n;
+      }
+    }
+    throw new AssertionError(name + " not in " + list);
+  }
+
+  @Test
   void lineAndInvoiceDiscountsComeOffBeforeTax() throws Exception {
     JsonNode inv = ok(201, send("POST", INVOICES, """
         {"customerId": %d, "invoiceDate": "%s", "discountAmount": "10", "discountReasonCode": "LOYAL",
