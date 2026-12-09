@@ -88,58 +88,58 @@ class AvailabilityMySqlTest {
   }
 
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO currencies (id, code, name, is_enabled) VALUES (1, 'CAD', 'Canadian dollar', TRUE)");
+    st.execute("INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES (1, 'CAD', 'Canadian dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
     st.execute("""
-        INSERT INTO companies (id, code, is_enabled, base_currency_code) VALUES
-          (1, 'ACME', TRUE, 'CAD'), (2, 'OTHER', TRUE, 'CAD')""");
-    st.execute("INSERT INTO units_of_measure (id, code, description) VALUES (1, 'UN', 'Unit')");
+        INSERT INTO companies (id, code, is_enabled, base_currency_code, version, default_language, time_zone, created_at, updated_at, country_code) VALUES
+          (1, 'ACME', TRUE, 'CAD', 0, 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', TRUE, 'CAD', 0, 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')""");
+    st.execute("INSERT INTO units_of_measure (id, code, description, version, created_at, updated_at, is_enabled) VALUES (1, 'UN', 'Unit', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), TRUE)");
     st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1), (2, 1, 'U2', 'Nobody', 1, 1), (3, 1, 'U3', 'Cashier', 1, 1)""");
-    st.execute("INSERT INTO user_companies (user_id, company_id) VALUES (1, 1), (2, 1), (3, 1)");
-    st.execute("INSERT INTO roles (id, code, name) VALUES (11, 'CASHIER', 'Cashier')");
+        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
+          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 1, 'U2', 'Nobody', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (3, 1, 'U3', 'Cashier', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (3, 1, TRUE, UTC_TIMESTAMP())");
+    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (11, 'CASHIER', 'Cashier', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
     st.execute("INSERT INTO role_permissions (role_id, permission) VALUES (11, 'inventory.availability.read')");
     st.execute("""
-        INSERT INTO user_company_roles (user_id, company_id, role_id)
-        SELECT 1, 1, r.id FROM roles r WHERE r.code = 'ADMINISTRATOR'""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id) VALUES (3, 1, 11)");
+        INSERT INTO user_company_roles (user_id, company_id, role_id, created_at)
+        SELECT 1, 1, r.id, UTC_TIMESTAMP() FROM roles r WHERE r.code = 'ADMINISTRATOR'""");
+    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (3, 1, 11, UTC_TIMESTAMP())");
     st.execute("""
-        INSERT INTO sites (id, company_id, code, name, kind, is_enabled, created_by, updated_by) VALUES
-          (1, 1, 'WH', 'Warehouse', 'WAREHOUSE', TRUE, 1, 1), (2, 1, 'MTL', 'Montreal', 'STORE', TRUE, 1, 1),
-          (3, 1, 'QC', 'Quebec', 'STORE', TRUE, 1, 1), (4, 1, 'OLD', 'Closed store', 'STORE', FALSE, 1, 1),
-          (5, 2, 'O-WH', 'Their warehouse', 'WAREHOUSE', TRUE, 1, 1)""");
+        INSERT INTO sites (id, company_id, code, name, kind, is_enabled, created_by, updated_by, version, country_code, created_at, updated_at) VALUES
+          (1, 1, 'WH', 'Warehouse', 'WAREHOUSE', TRUE, 1, 1, 0, 'CA', UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 1, 'MTL', 'Montreal', 'STORE', TRUE, 1, 1, 0, 'CA', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (3, 1, 'QC', 'Quebec', 'STORE', TRUE, 1, 1, 0, 'CA', UTC_TIMESTAMP(), UTC_TIMESTAMP()), (4, 1, 'OLD', 'Closed store', 'STORE', FALSE, 1, 1, 0, 'CA', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (5, 2, 'O-WH', 'Their warehouse', 'WAREHOUSE', TRUE, 1, 1, 0, 'CA', UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     st.execute("""
         INSERT INTO locations (id, company_id, site_id, code, name, purpose, is_sellable, is_enabled,
-                               created_by, updated_by) VALUES
-          (1, 1, 1, 'WH-STOCK', 'Stock', 'STOCK', TRUE, TRUE, 1, 1),
-          (2, 1, 2, 'MTL-STOCK', 'Stock', 'STOCK', TRUE, TRUE, 1, 1),
-          (3, 1, 2, 'MTL-FLOOR', 'Floor', 'DISPLAY', TRUE, TRUE, 1, 1),
-          (4, 1, 2, 'MTL-DEF', 'Defective', 'DEFECTIVE', FALSE, TRUE, 1, 1),
-          (5, 1, 2, 'MTL-OLD', 'Old shelf', 'STOCK', TRUE, FALSE, 1, 1),
-          (6, 1, 3, 'QC-STOCK', 'Stock', 'STOCK', TRUE, TRUE, 1, 1),
-          (7, 1, 4, 'OLD-STOCK', 'Stock', 'STOCK', TRUE, TRUE, 1, 1),
-          (8, 2, 5, 'O-STOCK', 'Their stock', 'STOCK', TRUE, TRUE, 1, 1)""");
+                               created_by, updated_by, version, created_at, updated_at) VALUES
+          (1, 1, 1, 'WH-STOCK', 'Stock', 'STOCK', TRUE, TRUE, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (2, 1, 2, 'MTL-STOCK', 'Stock', 'STOCK', TRUE, TRUE, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (3, 1, 2, 'MTL-FLOOR', 'Floor', 'DISPLAY', TRUE, TRUE, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (4, 1, 2, 'MTL-DEF', 'Defective', 'DEFECTIVE', FALSE, TRUE, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (5, 1, 2, 'MTL-OLD', 'Old shelf', 'STOCK', TRUE, FALSE, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (6, 1, 3, 'QC-STOCK', 'Stock', 'STOCK', TRUE, TRUE, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (7, 1, 4, 'OLD-STOCK', 'Stock', 'STOCK', TRUE, TRUE, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (8, 2, 5, 'O-STOCK', 'Their stock', 'STOCK', TRUE, TRUE, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     st.execute("""
-        INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by) VALUES
-          (1, 1, 'HW', 'Hardware', 1, 1), (2, 2, 'X', 'Theirs', 1, 1)""");
+        INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
+          (1, 1, 'HW', 'Hardware', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 2, 'X', 'Theirs', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     st.execute("""
         INSERT INTO products (id, company_id, product_no, name, type, unit_of_measure_id, unit_amount, currency_id,
-                              product_category_id, created_by, updated_by) VALUES
-          (1, 1, 'DRILL', 'Drill', 'INVENTORY', 1, 1, 1, 1, 1, 1),
-          (2, 1, 'BITS', 'Bits', 'INVENTORY', 1, 1, 1, 1, 1, 1),
-          (3, 1, 'SAW', 'Saw', 'INVENTORY', 1, 1, 1, 1, 1, 1),
-          (90, 1, 'SVC', 'Installation', 'SERVICE', 1, 1, 1, 1, 1, 1),
-          (91, 2, 'O-1', 'Their product', 'INVENTORY', 1, 1, 1, 2, 1, 1)""");
+                              product_category_id, created_by, updated_by, version, tax_category_code, costing_method, is_enabled, created_at, updated_at) VALUES
+          (1, 1, 'DRILL', 'Drill', 'INVENTORY', 1, 1, 1, 1, 1, 1, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (2, 1, 'BITS', 'Bits', 'INVENTORY', 1, 1, 1, 1, 1, 1, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (3, 1, 'SAW', 'Saw', 'INVENTORY', 1, 1, 1, 1, 1, 1, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (90, 1, 'SVC', 'Installation', 'SERVICE', 1, 1, 1, 1, 1, 1, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (91, 2, 'O-1', 'Their product', 'INVENTORY', 1, 1, 1, 2, 1, 1, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     st.execute("""
-        INSERT INTO inventory_balances (company_id, product_id, location_id, on_hand, reserved, value, average_cost)
-        VALUES (1, 1, 1, 10, 0, 100, 10), (1, 1, 2, 3, 1, 30, 10), (1, 1, 3, 1, 0, 10, 10), (1, 1, 4, 5, 0, 50, 10),
-          (1, 1, 5, 4, 0, 40, 10), (1, 2, 1, 1, 0, 2, 2), (1, 3, 6, -2, 0, -20, 10)""");
+        INSERT INTO inventory_balances (company_id, product_id, location_id, on_hand, reserved, value, average_cost, version, updated_at)
+        VALUES (1, 1, 1, 10, 0, 100, 10, 0, UTC_TIMESTAMP()), (1, 1, 2, 3, 1, 30, 10, 0, UTC_TIMESTAMP()), (1, 1, 3, 1, 0, 10, 10, 0, UTC_TIMESTAMP()), (1, 1, 4, 5, 0, 50, 10, 0, UTC_TIMESTAMP()),
+          (1, 1, 5, 4, 0, 40, 10, 0, UTC_TIMESTAMP()), (1, 2, 1, 1, 0, 2, 2, 0, UTC_TIMESTAMP()), (1, 3, 6, -2, 0, -20, 10, 0, UTC_TIMESTAMP())""");
     st.execute("""
         INSERT INTO product_sites (company_id, product_id, site_id, replenishment, replenished_from_site_id,
-                                   lead_time_days, expected_restock_date, created_by, updated_by) VALUES
-          (1, 1, 1, 'PURCHASE', NULL, 21, NULL, 1, 1), (1, 1, 2, 'TRANSFER', 1, 2, NULL, 1, 1),
-          (1, 1, 3, 'TRANSFER', 1, 3, NULL, 1, 1),
-          (1, 2, 1, 'PURCHASE', NULL, 14, '2026-12-10', 1, 1), (1, 2, 2, 'TRANSFER', 1, 2, NULL, 1, 1)""");
+                                   lead_time_days, expected_restock_date, created_by, updated_by, version, created_at, updated_at) VALUES
+          (1, 1, 1, 'PURCHASE', NULL, 21, NULL, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (1, 1, 2, 'TRANSFER', 1, 2, NULL, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (1, 1, 3, 'TRANSFER', 1, 3, NULL, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (1, 2, 1, 'PURCHASE', NULL, 14, '2026-12-10', 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (1, 2, 2, 'TRANSFER', 1, 2, NULL, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
   }
 
   // ---- helpers ----

@@ -15,6 +15,7 @@ import java.util.Optional;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.scheduler.DefaultSchedule;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.MisfirePolicy;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.RunStatus;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.schedule.ScheduleType;
@@ -101,13 +102,16 @@ public class ScheduleRepository {
 
   /** Inserts a system schedule; ignored if a concurrent instance inserted it (unique name). */
   public void insertDefault(UnitOfWork uow, String jobKey, String name, ScheduleType type, String expression,
-      String timeZone, long createdBy) {
+      String timeZone, long createdBy, Instant now) {
     Jdbc.update(uow, """
-        INSERT IGNORE INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, interval_value, time_zone,
-          created_by, updated_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        INSERT IGNORE INTO scheduled_jobs (version, job_key, name, schedule_type, cron_expression, interval_value,
+          time_zone, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds,
+          retry_attempt, created_at, created_by, updated_at, updated_by)
+        VALUES (0, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?, 0, ?, ?, ?, ?)""",
         jobKey, name, type, type == ScheduleType.CRON ? expression : null,
-        type == ScheduleType.INTERVAL ? expression : null, timeZone, createdBy, createdBy);
+        type == ScheduleType.INTERVAL ? expression : null, timeZone, DefaultSchedule.MISFIRE_POLICY,
+        DefaultSchedule.MISFIRE_THRESHOLD_SECONDS, DefaultSchedule.MAX_RETRIES, DefaultSchedule.RETRY_BACKOFF_SECONDS,
+        now, createdBy, now, createdBy);
   }
 
   /** "?, ?, ?" for a non-empty IN list. */

@@ -88,29 +88,10 @@ class SchemaConventionsMySqlTest {
           "tax_rates", "tax_rules", "units_of_measure", "user_companies",
           "user_company_roles", "user_credentials", "user_permission_overrides", "user_preferences",
           "user_sessions")),
-      // F3
-      Map.entry(DEFAULT, Set.of(
-          "commission_entries", "commission_plan_rates", "commission_plans", "companies",
-          "currencies", "customers", "discount_limits", "exchange_rates",
-          "gl_accounts", "gl_dimension_sets", "gl_dimension_values", "gl_dimensions",
-          "gl_fiscal_years", "gl_journal_lines", "gl_periods", "inventory_balances",
-          "inventory_category_accounts", "inventory_entries", "inventory_journal_lines", "inventory_journals",
-          "inventory_setup", "inventory_value_entries", "locations", "number_series",
-          "number_series_counters", "outbox", "price_change_lines", "price_changes",
-          "product_barcodes", "product_categories", "product_prices", "product_sites",
-          "products", "reason_codes", "roles", "sales_category_accounts",
-          "sales_invoice_line_taxes", "sales_invoice_lines", "sales_invoices", "sales_setup",
-          "sales_staff", "scheduled_job_runs", "scheduled_jobs", "sites",
-          "tax_categories", "tax_group_lines", "tax_groups", "tax_jurisdictions",
-          "tax_rates", "tax_rules", "units_of_measure", "user_companies",
-          "user_company_roles", "user_credentials", "user_permission_overrides", "users")),
       // F4
       Map.entry(ENUM, Set.of(
           "gl_account_dimension_rules", "gl_accounts", "gl_periods", "number_series",
           "outbox", "scheduled_job_runs", "scheduled_jobs", "tax_rates")),
-      // F3
-      Map.entry(FK_ACTION, Set.of(
-          "user_preferences")),
       // F5
       Map.entry(GENERATED, Set.of(
           "commission_plan_rates", "commission_plans", "discount_limits", "exchange_rates",
@@ -131,10 +112,6 @@ class SchemaConventionsMySqlTest {
           "locations", "number_series", "price_change_lines", "price_changes",
           "product_categories", "products", "roles", "sales_invoice_lines",
           "sales_invoices", "scheduled_jobs", "sites", "units_of_measure",
-          "users")),
-      // F3
-      Map.entry(ON_UPDATE, Set.of(
-          "number_series_counters", "product_categories", "products", "roles",
           "users")),
       // F6
       Map.entry(UPDATED_BY, Set.of(

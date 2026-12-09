@@ -7,8 +7,8 @@ CREATE TABLE `tax_jurisdictions` (
   `code` VARCHAR(50) NOT NULL,
   `name` VARCHAR(255) NOT NULL,
   `parent_id` BIGINT UNSIGNED NULL,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+  `created_at` DATETIME NOT NULL,
+  `is_enabled` BOOLEAN NOT NULL,
 
   UNIQUE KEY `code` (`code`),
   FOREIGN KEY (`parent_id`) REFERENCES `tax_jurisdictions`(`id`)
@@ -20,8 +20,8 @@ CREATE TABLE `tax_categories` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `code` VARCHAR(50) NOT NULL,
   `description` VARCHAR(255) NULL,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+  `created_at` DATETIME NOT NULL,
+  `is_enabled` BOOLEAN NOT NULL,
 
   UNIQUE KEY `code` (`code`)
 );
@@ -38,11 +38,11 @@ CREATE TABLE `tax_rates` (
   `is_compound` BOOLEAN NOT NULL,
   -- Share a registered buyer can usually claim back on purchases (ITC / ITR).
   -- 100 for GST/HST/QST, 0 for PST. Restrictions per purchase are business logic.
-  `recoverable_percent` DECIMAL(9, 6) NOT NULL DEFAULT 100.000000,
-  `calculation_order` INT NOT NULL DEFAULT 0,
+  `recoverable_percent` DECIMAL(9, 6) NOT NULL,
+  `calculation_order` INT NOT NULL,
   `valid_from_date` DATE NOT NULL,
   `valid_to_date` DATE NULL,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL,
   `is_enabled` BOOLEAN NOT NULL,
 
   UNIQUE KEY `code` (`code`),
@@ -53,7 +53,7 @@ CREATE TABLE `tax_groups` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `code` VARCHAR(50) NOT NULL,
   `description` VARCHAR(255) NULL,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL,
   `is_enabled` BOOLEAN NOT NULL,
 
   UNIQUE KEY `code` (`code`)
@@ -64,7 +64,7 @@ CREATE TABLE `tax_group_lines` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `tax_group_id` BIGINT UNSIGNED NOT NULL,
   `tax_rate_id` BIGINT UNSIGNED NOT NULL,
-  `sort_order` INT NOT NULL DEFAULT 0,
+  `sort_order` INT NOT NULL,
 
   UNIQUE KEY `uq_tax_group_lines` (`tax_group_id`, `tax_rate_id`),
   CONSTRAINT `fk_tax_group_lines_group` FOREIGN KEY (`tax_group_id`) REFERENCES `tax_groups`(`id`),
@@ -81,8 +81,8 @@ CREATE TABLE `tax_rules` (
   `tax_group_id` BIGINT UNSIGNED NULL,
   `valid_from_date` DATE NOT NULL,
   `valid_to_date` DATE NULL,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+  `created_at` DATETIME NOT NULL,
+  `is_enabled` BOOLEAN NOT NULL,
 
   UNIQUE KEY `uq_tax_rules` (`jurisdiction_id`, `tax_category_id`, `valid_from_date`),
   FOREIGN KEY (`jurisdiction_id`) REFERENCES `tax_jurisdictions`(`id`),

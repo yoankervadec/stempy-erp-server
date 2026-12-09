@@ -136,8 +136,11 @@ public final class SalesInvoice extends StandardEntity {
         PST_AMOUNT, TAX_TOTAL, TOTAL, CREDITED_TOTAL, DISCOUNT_AMOUNT, LINE_DISCOUNT_TOTAL, ORDER_DISCOUNT_TOTAL)) {
       f.money(CURRENCY_ID).rounded();
     }
-    LINE_DISCOUNT_TOTAL.defaultValue(BigDecimal.ZERO);
-    ORDER_DISCOUNT_TOTAL.defaultValue(BigDecimal.ZERO);
+    // Computed on every save; zero until the first lines.
+    for (Field<SalesInvoice, BigDecimal> f : List.of(SUBTOTAL, LINE_DISCOUNT_TOTAL, ORDER_DISCOUNT_TOTAL, GST_AMOUNT,
+        HST_AMOUNT, QST_AMOUNT, PST_AMOUNT, TAX_TOTAL, TOTAL, CREDITED_TOTAL)) {
+      f.defaultValue(BigDecimal.ZERO);
+    }
     DISCOUNT_APPROVED_BY_USER_ID.references(() -> User.DEF);
     for (Field<SalesInvoice, ?> f : List.of(DISCOUNT_PERCENT, DISCOUNT_AMOUNT, DISCOUNT_REASON_CODE)) {
       f.quickEntry(false);

@@ -107,20 +107,20 @@ class SalesCreditNoteMySqlTest {
   }
 
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, is_enabled, base_currency_code) VALUES (1, 'ACME', TRUE, 'CAD')");
-    st.execute("INSERT INTO currencies (id, code, name, is_enabled) VALUES (1, 'CAD', 'Canadian dollar', TRUE), "
-        + "(2, 'USD', 'US dollar', TRUE)");
-    st.execute("INSERT INTO units_of_measure (id, code, description) VALUES (1, 'UN', 'Unit')");
+    st.execute("INSERT INTO companies (id, code, is_enabled, base_currency_code, version, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 'CAD', 0, 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
+    st.execute("INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES (1, 'CAD', 'Canadian dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), "
+        + "(2, 'USD', 'US dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
+    st.execute("INSERT INTO units_of_measure (id, code, description, version, created_at, updated_at, is_enabled) VALUES (1, 'UN', 'Unit', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), TRUE)");
     st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1)""");
-    st.execute("INSERT INTO user_companies (user_id, company_id) VALUES (1, 1)");
+        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
+          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP())");
     // each user is sales staff: their new invoices go to them (§33.11)
-    st.execute("INSERT INTO sales_staff (company_id, code, name, user_id, created_by, updated_by) VALUES "
-        + "(1, 'S1', 'Staff 1', 1, 1, 1)");
+    st.execute("INSERT INTO sales_staff (company_id, code, name, user_id, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES "
+        + "(1, 'S1', 'Staff 1', 1, 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
     st.execute("""
-        INSERT INTO user_company_roles (user_id, company_id, role_id)
-        SELECT 1, 1, id FROM roles WHERE code = 'ADMINISTRATOR'""");
+        INSERT INTO user_company_roles (user_id, company_id, role_id, created_at)
+        SELECT 1, 1, id, UTC_TIMESTAMP() FROM roles WHERE code = 'ADMINISTRATOR'""");
   }
 
   // ---- helpers ----

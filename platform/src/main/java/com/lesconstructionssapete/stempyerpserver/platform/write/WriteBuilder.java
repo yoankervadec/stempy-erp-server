@@ -26,7 +26,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.query.Bind;
  * definition, values are bound.
  *
  * The server's columns are added here: company_id, the audit columns, the
- * version bump. Rows are addressed by id + company (+ not soft-deleted) and
+ * version (0 on insert, then bumped), and on insert each declared default the
+ * body left out: the schema has none. Rows are addressed by id + company (+ not soft-deleted) and
  * guarded by the version the client last read.
  */
 public final class WriteBuilder {
@@ -55,6 +56,12 @@ public final class WriteBuilder {
       }
     }
     throwIfAny(errors);
+    // The schema has no column defaults (docs/FOUNDATION.md F3): a field left out gets its declared one.
+    for (Field<E, ?> f : def.fields()) {
+      if (f.defaultValue() != null && !values.containsKey(f)) {
+        values.put(f, f.defaultValue());
+      }
+    }
 
     List<String> columns = new ArrayList<>();
     List<Bind> binds = new ArrayList<>();
@@ -62,6 +69,10 @@ public final class WriteBuilder {
       columns.add(f.column());
       binds.add(new Bind(f.type(), v));
     });
+    if (def.versionField() != null) {
+      columns.add(def.versionField().column());
+      binds.add(new Bind(FieldType.LONG, 0L));
+    }
     if (def.companyColumn() != null) {
       columns.add(def.companyColumn());
       binds.add(new Bind(FieldType.LONG, ctx.companyId()));

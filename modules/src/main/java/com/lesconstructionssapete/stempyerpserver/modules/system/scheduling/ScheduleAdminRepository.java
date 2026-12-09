@@ -46,9 +46,9 @@ public class ScheduleAdminRepository {
     return Jdbc.insert(uow, """
         INSERT INTO scheduled_jobs (company_id, job_key, name, description, schedule_type, cron_expression,
           interval_value, time_zone, parameters, is_enabled, start_at, end_at, misfire_policy,
-          misfire_threshold_seconds, timeout_seconds, max_retries, retry_backoff_seconds,
+          misfire_threshold_seconds, timeout_seconds, max_retries, retry_backoff_seconds, retry_attempt, version,
           created_at, created_by, updated_at, updated_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)""",
         companyId, f.jobKey(), f.name(), f.description(), f.scheduleType(), f.cronExpression(), f.interval(),
         f.timeZone(), f.parameters(), f.enabled(), f.startAt(), f.endAt(), f.misfirePolicy(),
         f.misfireThresholdSeconds(), f.timeoutSeconds(), f.maxRetries(), f.retryBackoffSeconds(),

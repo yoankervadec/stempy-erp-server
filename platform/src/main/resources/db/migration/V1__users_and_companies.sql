@@ -4,17 +4,17 @@
 CREATE TABLE `users` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `default_company_id` BIGINT UNSIGNED NULL,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   `user_no` VARCHAR(50) NOT NULL,
   `name` VARCHAR(255) NOT NULL,
   `pin_hash` VARCHAR(255) NULL,
   `pin_set_at` DATETIME NULL,
   `language` CHAR(2) NULL,
   `time_zone` VARCHAR(50) NULL,
-  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `is_enabled` BOOLEAN NOT NULL,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
 
@@ -26,15 +26,15 @@ CREATE TABLE `users` (
 
 CREATE TABLE `currencies` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   `code` CHAR(3) NOT NULL,
   `name` VARCHAR(100) NOT NULL,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NULL,
   `deleted_at` DATETIME NULL,
-  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+  `is_enabled` BOOLEAN NOT NULL,
 
   UNIQUE KEY `code` (`code`),
   CONSTRAINT `fk_currencies_created_by` FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
@@ -43,17 +43,17 @@ CREATE TABLE `currencies` (
 
 CREATE TABLE `companies` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   `code` VARCHAR(50) NOT NULL,
   `description` VARCHAR(255) NULL,
   -- The name on invoices and reports ("Les Constructions Sapete inc."); NULL: the description.
   `legal_name` VARCHAR(255) NULL,
-  `base_currency_code` CHAR(3) NOT NULL DEFAULT 'CAD',
-  `default_language` CHAR(2) NOT NULL DEFAULT 'fr',
-  `time_zone` VARCHAR(50) NOT NULL DEFAULT 'America/Toronto',
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `base_currency_code` CHAR(3) NOT NULL,
+  `default_language` CHAR(2) NOT NULL,
+  `time_zone` VARCHAR(50) NOT NULL,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NULL,
   `is_enabled` BOOLEAN NOT NULL,
   `email` VARCHAR(254) NULL,
@@ -65,7 +65,7 @@ CREATE TABLE `companies` (
   `city` VARCHAR(50) NULL,
   `province_code` VARCHAR(3) NULL,
   `postal_code` VARCHAR(20) NULL,
-  `country_code` CHAR(2) NOT NULL DEFAULT 'CA',
+  `country_code` CHAR(2) NOT NULL,
   -- Registration numbers printed on invoices: GST/HST "123456789 RT0001", QST "1234567890 TQ0001".
   `gst_number` VARCHAR(20) NULL,
   `qst_number` VARCHAR(20) NULL,
@@ -96,8 +96,8 @@ CREATE TABLE `user_credentials` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `user_id` BIGINT UNSIGNED NOT NULL,
   `password_hash` VARCHAR(255) NOT NULL,
-  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `is_enabled` BOOLEAN NOT NULL,
+  `created_at` DATETIME NOT NULL,
   `deleted_at` DATETIME NULL,
   `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
 
@@ -130,7 +130,7 @@ CREATE TABLE `user_preferences` (
   `updated_at` DATETIME NOT NULL,
 
   PRIMARY KEY (`user_id`, `pref_key`),
-  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`)
 );
 
 ALTER TABLE `users`

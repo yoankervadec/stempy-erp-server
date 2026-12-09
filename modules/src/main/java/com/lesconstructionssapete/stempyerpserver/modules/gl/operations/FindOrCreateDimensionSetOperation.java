@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.gl.operations;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.SortedMap;
 import java.util.stream.Collectors;
@@ -23,7 +24,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 public class FindOrCreateDimensionSetOperation implements Operation<FindOrCreateDimensionSetOperation.Input, Long> {
 
   /** @param pairs dimension id -> value id, non-empty */
-  public record Input(long companyId, SortedMap<Long, Long> pairs) {
+  public record Input(long companyId, SortedMap<Long, Long> pairs, Instant now) {
   }
 
   private final DimensionRepository repository;
@@ -38,7 +39,7 @@ public class FindOrCreateDimensionSetOperation implements Operation<FindOrCreate
       throw new IllegalArgumentException("a dimension set needs at least one pair");
     }
     String hash = hash(in.pairs());
-    boolean created = repository.insertSetIfAbsent(uow, in.companyId(), hash);
+    boolean created = repository.insertSetIfAbsent(uow, in.companyId(), hash, in.now());
     long setId = repository.setId(uow, in.companyId(), hash);
     if (created) {
       in.pairs().forEach((dimensionId, valueId) -> repository.insertSetEntry(uow, setId, dimensionId, valueId));

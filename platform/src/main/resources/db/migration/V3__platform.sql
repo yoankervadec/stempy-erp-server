@@ -53,9 +53,9 @@ CREATE TABLE `outbox` (
   `payload` JSON NOT NULL,
   -- DomainEvent.companyId(); the handler acts as SYSTEM in this company.
   `company_id` BIGINT UNSIGNED NOT NULL,
-  `status` ENUM('PENDING', 'PROCESSING', 'SUCCEEDED', 'DEAD') NOT NULL DEFAULT 'PENDING',
+  `status` ENUM('PENDING', 'PROCESSING', 'SUCCEEDED', 'DEAD') NOT NULL,
   -- Attempts started so far (incremented when a dispatcher claims the row).
-  `attempt` INT UNSIGNED NOT NULL DEFAULT 0,
+  `attempt` INT UNSIGNED NOT NULL,
   -- Not claimed before this time: the retry backoff.
   `available_at` DATETIME NOT NULL,
   -- The lease while PROCESSING: which instance runs it, until when. An
@@ -76,7 +76,7 @@ CREATE TABLE `scheduled_jobs` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   -- NULL = install-wide system job; otherwise it runs in that company's context.
   `company_id` BIGINT UNSIGNED NULL,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   `job_key` VARCHAR(100) NOT NULL,
   `name` VARCHAR(100) NOT NULL,
   `description` VARCHAR(255) NULL,
@@ -85,32 +85,31 @@ CREATE TABLE `scheduled_jobs` (
   `schedule_type` ENUM('CRON', 'INTERVAL') NOT NULL,
   `cron_expression` VARCHAR(100) NULL,
   `interval_value` VARCHAR(30) NULL,
-  `time_zone` VARCHAR(50) NOT NULL DEFAULT 'America/Toronto',
+  `time_zone` VARCHAR(50) NOT NULL,
   `parameters` JSON NULL,
-  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+  `is_enabled` BOOLEAN NOT NULL,
   -- Optional active window: no fire before start_at or after end_at.
   `start_at` DATETIME NULL,
   `end_at` DATETIME NULL,
-  `misfire_policy` ENUM('FIRE_ONCE', 'SKIP') NOT NULL DEFAULT 'FIRE_ONCE',
+  `misfire_policy` ENUM('FIRE_ONCE', 'SKIP') NOT NULL,
   -- A fire time found later than this is a misfire.
-  `misfire_threshold_seconds` INT UNSIGNED NOT NULL DEFAULT 300,
+  `misfire_threshold_seconds` INT UNSIGNED NOT NULL,
   -- NULL = the job type's default timeout.
   `timeout_seconds` INT UNSIGNED NULL,
   -- Failed runs are retried after retry_backoff_seconds * 2^attempt (capped at 1 hour).
-  `max_retries` INT UNSIGNED NOT NULL DEFAULT 0,
-  `retry_backoff_seconds` INT UNSIGNED NOT NULL DEFAULT 60,
+  `max_retries` INT UNSIGNED NOT NULL,
+  `retry_backoff_seconds` INT UNSIGNED NOT NULL,
   -- Runtime state, written by the scheduler only.
   `next_run_at` DATETIME NULL,
   `schedule_fingerprint` CHAR(64) NULL,
-  `retry_attempt` INT UNSIGNED NOT NULL DEFAULT 0,
+  `retry_attempt` INT UNSIGNED NOT NULL,
   `last_run_at` DATETIME NULL,
   `last_status` VARCHAR(20) NULL,
   `locked_by` VARCHAR(100) NULL,
   `locked_until` DATETIME NULL,
-  -- updated_at has no ON UPDATE: the scheduler's own writes are not edits.
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NULL,
   `deleted_at` DATETIME NULL,
   -- Names are unique per company, and among system jobs (NULLs never collide in a UNIQUE key).
@@ -138,7 +137,7 @@ CREATE TABLE `scheduled_job_runs` (
   -- MANUAL only: parameters used instead of the schedule's.
   `parameters_override` JSON NULL,
   `status` ENUM('QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'TIMED_OUT', 'SKIPPED', 'ABANDONED') NOT NULL,
-  `attempt` INT UNSIGNED NOT NULL DEFAULT 1,
+  `attempt` INT UNSIGNED NOT NULL,
   -- Fire time for SCHEDULE / RETRY; request time for MANUAL.
   `scheduled_for` DATETIME NOT NULL,
   -- "<scheduled_for epoch seconds>:<attempt>" for SCHEDULE / RETRY, NULL for MANUAL:
@@ -165,7 +164,7 @@ CREATE TABLE `scheduled_job_runs` (
 CREATE TABLE `number_series` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `company_id` BIGINT UNSIGNED NOT NULL,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   -- DocumentType key, e.g. 'sales.customer-order'.
   `document_type` VARCHAR(100) NOT NULL,
   -- Chosen by the caller with NumberRequest.series('WEB'); the default otherwise.
@@ -176,13 +175,13 @@ CREATE TABLE `number_series` (
   -- GAPS_ALLOWED: a transaction of its own; a rollback loses the number.
   `mode` ENUM('GAPLESS', 'GAPS_ALLOWED') NOT NULL,
   -- The first number of every counter of the series.
-  `start_value` BIGINT UNSIGNED NOT NULL DEFAULT 1,
-  `is_default` BOOLEAN NOT NULL DEFAULT FALSE,
-  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+  `start_value` BIGINT UNSIGNED NOT NULL,
+  `is_default` BOOLEAN NOT NULL,
+  `is_enabled` BOOLEAN NOT NULL,
   -- created_by NULL: created by the server (a document type's default series on first use).
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NULL,
   `deleted_at` DATETIME NULL,
   -- At most one default per (company, document type): NULLs never collide in a UNIQUE key.
@@ -207,8 +206,8 @@ CREATE TABLE `number_series_counters` (
   `scope` VARCHAR(255) NOT NULL,
   -- The last number issued; start_value - 1 before the first.
   `last_number` BIGINT UNSIGNED NOT NULL,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL,
+  `updated_at` DATETIME NOT NULL,
 
   UNIQUE KEY `uq_number_series_counters` (`series_id`, `scope`),
   KEY `ix_number_series_counters_company` (`company_id`, `series_id`),

@@ -156,7 +156,7 @@ public class InventoryPostingService {
     movements.forEach(m -> keys.add(new Key(m.productId(), m.locationId())));
     for (Key k : keys) {
       BalanceRow row = lockBalance.execute(uow,
-          new LockBalanceOperation.Input(companyId, k.productId(), k.locationId()));
+          new LockBalanceOperation.Input(companyId, k.productId(), k.locationId(), clock.instant()));
       rows.put(k, row);
       states.put(k, new Costing.State(row.onHand(), row.value(), row.averageCost()));
     }

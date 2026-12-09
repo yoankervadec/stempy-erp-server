@@ -58,11 +58,11 @@ class BuiltInJobsMySqlTest {
   }
 
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, description, is_enabled) VALUES (1, 'ACME', 'Acme Inc.', TRUE)");
+    st.execute("INSERT INTO companies (id, code, description, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', 'Acme Inc.', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
     st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1)""");
-    st.execute("INSERT INTO user_companies (user_id, company_id) VALUES (1, 1)");
+        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
+          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP())");
   }
 
   // ---- helpers ----
@@ -123,8 +123,8 @@ class BuiltInJobsMySqlTest {
   @Test
   void pruneDeletesOnlyFinishedRunsOlderThanTheRetention() {
     long target = uow.execute(u -> Jdbc.insert(u, """
-        INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, is_enabled)
-        VALUES ('some.job', 'History', 'CRON', '0 0 * * *', 'UTC', FALSE)"""));
+        INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, is_enabled, version, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, updated_at)
+        VALUES ('some.job', 'History', 'CRON', '0 0 * * *', 'UTC', FALSE, 0, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())"""));
     uow.run(u -> {
       Instant now = schedules.now(u);
       for (int days : new int[] { 200, 100, 31, 5 }) {
@@ -199,9 +199,9 @@ class BuiltInJobsMySqlTest {
       for (Object[] r : rows) {
         Jdbc.update(u, """
             INSERT INTO outbox (subscription_key, event_type, payload, company_id, status, available_at, created_at,
-              processed_at)
+              processed_at, attempt)
             VALUES ('some.key', 'x.Y', '{}', 1, ?, UTC_TIMESTAMP() - INTERVAL 200 DAY,
-              UTC_TIMESTAMP() - INTERVAL 200 DAY, UTC_TIMESTAMP() - INTERVAL ? DAY)""", r[0], r[1]);
+              UTC_TIMESTAMP() - INTERVAL 200 DAY, UTC_TIMESTAMP() - INTERVAL ? DAY, 0)""", r[0], r[1]);
       }
     });
 

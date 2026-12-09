@@ -45,6 +45,7 @@ public class ProductBarcode extends StandardEntity {
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {
     QUANTITY.defaultValue(BigDecimal.ONE);
+    IS_PRIMARY.defaultValue(false);
     DEF.titleField(BARCODE).listColumns(PRODUCT_ID, BARCODE, QUANTITY, IS_PRIMARY)
         .defaultSort(SortKey.asc(PRODUCT_ID), SortKey.asc(BARCODE));
   }

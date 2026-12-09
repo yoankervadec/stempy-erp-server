@@ -69,9 +69,9 @@ public class NumberSeriesAdminRepository {
   public long insert(UnitOfWork uow, long companyId, String documentType, SeriesFields f, long userId,
       Instant now) {
     return Jdbc.insert(uow, """
-        INSERT INTO number_series (company_id, document_type, code, description, pattern, mode, start_value,
-          is_default, is_enabled, created_at, created_by, updated_at, updated_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        INSERT INTO number_series (company_id, version, document_type, code, description, pattern, mode,
+          start_value, is_default, is_enabled, created_at, created_by, updated_at, updated_by)
+        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         companyId, documentType, f.code(), f.description(), f.pattern(), f.mode(), f.startValue(), f.isDefault(),
         f.isEnabled(), now, userId, now, userId);
   }
@@ -112,10 +112,11 @@ public class NumberSeriesAdminRepository {
 
   /** Creates a counter at {@code lastNumber}; false if it already exists (it is left unchanged). */
   public boolean insertCounterIfAbsent(UnitOfWork uow, long companyId, long seriesId, String scope,
-      long lastNumber) {
+      long lastNumber, Instant now) {
     return Jdbc.update(uow, """
-        INSERT IGNORE INTO number_series_counters (company_id, series_id, scope, last_number) VALUES (?, ?, ?, ?)""",
-        companyId, seriesId, scope, lastNumber) == 1;
+        INSERT IGNORE INTO number_series_counters (company_id, series_id, scope, last_number, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)""",
+        companyId, seriesId, scope, lastNumber, now, now) == 1;
   }
 
   /**
@@ -129,8 +130,8 @@ public class NumberSeriesAdminRepository {
         .orElseThrow(() -> new IllegalStateException("counter " + seriesId + "/" + scope + " vanished"));
   }
 
-  public void setLastNumber(UnitOfWork uow, long seriesId, String scope, long lastNumber) {
-    Jdbc.update(uow, "UPDATE number_series_counters SET last_number = ? WHERE series_id = ? AND scope = ?",
-        lastNumber, seriesId, scope);
+  public void setLastNumber(UnitOfWork uow, long seriesId, String scope, long lastNumber, Instant now) {
+    Jdbc.update(uow, "UPDATE number_series_counters SET last_number = ?, updated_at = ? WHERE series_id = ? AND scope = ?",
+        lastNumber, now, seriesId, scope);
   }
 }

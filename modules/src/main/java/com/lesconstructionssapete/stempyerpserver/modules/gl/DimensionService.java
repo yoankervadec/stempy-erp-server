@@ -110,7 +110,7 @@ public class DimensionService {
     SortedMap<Long, Long> pairs = own.executeReadOnly(uow -> resolveDimensions.execute(uow,
         new ResolveDimensionsOperation.Input(companyId, codes, fieldPrefix)));
     return Optional.of(own.execute(uow -> findOrCreateSet.execute(uow,
-        new FindOrCreateDimensionSetOperation.Input(companyId, pairs))));
+        new FindOrCreateDimensionSetOperation.Input(companyId, pairs, clock.instant()))));
   }
 
   /** A set's {dimension code: value code}, by dimension code. */

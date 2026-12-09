@@ -183,7 +183,7 @@ public class UsersModule implements ERPModule {
     serviceRegistry.register(UserDirectory.class,
         new UserDirectoryService(new FindUserSummariesOperation(accounts)));
     serviceRegistry.register(SystemActor.class,
-        new SystemUserService(uowFactory, new EnsureSystemUserOperation(accounts)));
+        new SystemUserService(uowFactory, clock, new EnsureSystemUserOperation(accounts)));
   }
 
   @Override

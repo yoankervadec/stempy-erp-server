@@ -66,47 +66,47 @@ class AccessRoutesMySqlTest {
    */
   private static void seed(Statement st) throws SQLException {
     st.execute("""
-        INSERT INTO companies (id, code, description, is_enabled) VALUES
-          (1, 'ACME', 'Acme', TRUE), (2, 'BETA', 'Beta', TRUE), (3, 'GAMMA', 'Gamma', FALSE),
-          (4, 'DELTA', 'Delta', TRUE)""");
+        INSERT INTO companies (id, code, description, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES
+          (1, 'ACME', 'Acme', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'BETA', 'Beta', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (3, 'GAMMA', 'Gamma', FALSE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'),
+          (4, 'DELTA', 'Delta', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')""");
     st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by) VALUES
-          (1, 1, 'ADMIN', 'Admin', 1, 1),
-          (2, NULL, 'MULTI', 'Multi', 1, 1),
-          (3, 1, 'STALE', 'Stale', 1, 1),
-          (4, 1, 'NOROLE', 'No role', 1, 1),
-          (5, 1, 'MOVED', 'Moved', 1, 1),
-          (6, NULL, 'NEWBIE', 'Newbie', 1, 1)""");
+        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
+          (1, 1, 'ADMIN', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (2, NULL, 'MULTI', 'Multi', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (3, 1, 'STALE', 'Stale', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (4, 1, 'NOROLE', 'No role', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (5, 1, 'MOVED', 'Moved', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (6, NULL, 'NEWBIE', 'Newbie', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     st.execute("""
-        INSERT INTO user_companies (user_id, company_id, is_enabled) VALUES
-          (1, 1, TRUE), (1, 3, TRUE),
-          (2, 1, TRUE), (2, 2, TRUE),
-          (3, 1, TRUE),
-          (4, 1, TRUE),
-          (5, 1, FALSE), (5, 2, TRUE),
-          (6, 4, TRUE)""");
+        INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES
+          (1, 1, TRUE, UTC_TIMESTAMP()), (1, 3, TRUE, UTC_TIMESTAMP()),
+          (2, 1, TRUE, UTC_TIMESTAMP()), (2, 2, TRUE, UTC_TIMESTAMP()),
+          (3, 1, TRUE, UTC_TIMESTAMP()),
+          (4, 1, TRUE, UTC_TIMESTAMP()),
+          (5, 1, FALSE, UTC_TIMESTAMP()), (5, 2, TRUE, UTC_TIMESTAMP()),
+          (6, 4, TRUE, UTC_TIMESTAMP())""");
     // ADMINISTRATOR (all permissions) is seeded by the V2 migration
     st.execute("""
-        INSERT INTO roles (id, code, name, is_enabled) VALUES
-          (10, 'READER', 'Reader', TRUE), (11, 'CATALOG', 'Catalog', TRUE), (12, 'OLD', 'Old', TRUE),
-          (13, 'DISABLED', 'Disabled', FALSE)""");
+        INSERT INTO roles (id, code, name, is_enabled, version, all_permissions, created_at, updated_at) VALUES
+          (10, 'READER', 'Reader', TRUE, 0, FALSE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (11, 'CATALOG', 'Catalog', TRUE, 0, FALSE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (12, 'OLD', 'Old', TRUE, 0, FALSE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (13, 'DISABLED', 'Disabled', FALSE, 0, FALSE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     st.execute(String.format("""
         INSERT INTO role_permissions (role_id, permission) VALUES
           (10, '%1$s'), (11, '%1$s'), (11, '%2$s'), (12, 'masterdata.old.thing'), (13, '%1$s')""",
         PRODUCT_READ, CATEGORY_READ));
     st.execute("""
-        INSERT INTO user_company_roles (user_id, company_id, role_id) VALUES
-          (1, 1, (SELECT id FROM roles WHERE code = 'ADMINISTRATOR')),
-          (2, 1, 10), (2, 2, 11), (3, 1, 12), (4, 1, 13)""");
+        INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES
+          (1, 1, (SELECT id FROM roles WHERE code = 'ADMINISTRATOR'), UTC_TIMESTAMP()),
+          (2, 1, 10, UTC_TIMESTAMP()), (2, 2, 11, UTC_TIMESTAMP()), (3, 1, 12, UTC_TIMESTAMP()), (4, 1, 13, UTC_TIMESTAMP())""");
     st.execute(String.format("""
-        INSERT INTO user_permission_overrides (user_id, company_id, permission, effect) VALUES
-          (1, 1, '%1$s', 'DENY'), (3, 1, '%1$s', 'GRANT')""", CATEGORY_READ));
+        INSERT INTO user_permission_overrides (user_id, company_id, permission, effect, created_at) VALUES
+          (1, 1, '%1$s', 'DENY', UTC_TIMESTAMP()), (3, 1, '%1$s', 'GRANT', UTC_TIMESTAMP())""", CATEGORY_READ));
     // product 1 (ACME) was created by MULTI, whose default company is none
     st.execute("""
         INSERT INTO products (id, company_id, product_no, name, unit_of_measure_id, unit_amount, currency_id,
-                              product_category_id, created_by, updated_by) VALUES
-          (1, 1, 'P-A', 'Acme product', 1, 1, 1, 1, 2, 2),
-          (2, 2, 'P-B', 'Beta product', 1, 1, 1, 1, 1, 1)""");
+                              product_category_id, created_by, updated_by, version, type, tax_category_code, costing_method, is_enabled, created_at, updated_at) VALUES
+          (1, 1, 'P-A', 'Acme product', 1, 1, 1, 1, 2, 2, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (2, 2, 'P-B', 'Beta product', 1, 1, 1, 1, 1, 1, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
   }
 
   // ---- helpers ----

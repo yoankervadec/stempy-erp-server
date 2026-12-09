@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Product;
@@ -87,7 +88,9 @@ public final class SalesInvoiceLine extends StandardEntity {
     ORDER_DISCOUNT_AMOUNT.money(INVOICE_REL, SalesInvoice.CURRENCY_ID).rounded();
     APPROVED_BY_USER_ID.references(() -> User.DEF);
     PRICE_OVERRIDE_REASON_CODE.quickEntry(false);
-    ORDER_DISCOUNT_AMOUNT.defaultValue(BigDecimal.ZERO);
+    for (Field<SalesInvoiceLine, BigDecimal> f : List.of(ORDER_DISCOUNT_AMOUNT, LINE_AMOUNT, TAX_AMOUNT)) {
+      f.defaultValue(BigDecimal.ZERO);
+    }
     LINE_AMOUNT.money(INVOICE_REL, SalesInvoice.CURRENCY_ID).rounded();
     TAX_AMOUNT.money(INVOICE_REL, SalesInvoice.CURRENCY_ID).rounded();
     DEF.listColumns(LINE_NO, PRODUCT_ID, DESCRIPTION, QUANTITY, UNIT_PRICE, DISCOUNT_PERCENT, LINE_AMOUNT)

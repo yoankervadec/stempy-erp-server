@@ -4,7 +4,7 @@
 CREATE TABLE `sites` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `company_id` BIGINT UNSIGNED NOT NULL,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   `code` VARCHAR(20) NOT NULL,
   `name` VARCHAR(100) NOT NULL,
   `kind` VARCHAR(12) NOT NULL,
@@ -13,14 +13,14 @@ CREATE TABLE `sites` (
   `city` VARCHAR(50) NULL,
   `province_code` VARCHAR(3) NULL,
   `postal_code` VARCHAR(20) NULL,
-  `country_code` CHAR(2) NOT NULL DEFAULT 'CA',
+  `country_code` CHAR(2) NOT NULL,
   -- Where a sale or receipt at this site goes when its line names no location; one of its own.
   -- NULL until the site has locations. FK added below (locations doesn't exist yet).
   `default_location_id` BIGINT UNSIGNED NULL,
-  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `is_enabled` BOOLEAN NOT NULL,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
 
@@ -34,7 +34,7 @@ CREATE TABLE `sites` (
 CREATE TABLE `locations` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `company_id` BIGINT UNSIGNED NOT NULL,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   `site_id` BIGINT UNSIGNED NOT NULL,
   `code` VARCHAR(20) NOT NULL,
   `name` VARCHAR(100) NOT NULL,
@@ -43,10 +43,10 @@ CREATE TABLE `locations` (
   `is_sellable` BOOLEAN NOT NULL,
   -- ALLOW, WARN or BLOCK stock below zero here; NULL: the company's policy (§30.1).
   `negative_policy` VARCHAR(5) NULL,
-  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `is_enabled` BOOLEAN NOT NULL,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
 
@@ -61,19 +61,19 @@ CREATE TABLE `locations` (
 CREATE TABLE `product_sites` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `company_id` BIGINT UNSIGNED NOT NULL,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   `product_id` BIGINT UNSIGNED NOT NULL,
   `site_id` BIGINT UNSIGNED NOT NULL,
   -- PURCHASE: bought from a vendor. TRANSFER: brought from replenished_from_site_id.
-  `replenishment` VARCHAR(8) NOT NULL DEFAULT 'PURCHASE',
+  `replenishment` VARCHAR(8) NOT NULL,
   `replenished_from_site_id` BIGINT UNSIGNED NULL,
   -- Days to get more here: the vendor's for a purchase, the trip for a transfer. NULL: unknown.
   `lead_time_days` INT UNSIGNED NULL,
   -- The date the user was told; ignored once past.
   `expected_restock_date` DATE NULL,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
   -- 1 while the row is live, NULL once deleted, so only live rows count in the unique key.
@@ -93,15 +93,15 @@ CREATE TABLE `product_sites` (
 CREATE TABLE `inventory_setup` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `company_id` BIGINT UNSIGNED NOT NULL,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   `inventory_account_id` BIGINT UNSIGNED NULL,
   `cogs_account_id` BIGINT UNSIGNED NULL,
   `adjustment_account_id` BIGINT UNSIGNED NULL,
   `opening_account_id` BIGINT UNSIGNED NULL,
-  `negative_policy` VARCHAR(10) NOT NULL DEFAULT 'WARN',
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `negative_policy` VARCHAR(10) NOT NULL,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
   `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
@@ -119,15 +119,15 @@ CREATE TABLE `inventory_setup` (
 CREATE TABLE `inventory_category_accounts` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `company_id` BIGINT UNSIGNED NOT NULL,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   `setup_id` BIGINT UNSIGNED NOT NULL,
   `product_category_id` BIGINT UNSIGNED NOT NULL,
   `inventory_account_id` BIGINT UNSIGNED NULL,
   `cogs_account_id` BIGINT UNSIGNED NULL,
   `adjustment_account_id` BIGINT UNSIGNED NULL,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
   `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
@@ -160,11 +160,11 @@ CREATE TABLE `inventory_entries` (
   -- A return: the outgoing entry it brings back, whose cost it reuses.
   `applies_to_entry_id` BIGINT UNSIGNED NULL,
   -- The entry took stock below zero: costed at an estimate (the average or the product's fallback).
-  `costed_while_negative` BOOLEAN NOT NULL DEFAULT FALSE,
+  `costed_while_negative` BOOLEAN NOT NULL,
   -- Unused until lot and serial tracking (§30.12).
   `lot_no` VARCHAR(50) NULL,
   `serial_no` VARCHAR(50) NULL,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
 
   KEY `ix_inventory_entries_product` (`company_id`, `product_id`, `location_id`, `id`),
@@ -182,14 +182,14 @@ CREATE TABLE `inventory_balances` (
   `company_id` BIGINT UNSIGNED NOT NULL,
   `product_id` BIGINT UNSIGNED NOT NULL,
   `location_id` BIGINT UNSIGNED NOT NULL,
-  `on_hand` DECIMAL(19, 4) NOT NULL DEFAULT 0.0000,
-  `reserved` DECIMAL(19, 4) NOT NULL DEFAULT 0.0000,
+  `on_hand` DECIMAL(19, 4) NOT NULL,
+  `reserved` DECIMAL(19, 4) NOT NULL,
   -- The sum of the location's value entries for the product.
-  `value` DECIMAL(19, 4) NOT NULL DEFAULT 0.0000,
+  `value` DECIMAL(19, 4) NOT NULL,
   -- value / on_hand while on_hand isn't zero; the last one kept at zero. NULL: never had stock.
   `average_cost` DECIMAL(19, 6) NULL,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `version` INT UNSIGNED NOT NULL,
+  `updated_at` DATETIME NOT NULL,
 
   UNIQUE KEY `uq_inventory_balances` (`product_id`, `location_id`),
   KEY `ix_inventory_balances_location` (`company_id`, `location_id`),
@@ -210,7 +210,7 @@ CREATE TABLE `inventory_value_entries` (
   `posting_date` DATE NOT NULL,
   -- The GL entry that carries it, once inventory posts to the GL (§30.9, step 3).
   `journal_entry_id` BIGINT UNSIGNED NULL,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
 
   KEY `ix_inventory_value_entries_entry` (`entry_id`),
@@ -223,9 +223,9 @@ CREATE TABLE `inventory_value_entries` (
 CREATE TABLE `inventory_journals` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `company_id` BIGINT UNSIGNED NOT NULL,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   `journal_no` VARCHAR(50) NULL,
-  `status` VARCHAR(10) NOT NULL DEFAULT 'DRAFT',
+  `status` VARCHAR(10) NOT NULL,
   `posting_date` DATE NOT NULL,
   `description` VARCHAR(255) NULL,
   -- The value the posting moved (the sum of the lines' amounts), in the base currency.
@@ -234,9 +234,9 @@ CREATE TABLE `inventory_journals` (
   `posted_by` BIGINT UNSIGNED NULL,
   -- NULL on a posted journal that moved no value (everything at a zero cost).
   `journal_entry_id` BIGINT UNSIGNED NULL,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
 
@@ -252,9 +252,9 @@ CREATE TABLE `inventory_journals` (
 CREATE TABLE `inventory_journal_lines` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `company_id` BIGINT UNSIGNED NOT NULL,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   `journal_id` BIGINT UNSIGNED NOT NULL,
-  `line_no` INT UNSIGNED NOT NULL DEFAULT 0,
+  `line_no` INT UNSIGNED NOT NULL,
   -- OPENING (an opening balance: incoming, against the opening account) or ADJUSTMENT (either way, against
   -- the adjustment account).
   `line_type` VARCHAR(10) NOT NULL,
@@ -268,9 +268,9 @@ CREATE TABLE `inventory_journal_lines` (
   -- Written at posting: the value moved (signed, base currency) and the ledger entry.
   `amount` DECIMAL(19, 4) NULL,
   `entry_id` BIGINT UNSIGNED NULL,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
 

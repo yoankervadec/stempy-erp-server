@@ -262,9 +262,10 @@ public final class Field<E, V> {
   }
 
   /**
-   * The value a new record starts with (GET {path}/new), e.g. isEnabled true.
-   * Only a starting value for forms: a create that leaves the field out still
-   * gets the database's default.
+   * The value a new record starts with, e.g. isEnabled true: shown by GET
+   * {path}/new, and written by a create that leaves the field out. The
+   * schema has no column defaults (docs/FOUNDATION.md F3), so a NOT NULL
+   * column that a create may leave out needs one here.
    */
   public Field<E, V> defaultValue(V value) {
     this.defaultValue = Objects.requireNonNull(value, "value");

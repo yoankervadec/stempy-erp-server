@@ -1,5 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.gl;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -86,9 +87,9 @@ public class DimensionRepository {
    * Inserts the set's row; false if a set with this hash exists (only a shared
    * lock is taken then, so concurrent first uses don't deadlock).
    */
-  public boolean insertSetIfAbsent(UnitOfWork uow, long companyId, String hash) {
-    return Jdbc.update(uow, "INSERT IGNORE INTO gl_dimension_sets (company_id, set_hash) VALUES (?, ?)",
-        companyId, hash) == 1;
+  public boolean insertSetIfAbsent(UnitOfWork uow, long companyId, String hash, Instant now) {
+    return Jdbc.update(uow, "INSERT IGNORE INTO gl_dimension_sets (company_id, set_hash, created_at) VALUES (?, ?, ?)",
+        companyId, hash, now) == 1;
   }
 
   public long setId(UnitOfWork uow, long companyId, String hash) {

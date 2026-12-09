@@ -70,12 +70,12 @@ class SchedulerStoreMySqlTest {
   }
 
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, description, is_enabled) VALUES (1, 'ACME', 'Acme Inc.', TRUE)");
+    st.execute("INSERT INTO companies (id, code, description, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', 'Acme Inc.', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
     st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1),
-          (2, 1, 'U2', 'Clerk', 1, 1)""");
-    st.execute("INSERT INTO user_companies (user_id, company_id) VALUES (1, 1), (2, 1)");
+        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
+          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (2, 1, 'U2', 'Clerk', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP())");
   }
 
   @BeforeEach
@@ -92,8 +92,8 @@ class SchedulerStoreMySqlTest {
   /** A due system CRON schedule; returns its id. */
   private long insertDue(String name) {
     return uow.execute(u -> Jdbc.insert(u, """
-        INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, next_run_at)
-        VALUES ('test.job', ?, 'CRON', '*/15 * * * *', 'UTC', UTC_TIMESTAMP() - INTERVAL 1 MINUTE)""", name));
+        INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, next_run_at, version, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, updated_at)
+        VALUES ('test.job', ?, 'CRON', '*/15 * * * *', 'UTC', UTC_TIMESTAMP() - INTERVAL 1 MINUTE, 0, TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())""", name));
   }
 
   /**
@@ -136,8 +136,8 @@ class SchedulerStoreMySqlTest {
     assertThrows(DataAccessException.class, () -> insertDue("Nightly"));
     // the same name in a company is fine
     uow.run(u -> Jdbc.update(u, """
-        INSERT INTO scheduled_jobs (company_id, job_key, name, schedule_type, cron_expression)
-        VALUES (1, 'test.job', 'Nightly', 'CRON', '0 0 * * *')"""));
+        INSERT INTO scheduled_jobs (company_id, job_key, name, schedule_type, cron_expression, version, time_zone, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, updated_at)
+        VALUES (1, 'test.job', 'Nightly', 'CRON', '0 0 * * *', 0, 'America/Toronto', TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())"""));
     // a soft-deleted schedule frees its name
     uow.run(u -> Jdbc.update(u, "UPDATE scheduled_jobs SET deleted_at = UTC_TIMESTAMP() WHERE id = ?", first));
     insertDue("Nightly");
@@ -339,7 +339,7 @@ class SchedulerStoreMySqlTest {
       assertEquals(id, rs.getLong("updated_by"));
     }
     // another server instance finds the same row instead of inserting a second one
-    assertEquals(id, new SystemUserService(uow,
+    assertEquals(id, new SystemUserService(uow, java.time.Clock.systemUTC(),
         new EnsureSystemUserOperation(
             new UserAccountRepository()))
         .userId());

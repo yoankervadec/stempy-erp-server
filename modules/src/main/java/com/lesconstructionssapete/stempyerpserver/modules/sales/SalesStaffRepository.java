@@ -112,9 +112,9 @@ public class SalesStaffRepository {
 
   public void insertEntry(UnitOfWork uow, EntryRow e, Instant at, long userId) {
     Jdbc.update(uow, """
-        INSERT INTO commission_entries (company_id, sales_staff_id, invoice_id, line_id, entry_date, kind,
+        INSERT INTO commission_entries (company_id, version, sales_staff_id, invoice_id, line_id, entry_date, kind,
           commission_plan_id, basis_amount, rate_percent, commission_amount, created_at, created_by, updated_at,
-          updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+          updated_by) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         e.companyId(), e.salesStaffId(), e.invoiceId(), e.lineId(), e.entryDate(), e.kind().name(), e.planId(),
         e.basisAmount(), e.ratePercent(), e.commissionAmount(), at, userId, at, userId);
   }

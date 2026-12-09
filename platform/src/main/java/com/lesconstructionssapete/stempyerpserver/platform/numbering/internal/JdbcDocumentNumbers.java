@@ -1,5 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.platform.numbering.internal;
 
+import java.time.Clock;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -44,6 +45,7 @@ public final class JdbcDocumentNumbers implements DocumentNumbers {
   private final SeriesRepository series;
   private final CounterRepository counters;
   private final Supplier<Long> systemUser;
+  private final Clock clock;
 
   /**
    * @param systemUser the SYSTEM user's id, written as the creator of a default
@@ -51,12 +53,13 @@ public final class JdbcDocumentNumbers implements DocumentNumbers {
    *                   module publishes it after this is built). May give null.
    */
   public JdbcDocumentNumbers(DocumentTypes types, UnitOfWorkFactory uowFactory, SeriesRepository series,
-      CounterRepository counters, Supplier<Long> systemUser) {
+      CounterRepository counters, Supplier<Long> systemUser, Clock clock) {
     this.types = Objects.requireNonNull(types, "types");
     this.uowFactory = Objects.requireNonNull(uowFactory, "uowFactory");
     this.series = Objects.requireNonNull(series, "series");
     this.counters = Objects.requireNonNull(counters, "counters");
     this.systemUser = Objects.requireNonNull(systemUser, "systemUser");
+    this.clock = Objects.requireNonNull(clock, "clock");
   }
 
   @Override
@@ -83,7 +86,7 @@ public final class JdbcDocumentNumbers implements DocumentNumbers {
         .or(() -> type.defaultSeries() == null ? Optional.empty()
             : uowFactory.autonomous().execute(u -> {
               if (!series.existsDefault(u, companyId, type.key())) {
-                series.insertDefaultIgnoringDuplicates(u, companyId, type, systemUser.get());
+                series.insertDefaultIgnoringDuplicates(u, companyId, type, systemUser.get(), clock.instant());
               }
               return series.findDefault(u, companyId, type.key(), true);
             }))
@@ -109,7 +112,7 @@ public final class JdbcDocumentNumbers implements DocumentNumbers {
     if (!counters.exists(uow, row.id(), scope)) {
       createCounter(row, scope);
     }
-    if (counters.increment(uow, row.id(), scope) != 1) {
+    if (counters.increment(uow, row.id(), scope, clock.instant()) != 1) {
       throw new IllegalStateException("counter " + row.id() + "/" + scope + " not found after creating it");
     }
     return counters.lastNumber(uow, row.id(), scope);
@@ -129,12 +132,13 @@ public final class JdbcDocumentNumbers implements DocumentNumbers {
 
   /** Increments in a transaction of its own; null when the counter doesn't exist yet. */
   private Long incrementAlone(SeriesRow row, String scope) {
-    return uowFactory.autonomous().execute(u -> counters.increment(u, row.id(), scope) == 1
+    return uowFactory.autonomous().execute(u -> counters.increment(u, row.id(), scope, clock.instant()) == 1
         ? counters.lastNumber(u, row.id(), scope)
         : null);
   }
 
   private void createCounter(SeriesRow row, String scope) {
-    uowFactory.autonomous().run(u -> counters.insertIgnoringDuplicate(u, row.companyId(), row.id(), scope, row.startValue() - 1));
+    uowFactory.autonomous().run(u -> counters.insertIgnoringDuplicate(u, row.companyId(), row.id(), scope, row.startValue() - 1,
+        clock.instant()));
   }
 }
