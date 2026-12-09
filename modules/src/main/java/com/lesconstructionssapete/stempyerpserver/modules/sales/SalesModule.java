@@ -1,12 +1,15 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
 import java.time.Clock;
+import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.ReasonKind;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.ReasonCode;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyCreditOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CheckCustomerInvoicesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
@@ -28,7 +31,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.CurrencyResolver;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
@@ -180,6 +185,11 @@ public class SalesModule implements ERPModule {
         serviceRegistry.get(UserDirectory.class), clock, commissions, new LoadInvoiceForPostingOperation(repository),
         new LoadLineCommissionsOperation(staffRepository), new ReassignSalesStaffOperation(staffRepository, audit),
         new LoadCommissionReportOperation(staffRepository)), entities, documents, invoices).register(routes);
+    // the reason fields pick among the enabled reason codes of their kind (§32.5); SalesDiscountRules checks them
+    reasonLookup(entities, SalesInvoice.DEF, SalesInvoice.DISCOUNT_REASON_CODE, ReasonKind.DISCOUNT);
+    reasonLookup(entities, SalesInvoiceLine.DEF, SalesInvoiceLine.DISCOUNT_REASON_CODE, ReasonKind.DISCOUNT);
+    reasonLookup(entities, SalesInvoiceLine.DEF, SalesInvoiceLine.PRICE_OVERRIDE_REASON_CODE,
+        ReasonKind.PRICE_OVERRIDE);
     // printing (docs/ARCHITECTURE.md §29.4): GET /sales/invoices/{id}/pdf, invoices and credit notes alike
     entities.print(routes, INVOICES_PATH, SalesInvoice.DEF, INVOICE + ".read",
         new SalesInvoicePrintService(documents, invoices, customers, uowFactory));
@@ -230,5 +240,11 @@ public class SalesModule implements ERPModule {
   private static Link invoicesOf(InvoiceKind kind) {
     return Link.toList(SalesInvoice.DEF.name()).where(SalesInvoice.KIND.name(), Operator.EQUALS,
         Link.value(kind.name()));
+  }
+
+  private static <E> void reasonLookup(EntityEndpoints entities, EntityDefinition<E> entity,
+      Field<E, String> field, ReasonKind kind) {
+    entities.lookup(entity, field, () -> ReasonCode.DEF, ReasonCode.CODE.name(),
+        Map.of(ReasonCode.KIND.name(), kind.name(), ReasonCode.IS_ENABLED.name(), true));
   }
 }

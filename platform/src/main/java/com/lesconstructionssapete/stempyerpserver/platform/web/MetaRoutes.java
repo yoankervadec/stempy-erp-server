@@ -789,6 +789,9 @@ public final class MetaRoutes {
       out.put("rounded", true);
     }
     putIfSet(out, "quickEntry", f.quickEntry());
+    if (ref.isEmpty()) {
+      catalog.lookupOf(entity, f).flatMap(p -> lookup(rc, p)).ifPresent(lookup -> out.put("lookup", lookup));
+    }
     out.put("filterable", f.isFilterable());
     out.put("sortable", f.isSortable());
     if (f.isFilterable()) {
