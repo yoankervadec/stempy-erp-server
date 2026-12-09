@@ -32,7 +32,6 @@ CREATE TABLE `exchange_rates` (
   `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
 
   UNIQUE KEY `uq_exchange_rates_live` (`company_id`, `currency_id`, `starting_date`, `live_key`),
-  CONSTRAINT `chk_exchange_rates_rate` CHECK (`rate` > 0),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`currency_id`) REFERENCES `currencies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
@@ -70,8 +69,6 @@ CREATE TABLE `customers` (
 
   UNIQUE KEY `uq_customers_company_no` (`company_id`, `customer_no`),
   KEY `ix_customers_company_name` (`company_id`, `name`),
-  CONSTRAINT `chk_customers_credit_limit` CHECK (`credit_limit` IS NULL OR `credit_limit` >= 0),
-  CONSTRAINT `chk_customers_language` CHECK (`language` IS NULL OR `language` IN ('fr', 'en')),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`currency_id`) REFERENCES `currencies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
@@ -119,9 +116,6 @@ CREATE TABLE `products` (
   `deleted_at` DATETIME NULL,
 
   UNIQUE KEY `uq_products_company_product_no` (`company_id`, `product_no`),
-  CONSTRAINT `chk_products_costing_method` CHECK (`costing_method` IN ('AVERAGE')),
-  CONSTRAINT `chk_products_type` CHECK (`type` IN ('INVENTORY', 'NON_INVENTORY', 'SERVICE')),
-  CONSTRAINT `chk_products_unit_cost` CHECK (`unit_cost` IS NULL OR `unit_cost` >= 0),
   CONSTRAINT `fk_products_tax_category` FOREIGN KEY (`tax_category_code`) REFERENCES `tax_categories`(`code`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
@@ -152,7 +146,6 @@ CREATE TABLE `product_barcodes` (
 
   UNIQUE KEY `uq_product_barcodes_live` (`company_id`, `lookup_key`, `live_key`),
   KEY `ix_product_barcodes_product` (`product_id`, `is_primary`),
-  CONSTRAINT `chk_product_barcodes_quantity` CHECK (`quantity` > 0),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`product_id`) REFERENCES `products`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),

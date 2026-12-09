@@ -121,7 +121,6 @@ CREATE TABLE `gl_fiscal_years` (
   `created_by` BIGINT UNSIGNED NOT NULL,
 
   UNIQUE KEY `uq_gl_fiscal_years_start` (`company_id`, `start_date`),
-  CONSTRAINT `chk_gl_fiscal_years_dates` CHECK (`end_date` > `start_date`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
@@ -143,8 +142,6 @@ CREATE TABLE `gl_periods` (
   UNIQUE KEY `uq_gl_periods_start` (`company_id`, `start_date`),
   UNIQUE KEY `uq_gl_periods_year_no` (`fiscal_year_id`, `period_no`),
   KEY `ix_gl_periods_dates` (`company_id`, `end_date`),
-  CONSTRAINT `chk_gl_periods_dates` CHECK (`end_date` >= `start_date`),
-  CONSTRAINT `chk_gl_periods_no` CHECK (`period_no` BETWEEN 1 AND 12),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`fiscal_year_id`) REFERENCES `gl_fiscal_years`(`id`),
   FOREIGN KEY (`status_changed_by`) REFERENCES `users`(`id`)
@@ -175,7 +172,6 @@ CREATE TABLE `gl_journal_entries` (
   UNIQUE KEY `uq_gl_journal_entries_reversed_by` (`reversed_by_id`),
   KEY `ix_gl_journal_entries_date` (`company_id`, `posting_date`),
   KEY `ix_gl_journal_entries_source` (`company_id`, `source_type`, `source_id`),
-  CONSTRAINT `chk_gl_journal_entries_total` CHECK (`total` > 0),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`period_id`) REFERENCES `gl_periods`(`id`),
   FOREIGN KEY (`reversal_of_id`) REFERENCES `gl_journal_entries`(`id`),
@@ -199,7 +195,6 @@ CREATE TABLE `gl_journal_lines` (
 
   UNIQUE KEY `uq_gl_journal_lines_no` (`entry_id`, `line_no`),
   KEY `ix_gl_journal_lines_account` (`company_id`, `account_id`, `posting_date`),
-  CONSTRAINT `chk_gl_journal_lines_sides` CHECK ( `debit` >= 0 AND `credit` >= 0 AND ((`debit` > 0 AND `credit` = 0) OR (`credit` > 0 AND `debit` = 0))),
   FOREIGN KEY (`entry_id`) REFERENCES `gl_journal_entries`(`id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`account_id`) REFERENCES `gl_accounts`(`id`),
