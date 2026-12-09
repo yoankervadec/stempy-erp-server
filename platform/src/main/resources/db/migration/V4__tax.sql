@@ -33,7 +33,7 @@ CREATE TABLE `tax_rates` (
   -- The jurisdiction that levies it: CA for GST, CA-QC for QST, CA-ON for Ontario HST.
   `jurisdiction_id` BIGINT UNSIGNED NOT NULL,
   -- For returns: GST and HST go to CRA, QST to Revenu Quebec, PST/RST to the province.
-  `tax_kind` ENUM('GST', 'HST', 'QST', 'PST') NOT NULL,
+  `tax_kind` VARCHAR(32) NOT NULL,
   `rate` DECIMAL(9, 6) NOT NULL,
   `is_compound` BOOLEAN NOT NULL,
   -- Share a registered buyer can usually claim back on purchases (ITC / ITR).

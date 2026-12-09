@@ -33,8 +33,8 @@ public class WriteInitialPriceOperation implements Operation<WriteInitialPriceOp
   public Void execute(UnitOfWork uow, Input in) {
     ZoneId zone = prices.companyTimeZone(uow, in.companyId()).map(WriteInitialPriceOperation::zone)
         .orElse(ZoneOffset.UTC);
-    prices.insertPrice(uow, new NewPrice(in.companyId(), in.productId(), PriceType.REGULAR.name(), in.unitPrice(),
-        LocalDate.ofInstant(in.createdAt(), zone), PriceSource.INITIAL.name(), null, in.createdAt(), in.userId()));
+    prices.insertPrice(uow, new NewPrice(in.companyId(), in.productId(), PriceType.REGULAR, in.unitPrice(),
+        LocalDate.ofInstant(in.createdAt(), zone), PriceSource.INITIAL, null, in.createdAt(), in.userId()));
     return null;
   }
 

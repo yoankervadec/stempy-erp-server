@@ -30,8 +30,8 @@ public class WriteRegularPriceOperation implements Operation<WriteRegularPriceOp
   @Override
   public Void execute(UnitOfWork uow, Input in) {
     prices.closeRegularPrices(uow, in.companyId(), in.productId(), in.startsOn());
-    prices.insertPrice(uow, new NewPrice(in.companyId(), in.productId(), PriceType.REGULAR.name(), in.unitPrice(),
-        in.startsOn(), PriceSource.PRICE_CHANGE.name(), in.changeId(), in.at(), in.userId()));
+    prices.insertPrice(uow, new NewPrice(in.companyId(), in.productId(), PriceType.REGULAR, in.unitPrice(),
+        in.startsOn(), PriceSource.PRICE_CHANGE, in.changeId(), in.at(), in.userId()));
     return null;
   }
 }

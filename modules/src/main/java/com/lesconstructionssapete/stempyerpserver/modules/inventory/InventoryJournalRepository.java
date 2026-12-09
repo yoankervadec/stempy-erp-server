@@ -28,11 +28,11 @@ public class InventoryJournalRepository {
   }
 
   /** A journal's header as posting reads it. */
-  public record JournalRow(long id, long version, String status, LocalDate postingDate, String description) {
+  public record JournalRow(long id, long version, JournalStatus status, LocalDate postingDate, String description) {
   }
 
   /** A journal's line as posting reads it, in line order. */
-  public record JournalLineRow(long id, long lineNo, String lineType, long productId, long locationId,
+  public record JournalLineRow(long id, long lineNo, JournalLineType lineType, long productId, long locationId,
       BigDecimal quantity, BigDecimal unitCost) {
   }
 
@@ -76,7 +76,7 @@ public class InventoryJournalRepository {
     return Jdbc.queryFirst(uow, """
         SELECT id, version, status, posting_date, description FROM inventory_journals
         WHERE id = ? AND company_id = ? AND deleted_at IS NULL FOR UPDATE""",
-        rs -> new JournalRow(rs.getLong("id"), rs.getLong("version"), rs.getString("status"),
+        rs -> new JournalRow(rs.getLong("id"), rs.getLong("version"), JournalStatus.valueOf(rs.getString("status")),
             rs.getObject("posting_date", LocalDate.class), rs.getString("description")),
         id, companyId);
   }
@@ -85,7 +85,8 @@ public class InventoryJournalRepository {
     return Jdbc.queryList(uow, """
         SELECT id, line_no, line_type, product_id, location_id, quantity, unit_cost FROM inventory_journal_lines
         WHERE journal_id = ? AND deleted_at IS NULL ORDER BY line_no, id""",
-        rs -> new JournalLineRow(rs.getLong("id"), rs.getLong("line_no"), rs.getString("line_type"),
+        rs -> new JournalLineRow(rs.getLong("id"), rs.getLong("line_no"),
+            JournalLineType.valueOf(rs.getString("line_type")),
             rs.getLong("product_id"), rs.getLong("location_id"), rs.getBigDecimal("quantity"),
             rs.getBigDecimal("unit_cost")),
         journalId);

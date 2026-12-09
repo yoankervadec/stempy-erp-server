@@ -103,7 +103,7 @@ public class InventoryJournalService implements DocumentRules {
         new FindOnHandOperation.Input(rc.companyId(), productIds, locationIds)));
     Map<Long, LocationRow> locations = findLocations.execute(uow,
         new FindPostingLocationsOperation.Input(rc.companyId(), locationIds));
-    Optional<String> companyPolicy = findCompanyPolicy.execute(uow, rc.companyId());
+    Optional<NegativeStockPolicy> companyPolicy = findCompanyPolicy.execute(uow, rc.companyId());
     for (int i = 0; i < n; i++) {
       Object p = draft.get(LINES, i, InventoryJournalLine.PRODUCT_ID.name());
       Object l = draft.get(LINES, i, InventoryJournalLine.LOCATION_ID.name());
@@ -118,13 +118,14 @@ public class InventoryJournalService implements DocumentRules {
       if (q.signum() >= 0 || after.signum() >= 0) {
         continue;
       }
-      String policy = InventoryPostingService.policy(locations.get(locationId).negativePolicy(), companyPolicy);
+      NegativeStockPolicy policy = InventoryPostingService.policy(locations.get(locationId).negativePolicy(),
+          companyPolicy);
       String field = LINES + "[" + i + "]." + InventoryJournalLine.QUANTITY.name();
       Map<String, Object> params = Map.of("onHand", after.stripTrailingZeros().toPlainString());
-      if (NegativeStockPolicy.BLOCK.name().equals(policy)) {
+      if (policy == NegativeStockPolicy.BLOCK) {
         draft.warn(field, "INSUFFICIENT_STOCK", "the location refuses stock below zero: posting will refuse it",
             params);
-      } else if (!NegativeStockPolicy.ALLOW.name().equals(policy)) {
+      } else if (policy != NegativeStockPolicy.ALLOW) {
         draft.warn(field, "NEGATIVE_STOCK", "stock goes below zero", params);
       }
     }

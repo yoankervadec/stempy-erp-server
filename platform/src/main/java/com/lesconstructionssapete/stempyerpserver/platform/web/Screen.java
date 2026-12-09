@@ -96,6 +96,11 @@ public final class Screen {
     return this;
   }
 
+  /** A value list holding an enum's constants, by name: the enum stays the only list. */
+  public Screen values(String list, Class<? extends Enum<?>> type) {
+    return values(list, java.util.Arrays.stream(type.getEnumConstants()).map(Enum::name).toArray(String[]::new));
+  }
+
   /** A list of values the screen shows by label ("effect": GRANT, DENY). */
   public Screen values(String list, String... codes) {
     requireName(list, "value list");

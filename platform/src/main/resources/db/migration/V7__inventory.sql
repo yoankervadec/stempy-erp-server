@@ -7,7 +7,7 @@ CREATE TABLE `sites` (
   `version` INT UNSIGNED NOT NULL,
   `code` VARCHAR(20) NOT NULL,
   `name` VARCHAR(100) NOT NULL,
-  `kind` VARCHAR(12) NOT NULL,
+  `kind` VARCHAR(32) NOT NULL,
   `address_line1` VARCHAR(100) NULL,
   `address_line2` VARCHAR(100) NULL,
   `city` VARCHAR(50) NULL,
@@ -38,11 +38,11 @@ CREATE TABLE `locations` (
   `site_id` BIGINT UNSIGNED NOT NULL,
   `code` VARCHAR(20) NOT NULL,
   `name` VARCHAR(100) NOT NULL,
-  `purpose` VARCHAR(12) NOT NULL,
+  `purpose` VARCHAR(32) NOT NULL,
   -- Counts in the site's availability (stock and floor, not defective or receiving).
   `is_sellable` BOOLEAN NOT NULL,
   -- ALLOW, WARN or BLOCK stock below zero here; NULL: the company's policy (§30.1).
-  `negative_policy` VARCHAR(5) NULL,
+  `negative_policy` VARCHAR(32) NULL,
   `is_enabled` BOOLEAN NOT NULL,
   `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
@@ -65,7 +65,7 @@ CREATE TABLE `product_sites` (
   `product_id` BIGINT UNSIGNED NOT NULL,
   `site_id` BIGINT UNSIGNED NOT NULL,
   -- PURCHASE: bought from a vendor. TRANSFER: brought from replenished_from_site_id.
-  `replenishment` VARCHAR(8) NOT NULL,
+  `replenishment` VARCHAR(32) NOT NULL,
   `replenished_from_site_id` BIGINT UNSIGNED NULL,
   -- Days to get more here: the vendor's for a purchase, the trip for a transfer. NULL: unknown.
   `lead_time_days` INT UNSIGNED NULL,
@@ -98,7 +98,7 @@ CREATE TABLE `inventory_setup` (
   `cogs_account_id` BIGINT UNSIGNED NULL,
   `adjustment_account_id` BIGINT UNSIGNED NULL,
   `opening_account_id` BIGINT UNSIGNED NULL,
-  `negative_policy` VARCHAR(10) NOT NULL,
+  `negative_policy` VARCHAR(32) NOT NULL,
   `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
   `updated_at` DATETIME NOT NULL,
@@ -148,7 +148,7 @@ CREATE TABLE `inventory_entries` (
   `company_id` BIGINT UNSIGNED NOT NULL,
   `product_id` BIGINT UNSIGNED NOT NULL,
   `location_id` BIGINT UNSIGNED NOT NULL,
-  `entry_type` VARCHAR(20) NOT NULL,
+  `entry_type` VARCHAR(32) NOT NULL,
   -- Signed: incoming above zero, outgoing below.
   `quantity` DECIMAL(19, 4) NOT NULL,
   `posting_date` DATE NOT NULL,
@@ -204,7 +204,7 @@ CREATE TABLE `inventory_value_entries` (
   `entry_id` BIGINT UNSIGNED NOT NULL,
   -- DIRECT: the movement's own cost. ADJUSTMENT: the difference between what stock sold below zero was
   -- costed at and what the stock that filled it cost. REVALUATION and LANDED come later.
-  `kind` VARCHAR(20) NOT NULL,
+  `kind` VARCHAR(32) NOT NULL,
   -- Base currency, signed (what the location's value changed by), rounded to the currency's minor unit.
   `cost_amount` DECIMAL(19, 4) NOT NULL,
   `posting_date` DATE NOT NULL,
@@ -225,7 +225,7 @@ CREATE TABLE `inventory_journals` (
   `company_id` BIGINT UNSIGNED NOT NULL,
   `version` INT UNSIGNED NOT NULL,
   `journal_no` VARCHAR(50) NULL,
-  `status` VARCHAR(10) NOT NULL,
+  `status` VARCHAR(32) NOT NULL,
   `posting_date` DATE NOT NULL,
   `description` VARCHAR(255) NULL,
   -- The value the posting moved (the sum of the lines' amounts), in the base currency.
@@ -257,7 +257,7 @@ CREATE TABLE `inventory_journal_lines` (
   `line_no` INT UNSIGNED NOT NULL,
   -- OPENING (an opening balance: incoming, against the opening account) or ADJUSTMENT (either way, against
   -- the adjustment account).
-  `line_type` VARCHAR(10) NOT NULL,
+  `line_type` VARCHAR(32) NOT NULL,
   `product_id` BIGINT UNSIGNED NOT NULL,
   `location_id` BIGINT UNSIGNED NOT NULL,
   -- Signed: above zero brings stock in.

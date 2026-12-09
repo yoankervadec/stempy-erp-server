@@ -88,10 +88,6 @@ class SchemaConventionsMySqlTest {
           "tax_rates", "tax_rules", "units_of_measure", "user_companies",
           "user_company_roles", "user_credentials", "user_permission_overrides", "user_preferences",
           "user_sessions")),
-      // F4
-      Map.entry(ENUM, Set.of(
-          "gl_account_dimension_rules", "gl_accounts", "gl_periods", "number_series",
-          "outbox", "scheduled_job_runs", "scheduled_jobs", "tax_rates")),
       // F5
       Map.entry(GENERATED, Set.of(
           "commission_plan_rates", "commission_plans", "discount_limits", "exchange_rates",

@@ -53,7 +53,7 @@ CREATE TABLE `outbox` (
   `payload` JSON NOT NULL,
   -- DomainEvent.companyId(); the handler acts as SYSTEM in this company.
   `company_id` BIGINT UNSIGNED NOT NULL,
-  `status` ENUM('PENDING', 'PROCESSING', 'SUCCEEDED', 'DEAD') NOT NULL,
+  `status` VARCHAR(32) NOT NULL,
   -- Attempts started so far (incremented when a dispatcher claims the row).
   `attempt` INT UNSIGNED NOT NULL,
   -- Not claimed before this time: the retry backoff.
@@ -82,7 +82,7 @@ CREATE TABLE `scheduled_jobs` (
   `description` VARCHAR(255) NULL,
   -- CRON: cron_expression evaluated in time_zone. INTERVAL: interval_value
   -- (ISO-8601, e.g. PT15M) counted from start_at, else from created_at.
-  `schedule_type` ENUM('CRON', 'INTERVAL') NOT NULL,
+  `schedule_type` VARCHAR(32) NOT NULL,
   `cron_expression` VARCHAR(100) NULL,
   `interval_value` VARCHAR(30) NULL,
   `time_zone` VARCHAR(50) NOT NULL,
@@ -91,7 +91,7 @@ CREATE TABLE `scheduled_jobs` (
   -- Optional active window: no fire before start_at or after end_at.
   `start_at` DATETIME NULL,
   `end_at` DATETIME NULL,
-  `misfire_policy` ENUM('FIRE_ONCE', 'SKIP') NOT NULL,
+  `misfire_policy` VARCHAR(32) NOT NULL,
   -- A fire time found later than this is a misfire.
   `misfire_threshold_seconds` INT UNSIGNED NOT NULL,
   -- NULL = the job type's default timeout.
@@ -104,7 +104,7 @@ CREATE TABLE `scheduled_jobs` (
   `schedule_fingerprint` CHAR(64) NULL,
   `retry_attempt` INT UNSIGNED NOT NULL,
   `last_run_at` DATETIME NULL,
-  `last_status` VARCHAR(20) NULL,
+  `last_status` VARCHAR(32) NULL,
   `locked_by` VARCHAR(100) NULL,
   `locked_until` DATETIME NULL,
   `created_at` DATETIME NOT NULL,
@@ -131,12 +131,12 @@ CREATE TABLE `scheduled_job_runs` (
   -- Copied from the schedule at the time of the run, so history survives edits.
   `job_key` VARCHAR(100) NOT NULL,
   `company_id` BIGINT UNSIGNED NULL,
-  `trigger_type` ENUM('SCHEDULE', 'RETRY', 'MANUAL') NOT NULL,
+  `trigger_type` VARCHAR(32) NOT NULL,
   -- The user who started a MANUAL run (the job acts as them); NULL otherwise.
   `requested_by` BIGINT UNSIGNED NULL,
   -- MANUAL only: parameters used instead of the schedule's.
   `parameters_override` JSON NULL,
-  `status` ENUM('QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'TIMED_OUT', 'SKIPPED', 'ABANDONED') NOT NULL,
+  `status` VARCHAR(32) NOT NULL,
   `attempt` INT UNSIGNED NOT NULL,
   -- Fire time for SCHEDULE / RETRY; request time for MANUAL.
   `scheduled_for` DATETIME NOT NULL,
@@ -173,7 +173,7 @@ CREATE TABLE `number_series` (
   `pattern` VARCHAR(255) NOT NULL,
   -- GAPLESS: the caller's transaction; a rollback gives the number back.
   -- GAPS_ALLOWED: a transaction of its own; a rollback loses the number.
-  `mode` ENUM('GAPLESS', 'GAPS_ALLOWED') NOT NULL,
+  `mode` VARCHAR(32) NOT NULL,
   -- The first number of every counter of the series.
   `start_value` BIGINT UNSIGNED NOT NULL,
   `is_default` BOOLEAN NOT NULL,

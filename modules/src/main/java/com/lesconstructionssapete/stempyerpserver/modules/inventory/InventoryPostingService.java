@@ -93,8 +93,8 @@ public class InventoryPostingService {
   }
 
   /** The policy of a location: its own, else the company's setup's, else WARN. */
-  static String policy(String own, Optional<String> company) {
-    return own != null ? own : company.orElse(NegativeStockPolicy.WARN.name());
+  static NegativeStockPolicy policy(NegativeStockPolicy own, Optional<NegativeStockPolicy> company) {
+    return own != null ? own : company.orElse(NegativeStockPolicy.WARN);
   }
 
   private record Key(long productId, long locationId) {
@@ -161,7 +161,7 @@ public class InventoryPostingService {
       states.put(k, new Costing.State(row.onHand(), row.value(), row.averageCost()));
     }
 
-    Optional<String> companyPolicy = findCompanyPolicy.execute(uow, companyId);
+    Optional<NegativeStockPolicy> companyPolicy = findCompanyPolicy.execute(uow, companyId);
     List<Costed> costed = new ArrayList<>();
     List<StockWarning> warnings = new ArrayList<>();
     for (int i = 0; i < movements.size(); i++) {
@@ -181,8 +181,8 @@ public class InventoryPostingService {
         }
         r = Costing.outgoing(s, out, estimate, digits);
         if (r.after().onHand().signum() < 0) {
-          String policy = policy(locations.get(m.locationId()).negativePolicy(), companyPolicy);
-          if ("BLOCK".equals(policy)) {
+          NegativeStockPolicy policy = policy(locations.get(m.locationId()).negativePolicy(), companyPolicy);
+          if (policy == NegativeStockPolicy.BLOCK) {
             throw (ConflictException) new ConflictException("INSUFFICIENT_STOCK", product.productNo()
                 + ": " + s.onHand().stripTrailingZeros().toPlainString() + " on hand, "
                 + out.toPlainString() + " asked")
@@ -190,7 +190,7 @@ public class InventoryPostingService {
                 .param("onHand", s.onHand().stripTrailingZeros().toPlainString())
                 .param("quantity", out.toPlainString());
           }
-          if (!"ALLOW".equals(policy)) {
+          if (policy != NegativeStockPolicy.ALLOW) {
             warnings.add(new StockWarning("NEGATIVE_STOCK", i, m.productId(), m.locationId(),
                 r.after().onHand().stripTrailingZeros()));
           }
@@ -206,7 +206,7 @@ public class InventoryPostingService {
       Movement m = c.movement();
       Costing.Result r = c.result();
       long entryId = writeMovement.execute(uow, new WriteMovementOperation.Input(companyId, m.productId(),
-          m.locationId(), m.type().name(), c.quantity(), request.postingDate(), request.sourceType(),
+          m.locationId(), m.type(), c.quantity(), request.postingDate(), request.sourceType(),
           request.sourceId(), request.sourceNo(), m.sourceLineId(), m.appliesToEntryId(), r.whileNegative(),
           r.direct(), r.adjustment(), c.balanceId(), r.after().onHand(), r.after().value(),
           r.after().averageCost(), now, rc.userId()));

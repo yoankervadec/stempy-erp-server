@@ -52,7 +52,7 @@ final class AccessForms {
    * @param roles     role codes
    * @param overrides permission -> GRANT or DENY
    */
-  record MemberResult(Boolean isEnabled, Set<String> roles, Map<String, String> overrides) {
+  record MemberResult(Boolean isEnabled, Set<String> roles, Map<String, OverrideEffect> overrides) {
   }
 
   private AccessForms() {
@@ -158,7 +158,7 @@ final class AccessForms {
     var v = Validation.check();
     Boolean enabled = null;
     Set<String> roles = null;
-    Map<String, String> overrides = null;
+    Map<String, OverrideEffect> overrides = null;
     for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
       var e = it.next();
       String f = e.getKey();
@@ -218,17 +218,29 @@ final class AccessForms {
     return out;
   }
 
-  private static Map<String, String> overrides(Validation v, String field, JsonNode n, Set<String> declared) {
+  /** The effect named, case and spaces aside; null for anything else. */
+  private static OverrideEffect effect(String text) {
+    String name = text.strip().toUpperCase(Locale.ROOT);
+    for (OverrideEffect e : OverrideEffect.values()) {
+      if (e.name().equals(name)) {
+        return e;
+      }
+    }
+    return null;
+  }
+
+  private static Map<String, OverrideEffect> overrides(Validation v, String field, JsonNode n,
+      Set<String> declared) {
     if (!n.isObject()) {
       v.add(field, "INVALID_TYPE", "must be an object of permission name -> \"GRANT\" or \"DENY\"");
       return null;
     }
-    Map<String, String> out = new TreeMap<>();
+    Map<String, OverrideEffect> out = new TreeMap<>();
     Set<String> unknown = new TreeSet<>();
     for (Iterator<Map.Entry<String, JsonNode>> it = n.fields(); it.hasNext();) {
       var e = it.next();
-      String effect = e.getValue().isTextual() ? e.getValue().textValue().strip().toUpperCase(Locale.ROOT) : "";
-      if (!effect.equals("GRANT") && !effect.equals("DENY")) {
+      OverrideEffect effect = e.getValue().isTextual() ? effect(e.getValue().textValue()) : null;
+      if (effect == null) {
         v.add(field, "INVALID_VALUE", "each value must be \"GRANT\" or \"DENY\"");
         return null;
       }

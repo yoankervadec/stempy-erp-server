@@ -60,7 +60,7 @@ public interface PricingApi {
    * @param unitPrice    what a line takes as its default: the regular price
    *                     until promotions (§32.6) bring sale prices
    */
-  record Price(long productId, BigDecimal regularPrice, LocalDate since, String source, Long sourceId,
+  record Price(long productId, BigDecimal regularPrice, LocalDate since, PriceSource source, Long sourceId,
       BigDecimal unitPrice) {
   }
 

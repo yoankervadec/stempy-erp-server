@@ -9,7 +9,7 @@ CREATE TABLE `gl_accounts` (
   `name` VARCHAR(100) NOT NULL,
   `description` VARCHAR(255) NULL,
   -- Normal balance: debit for ASSET and EXPENSE, credit for the others.
-  `account_type` ENUM('ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE') NOT NULL,
+  `account_type` VARCHAR(32) NOT NULL,
   -- A heading account of the same company, for grouping in reports.
   `parent_id` BIGINT UNSIGNED NULL,
   -- A heading groups accounts and never takes postings.
@@ -79,7 +79,7 @@ CREATE TABLE `gl_dimension_values` (
 CREATE TABLE `gl_account_dimension_rules` (
   `account_id` BIGINT UNSIGNED NOT NULL,
   `dimension_id` BIGINT UNSIGNED NOT NULL,
-  `rule_type` ENUM('REQUIRED', 'NOT_ALLOWED') NOT NULL,
+  `rule_type` VARCHAR(32) NOT NULL,
 
   PRIMARY KEY (`account_id`, `dimension_id`),
   FOREIGN KEY (`account_id`) REFERENCES `gl_accounts`(`id`),
@@ -133,7 +133,7 @@ CREATE TABLE `gl_periods` (
   `start_date` DATE NOT NULL,
   `end_date` DATE NOT NULL,
   -- Posting locks the period FOR SHARE; closing and reopening FOR UPDATE.
-  `status` ENUM('OPEN', 'CLOSED') NOT NULL,
+  `status` VARCHAR(32) NOT NULL,
   `version` INT UNSIGNED NOT NULL,
   -- The last close or reopen (the audit log keeps every one).
   `status_changed_at` DATETIME NULL,

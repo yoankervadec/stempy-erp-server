@@ -69,7 +69,7 @@ public class AccessController {
    */
   static final Screen MEMBERS_SCREEN = Screen.of("member", MEMBERS).permission(MembershipService.READ)
       .capability("manage", MembershipService.MANAGE)
-      .values("effect", "GRANT", "DENY")
+      .values("effect", OverrideEffect.class)
       .fields("member",
           ScreenField.string("userNo").readOnly(),
           ScreenField.string("name").readOnly(),

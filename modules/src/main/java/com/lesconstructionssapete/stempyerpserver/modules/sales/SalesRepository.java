@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxKind;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
@@ -74,7 +75,7 @@ public class SalesRepository {
   }
 
   /** One rate on one line, as TaxApi applied it: the snapshot an issued invoice keeps. */
-  public record LineTaxRow(long lineId, String rateCode, String description, String kind, BigDecimal percent,
+  public record LineTaxRow(long lineId, String rateCode, String description, TaxKind kind, BigDecimal percent,
       boolean compound, BigDecimal recoverablePercent, BigDecimal base, BigDecimal tax, BigDecimal recoverable) {
   }
 

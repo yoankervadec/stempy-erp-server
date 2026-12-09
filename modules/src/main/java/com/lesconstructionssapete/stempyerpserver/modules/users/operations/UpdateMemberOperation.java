@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AccessRepository;
+import com.lesconstructionssapete.stempyerpserver.modules.users.OverrideEffect;
 import com.lesconstructionssapete.stempyerpserver.modules.users.RoleRepository;
 import com.lesconstructionssapete.stempyerpserver.modules.users.RoleRepository.RoleRef;
 import com.lesconstructionssapete.stempyerpserver.modules.users.User;
@@ -44,7 +45,7 @@ public class UpdateMemberOperation implements Operation<UpdateMemberOperation.In
    * @param overrides permission -> GRANT or DENY; null: unchanged
    */
   public record Input(long companyId, long userId, Boolean isEnabled, Set<String> roles,
-      Map<String, String> overrides, long actingUserId, String requestId, Instant now) {
+      Map<String, OverrideEffect> overrides, long actingUserId, String requestId, Instant now) {
   }
 
   private final UserAccountRepository accounts;
@@ -106,16 +107,16 @@ public class UpdateMemberOperation implements Operation<UpdateMemberOperation.In
     }
 
     if (in.overrides() != null) {
-      Map<String, String> current = access.overrideEffects(uow, in.userId(), in.companyId());
+      Map<String, OverrideEffect> current = access.overrideEffects(uow, in.userId(), in.companyId());
       Map<String, FieldChange> changes = new LinkedHashMap<>();
       Set<String> names = new TreeSet<>(current.keySet());
       names.addAll(in.overrides().keySet());
       for (String p : names) {
-        String before = current.get(p);
-        String after = in.overrides().get(p);
+        OverrideEffect before = current.get(p);
+        OverrideEffect after = in.overrides().get(p);
         if (after == null) {
           access.removeOverride(uow, in.userId(), in.companyId(), p);
-        } else if (!after.equals(before)) {
+        } else if (after != before) {
           access.setOverride(uow, in.userId(), in.companyId(), p, after, in.actingUserId(), in.now());
         }
         if (!Objects.equals(before, after)) {

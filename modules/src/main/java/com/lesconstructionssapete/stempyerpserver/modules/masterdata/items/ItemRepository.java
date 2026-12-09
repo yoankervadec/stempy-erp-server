@@ -34,7 +34,8 @@ public class ItemRepository {
         + String.join(", ", Collections.nCopies(ids.size(), "?")) + ")",
         rs -> new ProductInfo(rs.getLong("id"), rs.getString("product_no"), rs.getString("name"),
             rs.getLong("unit_of_measure_id"), rs.getBigDecimal("unit_amount"), rs.getLong("currency_id"),
-            rs.getString("currency_code"), rs.getLong("product_category_id"), rs.getString("tax_category_code"), rs.getString("type"),
+            rs.getString("currency_code"), rs.getLong("product_category_id"), rs.getString("tax_category_code"),
+            ProductType.valueOf(rs.getString("type")),
             rs.getBigDecimal("unit_cost"), rs.getBoolean("is_enabled"), rs.getString("primary_barcode")),
         params.toArray());
   }

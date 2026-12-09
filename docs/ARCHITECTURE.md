@@ -1696,7 +1696,7 @@ CREATE TABLE `number_series` (
   `code` VARCHAR(50) NOT NULL,                    -- 'CO', 'WEB'
   `description` VARCHAR(255),
   `pattern` VARCHAR(255) NOT NULL,                -- 'CO-{STORE_NO:3}{TERMINAL_NO:2}{SEQ:6}'
-  `mode` ENUM('GAPLESS', 'GAPS_ALLOWED') NOT NULL,
+  `mode` VARCHAR(32) NOT NULL,                    -- Mode.name(): GAPLESS or GAPS_ALLOWED
   `start_value` BIGINT UNSIGNED NOT NULL,         -- first value of every new counter
   `is_default` BOOLEAN NOT NULL,                  -- one per (company, document_type): unique on a generated column
   -- standard columns: version, created_at/by, updated_at/by, is_enabled, deleted_at (V27)

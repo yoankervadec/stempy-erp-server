@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Limits;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.ReasonKind;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
@@ -22,12 +23,12 @@ public class PricingRepository {
 
   /** A dated price. */
   public record PriceRow(long id, long productId, BigDecimal unitPrice, LocalDate startsOn, LocalDate endsOn,
-      String sourceType, Long sourceId) {
+      PriceSource sourceType, Long sourceId) {
   }
 
   /** A new dated price. */
-  public record NewPrice(long companyId, long productId, String priceType, BigDecimal unitPrice, LocalDate startsOn,
-      String sourceType, Long sourceId, Instant createdAt, long createdBy) {
+  public record NewPrice(long companyId, long productId, PriceType priceType, BigDecimal unitPrice,
+      LocalDate startsOn, PriceSource sourceType, Long sourceId, Instant createdAt, long createdBy) {
   }
 
   /** An approved change's new price for one product, not applied yet. */
@@ -36,7 +37,7 @@ public class PricingRepository {
   }
 
   /** A price change's header as approval and application read it. */
-  public record ChangeRow(long id, long companyId, long version, String status, String changeNo,
+  public record ChangeRow(long id, long companyId, long version, PriceChangeStatus status, String changeNo,
       LocalDate effectiveDate) {
   }
 
@@ -70,7 +71,7 @@ public class PricingRepository {
         + ") ORDER BY product_id, starts_on, id",
         rs -> new PriceRow(rs.getLong("id"), rs.getLong("product_id"), rs.getBigDecimal("unit_price"),
             rs.getObject("starts_on", LocalDate.class), rs.getObject("ends_on", LocalDate.class),
-            rs.getString("source_type"), rs.getObject("source_id", Long.class)),
+            PriceSource.valueOf(rs.getString("source_type")), rs.getObject("source_id", Long.class)),
         params.toArray());
   }
 
@@ -133,7 +134,8 @@ public class PricingRepository {
         SELECT id, company_id, version, status, change_no, effective_date FROM price_changes
         WHERE id = ? AND company_id = ? AND deleted_at IS NULL FOR UPDATE""",
         rs -> new ChangeRow(rs.getLong("id"), rs.getLong("company_id"), rs.getLong("version"),
-            rs.getString("status"), rs.getString("change_no"), rs.getObject("effective_date", LocalDate.class)),
+            PriceChangeStatus.valueOf(rs.getString("status")), rs.getString("change_no"),
+            rs.getObject("effective_date", LocalDate.class)),
         id, companyId);
   }
 
@@ -218,7 +220,7 @@ public class PricingRepository {
   // ---- reason codes and limits (§32.5, §32.7) ----
 
   /** A live reason code. */
-  public record ReasonRow(String code, String name, String kind, boolean isEnabled) {
+  public record ReasonRow(String code, String name, ReasonKind kind, boolean isEnabled) {
   }
 
   public List<ReasonRow> reasonCodes(UnitOfWork uow, long companyId, Collection<String> codes) {
@@ -231,7 +233,7 @@ public class PricingRepository {
     return Jdbc.queryList(uow, "SELECT code, name, kind, is_enabled FROM reason_codes"
         + " WHERE company_id = ? AND deleted_at IS NULL AND code IN ("
         + String.join(", ", Collections.nCopies(codes.size(), "?")) + ")",
-        rs -> new ReasonRow(rs.getString("code"), rs.getString("name"), rs.getString("kind"),
+        rs -> new ReasonRow(rs.getString("code"), rs.getString("name"), ReasonKind.valueOf(rs.getString("kind")),
             rs.getBoolean("is_enabled")),
         params.toArray());
   }

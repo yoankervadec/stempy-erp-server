@@ -281,7 +281,7 @@ class SchedulerEngineMySqlTest {
 
     ScheduleRow r = row(id);
     assertNull(r.lockedBy());
-    assertEquals("SUCCEEDED", r.lastStatus());
+    assertEquals(RunStatus.SUCCEEDED, r.lastStatus());
     assertTrue(r.nextRunAt().isAfter(Instant.now().minusSeconds(5)), "next run moved on: " + r.nextRunAt());
     RunRow run = runsOf(id).getFirst();
     assertEquals("instance-a", run.instanceId());

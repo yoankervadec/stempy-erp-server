@@ -269,7 +269,7 @@ public class SalesPostingService {
       long lineId = lines.get(Integer.parseInt(lt.key())).id();
       lineTaxes.put(lineId, lt.taxTotal().amount());
       for (LineTax t : lt.taxes()) {
-        snapshots.add(new LineTaxRow(lineId, t.rate().code(), t.rate().description(), t.rate().kind().name(),
+        snapshots.add(new LineTaxRow(lineId, t.rate().code(), t.rate().description(), t.rate().kind(),
             t.rate().percent(), t.rate().compound(), t.rate().recoverablePercent(), t.base().amount(),
             t.tax().amount(), t.recoverable().amount()));
       }

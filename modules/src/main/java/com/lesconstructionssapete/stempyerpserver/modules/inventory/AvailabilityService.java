@@ -124,7 +124,7 @@ public class AvailabilityService {
     Map<Long, Map<Long, EtaPlanner.Rule>> rules = new HashMap<>();
     for (ProductSiteRow r : data.productSites()) {
       rules.computeIfAbsent(r.productId(), k -> new HashMap<>()).put(r.siteId(), new EtaPlanner.Rule(
-          Replenishment.valueOf(r.replenishment()), r.fromSiteId(), r.leadTimeDays(), r.expectedRestockDate()));
+          r.replenishment(), r.fromSiteId(), r.leadTimeDays(), r.expectedRestockDate()));
     }
 
     LocalDate workDate = rc.workDate();

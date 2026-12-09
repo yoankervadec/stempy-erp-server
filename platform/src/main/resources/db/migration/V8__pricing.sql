@@ -4,14 +4,14 @@ CREATE TABLE `product_prices` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `company_id` BIGINT UNSIGNED NOT NULL,
   `product_id` BIGINT UNSIGNED NOT NULL,
-  `price_type` VARCHAR(10) NOT NULL,
+  `price_type` VARCHAR(32) NOT NULL,
   -- In the product's currency (products.currency_id, which no longer changes once the product exists).
   `unit_price` DECIMAL(19, 4) NOT NULL,
   `starts_on` DATE NOT NULL,
   -- NULL: until a later price replaces it.
   `ends_on` DATE NULL,
   -- INITIAL (the product's first price), PRICE_CHANGE (source_id: price_changes.id); later PROMOTION.
-  `source_type` VARCHAR(20) NOT NULL,
+  `source_type` VARCHAR(32) NOT NULL,
   `source_id` BIGINT UNSIGNED NULL,
   `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
@@ -29,7 +29,7 @@ CREATE TABLE `price_changes` (
   `version` INT UNSIGNED NOT NULL,
   -- Taken at approval (gapless series PC-{SEQ:6}).
   `change_no` VARCHAR(50) NULL,
-  `status` VARCHAR(10) NOT NULL,
+  `status` VARCHAR(32) NOT NULL,
   `effective_date` DATE NOT NULL,
   `description` VARCHAR(255) NULL,
   `approved_at` DATETIME NULL,
@@ -91,7 +91,7 @@ CREATE TABLE `reason_codes` (
   `code` VARCHAR(20) NOT NULL,
   `name` VARCHAR(255) NOT NULL,
   -- DISCOUNT, PRICE_OVERRIDE, RETURN, PAID_OUT, NO_SALE, VOID, PRICE_ADJUSTMENT
-  `kind` VARCHAR(20) NOT NULL,
+  `kind` VARCHAR(32) NOT NULL,
   `is_enabled` BOOLEAN NOT NULL,
   `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,

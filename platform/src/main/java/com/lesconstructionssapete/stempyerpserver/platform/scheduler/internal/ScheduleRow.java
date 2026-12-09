@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.platform.scheduler.internal;
 
 import java.time.Instant;
 
+import com.lesconstructionssapete.stempyerpserver.platform.scheduler.RunStatus;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.MisfirePolicy;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.schedule.ScheduleType;
 
@@ -31,7 +32,7 @@ public record ScheduleRow(
     String fingerprint,
     int retryAttempt,
     Instant lastRunAt,
-    String lastStatus,
+    RunStatus lastStatus,
     String lockedBy,
     Instant lockedUntil,
     Instant createdAt) {

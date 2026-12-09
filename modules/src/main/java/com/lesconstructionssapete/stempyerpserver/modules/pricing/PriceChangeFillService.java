@@ -151,7 +151,7 @@ public class PriceChangeFillService {
     if (expectedVersion != null && expectedVersion != loaded.change().version()) {
       throw new ConflictException("VERSION_CONFLICT", "priceChange was changed by someone else; reload and retry");
     }
-    if (!PriceChangeStatus.DRAFT.name().equals(loaded.change().status())) {
+    if (loaded.change().status() != PriceChangeStatus.DRAFT) {
       throw new ConflictException("NOT_A_DRAFT", "Only a draft price change can be filled");
     }
     return loaded;

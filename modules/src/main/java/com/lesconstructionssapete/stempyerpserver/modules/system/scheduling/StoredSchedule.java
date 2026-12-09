@@ -2,6 +2,8 @@ package com.lesconstructionssapete.stempyerpserver.modules.system.scheduling;
 
 import java.time.Instant;
 
+import com.lesconstructionssapete.stempyerpserver.platform.scheduler.RunStatus;
+
 /** A scheduled_jobs row as the admin API sees it. {@code companyId} null: an install-wide (system) schedule. */
 public record StoredSchedule(
     long id,
@@ -10,7 +12,7 @@ public record StoredSchedule(
     ScheduleFields fields,
     Instant nextRunAt,
     Instant lastRunAt,
-    String lastStatus,
+    RunStatus lastStatus,
     int retryAttempt,
     String lockedBy,
     Instant lockedUntil,

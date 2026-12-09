@@ -132,7 +132,7 @@ public class ScheduleAdminRepository {
         fields,
         Timestamps.read(rs, "next_run_at"),
         Timestamps.read(rs, "last_run_at"),
-        rs.getString("last_status"),
+        RunStatus.orNull(rs.getString("last_status")),
         rs.getInt("retry_attempt"),
         rs.getString("locked_by"),
         Timestamps.read(rs, "locked_until"),

@@ -206,7 +206,7 @@ public class ScheduleRepository {
         rs.getString("schedule_fingerprint"),
         rs.getInt("retry_attempt"),
         Timestamps.read(rs, "last_run_at"),
-        rs.getString("last_status"),
+        RunStatus.orNull(rs.getString("last_status")),
         rs.getString("locked_by"),
         Timestamps.read(rs, "locked_until"),
         Timestamps.read(rs, "created_at"));

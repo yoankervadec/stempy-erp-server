@@ -86,7 +86,7 @@ public class PriceChangeApprovalService {
     permissions.require(rc, APPROVE_PERMISSION);
     uowFactory.execute(uow -> {
       Loaded loaded = lock(uow, rc, changeId, expectedVersion);
-      if (!PriceChangeStatus.APPROVED.name().equals(loaded.change().status())) {
+      if (loaded.change().status() != PriceChangeStatus.APPROVED) {
         throw new ConflictException("NOT_APPROVED", "Only an approved change waiting for its date can be cancelled");
       }
       markCancelled.execute(uow, new MarkPriceChangeCancelledOperation.Input(rc.companyId(), changeId,
@@ -99,7 +99,7 @@ public class PriceChangeApprovalService {
     Loaded loaded = lock(uow, rc, changeId, expectedVersion);
     ChangeRow change = loaded.change();
     List<ChangeLineRow> lines = loaded.lines();
-    if (!PriceChangeStatus.DRAFT.name().equals(change.status())) {
+    if (change.status() != PriceChangeStatus.DRAFT) {
       throw new ConflictException("NOT_A_DRAFT", "The price change is already approved");
     }
     if (lines.isEmpty()) {
@@ -135,7 +135,7 @@ public class PriceChangeApprovalService {
         change.version(), changeNo, clock.instant(), rc.userId()), rc.requestId()));
     if (!change.effectiveDate().isAfter(rc.today())) {
       ChangeRow approved = new ChangeRow(change.id(), change.companyId(), change.version() + 1,
-          PriceChangeStatus.APPROVED.name(), changeNo, change.effectiveDate());
+          PriceChangeStatus.APPROVED, changeNo, change.effectiveDate());
       applier.apply(uow, new Loaded(approved, lines), rc.userId(), rc.requestId());
     }
   }
