@@ -418,9 +418,9 @@ public final class EntityEndpoints {
       Language language = printLanguage(rc, ctx.queryParam("language"));
       PdfExport export = pdfExport();
       DocumentPrint.Printed printed = print.print(rc, id, export.context(rc, language, clock.instant()));
-      byte[] pdf = export.render(printed.page());
+      byte[] bytes = export.render(printed.page());
       new ExportFile(pdfFileName(printed.fileTitle()),
-          ExportFormat.PDF.contentType, pdf).send(ctx, "true".equalsIgnoreCase(ctx.queryParam("download")));
+          ExportFormat.PDF.contentType, bytes).send(ctx, "true".equalsIgnoreCase(ctx.queryParam("download")));
       LOG.info("print {} {} for user {} in company {}", entity.name(), id, rc.userId(), rc.companyId());
     });
   }
@@ -699,13 +699,13 @@ public final class EntityEndpoints {
       QuerySpec spec = parser.parse(body);
       FieldAccess access = access(rc);
       List<Field<E, ?>> columns = exportColumns(entity, body.get("columns"), access);
-      boolean pdf = format == ExportFormat.PDF;
-      int max = pdf ? PdfExport.MAX_ROWS : ListExport.MAX_ROWS;
+      boolean isPdf = format == ExportFormat.PDF;
+      int max = isPdf ? PdfExport.MAX_ROWS : ListExport.MAX_ROWS;
       List<Map<String, Object>> rows = uowFactory.executeReadOnly(uow -> exportRows(uow, entity, spec, rc, access,
-          max, pdf ? "format" : "where"));
+          max, isPdf ? "format" : "where"));
       Resource resource = catalog.forEntity(entity).orElseThrow(() -> notFound(entity));
       ListExport export = new ListExport(messages, rc.language(), resource.key(), columns, rc.zone());
-      if (pdf) {
+      if (isPdf) {
         pdfExport().write(rc, export.table(rows, true, listDetails(rc.language(), spec, rows.size())), today(rc),
             clock.instant()).send(ctx);
       } else {
