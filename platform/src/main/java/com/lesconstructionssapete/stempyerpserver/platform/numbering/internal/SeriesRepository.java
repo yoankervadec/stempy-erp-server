@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.platform.numbering.internal;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
@@ -61,12 +62,13 @@ public final class SeriesRepository {
    * @param createdBy the SYSTEM user (nobody asked for this series in person),
    *                  null where no users module publishes one (platform tests)
    */
-  public void insertDefaultIgnoringDuplicates(UnitOfWork uow, long companyId, DocumentType type, Long createdBy) {
+  public void insertDefaultIgnoringDuplicates(UnitOfWork uow, long companyId, DocumentType type, Long createdBy,
+      Instant now) {
     DocumentType.DefaultSeries d = type.defaultSeries();
     Jdbc.update(uow, """
-        INSERT IGNORE INTO number_series (company_id, document_type, code, description, pattern, mode, is_default,
-          created_by, updated_by)
-        VALUES (?, ?, ?, ?, ?, ?, TRUE, ?, ?)""",
-        companyId, type.key(), d.code(), type.description(), d.pattern(), d.mode(), createdBy, createdBy);
+        INSERT IGNORE INTO number_series (company_id, version, document_type, code, description, pattern, mode,
+          start_value, is_default, is_enabled, created_at, created_by, updated_at, updated_by)
+        VALUES (?, 0, ?, ?, ?, ?, ?, 1, TRUE, TRUE, ?, ?, ?, ?)""",
+        companyId, type.key(), d.code(), type.description(), d.pattern(), d.mode(), now, createdBy, now, createdBy);
   }
 }

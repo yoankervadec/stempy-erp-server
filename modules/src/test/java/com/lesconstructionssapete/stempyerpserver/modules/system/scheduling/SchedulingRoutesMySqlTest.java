@@ -99,23 +99,23 @@ class SchedulingRoutesMySqlTest {
   }
 
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, description, is_enabled) VALUES"
-        + " (1, 'ACME', 'Acme Inc.', TRUE), (2, 'OTHER', 'Other Ltd.', TRUE)");
+    st.execute("INSERT INTO companies (id, code, description, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES"
+        + " (1, 'ACME', 'Acme Inc.', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', 'Other Ltd.', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
     st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1),
-          (2, 1, 'U2', 'Scheduling manager', 1, 1),
-          (3, 1, 'U3', 'Scheduling reader', 1, 1),
-          (4, 2, 'U4', 'Other manager', 1, 1)""");
-    st.execute("INSERT INTO user_companies (user_id, company_id) VALUES (1, 1), (2, 1), (3, 1), (4, 2)");
-    st.execute("INSERT INTO roles (id, code, name) VALUES (10, 'SCHED_MANAGER', 'Manager'), (11, 'SCHED_READER', 'Reader')");
+        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
+          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (2, 1, 'U2', 'Scheduling manager', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (3, 1, 'U3', 'Scheduling reader', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (4, 2, 'U4', 'Other manager', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (3, 1, TRUE, UTC_TIMESTAMP()), (4, 2, TRUE, UTC_TIMESTAMP())");
+    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'SCHED_MANAGER', 'Manager', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (11, 'SCHED_READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
     st.execute("""
         INSERT INTO role_permissions (role_id, permission) VALUES
           (10, 'scheduler.schedule.read'), (10, 'scheduler.schedule.manage'), (10, 'scheduler.schedule.run'), (11, 'scheduler.schedule.read')""");
     st.execute("""
-        INSERT INTO user_company_roles (user_id, company_id, role_id)
-        SELECT 1, 1, id FROM roles WHERE code = 'ADMINISTRATOR'""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id) VALUES (2, 1, 10), (3, 1, 11), (4, 2, 10)");
+        INSERT INTO user_company_roles (user_id, company_id, role_id, created_at)
+        SELECT 1, 1, id, UTC_TIMESTAMP() FROM roles WHERE code = 'ADMINISTRATOR'""");
+    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (2, 1, 10, UTC_TIMESTAMP()), (3, 1, 11, UTC_TIMESTAMP()), (4, 2, 10, UTC_TIMESTAMP())");
   }
 
   // ---- helpers ----

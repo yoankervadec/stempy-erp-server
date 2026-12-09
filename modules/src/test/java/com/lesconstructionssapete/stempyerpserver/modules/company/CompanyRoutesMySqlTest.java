@@ -75,17 +75,17 @@ class CompanyRoutesMySqlTest {
 
   private static void seed(Statement st) throws SQLException {
     st.execute("""
-        INSERT INTO companies (id, code, description, is_enabled, base_currency_code, default_language) VALUES
-          (1, 'ACME', 'Acme inc.', TRUE, 'CAD', 'fr'), (2, 'OTHER', NULL, TRUE, 'CAD', 'fr')""");
+        INSERT INTO companies (id, code, description, is_enabled, base_currency_code, default_language, version, time_zone, created_at, updated_at, country_code) VALUES
+          (1, 'ACME', 'Acme inc.', TRUE, 'CAD', 'fr', 0, 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', NULL, TRUE, 'CAD', 'fr', 0, 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')""");
     st.execute("""
-        INSERT INTO currencies (id, code, name, is_enabled) VALUES
-          (1, 'CAD', 'Canadian dollar', TRUE), (2, 'USD', 'US dollar', TRUE), (3, 'EUR', 'Euro', TRUE),
-          (4, 'GBP', 'Pound', TRUE), (5, 'JPY', 'Yen', TRUE), (6, 'CHF', 'Franc', TRUE)""");
+        INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES
+          (1, 'CAD', 'Canadian dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 'USD', 'US dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (3, 'EUR', 'Euro', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (4, 'GBP', 'Pound', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (5, 'JPY', 'Yen', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (6, 'CHF', 'Franc', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by) VALUES
-          (1, 1, 'U1', 'Editor', 1, 1), (2, 1, 'U2', 'Reader', 1, 1), (3, 2, 'U3', 'Other editor', 1, 1)""");
-    st.execute("INSERT INTO user_companies (user_id, company_id) VALUES (1, 1), (2, 1), (3, 2)");
-    st.execute("INSERT INTO roles (id, code, name) VALUES (10, 'EDITOR', 'Editor'), (11, 'READER', 'Reader')");
+        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
+          (1, 1, 'U1', 'Editor', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 1, 'U2', 'Reader', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (3, 2, 'U3', 'Other editor', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (3, 2, TRUE, UTC_TIMESTAMP())");
+    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'EDITOR', 'Editor', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (11, 'READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
     st.execute("""
         INSERT INTO role_permissions (role_id, permission) VALUES
           (10, 'company.settings.read'), (10, 'company.settings.update'),
@@ -93,7 +93,7 @@ class CompanyRoutesMySqlTest {
           (10, 'company.exchangeRate.update'), (10, 'company.exchangeRate.delete'),
           (10, 'masterdata.product.read'), (10, 'audit.history.read'),
           (11, 'company.settings.read'), (11, 'company.exchangeRate.read')""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id) VALUES (1, 1, 10), (2, 1, 11), (3, 2, 10)");
+    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (1, 1, 10, UTC_TIMESTAMP()), (2, 1, 11, UTC_TIMESTAMP()), (3, 2, 10, UTC_TIMESTAMP())");
   }
 
   // ---- helpers ----

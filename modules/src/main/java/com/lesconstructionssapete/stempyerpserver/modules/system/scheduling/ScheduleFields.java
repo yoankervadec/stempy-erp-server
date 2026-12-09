@@ -68,6 +68,7 @@ public record ScheduleFields(
   /** What a new schedule starts from before the request body is applied. */
   static ScheduleFields defaults() {
     return new ScheduleFields(null, null, null, null, null, null, DEFAULT_TIME_ZONE, null, true, null, null,
-        MisfirePolicy.FIRE_ONCE, 300, null, 0, 60);
+        DefaultSchedule.MISFIRE_POLICY, DefaultSchedule.MISFIRE_THRESHOLD_SECONDS, null, DefaultSchedule.MAX_RETRIES,
+        DefaultSchedule.RETRY_BACKOFF_SECONDS);
   }
 }

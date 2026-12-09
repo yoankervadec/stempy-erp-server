@@ -93,7 +93,7 @@ class DocumentNumbersMySqlTest {
   @SuppressWarnings("unused")
   static void startStack() throws Exception {
     stack = MySqlTestStack.start(DocumentNumbersMySqlTest.class, AuthSettings.defaults(),
-        st -> st.execute("INSERT INTO companies (id, code, is_enabled) VALUES (1, 'ACME', TRUE), (2, 'OTHER', TRUE)"),
+        st -> st.execute("INSERT INTO companies (id, code, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')"),
         List.of(new TestNumberingModule()));
     uow = new UnitOfWorkFactory(stack.dataSource());
     numbers = stack.services().get(DocumentNumbers.class);
@@ -144,8 +144,8 @@ class DocumentNumbersMySqlTest {
       boolean isDefault, boolean enabled, long startValue) {
     uow.run(u -> Jdbc.update(u, """
         INSERT INTO number_series (company_id, document_type, code, pattern, mode, is_default, is_enabled,
-          start_value)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", company, type, code, pattern, mode, isDefault, enabled, startValue));
+          start_value, version, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())""", company, type, code, pattern, mode, isDefault, enabled, startValue));
   }
 
   private static String conflictCode(NumberRequest request) {

@@ -46,7 +46,7 @@ public class MarkInvoicePostedOperation implements Operation<MarkInvoicePostedOp
       throw new IllegalStateException("Invoice " + p.id() + " changed while it was being posted under its lock");
     }
     in.lineTaxes().forEach((line, tax) -> sales.updateLineTax(uow, line, tax));
-    in.snapshots().forEach(row -> sales.insertLineTax(uow, p.companyId(), row));
+    in.snapshots().forEach(row -> sales.insertLineTax(uow, p.companyId(), row, p.postedAt()));
 
     Map<String, FieldChange> changes = new LinkedHashMap<>();
     changes.put(SalesInvoice.INVOICE_NO.name(), new FieldChange(null, p.invoiceNo()));

@@ -14,7 +14,7 @@ Section numbers (`§16.5`) point into [ARCHITECTURE.md](ARCHITECTURE.md). Items 
 | --- | --- | --- | --- |
 | F1 | A new schema baseline (squash V1 to V36) | done | - |
 | F2 | A schema convention test | done | F1 |
-| F3 | No logic in the database | CHECKs done; defaults, `ON UPDATE`, cascade open | F1, F2 |
+| F3 | No logic in the database | done | F1, F2 |
 | F4 | Java enums, no `ENUM` and no `CHECK ... IN` | open | F1, F2 |
 | F5 | Soft delete, `is_enabled` and `live_key` | open | F1, F2 |
 | F6 | The SYSTEM user and company; `created_by` never null | open | F1, F2 |
@@ -31,6 +31,7 @@ F3, F4 and F5 rewrite the same `CREATE TABLE` statements, so they can be done in
 
 - **F1 (2026-12-09).** V1 to V36 became nine area files, `V1__users_and_companies` to `V9__sales` (table in ARCHITECTURE.md §3.1). They give the same `information_schema` as the old history: columns, indexes, foreign keys (MySQL renumbers its own `_ibfk_N` names), checks, and the same seed rows (the `ADMINISTRATOR` role and the tax data, the only seeds left on an empty database; the SYSTEM user, number series and jobs are created by the code). The tax data then left V4 for the test stack's `seed/tax.sql`, waiting for F11. Migrations stay in `platform` (F10). The V26 backfill test went with V26; the test-only tables use `DATETIME`.
 - **F2 (2026-12-09).** `SchemaConventionsMySqlTest` (modules) reads `information_schema` and checks one rule per convention: `COMPANY_ID` (F7), `CREATED_BY` and `UPDATED_BY` (F6), `CHECK`, `DEFAULT`, `ON_UPDATE`, `FK_ACTION` (F3), `ENUM` (F4), `GENERATED`, `IS_ENABLED`, `LIVE_KEY` (F5), `TIMESTAMP`, `DECIMAL` (F10: the nine types in use until a short list is agreed). Today's violations are in `ALLOWED`, one entry per rule and table, each rule marked with its item; an entry that stops being a violation fails the test, so whoever fixes a table deletes its entry. `CREATED_BY` also requires `created_at`, as F6 decided.
+- **F3 (2026-12-09).** No `CHECK`, column `DEFAULT`, `ON UPDATE` or cascade left. The CHECKs went first, each matched to the code that covers it and a test asserting its error code (field validation, the hand-written forms, the cross-column `*Rules` and services, the posting services); the rest guarded values the code computes, or tables with no write path yet (`tax_*`, F11). For the defaults: `Field.defaultValue` is now what a create writes for a field it leaves out (`WriteBuilder`, which also writes `version = 0`), no longer only a form's starting value; the entities whose columns had a default declare the same value (invoice totals, line amounts and `isPrimary` were added). Every hand-written insert lists every `NOT NULL` column, with times bound from Java (`JdbcDocumentNumbers` and `SystemUserService` now take the clock); the `INSERT IGNORE` ones were checked by hand, since they turn a missing value into a silent zero. Hand-written updates of the five tables that had `ON UPDATE` set `updated_at`, except `users.default_company_id` and `pin_hash`, which never were edits. Users are never hard-deleted, so the `user_preferences` cascade needed no replacement. Test seeds give the old default values explicitly, until F7's seeding class.
 
 ---
 
@@ -62,17 +63,6 @@ The general rule (asked for on 2026-12-09): validation and logic live in Java; t
 | `ON UPDATE CURRENT_TIMESTAMP` (5 tables) | `updated_at` bound from Java, as §8.4 already says |
 | `ON DELETE CASCADE` (`user_preferences`) | An explicit delete in the code that deletes the parent |
 | Generated columns (`live_key`, `lookup_key`, `company_key`, `name_key`, `default_key`) | Plain columns written by the code (F5) |
-
----
-
-## F3. No logic in the database
-
-**CHECKs: done (2026-12-09).** All 55 removed. Each was first matched to the code that covers it: field validation (`enumeration`, `min`/`max`, `pattern`) for the generic routes; `ScheduleForm`, `SeriesForm`, `AccessForms`, `CompanyLogoService`, `PreferencesService` for the hand-written ones; `LocationService`, `ProductSiteService`, `CommissionPlanRules`, `SalesInvoiceService` and posting (`DUE_BEFORE_INVOICE`, `TOTAL_NOT_POSITIVE`, `CREDIT_EXCEEDS_INVOICE`) for cross-column rules; `JournalPostingService` (`BOTH_SIDES`, `NO_AMOUNT`, `NEGATIVE`) and `InventoryPostingService` (`ZERO`) for the ledgers. Each of these has a test asserting its error code. The rest guard values the code computes, never takes as input (fiscal years and their 12 periods, balances at zero value when empty, value entry kinds, price end dates), or tables with no write path yet (`tax_*`, F11). Open gaps no longer has the 3819 line.
-
-**Left.**
-1. Remove the defaults, `ON UPDATE`, the cascade (see the table above). For each default, confirm the entity framework or the repository sets the value; a missing one fails on `NOT NULL`, which is the point of keeping it. Many test seeds insert with columns left out; they change too.
-
-**Done when.** `SchemaConventionsMySqlTest.ALLOWED` has no `DEFAULT`, `ON_UPDATE` or `FK_ACTION` entries left.
 
 ---
 

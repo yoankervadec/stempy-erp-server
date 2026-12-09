@@ -62,27 +62,27 @@ class AuthRoutesMySqlTest {
   }
 
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, description, is_enabled) VALUES"
-        + " (1, 'ACME', 'Acme Inc.', TRUE), (2, 'CLOSED', 'Closed Ltd.', FALSE)");
+    st.execute("INSERT INTO companies (id, code, description, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES"
+        + " (1, 'ACME', 'Acme Inc.', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'CLOSED', 'Closed Ltd.', FALSE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
     st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, is_enabled, created_by, updated_by) VALUES
-          (1, 1, 'U1', 'Admin',               TRUE,  1, 1),
-          (2, 1, 'U2', 'Disabled user',       FALSE, 1, 1),
-          (3, 1, 'U3', 'Disabled later',      TRUE,  1, 1),
-          (4, 1, 'U4', 'Lockout target',      TRUE,  1, 1),
-          (5, 2, 'U5', 'Closed company user', TRUE,  1, 1),
-          (6, 1, 'U6', 'Credential disabled', TRUE,  1, 1),
-          (7, 1, 'U7', 'Password changer',    TRUE,  1, 1),
-          (8, 1, 'U8', 'Changes own',         TRUE,  1, 1),
-          (9, 1, 'U9', 'Mistypes own',        TRUE,  1, 1),
-          (10, 1, 'U10', 'Guesses own',       TRUE,  1, 1)""");
+        INSERT INTO users (id, default_company_id, user_no, name, is_enabled, created_by, updated_by, version, created_at, updated_at) VALUES
+          (1, 1, 'U1', 'Admin',               TRUE,  1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (2, 1, 'U2', 'Disabled user',       FALSE, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (3, 1, 'U3', 'Disabled later',      TRUE,  1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (4, 1, 'U4', 'Lockout target',      TRUE,  1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (5, 2, 'U5', 'Closed company user', TRUE,  1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (6, 1, 'U6', 'Credential disabled', TRUE,  1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (7, 1, 'U7', 'Password changer',    TRUE,  1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (8, 1, 'U8', 'Changes own',         TRUE,  1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (9, 1, 'U9', 'Mistypes own',        TRUE,  1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (10, 1, 'U10', 'Guesses own',       TRUE,  1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     st.execute("""
-        INSERT INTO user_companies (user_id, company_id) VALUES
-          (1, 1), (2, 1), (3, 1), (4, 1), (5, 2), (6, 1), (7, 1), (8, 1), (9, 1), (10, 1)""");
+        INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES
+          (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (3, 1, TRUE, UTC_TIMESTAMP()), (4, 1, TRUE, UTC_TIMESTAMP()), (5, 2, TRUE, UTC_TIMESTAMP()), (6, 1, TRUE, UTC_TIMESTAMP()), (7, 1, TRUE, UTC_TIMESTAMP()), (8, 1, TRUE, UTC_TIMESTAMP()), (9, 1, TRUE, UTC_TIMESTAMP()), (10, 1, TRUE, UTC_TIMESTAMP())""");
     // U1 may read products in ACME
-    st.execute("INSERT INTO roles (id, code, name) VALUES (10, 'READER', 'Reader')");
+    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
     st.execute("INSERT INTO role_permissions (role_id, permission) VALUES (10, 'masterdata.product.read')");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id) VALUES (1, 1, 10)");
+    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (1, 1, 10, UTC_TIMESTAMP())");
   }
 
   // ---- helpers ----

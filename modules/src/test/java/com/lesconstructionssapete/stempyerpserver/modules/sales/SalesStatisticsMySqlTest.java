@@ -100,22 +100,22 @@ class SalesStatisticsMySqlTest {
   }
 
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, is_enabled, base_currency_code) VALUES (1, 'ACME', TRUE, 'CAD')");
-    st.execute("INSERT INTO currencies (id, code, name, is_enabled) VALUES (1, 'CAD', 'Canadian dollar', TRUE), "
-        + "(2, 'USD', 'US dollar', TRUE)");
+    st.execute("INSERT INTO companies (id, code, is_enabled, base_currency_code, version, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 'CAD', 0, 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
+    st.execute("INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES (1, 'CAD', 'Canadian dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), "
+        + "(2, 'USD', 'US dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
     st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1), (2, 1, 'U2', 'Viewer', 1, 1)""");
-    st.execute("INSERT INTO user_companies (user_id, company_id) VALUES (1, 1), (2, 1)");
+        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
+          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 1, 'U2', 'Viewer', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP())");
     // each user is sales staff: their new invoices go to them (§33.11)
-    st.execute("INSERT INTO sales_staff (company_id, code, name, user_id, created_by, updated_by) VALUES "
-        + "(1, 'S1', 'Staff 1', 1, 1, 1), (1, 'S2', 'Staff 2', 2, 1, 1)");
-    st.execute("INSERT INTO roles (id, code, name) VALUES (12, 'VIEWER', 'Viewer')");
+    st.execute("INSERT INTO sales_staff (company_id, code, name, user_id, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES "
+        + "(1, 'S1', 'Staff 1', 1, 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (1, 'S2', 'Staff 2', 2, 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
+    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (12, 'VIEWER', 'Viewer', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
     st.execute("INSERT INTO role_permissions (role_id, permission) VALUES (12, 'masterdata.customer.read')");
     st.execute("""
-        INSERT INTO user_company_roles (user_id, company_id, role_id)
-        SELECT 1, 1, id FROM roles WHERE code = 'ADMINISTRATOR'""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id) VALUES (2, 1, 12)");
+        INSERT INTO user_company_roles (user_id, company_id, role_id, created_at)
+        SELECT 1, 1, id, UTC_TIMESTAMP() FROM roles WHERE code = 'ADMINISTRATOR'""");
+    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (2, 1, 12, UTC_TIMESTAMP())");
   }
 
   // ---- helpers ----

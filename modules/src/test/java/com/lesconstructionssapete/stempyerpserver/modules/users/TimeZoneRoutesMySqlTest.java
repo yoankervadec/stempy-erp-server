@@ -53,23 +53,23 @@ class TimeZoneRoutesMySqlTest {
   }
 
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, is_enabled) VALUES (1, 'ACME', TRUE)");
-    st.execute("INSERT INTO companies (id, code, is_enabled, time_zone) VALUES (2, 'WEST', TRUE, 'America/Vancouver')");
+    st.execute("INSERT INTO companies (id, code, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
+    st.execute("INSERT INTO companies (id, code, is_enabled, time_zone, version, base_currency_code, default_language, created_at, updated_at, country_code) VALUES (2, 'WEST', TRUE, 'America/Vancouver', 0, 'CAD', 'fr', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
     // U1: both companies. U2: chose Paris. U3: changes their zone. U4: changes their work date.
     st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, time_zone, created_by, updated_by) VALUES
-          (1, 1, 'U1', 'Both',    NULL, 1, 1),
-          (2, 1, 'U2', 'Paris',   'Europe/Paris', 1, 1),
-          (3, 1, 'U3', 'Changer', NULL, 1, 1),
-          (4, 1, 'U4', 'Dater',   NULL, 1, 1)""");
+        INSERT INTO users (id, default_company_id, user_no, name, time_zone, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
+          (1, 1, 'U1', 'Both',    NULL, 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (2, 1, 'U2', 'Paris',   'Europe/Paris', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (3, 1, 'U3', 'Changer', NULL, 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (4, 1, 'U4', 'Dater',   NULL, 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     st.execute("""
-        INSERT INTO user_companies (user_id, company_id) VALUES
-          (1, 1), (1, 2), (2, 1), (2, 2), (3, 1), (4, 1)""");
-    st.execute("INSERT INTO roles (id, code, name) VALUES (10, 'READER', 'Reader')");
+        INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES
+          (1, 1, TRUE, UTC_TIMESTAMP()), (1, 2, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (2, 2, TRUE, UTC_TIMESTAMP()), (3, 1, TRUE, UTC_TIMESTAMP()), (4, 1, TRUE, UTC_TIMESTAMP())""");
+    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
     st.execute("INSERT INTO role_permissions (role_id, permission) VALUES (10, 'masterdata.product.read')");
     st.execute("""
-        INSERT INTO user_company_roles (user_id, company_id, role_id) VALUES
-          (1, 1, 10), (1, 2, 10), (2, 1, 10), (2, 2, 10), (3, 1, 10), (4, 1, 10)""");
+        INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES
+          (1, 1, 10, UTC_TIMESTAMP()), (1, 2, 10, UTC_TIMESTAMP()), (2, 1, 10, UTC_TIMESTAMP()), (2, 2, 10, UTC_TIMESTAMP()), (3, 1, 10, UTC_TIMESTAMP()), (4, 1, 10, UTC_TIMESTAMP())""");
   }
 
   private static JsonNode ok(HttpResponse<String> r) throws Exception {

@@ -14,6 +14,12 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.schedule.Sc
  */
 public record DefaultSchedule(String name, ScheduleType type, String expression, String timeZone) {
 
+  /** What a new schedule, system or not, starts with unless told otherwise. */
+  public static final MisfirePolicy MISFIRE_POLICY = MisfirePolicy.FIRE_ONCE;
+  public static final int MISFIRE_THRESHOLD_SECONDS = 300;
+  public static final int MAX_RETRIES = 0;
+  public static final int RETRY_BACKOFF_SECONDS = 60;
+
   public DefaultSchedule {
     Objects.requireNonNull(name, "name");
     // fail fast at startup on a bad expression

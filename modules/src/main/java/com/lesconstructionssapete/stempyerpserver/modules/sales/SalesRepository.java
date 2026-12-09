@@ -197,11 +197,12 @@ public class SalesRepository {
     Jdbc.update(uow, "UPDATE sales_invoice_lines SET tax_amount = ? WHERE id = ?", tax, lineId);
   }
 
-  public void insertLineTax(UnitOfWork uow, long companyId, LineTaxRow r) {
+  public void insertLineTax(UnitOfWork uow, long companyId, LineTaxRow r, Instant now) {
     Jdbc.update(uow, """
         INSERT INTO sales_invoice_line_taxes (company_id, line_id, rate_code, description, tax_kind, percent,
-          is_compound, recoverable_percent, base, tax, recoverable) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+          is_compound, recoverable_percent, base, tax, recoverable, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         companyId, r.lineId(), r.rateCode(), r.description(), r.kind(), r.percent(), r.compound(),
-        r.recoverablePercent(), r.base(), r.tax(), r.recoverable());
+        r.recoverablePercent(), r.base(), r.tax(), r.recoverable(), now);
   }
 }

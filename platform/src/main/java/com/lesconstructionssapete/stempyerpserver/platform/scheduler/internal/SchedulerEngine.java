@@ -283,10 +283,11 @@ public final class SchedulerEngine {
   private void seedDefaultSchedules() {
     long system = systemActor.userId();
     uowFactory.run(uow -> {
+      Instant now = schedules.now(uow);
       for (JobType type : jobTypes.values()) {
         DefaultSchedule d = type.defaultSchedule();
         if (d != null && !schedules.existsForJobKey(uow, type.key())) {
-          schedules.insertDefault(uow, type.key(), d.name(), d.type(), d.expression(), d.timeZone(), system);
+          schedules.insertDefault(uow, type.key(), d.name(), d.type(), d.expression(), d.timeZone(), system, now);
           LOGGER.info("Created default schedule '{}' for job {}", d.name(), type.key());
         }
       }

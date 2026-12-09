@@ -1,5 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.inventory.operations;
 
+import java.time.Instant;
+
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.LedgerRepository;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.LedgerRepository.BalanceRow;
@@ -11,7 +13,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
  */
 public class LockBalanceOperation implements Operation<LockBalanceOperation.Input, BalanceRow> {
 
-  public record Input(long companyId, long productId, long locationId) {
+  public record Input(long companyId, long productId, long locationId, Instant now) {
   }
 
   private final LedgerRepository ledger;
@@ -22,6 +24,6 @@ public class LockBalanceOperation implements Operation<LockBalanceOperation.Inpu
 
   @Override
   public BalanceRow execute(UnitOfWork uow, Input in) {
-    return ledger.lockBalance(uow, in.companyId(), in.productId(), in.locationId());
+    return ledger.lockBalance(uow, in.companyId(), in.productId(), in.locationId(), in.now());
   }
 }

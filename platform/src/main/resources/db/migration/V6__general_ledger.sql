@@ -3,7 +3,7 @@
 CREATE TABLE `gl_accounts` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `company_id` BIGINT UNSIGNED NOT NULL,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   -- Free text, unique in the company; sorted as text, so keep a fixed width.
   `account_no` VARCHAR(20) NOT NULL,
   `name` VARCHAR(100) NOT NULL,
@@ -13,14 +13,14 @@ CREATE TABLE `gl_accounts` (
   -- A heading account of the same company, for grouping in reports.
   `parent_id` BIGINT UNSIGNED NULL,
   -- A heading groups accounts and never takes postings.
-  `is_heading` BOOLEAN NOT NULL DEFAULT FALSE,
+  `is_heading` BOOLEAN NOT NULL,
   -- FALSE for control accounts (receivables, payables, tax): only the module
   -- that owns them posts there, never a manual journal entry.
-  `manual_posting` BOOLEAN NOT NULL DEFAULT TRUE,
-  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `manual_posting` BOOLEAN NOT NULL,
+  `is_enabled` BOOLEAN NOT NULL,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
 
@@ -35,13 +35,13 @@ CREATE TABLE `gl_accounts` (
 CREATE TABLE `gl_dimensions` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `company_id` BIGINT UNSIGNED NOT NULL,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   `code` VARCHAR(20) NOT NULL,
   `name` VARCHAR(100) NOT NULL,
-  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `is_enabled` BOOLEAN NOT NULL,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
 
@@ -54,14 +54,14 @@ CREATE TABLE `gl_dimensions` (
 CREATE TABLE `gl_dimension_values` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `company_id` BIGINT UNSIGNED NOT NULL,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   `dimension_id` BIGINT UNSIGNED NOT NULL,
   `code` VARCHAR(50) NOT NULL,
   `name` VARCHAR(100) NOT NULL,
-  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `is_enabled` BOOLEAN NOT NULL,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
 
@@ -94,7 +94,7 @@ CREATE TABLE `gl_dimension_sets` (
   `company_id` BIGINT UNSIGNED NOT NULL,
   -- SHA-256 (hex) of the sorted pairs 'dimensionId=valueId;...'.
   `set_hash` CHAR(64) NOT NULL,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL,
 
   UNIQUE KEY `uq_gl_dimension_sets_hash` (`company_id`, `set_hash`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`)
@@ -117,7 +117,7 @@ CREATE TABLE `gl_fiscal_years` (
   `company_id` BIGINT UNSIGNED NOT NULL,
   `start_date` DATE NOT NULL,
   `end_date` DATE NOT NULL,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
 
   UNIQUE KEY `uq_gl_fiscal_years_start` (`company_id`, `start_date`),
@@ -133,8 +133,8 @@ CREATE TABLE `gl_periods` (
   `start_date` DATE NOT NULL,
   `end_date` DATE NOT NULL,
   -- Posting locks the period FOR SHARE; closing and reopening FOR UPDATE.
-  `status` ENUM('OPEN', 'CLOSED') NOT NULL DEFAULT 'OPEN',
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `status` ENUM('OPEN', 'CLOSED') NOT NULL,
+  `version` INT UNSIGNED NOT NULL,
   -- The last close or reopen (the audit log keeps every one).
   `status_changed_at` DATETIME NULL,
   `status_changed_by` BIGINT UNSIGNED NULL,
@@ -187,8 +187,8 @@ CREATE TABLE `gl_journal_lines` (
   `company_id` BIGINT UNSIGNED NOT NULL,
   `posting_date` DATE NOT NULL,
   `account_id` BIGINT UNSIGNED NOT NULL,
-  `debit` DECIMAL(19, 4) NOT NULL DEFAULT 0.0000,
-  `credit` DECIMAL(19, 4) NOT NULL DEFAULT 0.0000,
+  `debit` DECIMAL(19, 4) NOT NULL,
+  `credit` DECIMAL(19, 4) NOT NULL,
   `description` VARCHAR(255) NULL,
   -- NULL: no dimensions.
   `dimension_set_id` BIGINT UNSIGNED NULL,

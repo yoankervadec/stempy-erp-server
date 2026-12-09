@@ -87,14 +87,14 @@ class ItemWriteRoutesMySqlTest {
   }
 
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, is_enabled) VALUES (1, 'ACME', TRUE), (2, 'OTHER', TRUE)");
-    st.execute("INSERT INTO currencies (id, code, name, is_enabled) VALUES (1, 'CAD', 'Canadian dollar', TRUE)");
-    st.execute("INSERT INTO units_of_measure (id, code, description, is_enabled) VALUES (1, 'UN', 'Unit', TRUE)");
+    st.execute("INSERT INTO companies (id, code, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
+    st.execute("INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES (1, 'CAD', 'Canadian dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
+    st.execute("INSERT INTO units_of_measure (id, code, description, is_enabled, version, created_at, updated_at) VALUES (1, 'UN', 'Unit', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
     st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by) VALUES
-          (1, 1, 'U1', 'Editor', 1, 1), (2, 1, 'U2', 'Reader', 1, 1), (3, 2, 'U3', 'Other editor', 1, 1)""");
-    st.execute("INSERT INTO user_companies (user_id, company_id) VALUES (1, 1), (2, 1), (3, 2)");
-    st.execute("INSERT INTO roles (id, code, name) VALUES (10, 'EDITOR', 'Editor'), (11, 'READER', 'Reader')");
+        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
+          (1, 1, 'U1', 'Editor', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 1, 'U2', 'Reader', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (3, 2, 'U3', 'Other editor', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (3, 2, TRUE, UTC_TIMESTAMP())");
+    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'EDITOR', 'Editor', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (11, 'READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
     st.execute("""
         INSERT INTO role_permissions (role_id, permission) VALUES
           (10, 'masterdata.product.read'), (10, 'masterdata.product.create'),
@@ -102,18 +102,18 @@ class ItemWriteRoutesMySqlTest {
           (10, 'masterdata.productCategory.read'), (10, 'masterdata.productCategory.create'),
           (10, 'masterdata.productCategory.update'), (10, 'masterdata.productCategory.delete'),
           (11, 'masterdata.product.read')""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id) VALUES (1, 1, 10), (2, 1, 11), (3, 2, 10)");
+    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (1, 1, 10, UTC_TIMESTAMP()), (2, 1, 11, UTC_TIMESTAMP()), (3, 2, 10, UTC_TIMESTAMP())");
     st.execute("""
-        INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, deleted_at) VALUES
-          (1, 1, 'HW', 'Hardware', 1, 1, NULL),
-          (2, 2, 'HW-B', 'Other hardware', 3, 3, NULL),
-          (3, 1, 'OLD', 'Deleted category', 1, 1, CURRENT_TIMESTAMP)""");
+        INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, deleted_at, version, is_enabled, created_at, updated_at) VALUES
+          (1, 1, 'HW', 'Hardware', 1, 1, NULL, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (2, 2, 'HW-B', 'Other hardware', 3, 3, NULL, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (3, 1, 'OLD', 'Deleted category', 1, 1, CURRENT_TIMESTAMP, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     st.execute("""
         INSERT INTO products (id, company_id, product_no, name, unit_of_measure_id, unit_amount, currency_id,
-                              product_category_id, created_by, updated_by, deleted_at) VALUES
-          (1, 1, 'P-001', 'Hex Bolt M8', 1, 0.2500, 1, 1, 1, 1, NULL),
-          (2, 1, 'P-DEL', 'Deleted product', 1, 1.0000, 1, 1, 1, 1, CURRENT_TIMESTAMP),
-          (3, 1, 'P-OLDCAT', 'In a deleted category', 1, 1.0000, 1, 3, 1, 1, NULL)""");
+                              product_category_id, created_by, updated_by, deleted_at, version, type, tax_category_code, costing_method, is_enabled, created_at, updated_at) VALUES
+          (1, 1, 'P-001', 'Hex Bolt M8', 1, 0.2500, 1, 1, 1, 1, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (2, 1, 'P-DEL', 'Deleted product', 1, 1.0000, 1, 1, 1, 1, CURRENT_TIMESTAMP, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (3, 1, 'P-OLDCAT', 'In a deleted category', 1, 1.0000, 1, 3, 1, 1, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
   }
 
   // ---- helpers ----

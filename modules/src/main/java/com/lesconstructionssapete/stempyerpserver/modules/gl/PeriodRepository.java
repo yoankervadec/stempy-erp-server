@@ -65,8 +65,8 @@ public class PeriodRepository {
   public void insertPeriod(UnitOfWork uow, long companyId, long fiscalYearId, int periodNo, LocalDate start,
       LocalDate end) {
     Jdbc.insert(uow, """
-        INSERT INTO gl_periods (company_id, fiscal_year_id, period_no, start_date, end_date)
-        VALUES (?, ?, ?, ?, ?)""", companyId, fiscalYearId, periodNo, start, end);
+        INSERT INTO gl_periods (company_id, fiscal_year_id, period_no, start_date, end_date, status, version)
+        VALUES (?, ?, ?, ?, ?, 'OPEN', 0)""", companyId, fiscalYearId, periodNo, start, end);
   }
 
   /** Every period of the company, by date. */

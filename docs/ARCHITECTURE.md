@@ -1025,7 +1025,7 @@ user_companies (                                   -- membership
 
 roles (
   id, code VARCHAR(50) UNIQUE, name, description,
-  all_permissions BOOLEAN NOT NULL DEFAULT FALSE,
+  all_permissions BOOLEAN NOT NULL,
   is_enabled, version, created_at/by, updated_at/by, deleted_at
 )
 
@@ -1222,7 +1222,7 @@ Runs recurring jobs ("every 15 minutes", "daily at 07:00", "every Tuesday", "the
 | `locked_by`, `locked_until` | The lease: which instance runs it, until when unless renewed. |
 | `last_run_at`, `last_status` | Denormalized for lists. |
 
-Names are unique per company and among system rows: a stored generated `company_key = COALESCE(company_id, 0)` plus a `name_key` that is NULL once soft-deleted, under one unique key. `ScheduleForm` requires the expression for its type and `end_at > start_at`. `updated_at` has no `ON UPDATE`, so the scheduler's own writes do not look like edits.
+Names are unique per company and among system rows: a stored generated `company_key = COALESCE(company_id, 0)` plus a `name_key` that is NULL once soft-deleted, under one unique key. `ScheduleForm` requires the expression for its type and `end_at > start_at`. The scheduler's own writes leave `updated_at` alone, so they do not look like edits.
 
 `scheduled_job_runs` copies `job_key` and `company_id` so history survives edits. `fire_key = "<scheduled_for epoch>:<attempt>"`, unique per schedule, makes **the database itself refuse to run the same fire twice**, a backstop under the lease. Manual runs have no fire key. Finished runs older than `scheduler.runRetention` are pruned by `scheduler.prune-runs`.
 
@@ -1697,8 +1697,8 @@ CREATE TABLE `number_series` (
   `description` VARCHAR(255),
   `pattern` VARCHAR(255) NOT NULL,                -- 'CO-{STORE_NO:3}{TERMINAL_NO:2}{SEQ:6}'
   `mode` ENUM('GAPLESS', 'GAPS_ALLOWED') NOT NULL,
-  `start_value` BIGINT UNSIGNED NOT NULL DEFAULT 1, -- first value of every new counter
-  `is_default` BOOLEAN NOT NULL DEFAULT FALSE,    -- one per (company, document_type): unique on a generated column
+  `start_value` BIGINT UNSIGNED NOT NULL,         -- first value of every new counter
+  `is_default` BOOLEAN NOT NULL,                  -- one per (company, document_type): unique on a generated column
   -- standard columns: version, created_at/by, updated_at/by, is_enabled, deleted_at (V27)
   UNIQUE KEY `uq_number_series` (`company_id`, `document_type`, `code`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`)
@@ -1709,7 +1709,8 @@ CREATE TABLE `number_series_counters` (
   `series_id` BIGINT UNSIGNED NOT NULL,
   `scope` VARCHAR(255) NOT NULL,                  -- 'STORE_NO=012;TERMINAL_NO=03', '' without parameters
   `last_number` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, -- TIMESTAMP until V15
+  `created_at` DATETIME NOT NULL,
+  `updated_at` DATETIME NOT NULL,                 -- bound from Java on every increment
   UNIQUE KEY `uq_number_series_counters` (`series_id`, `scope`),
   FOREIGN KEY (`series_id`) REFERENCES `number_series`(`id`)
 );
@@ -2231,7 +2232,7 @@ A module with a hand-written orchestrator (`JournalPostingService`) keeps its ow
 - Reads embed the lines (each with `_refs`), at most `MAX_LINES` (1,000) per collection, the same limit writes enforce. A `409 VERSION_CONFLICT` carries the whole document as `current`.
 - `RecordRules` are now **enforced** on writes, generic records and documents alike: `canUpdate` / `canDelete` false is `409 RECORD_LOCKED`, a changed field in `locked` (or `"*"`) is `422 LOCKED`. The rules shown in `_meta` and the rules applied are the same.
 - Tested on a test-only order (header, lines, payments; tables created by the test) in `DocumentRoutesMySqlTest`. Used by sales invoices and the sales setup (§28).
-- **A new document's draft starts from the declared defaults** (2026-11-29): a new header, and every new line, get each field's `Field.defaultValue` the request didn't send, so rules and `/calculate` see what `GET /new` shows (`status` `DRAFT`, not null). Only the declared ones, which match the database's defaults: a save writes none of them, so the calculation shows what the save stores. `RecordRules.defaults` (today's date) stay a form's starting values only.
+- **A new document's draft starts from the declared defaults** (2026-11-29): a new header, and every new line, get each field's `Field.defaultValue` the request didn't send, so rules and `/calculate` see what `GET /new` shows (`status` `DRAFT`, not null). Only the declared ones: a create writes the same ones for every field it leaves out (the schema has no column defaults), so the calculation shows what the save stores. `RecordRules.defaults` (today's date) stay a form's starting values only.
 - `DocumentEndpoints.read(rc, document, id)` (2026-11-29) gives the document as `GET` shows it, in a read-only transaction of its own: a hand-written route of the document (an action such as a sales invoice's `post`, §28.5) answers with it after its own transaction commits.
 - Known limits: the stored lines are read before the header row is locked, so a concurrent save is caught by the header's version (409), not prevented; a database check failing on a line (unique, reference) stops at the first such line.
 
@@ -2249,7 +2250,7 @@ A module with a hand-written orchestrator (`JournalPostingService`) keeps its ow
 - `_meta` (`RecordMeta`) on every single-record answer of `EntityEndpoints` (`GET`, `POST`, `PATCH`, and `EntityEndpoints.read` for hand-written controllers), not on lists. Rules and confirmation texts see the row without `_refs` / `_meta`.
 - Confirmations fill money fields as amounts in their currency, at its decimals at least (`402,41 $`, not the stored `402.4100`), when the currency is the company's or the row's own (2026-11-29, `RecordMeta`). A line's amount in its parent's currency stays a plain number.
 - `ResourceAction` (scope `RECORD` or `RESOURCE`, route, permission, `ActionParam`s, `confirm()`, `when(row -> ...)` for record actions) registered with `EntityEndpoints.action(entity, action)`; described in `/meta` (`actions`, only those the caller holds the permission for) and listed per record in `_meta.actions` when `when` holds and the entity's `RecordRules.canAct(uow, rc, row, action)` agrees (2026-12-08: what needs the caller or the database, such as a schedule's job permission). The route is the module's own. `ModuleHost` refuses to start when an action's label, confirmation or parameter label is missing in a language (`ResourceCatalog.missingActionLabels`): actions are declared with the routes, out of `UiLabelsTest`'s reach. Declared: GL `reverse`, `close`, `reopen` (step 9), the users' `setPassword` (§23.12), sales `post` (§28.5), also in bulk (§23.15 B8).
-- `GET {path}/new`: every readable field at `Field.defaultValue(...)` (declared: `isEnabled` on every entity, an account's `isHeading` / `manualPosting`), then `RecordRules.defaults`, else null; `_refs`; `"_meta": {"new": true}`. Registered with the `READ` routes, before `{id}`; needs the create permission the catalog knows (generic or declared write), 404 without one. A declared default is only a form's starting value: a create that leaves the field out still gets the database's default.
+- `GET {path}/new`: every readable field at `Field.defaultValue(...)` (declared: `isEnabled` on every entity, an account's `isHeading` / `manualPosting`), then `RecordRules.defaults`, else null; `_refs`; `"_meta": {"new": true}`. Registered with the `READ` routes, before `{id}`; needs the create permission the catalog knows (generic or declared write), 404 without one. A create that leaves a field out gets the same declared default (`WriteBuilder`): the schema has no column defaults, so a `NOT NULL` column a create may leave out needs one.
 - Version conflicts: `ErpException.withCurrent(record)`, sent as `current` (`ApiError`). `EntityEndpoints` attaches it on its own update / delete; hand-written writes call `EntityEndpoints.withCurrent(e, rc, entity, id)` (accounts do).
 
 ### 23.10 Lists

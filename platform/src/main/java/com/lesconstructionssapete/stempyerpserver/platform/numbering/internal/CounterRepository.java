@@ -1,5 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.platform.numbering.internal;
 
+import java.time.Instant;
+
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
@@ -18,10 +20,12 @@ public final class CounterRepository {
   }
 
   /** Creates the counter; ignored if it exists (a duplicate takes only a shared lock). */
-  public void insertIgnoringDuplicate(UnitOfWork uow, long companyId, long seriesId, String scope, long lastNumber) {
+  public void insertIgnoringDuplicate(UnitOfWork uow, long companyId, long seriesId, String scope, long lastNumber,
+      Instant now) {
     Jdbc.update(uow, """
-        INSERT IGNORE INTO number_series_counters (company_id, series_id, scope, last_number) VALUES (?, ?, ?, ?)""",
-        companyId, seriesId, scope, lastNumber);
+        INSERT IGNORE INTO number_series_counters (company_id, series_id, scope, last_number, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)""",
+        companyId, seriesId, scope, lastNumber, now, now);
   }
 
   /**
@@ -29,10 +33,10 @@ public final class CounterRepository {
    * changed: 0 when the counter doesn't exist (which, under REPEATABLE READ,
    * leaves a gap lock until the transaction ends).
    */
-  public int increment(UnitOfWork uow, long seriesId, String scope) {
+  public int increment(UnitOfWork uow, long seriesId, String scope, Instant now) {
     return Jdbc.update(uow, """
-        UPDATE number_series_counters SET last_number = last_number + 1
-         WHERE series_id = ? AND scope = ?""", seriesId, scope);
+        UPDATE number_series_counters SET last_number = last_number + 1, updated_at = ?
+         WHERE series_id = ? AND scope = ?""", now, seriesId, scope);
   }
 
   /** The counter's value as this transaction sees it: after increment(), the number just taken. */

@@ -44,9 +44,36 @@ class WriteBuilderTest {
     body.put("name", "Bolt");
     SQLWrite<TestPart> w = builder.insert(TestPart.DEF, body, CTX, FieldAccess.ALLOW_ALL);
 
-    assertEquals("INSERT INTO parts (code, name, company_id, created_at, created_by, updated_at, updated_by)"
-        + " VALUES (?, ?, ?, ?, ?, ?, ?)", w.sql());
-    assertEquals(List.of("P1", "Bolt", 42L, NOW, 7L, NOW, 7L), values(w.binds()));
+    assertEquals("INSERT INTO parts (code, name, version, company_id, created_at, created_by, updated_at, updated_by)"
+        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", w.sql());
+    assertEquals(List.of("P1", "Bolt", 0L, 42L, NOW, 7L, NOW, 7L), values(w.binds()));
+  }
+
+  static final class Flagged {
+    Long id;
+    String code;
+    Boolean isEnabled;
+    String status;
+  }
+
+  @Test
+  void insertWritesTheDeclaredDefaultOfAFieldLeftOut() {
+    EntityDefinition<Flagged> def = EntityDefinition.of("flagged", "flagged", Flagged::new);
+    def.id("id", f -> f.id, (f, v) -> f.id = v);
+    def.string("code", "code", f -> f.code, (f, v) -> f.code = v);
+    def.bool("isEnabled", "is_enabled", f -> f.isEnabled, (f, v) -> f.isEnabled = v).defaultValue(true);
+    def.string("status", "status", f -> f.status, (f, v) -> f.status = v).readOnly().defaultValue("DRAFT");
+
+    SQLWrite<Flagged> left = builder.insert(def, Map.of("code", "A"), CTX, FieldAccess.ALLOW_ALL);
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("code", "B");
+    body.put("isEnabled", false);
+    SQLWrite<Flagged> given = builder.insert(def, body, CTX, FieldAccess.ALLOW_ALL);
+
+    // the schema has no column defaults: a field left out gets its declared one, read-only or not
+    assertEquals("INSERT INTO flagged (code, is_enabled, status, company_id) VALUES (?, ?, ?, ?)", left.sql());
+    assertEquals(List.of("A", true, "DRAFT", 42L), values(left.binds()));
+    assertEquals(List.of("B", false, "DRAFT", 42L), values(given.binds()));
   }
 
   static final class Dated {

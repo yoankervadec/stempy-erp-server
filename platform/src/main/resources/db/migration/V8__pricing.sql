@@ -13,7 +13,7 @@ CREATE TABLE `product_prices` (
   -- INITIAL (the product's first price), PRICE_CHANGE (source_id: price_changes.id); later PROMOTION.
   `source_type` VARCHAR(20) NOT NULL,
   `source_id` BIGINT UNSIGNED NULL,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
 
   KEY `ix_product_prices_lookup` (`company_id`, `product_id`, `price_type`, `starts_on`),
@@ -26,10 +26,10 @@ CREATE TABLE `product_prices` (
 CREATE TABLE `price_changes` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `company_id` BIGINT UNSIGNED NOT NULL,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   -- Taken at approval (gapless series PC-{SEQ:6}).
   `change_no` VARCHAR(50) NULL,
-  `status` VARCHAR(10) NOT NULL DEFAULT 'DRAFT',
+  `status` VARCHAR(10) NOT NULL,
   `effective_date` DATE NOT NULL,
   `description` VARCHAR(255) NULL,
   `approved_at` DATETIME NULL,
@@ -37,9 +37,9 @@ CREATE TABLE `price_changes` (
   `applied_at` DATETIME NULL,
   `cancelled_at` DATETIME NULL,
   `cancelled_by` BIGINT UNSIGNED NULL,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
 
@@ -55,9 +55,9 @@ CREATE TABLE `price_changes` (
 CREATE TABLE `price_change_lines` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `company_id` BIGINT UNSIGNED NOT NULL,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   `change_id` BIGINT UNSIGNED NOT NULL,
-  `line_no` INT UNSIGNED NOT NULL DEFAULT 0,
+  `line_no` INT UNSIGNED NOT NULL,
   `product_id` BIGINT UNSIGNED NOT NULL,
   -- The product's currency, which every price of the line is in.
   `currency_id` BIGINT UNSIGNED NULL,
@@ -68,9 +68,9 @@ CREATE TABLE `price_change_lines` (
   -- The product's fallback cost (base currency) and the margin at the new price, for reading only.
   `unit_cost` DECIMAL(19, 6) NULL,
   `margin_percent` DECIMAL(9, 2) NULL,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
 
@@ -87,15 +87,15 @@ CREATE TABLE `price_change_lines` (
 CREATE TABLE `reason_codes` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `company_id` BIGINT UNSIGNED NOT NULL,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   `code` VARCHAR(20) NOT NULL,
   `name` VARCHAR(255) NOT NULL,
   -- DISCOUNT, PRICE_OVERRIDE, RETURN, PAID_OUT, NO_SALE, VOID, PRICE_ADJUSTMENT
   `kind` VARCHAR(20) NOT NULL,
-  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `is_enabled` BOOLEAN NOT NULL,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
   `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,
@@ -108,19 +108,19 @@ CREATE TABLE `reason_codes` (
 
 CREATE TABLE `discount_limits` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
-  `version` INT UNSIGNED NOT NULL DEFAULT 0,
+  `version` INT UNSIGNED NOT NULL,
   `role_id` BIGINT UNSIGNED NOT NULL,
-  `max_line_discount_percent` DECIMAL(5, 2) NOT NULL DEFAULT 0.00,
-  `max_document_discount_percent` DECIMAL(5, 2) NOT NULL DEFAULT 0.00,
-  `may_override_price` BOOLEAN NOT NULL DEFAULT FALSE,
+  `max_line_discount_percent` DECIMAL(5, 2) NOT NULL,
+  `max_document_discount_percent` DECIMAL(5, 2) NOT NULL,
+  `may_override_price` BOOLEAN NOT NULL,
   -- how far below the list price an override may go
-  `max_price_override_percent` DECIMAL(5, 2) NOT NULL DEFAULT 0.00,
-  `may_sell_below_cost` BOOLEAN NOT NULL DEFAULT FALSE,
-  `may_use_historical_price` BOOLEAN NOT NULL DEFAULT FALSE,
-  `may_adjust_price` BOOLEAN NOT NULL DEFAULT FALSE,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `max_price_override_percent` DECIMAL(5, 2) NOT NULL,
+  `may_sell_below_cost` BOOLEAN NOT NULL,
+  `may_use_historical_price` BOOLEAN NOT NULL,
+  `may_adjust_price` BOOLEAN NOT NULL,
+  `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL,
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
   `live_key` TINYINT GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN 1 END) STORED,

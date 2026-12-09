@@ -155,16 +155,16 @@ class SchedulerEngineMySqlTest {
   }
 
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, description, is_enabled) VALUES (1, 'ACME', 'Acme Inc.', TRUE)");
+    st.execute("INSERT INTO companies (id, code, description, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', 'Acme Inc.', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
     st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1),
-          (2, 1, 'U2', 'Clerk', 1, 1),
-          (3, NULL, 'U3', 'Outsider', 1, 1)""");
-    st.execute("INSERT INTO user_companies (user_id, company_id) VALUES (1, 1), (2, 1)");
-    st.execute("INSERT INTO roles (id, code, name) VALUES (10, 'READER', 'Reader')");
+        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
+          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (2, 1, 'U2', 'Clerk', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (3, NULL, 'U3', 'Outsider', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP())");
+    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
     st.execute("INSERT INTO role_permissions (role_id, permission) VALUES (10, 'masterdata.product.read')");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id) VALUES (2, 1, 10)");
+    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (2, 1, 10, UTC_TIMESTAMP())");
   }
 
   @BeforeEach
@@ -201,8 +201,8 @@ class SchedulerEngineMySqlTest {
   private long insertSchedule(String jobKey, String name, Duration nextRunFromNow, String... columns) {
     return uow.execute(u -> {
       long id = Jdbc.insert(u, """
-          INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone)
-          VALUES (?, ?, 'CRON', '*/15 * * * *', 'UTC')""", jobKey, name);
+          INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, version, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, updated_at)
+          VALUES (?, ?, 'CRON', '*/15 * * * *', 'UTC', 0, TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())""", jobKey, name);
       if (columns.length > 0) {
         Jdbc.update(u, "UPDATE scheduled_jobs SET " + String.join(", ", columns) + " WHERE id = ?", id);
       }
@@ -322,8 +322,8 @@ class SchedulerEngineMySqlTest {
   @Test
   void sqlEditsAreRecomputedAndDisablingStopsTheRow() {
     long id = uow.execute(u -> Jdbc.insert(u, """
-        INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone)
-        VALUES ('test.record', 'Edited', 'CRON', '0 0 1 1 *', 'UTC')"""));
+        INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, version, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, updated_at)
+        VALUES ('test.record', 'Edited', 'CRON', '0 0 1 1 *', 'UTC', 0, TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())"""));
     Instant newYear = CronExpression.parse("0 0 1 1 *").nextAfter(Instant.now(), ZoneOffset.UTC).orElseThrow();
     await("first recompute", () -> newYear.equals(row(id).nextRunAt()));
 
