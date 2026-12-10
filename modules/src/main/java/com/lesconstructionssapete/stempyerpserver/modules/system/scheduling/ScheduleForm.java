@@ -21,7 +21,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.schedule.Sc
  * Turns a create (POST) or change (PATCH) body into ScheduleFields: every
  * field is type-checked, the result is checked as a whole (cron, interval,
  * time zone, window, limits), and every problem is reported at once. The
- * field names and limits are the resources' (ScheduleColumns).
+ * field names and limits are the resources' (Schedule).
  *
  * PATCH semantics: a field left out keeps its value, a field sent as null
  * clears it (where it may be empty). jobKey is set on create only; the
