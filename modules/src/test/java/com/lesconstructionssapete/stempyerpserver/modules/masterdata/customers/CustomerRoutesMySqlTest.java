@@ -73,10 +73,12 @@ class CustomerRoutesMySqlTest {
     seed.currency(OTHER, OTHER_USD, "USD", "US dollar");
     seed.user(U1, "U1", "Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other editor", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
-    seed.role(10, "EDITOR", List.of("masterdata.customer.read", "masterdata.customer.create",
+    seed.role(ACME, 10, "EDITOR", List.of("masterdata.customer.read", "masterdata.customer.create",
         "masterdata.customer.update", "masterdata.customer.delete"));
-    seed.role(11, "READER", List.of("masterdata.customer.read"));
-    seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 10);
+    seed.role(OTHER, 110, "EDITOR", List.of("masterdata.customer.read", "masterdata.customer.create",
+        "masterdata.customer.update", "masterdata.customer.delete"));
+    seed.role(ACME, 11, "READER", List.of("masterdata.customer.read"));
+    seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 110);
   }
 
   // ---- helpers ----

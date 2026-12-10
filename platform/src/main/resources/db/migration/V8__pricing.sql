@@ -110,6 +110,7 @@ CREATE TABLE `reason_codes` (
 
 CREATE TABLE `discount_limits` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `company_id` BIGINT UNSIGNED NOT NULL,
   `version` INT UNSIGNED NOT NULL,
   `role_id` BIGINT UNSIGNED NOT NULL,
   `max_line_discount_percent` DECIMAL(5, 2) NOT NULL,
@@ -128,8 +129,9 @@ CREATE TABLE `discount_limits` (
   `is_enabled` BOOLEAN NOT NULL,
   `live_key` TINYINT NULL,
 
-  UNIQUE KEY `uq_discount_limits_live` (`role_id`, `live_key`),
-  FOREIGN KEY (`role_id`) REFERENCES `roles`(`id`),
+  UNIQUE KEY `uq_discount_limits_live` (`company_id`, `role_id`, `live_key`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
+  CONSTRAINT `fk_discount_limits_role` FOREIGN KEY (`company_id`, `role_id`) REFERENCES `roles`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );

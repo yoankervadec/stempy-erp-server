@@ -100,12 +100,16 @@ class ItemWriteRoutesMySqlTest {
     seed.unit(ACME, 1, "UN", "Unit").unit(OTHER, 2, "UN", "Unit");
     seed.user(U1, "U1", "Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other editor", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
-    seed.role(10, "EDITOR", List.of("masterdata.product.read", "masterdata.product.create",
+    seed.role(ACME, 10, "EDITOR", List.of("masterdata.product.read", "masterdata.product.create",
         "masterdata.product.update", "masterdata.product.delete", "masterdata.productCategory.read",
         "masterdata.productCategory.create", "masterdata.productCategory.update",
         "masterdata.productCategory.delete"));
-    seed.role(11, "READER", List.of("masterdata.product.read"));
-    seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 10);
+    seed.role(OTHER, 110, "EDITOR", List.of("masterdata.product.read", "masterdata.product.create",
+        "masterdata.product.update", "masterdata.product.delete", "masterdata.productCategory.read",
+        "masterdata.productCategory.create", "masterdata.productCategory.update",
+        "masterdata.productCategory.delete"));
+    seed.role(ACME, 11, "READER", List.of("masterdata.product.read"));
+    seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 110);
     st.execute("""
         INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, deleted_at, version, is_enabled, created_at, updated_at) VALUES
           (1, 2, 'HW', 'Hardware', 2, 2, NULL, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),

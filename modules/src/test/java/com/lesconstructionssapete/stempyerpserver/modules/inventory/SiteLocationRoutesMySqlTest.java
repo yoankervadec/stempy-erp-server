@@ -70,11 +70,14 @@ class SiteLocationRoutesMySqlTest {
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
     seed.user(U1, "U1", "Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other editor", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
-    seed.role(10, "EDITOR", List.of("inventory.site.read", "inventory.site.create", "inventory.site.update",
+    seed.role(ACME, 10, "EDITOR", List.of("inventory.site.read", "inventory.site.create", "inventory.site.update",
         "inventory.site.delete", "inventory.location.read", "inventory.location.create",
         "inventory.location.update", "inventory.location.delete"));
-    seed.role(11, "READER", List.of("inventory.site.read", "inventory.location.read"));
-    seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 10);
+    seed.role(OTHER, 110, "EDITOR", List.of("inventory.site.read", "inventory.site.create", "inventory.site.update",
+        "inventory.site.delete", "inventory.location.read", "inventory.location.create",
+        "inventory.location.update", "inventory.location.delete"));
+    seed.role(ACME, 11, "READER", List.of("inventory.site.read", "inventory.location.read"));
+    seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 110);
   }
 
   // ---- helpers ----

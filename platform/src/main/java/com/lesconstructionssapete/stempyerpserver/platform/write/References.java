@@ -54,10 +54,8 @@ public final class References {
     StringBuilder sql = new StringBuilder("SELECT ").append(enabled == null ? "TRUE" : enabled)
         .append(" FROM ").append(target.table()).append(" WHERE ").append(target.id().column()).append(" = ?");
     List<Bind> binds = new ArrayList<>(List.of(new Bind(FieldType.LONG, id)));
-    if (target.companyColumn() != null) {
-      sql.append(" AND ").append(target.companyColumn()).append(" = ?");
-      binds.add(new Bind(FieldType.LONG, target.companyFor(companyId)));
-    }
+    sql.append(" AND ").append(target.companyColumn()).append(" = ?");
+    binds.add(new Bind(FieldType.LONG, target.companyFor(companyId)));
     if (target.softDeleteColumn() != null) {
       sql.append(" AND ").append(target.softDeleteColumn()).append(" IS NULL");
     }

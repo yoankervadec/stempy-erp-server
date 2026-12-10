@@ -99,8 +99,8 @@ class RoleCenterMySqlTest {
     seed.insert("sales_staff", "company_id", ACME, "code", "S1", "name", "Staff 1", "user_id", U1);
     seed.insert("sales_staff", "company_id", ACME, "code", "S2", "name", "Staff 2", "user_id", U2);
     seed.insert("sales_staff", "company_id", ACME, "code", "S3", "name", "Staff 3", "user_id", U3);
-    seed.role(11, "SALES_CLERK", List.of("sales.invoice.read", "sales.invoice.create", "sales.invoice.update"));
-    seed.role(12, "READER", List.of("masterdata.product.read"));
+    seed.role(ACME, 11, "SALES_CLERK", List.of("sales.invoice.read", "sales.invoice.create", "sales.invoice.update"));
+    seed.role(ACME, 12, "READER", List.of("masterdata.product.read"));
     seed.administrator(U1, ACME).assign(U2, ACME, 11).assign(U3, ACME, 12);
   }
 

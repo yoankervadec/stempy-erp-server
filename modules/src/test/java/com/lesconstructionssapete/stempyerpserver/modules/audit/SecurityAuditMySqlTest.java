@@ -59,7 +59,8 @@ class SecurityAuditMySqlTest {
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
     seed.user(U1, "U1", "Member", ACME).user(U2, "U2", "Newcomer", null).user(U3, "U3", "Disabled member", ACME);
     seed.member(U1, ACME).member(U3, ACME, false);
-    seed.role(10, "EDITOR", List.of(), "name", "Editor").role(11, "READER", List.of(), "name", "Reader");
+    seed.role(ACME, 10, "EDITOR", List.of(), "name", "Editor").role(ACME, 11, "READER", List.of(), "name", "Reader")
+        .role(OTHER, 111, "READER", List.of(), "name", "Reader");
     seed.assign(U1, ACME, 11).assign(U3, ACME, 11);
   }
 

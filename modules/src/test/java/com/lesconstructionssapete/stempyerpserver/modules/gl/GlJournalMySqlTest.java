@@ -161,10 +161,12 @@ class GlJournalMySqlTest {
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Accountant", ACME).user(U3, "U3", "Reader", ACME)
         .user(U4, "U4", "Other accountant", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, ACME).member(U4, OTHER);
-    seed.role(10, "ACCOUNTANT", List.of("gl.journal.read", "gl.journal.post", "gl.journal.reverse",
+    seed.role(ACME, 10, "ACCOUNTANT", List.of("gl.journal.read", "gl.journal.post", "gl.journal.reverse",
         "gl.account.read", "gl.account.manage", "gl.period.read", "gl.period.manage"));
-    seed.role(11, "GL_READER", List.of("gl.journal.read"));
-    seed.administrator(U1, ACME).assign(U2, ACME, 10).assign(U3, ACME, 11).assign(U4, OTHER, 10);
+    seed.role(OTHER, 110, "ACCOUNTANT", List.of("gl.journal.read", "gl.journal.post", "gl.journal.reverse",
+        "gl.account.read", "gl.account.manage", "gl.period.read", "gl.period.manage"));
+    seed.role(ACME, 11, "GL_READER", List.of("gl.journal.read"));
+    seed.administrator(U1, ACME).assign(U2, ACME, 10).assign(U3, ACME, 11).assign(U4, OTHER, 110);
   }
 
   // ---- helpers ----

@@ -94,7 +94,7 @@ class SalesSetupMySqlTest {
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other admin", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
-    seed.role(11, "SALES_READER", List.of("sales.setup.read"));
+    seed.role(ACME, 11, "SALES_READER", List.of("sales.setup.read"));
     seed.administrator(U1, ACME).administrator(U3, OTHER).assign(U2, ACME, 11);
   }
 

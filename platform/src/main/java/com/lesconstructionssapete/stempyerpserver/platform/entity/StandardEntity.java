@@ -37,7 +37,7 @@ public abstract class StandardEntity {
 
   /** A definition with the standard fields already declared. */
   public static <E extends StandardEntity> EntityDefinition<E> define(String name, String table, Supplier<E> factory) {
-    return standard(EntityDefinition.of(name, table, factory), true);
+    return standard(EntityDefinition.of(name, table, factory));
   }
 
   /**
@@ -46,24 +46,13 @@ public abstract class StandardEntity {
    */
   public static <E extends StandardEntity> EntityDefinition<E> defineSystem(String name, String table,
       Supplier<E> factory) {
-    return standard(EntityDefinition.of(name, table, factory).systemScope(), true);
+    return standard(EntityDefinition.of(name, table, factory).systemScope());
   }
 
-  /**
-   * The standard columns minus company_id: roles and discount limits until
-   * roles are per company (docs/FOUNDATION.md F7b), which removes this.
-   */
-  public static <E extends StandardEntity> EntityDefinition<E> defineWithoutCompany(String name, String table,
-      Supplier<E> factory) {
-    return standard(EntityDefinition.of(name, table, factory).noCompanyColumn(), false);
-  }
-
-  private static <E extends StandardEntity> EntityDefinition<E> standard(EntityDefinition<E> def, boolean company) {
+  private static <E extends StandardEntity> EntityDefinition<E> standard(EntityDefinition<E> def) {
     def.softDelete("deleted_at", "live_key").audit("created_at", "created_by", "updated_at", "updated_by");
     def.id("id", StandardEntity::id, StandardEntity::setId);
-    if (company) {
-      def.companyId(StandardEntity::companyId, StandardEntity::setCompanyId);
-    }
+    def.companyId(StandardEntity::companyId, StandardEntity::setCompanyId);
     def.version("version", StandardEntity::version, StandardEntity::setVersion);
     // Server-managed: clients read them, never write them. Filterable and
     // sortable like every field, except deletedAt: a query only ever sees

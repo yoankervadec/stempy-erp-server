@@ -79,11 +79,11 @@ class AccessRoutesMySqlTest {
         .user(NEWBIE, "NEWBIE", "Newbie", null);
     seed.member(ADMIN, ACME).member(ADMIN, GAMMA).member(MULTI, ACME).member(MULTI, BETA).member(STALE, ACME)
         .member(NOROLE, ACME).member(MOVED, ACME, false).member(MOVED, BETA).member(NEWBIE, DELTA);
-    // ADMINISTRATOR (all permissions) is seeded by the V2 migration
-    seed.role(10, "READER", List.of(PRODUCT_READ), "name", "Reader")
-        .role(11, "CATALOG", List.of(PRODUCT_READ, CATEGORY_READ), "name", "Catalog")
-        .role(12, "OLD", List.of("masterdata.old.thing"), "name", "Old")
-        .role(13, "DISABLED", List.of(PRODUCT_READ), "name", "Disabled", "is_enabled", false);
+    // every company has its ADMINISTRATOR (all permissions): TestSeed.company()
+    seed.role(ACME, 10, "READER", List.of(PRODUCT_READ), "name", "Reader")
+        .role(BETA, 11, "CATALOG", List.of(PRODUCT_READ, CATEGORY_READ), "name", "Catalog")
+        .role(ACME, 12, "OLD", List.of("masterdata.old.thing"), "name", "Old")
+        .role(ACME, 13, "DISABLED", List.of(PRODUCT_READ), "name", "Disabled", "is_enabled", false);
     seed.administrator(ADMIN, ACME).assign(MULTI, ACME, 10).assign(MULTI, BETA, 11).assign(STALE, ACME, 12)
         .assign(NOROLE, ACME, 13);
     seed.override(ADMIN, ACME, CATEGORY_READ, "DENY").override(STALE, ACME, CATEGORY_READ, "GRANT");

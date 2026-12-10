@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.users;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -66,8 +67,9 @@ public class AccessRepository {
     Jdbc.queryList(uow, """
         SELECT r.all_permissions, rp.permission
         FROM user_company_roles ucr
-        JOIN roles r ON r.id = ucr.role_id AND r.is_enabled AND r.deleted_at IS NULL
-        LEFT JOIN role_permissions rp ON rp.role_id = r.id
+        JOIN roles r ON r.company_id = ucr.company_id AND r.id = ucr.role_id AND r.is_enabled
+          AND r.deleted_at IS NULL
+        LEFT JOIN role_permissions rp ON rp.company_id = r.company_id AND rp.role_id = r.id
         WHERE ucr.user_id = ? AND ucr.company_id = ?""",
         rs -> {
           all[0] |= rs.getBoolean("all_permissions");
@@ -97,9 +99,19 @@ public class AccessRepository {
     return Jdbc.queryFirst(uow, "SELECT id FROM companies WHERE code = ?", rs -> rs.getLong("id"), code);
   }
 
-  public Optional<Long> findRoleIdByCode(UnitOfWork uow, String code) {
-    return Jdbc.queryFirst(uow, "SELECT id FROM roles WHERE code = ? AND deleted_at IS NULL",
-        rs -> rs.getLong("id"), code);
+  /** The company's live role with this code. */
+  public Optional<Long> findRoleIdByCode(UnitOfWork uow, long companyId, String code) {
+    return Jdbc.queryFirst(uow, "SELECT id FROM roles WHERE company_id = ? AND code = ? AND deleted_at IS NULL",
+        rs -> rs.getLong("id"), companyId, code);
+  }
+
+  /** Those of these ids that name a company, enabled or not. */
+  public Set<Long> existingCompanies(UnitOfWork uow, Set<Long> ids) {
+    if (ids.isEmpty()) {
+      return Set.of();
+    }
+    return new TreeSet<>(Jdbc.queryList(uow, "SELECT id FROM companies WHERE id IN ("
+        + String.join(", ", Collections.nCopies(ids.size(), "?")) + ")", rs -> rs.getLong("id"), ids.toArray()));
   }
 
   /** Empty: no membership; else whether it is enabled. */
@@ -189,7 +201,8 @@ public class AccessRepository {
   public List<RoleRef> roles(UnitOfWork uow, long userId, long companyId) {
     return Jdbc.queryList(uow, """
         SELECT r.id, r.code, r.name, r.is_enabled
-        FROM user_company_roles ucr JOIN roles r ON r.id = ucr.role_id AND r.deleted_at IS NULL
+        FROM user_company_roles ucr
+        JOIN roles r ON r.company_id = ucr.company_id AND r.id = ucr.role_id AND r.deleted_at IS NULL
         WHERE ucr.user_id = ? AND ucr.company_id = ?
         ORDER BY r.code""",
         RoleRepository::ref, userId, companyId);

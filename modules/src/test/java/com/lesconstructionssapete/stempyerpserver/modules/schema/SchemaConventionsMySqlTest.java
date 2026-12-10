@@ -62,7 +62,11 @@ class SchemaConventionsMySqlTest {
    * its table has the column, and only there (F5).
    */
   static final String IS_ENABLED = "IS_ENABLED";
-  /** A table with deleted_at has live_key, and every unique key but the primary key ends with it (F5). */
+  /**
+   * A table with deleted_at has live_key, and every unique key ends with it (F5), but the primary key and those
+   * that contain it: (company_id, id), the target of the company-consistency references (F7b, F7c), is unique
+   * whatever live_key says.
+   */
   static final String LIVE_KEY = "LIVE_KEY";
   /**
    * A unique() field has the unique key it promises: the company column (if the entity has one), the field's
@@ -85,9 +89,7 @@ class SchemaConventionsMySqlTest {
       "sales_invoices", "sales_setup");
 
   /** Today's violations: rule -> tables. */
-  static final Map<String, Set<String>> ALLOWED = Map.ofEntries(
-      // F7b: roles per company, and the discount limits keyed by role
-      Map.entry(COMPANY_ID, Set.of("discount_limits", "role_permissions", "roles")));
+  static final Map<String, Set<String>> ALLOWED = Map.of();
 
   private static final Set<String> NOT_CHECKED = Set.of("flyway_schema_history");
 
@@ -229,7 +231,7 @@ class SchemaConventionsMySqlTest {
           v.add(LIVE_KEY, "deleted_at without live_key");
         }
         uniqueKeys.getOrDefault(table, Map.of()).forEach((name, cols) -> {
-          if (!cols.get(cols.size() - 1).equals("live_key")) {
+          if (!cols.get(cols.size() - 1).equals("live_key") && !cols.contains("id")) {
             v.add(LIVE_KEY, "unique key " + name + " " + cols + " doesn't end with live_key");
           }
         });

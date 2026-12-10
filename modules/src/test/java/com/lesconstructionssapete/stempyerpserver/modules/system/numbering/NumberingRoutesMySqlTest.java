@@ -130,9 +130,10 @@ class NumberingRoutesMySqlTest {
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Numbering manager", ACME)
         .user(U3, "U3", "Numbering reader", ACME).user(U4, "U4", "Other manager", OTHER).user(U5, "U5", "Nobody", ACME);
     seed.member(U1, ACME).member(U2, ACME).member(U3, ACME).member(U4, OTHER).member(U5, ACME);
-    seed.role(10, "NUM_MANAGER", List.of("numbering.series.read", "numbering.series.manage"));
-    seed.role(11, "NUM_READER", List.of("numbering.series.read"));
-    seed.administrator(U1, ACME).assign(U2, ACME, 10).assign(U3, ACME, 11).assign(U4, OTHER, 10);
+    seed.role(ACME, 10, "NUM_MANAGER", List.of("numbering.series.read", "numbering.series.manage"));
+    seed.role(OTHER, 110, "NUM_MANAGER", List.of("numbering.series.read", "numbering.series.manage"));
+    seed.role(ACME, 11, "NUM_READER", List.of("numbering.series.read"));
+    seed.administrator(U1, ACME).assign(U2, ACME, 10).assign(U3, ACME, 11).assign(U4, OTHER, 110);
   }
 
   // ---- helpers ----

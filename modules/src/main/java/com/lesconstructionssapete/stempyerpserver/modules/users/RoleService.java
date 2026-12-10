@@ -6,7 +6,6 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.TreeSet;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.PermissionView;
@@ -25,16 +24,17 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRe
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 
 /**
- * ORCHESTRATOR for roles (docs/ARCHITECTURE.md §16.15): create and change
- * them, with their permissions. Reads go through the generic entity routes,
- * except a role's permissions (rows, not fields). Roles are install-wide; the
- * permission is checked in the request's company.
+ * ORCHESTRATOR for the request's company's roles (docs/ARCHITECTURE.md
+ * §16.15, docs/FOUNDATION.md F7b): create and change them, with their
+ * permissions. Reads go through the generic entity routes, except a role's
+ * permissions (rows, not fields). Another company's roles are out of reach,
+ * even one with the same code.
  *
- * A change may only add permissions the acting user holds in the request's
- * company (allPermissions: every declared one), may not give the acting user
- * anything new in any company where they hold the role, and may not leave a
- * company where the role is held without an access manager (AccessChecks).
- * Every change clears the whole permission cache: anyone may hold the role.
+ * A change may only add permissions the acting user holds in the company
+ * (allPermissions: every declared one), may not give the acting user anything
+ * new there, and may not leave the company without an access manager
+ * (AccessChecks). Every change clears the whole permission cache: any member
+ * may hold the role.
  */
 public class RoleService {
 
@@ -81,7 +81,8 @@ public class RoleService {
   /** What the role gives; stored names no module declares any more are listed with declared false. */
   public RolePermissions rolePermissions(RequestContext rc, long id) {
     permissions.require(rc, READ);
-    RoleDetails role = uowFactory.executeReadOnly(uow -> findRole.execute(uow, id)).orElseThrow(() -> notFound(id));
+    RoleDetails role = uowFactory.executeReadOnly(uow -> findRole.execute(uow,
+        new FindRoleOperation.Input(rc.companyId(), id))).orElseThrow(() -> notFound(id));
     List<PermissionView> list = role.permissions().stream()
         .map(name -> registry.all().stream().filter(p -> p.name().equals(name)).findFirst()
             .map(p -> new PermissionView(name, p.description(), true))
@@ -100,8 +101,8 @@ public class RoleService {
       lock.execute(uow, null);
       AccessSnapshot actor = snapshot.execute(uow, new SnapshotAccessOperation.Input(Set.of(rc.companyId())));
       AccessChecks.requireHeld(actor.of(rc.companyId(), rc.userId()), gives(form.fields(), form.permissions()));
-      return createRole.execute(uow, new CreateRoleOperation.Input(form.fields(), form.permissions(), rc.userId(),
-          rc.requestId(), now));
+      return createRole.execute(uow, new CreateRoleOperation.Input(rc.companyId(), form.fields(), form.permissions(),
+          rc.userId(), rc.requestId(), now));
     });
   }
 
@@ -110,19 +111,19 @@ public class RoleService {
     Instant now = clock.instant();
     uowFactory.run(uow -> {
       lock.execute(uow, null);
-      RoleDetails current = findRole.execute(uow, id).orElseThrow(() -> notFound(id));
+      long company = rc.companyId();
+      RoleDetails current = findRole.execute(uow, new FindRoleOperation.Input(company, id))
+          .orElseThrow(() -> notFound(id));
       AccessForms.RoleResult form = AccessForms.role(body, current.role().fields(), registry.names());
       Set<String> newPermissions = form.permissions() != null ? form.permissions() : current.permissions();
       Set<String> added = new HashSet<>(gives(form.fields(), newPermissions));
       added.removeAll(gives(current.role().fields(), current.permissions()));
 
-      Set<Long> companies = new TreeSet<>(current.companies());
-      companies.add(rc.companyId());
-      AccessSnapshot before = snapshot.execute(uow, new SnapshotAccessOperation.Input(companies));
-      AccessChecks.requireHeld(before.of(rc.companyId(), rc.userId()), added);
-      updateRole.execute(uow, new UpdateRoleOperation.Input(id, form.version(), form.fields(), form.permissions(),
-          rc.userId(), rc.requestId(), now));
-      AccessSnapshot after = snapshot.execute(uow, new SnapshotAccessOperation.Input(companies));
+      AccessSnapshot before = snapshot.execute(uow, new SnapshotAccessOperation.Input(Set.of(company)));
+      AccessChecks.requireHeld(before.of(company, rc.userId()), added);
+      updateRole.execute(uow, new UpdateRoleOperation.Input(company, id, form.version(), form.fields(),
+          form.permissions(), rc.userId(), rc.requestId(), now));
+      AccessSnapshot after = snapshot.execute(uow, new SnapshotAccessOperation.Input(Set.of(company)));
       AccessChecks.requireNoSelfGain(before, after, rc.userId());
       AccessChecks.requireManagerRemains(before, after);
     });

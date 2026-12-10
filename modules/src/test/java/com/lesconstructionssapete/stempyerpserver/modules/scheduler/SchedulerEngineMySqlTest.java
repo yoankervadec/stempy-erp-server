@@ -162,7 +162,7 @@ class SchedulerEngineMySqlTest {
     seed.company(ACME, "ACME", "description", "Acme Inc.");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME).user(U3, "U3", "Outsider", null);
     seed.member(U1, ACME).member(U2, ACME);
-    seed.role(10, "READER", List.of("masterdata.product.read"));
+    seed.role(ACME, 10, "READER", List.of("masterdata.product.read"));
     seed.assign(U2, ACME, 10);
   }
 

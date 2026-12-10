@@ -98,9 +98,9 @@ class DocumentRoutesMySqlTest {
     seed.currency(ACME, 1, "CAD", "Canadian dollar").currency(ACME, 2, "JPY", "Yen");
     seed.user(U1, "U1", "Clerk", ACME).user(U2, "U2", "Reader", ACME);
     seed.member(U1, ACME).member(U2, ACME);
-    seed.role(10, "CLERK", List.of("test.order.read", "test.order.create", "test.order.update", "test.order.delete",
+    seed.role(ACME, 10, "CLERK", List.of("test.order.read", "test.order.create", "test.order.update", "test.order.delete",
         "audit.history.read", "test.price.read", "test.price.create", "test.price.update"));
-    seed.role(11, "READER", List.of("test.order.read"));
+    seed.role(ACME, 11, "READER", List.of("test.order.read"));
     seed.assign(U1, ACME, 10).assign(U2, ACME, 11);
   }
 

@@ -95,7 +95,7 @@ class PricingMySqlTest {
     seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME);
     seed.member(U1, ACME).member(U1, OTHER).member(U2, ACME);
-    seed.role(11, "PRICING_CLERK", List.of("pricing.priceChange.read", "pricing.priceChange.create",
+    seed.role(ACME, 11, "PRICING_CLERK", List.of("pricing.priceChange.read", "pricing.priceChange.create",
         "pricing.priceChange.update", "pricing.price.read"));
     seed.administrator(U1, ACME).administrator(U1, OTHER).assign(U2, ACME, 11);
   }

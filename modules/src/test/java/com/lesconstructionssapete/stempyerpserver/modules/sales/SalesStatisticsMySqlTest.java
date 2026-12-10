@@ -110,7 +110,7 @@ class SalesStatisticsMySqlTest {
     seed.currency(ACME, 1, "CAD", "Canadian dollar").currency(ACME, 2, "USD", "US dollar");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Viewer", ACME);
     seed.member(U1, ACME).member(U2, ACME);
-    seed.role(12, "VIEWER", List.of("masterdata.customer.read"));
+    seed.role(ACME, 12, "VIEWER", List.of("masterdata.customer.read"));
     seed.administrator(U1, ACME).assign(U2, ACME, 12);
     // each user is sales staff: their new invoices go to them (§33.11)
     st.execute("INSERT INTO sales_staff (company_id, code, name, user_id, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES "

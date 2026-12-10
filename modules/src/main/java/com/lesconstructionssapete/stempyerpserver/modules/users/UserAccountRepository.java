@@ -251,7 +251,8 @@ public class UserAccountRepository {
         SELECT r.id, r.all_permissions
         FROM user_company_roles ucr
         JOIN user_companies uc ON uc.user_id = ucr.user_id AND uc.company_id = ucr.company_id AND uc.is_enabled
-        JOIN roles r ON r.id = ucr.role_id AND r.is_enabled AND r.deleted_at IS NULL
+        JOIN roles r ON r.company_id = ucr.company_id AND r.id = ucr.role_id AND r.is_enabled
+          AND r.deleted_at IS NULL
         WHERE ucr.user_id = ? AND ucr.company_id = ?
         ORDER BY r.id""",
         rs -> new RoleGrant(rs.getLong("id"), rs.getBoolean("all_permissions")), userId, companyId);

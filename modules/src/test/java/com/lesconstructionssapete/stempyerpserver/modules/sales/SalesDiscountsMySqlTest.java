@@ -104,9 +104,9 @@ class SalesDiscountsMySqlTest {
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME).user(U3, "U3", "Manager", ACME)
         .user(U4, "U4", "Reader", ACME).user(U5, "U5", "Other manager", ACME);
     seed.member(U1, ACME).member(U2, ACME).member(U3, ACME).member(U4, ACME).member(U5, ACME);
-    seed.role(11, "CLERK", List.of("sales.invoice.read", "sales.invoice.create", "sales.invoice.update"));
-    seed.role(12, "MANAGER", List.of("sales.invoice.read", "sales.invoice.create", "sales.invoice.update"));
-    seed.role(13, "READER", List.of("sales.invoice.read"));
+    seed.role(ACME, 11, "CLERK", List.of("sales.invoice.read", "sales.invoice.create", "sales.invoice.update"));
+    seed.role(ACME, 12, "MANAGER", List.of("sales.invoice.read", "sales.invoice.create", "sales.invoice.update"));
+    seed.role(ACME, 13, "READER", List.of("sales.invoice.read"));
     seed.administrator(U1, ACME).assign(U2, ACME, 11).assign(U3, ACME, 12).assign(U4, ACME, 13)
         .assign(U5, ACME, 12);
   }

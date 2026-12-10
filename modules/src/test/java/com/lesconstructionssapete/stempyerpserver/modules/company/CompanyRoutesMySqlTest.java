@@ -90,11 +90,14 @@ class CompanyRoutesMySqlTest {
     seed.currency(OTHER_ID, OTHER_CAD, "CAD", "Canadian dollar").currency(OTHER_ID, OTHER_USD, "USD", "US dollar");
     seed.user(U1, "U1", "Editor", ACME_ID).user(U2, "U2", "Reader", ACME_ID).user(U3, "U3", "Other editor", OTHER_ID);
     seed.member(U1, ACME_ID).member(U2, ACME_ID).member(U3, OTHER_ID);
-    seed.role(10, "EDITOR", List.of("company.settings.read", "company.settings.update", "company.exchangeRate.read",
+    seed.role(ACME_ID, 10, "EDITOR", List.of("company.settings.read", "company.settings.update", "company.exchangeRate.read",
         "company.exchangeRate.create", "company.exchangeRate.update", "company.exchangeRate.delete",
         "masterdata.product.read", "audit.history.read"));
-    seed.role(11, "READER", List.of("company.settings.read", "company.exchangeRate.read"));
-    seed.assign(U1, ACME_ID, 10).assign(U2, ACME_ID, 11).assign(U3, OTHER_ID, 10);
+    seed.role(OTHER_ID, 110, "EDITOR", List.of("company.settings.read", "company.settings.update", "company.exchangeRate.read",
+        "company.exchangeRate.create", "company.exchangeRate.update", "company.exchangeRate.delete",
+        "masterdata.product.read", "audit.history.read"));
+    seed.role(ACME_ID, 11, "READER", List.of("company.settings.read", "company.exchangeRate.read"));
+    seed.assign(U1, ACME_ID, 10).assign(U2, ACME_ID, 11).assign(U3, OTHER_ID, 110);
   }
 
   // ---- helpers ----

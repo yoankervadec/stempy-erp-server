@@ -77,10 +77,8 @@ public final class WriteBuilder {
       columns.add(def.versionField().column());
       binds.add(new Bind(FieldType.LONG, 0L));
     }
-    if (def.companyColumn() != null) {
-      columns.add(def.companyColumn());
-      binds.add(new Bind(FieldType.LONG, def.companyFor(ctx.companyId())));
-    }
+    columns.add(def.companyColumn());
+    binds.add(new Bind(FieldType.LONG, def.companyFor(ctx.companyId())));
     if (def.liveKeyColumn() != null) {
       columns.add(def.liveKeyColumn());
       binds.add(new Bind(FieldType.LONG, LIVE));
@@ -227,10 +225,8 @@ public final class WriteBuilder {
 
     StringBuilder where = new StringBuilder(def.id().column()).append(" = ?");
     List<Bind> whereBinds = new ArrayList<>(List.of(new Bind(FieldType.LONG, id)));
-    if (def.companyColumn() != null) {
-      where.append(" AND ").append(def.companyColumn()).append(" = ?");
-      whereBinds.add(new Bind(FieldType.LONG, def.companyFor(ctx.companyId())));
-    }
+    where.append(" AND ").append(def.companyColumn()).append(" = ?");
+    whereBinds.add(new Bind(FieldType.LONG, def.companyFor(ctx.companyId())));
     if (def.softDeleteColumn() != null) {
       where.append(" AND ").append(def.softDeleteColumn()).append(" IS NULL");
     }

@@ -191,13 +191,7 @@ On your machine, in the repository:
    ./deploy.sh db
    ```
 
-   ```sql
-   INSERT INTO currencies (code, name) VALUES ('CAD', 'Canadian dollar');   -- the base currency comes first
-   INSERT INTO companies (code, description, is_enabled) VALUES ('MYCO', 'My company', TRUE);
-   INSERT INTO users (id, user_no, name, created_by, updated_by)
-   SELECT n.id, 'ADMIN', 'Administrator', n.id, n.id
-   FROM (SELECT COALESCE(MAX(id), 0) + 1 AS id FROM users) n;
-   ```
+   Then run the SQL of the README's "Create a first user": the company, its currency, its `ADMINISTRATOR` role and the first user (one copy, so the two can't drift apart).
 
    ```bash
    ./deploy.sh cli set-password ADMIN                    # prompts, no echo

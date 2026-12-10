@@ -7,10 +7,12 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.SortKey;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity;
 
 /**
- * A named set of permissions (roles, docs/ARCHITECTURE.md §16.2), defined once
- * for the whole install and given to users per company. The permissions
- * themselves are rows of role_permissions, read and written by RoleService,
- * not fields of this entity.
+ * A named set of permissions (roles, docs/ARCHITECTURE.md §16.2), each
+ * company's own (docs/FOUNDATION.md F7b) and given to that company's members.
+ * Companies set up alike share codes (ACCOUNTANT), not rows: a change to a
+ * role stays in its company. The permissions themselves are rows of
+ * role_permissions, read and written by RoleService, not fields of this
+ * entity.
  *
  * The generic routes only read it; writes are RoleService's. Roles are
  * disabled, never deleted: a disabled role gives nothing to anyone.
@@ -20,7 +22,7 @@ public class Role extends StandardEntity {
   /** Upper-case letters, digits and '_', starting with a letter: ACCOUNTANT, AP_CLERK. */
   static final String CODE_PATTERN = "[A-Z][A-Z0-9_]{0,49}";
 
-  public static final EntityDefinition<Role> DEF = Entities.defineWithoutCompany("role", "roles", Role::new);
+  public static final EntityDefinition<Role> DEF = Entities.define("role", "roles", Role::new);
 
   public static final Field<Role, String> CODE = DEF.string(
       "code", "code", Role::code, Role::setCode)

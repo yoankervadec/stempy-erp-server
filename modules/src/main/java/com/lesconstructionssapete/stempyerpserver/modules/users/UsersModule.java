@@ -5,6 +5,8 @@ import java.time.Duration;
 import java.util.Objects;
 
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.AssignRoleOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindCompaniesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindRolesByCodeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ChangeOwnPasswordOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CreateRoleOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CreateSessionOperation;
@@ -89,6 +91,7 @@ public class UsersModule implements ERPModule {
   private UserAccountService userAccounts; // built in registerServices, used by registerRoutes
   private RoleService roles; // likewise
   private MembershipService memberships; // likewise
+  private CrossCompanyAccessService acrossCompanies; // likewise
 
   /** Tests pass a cheap hasher so seeding and logging in stay fast. */
   public UsersModule(AuthSettings settings, PasswordHasher hasher, Clock clock) {
@@ -163,9 +166,12 @@ public class UsersModule implements ERPModule {
     roles = new RoleService(uowFactory, checker, permissions, companyAccess, clock, lock, snapshot,
         new FindRoleOperation(roleRepository), new CreateRoleOperation(roleRepository, audit),
         new UpdateRoleOperation(roleRepository, audit));
+    var listMembers = new ListMembersOperation(access, permissions);
+    var updateMember = new UpdateMemberOperation(accounts, access, roleRepository, audit);
     memberships = new MembershipService(uowFactory, checker, permissions, companyAccess, clock, lock, snapshot,
-        new ListMembersOperation(access, permissions),
-        new UpdateMemberOperation(accounts, access, roleRepository, audit));
+        listMembers, updateMember);
+    acrossCompanies = new CrossCompanyAccessService(uowFactory, permissions, companyAccess, clock, lock, snapshot,
+        new FindCompaniesOperation(access), new FindRolesByCodeOperation(roleRepository), listMembers, updateMember);
 
     serviceRegistry.register(SessionAuthenticator.class,
         new SessionService(uowFactory, new ResolveSessionOperation(sessions, settings), clock));
@@ -197,7 +203,7 @@ public class UsersModule implements ERPModule {
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
     new AuthController(authService, pinService).register(routes);
     new PreferencesController(preferencesService).register(routes);
-    new AccessController(userAccounts, roles, memberships, serviceRegistry.get(EntityEndpoints.class))
+    new AccessController(userAccounts, roles, memberships, acrossCompanies, serviceRegistry.get(EntityEndpoints.class))
         .register(routes);
   }
 }

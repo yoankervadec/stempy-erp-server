@@ -29,6 +29,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.ScreenField;
  * POST   /access/users                      create         201 + Location   users.user.manage
  * PATCH  /access/users/{id}                 { version, name?, isEnabled? }  users.user.manage
  * POST   /access/users/{id}/password        { password }            204     users.user.manage
+ * POST   /access/users/{id}/assign-role     { role, companies }             users.access.manage in each
+ * POST   /access/users/{id}/copy-access     { from, to }                    (CrossCompanyAccessService)
  *
  * QUERY  /access/roles                      search (generic)                users.role.read
  * GET    /access/roles/{id}                 one (generic)                   users.role.read
@@ -43,7 +45,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.ScreenField;
  * </pre>
  *
  * User and role writes answer with the row as GET shows it. Neither is ever
- * deleted: disable it ({@code isEnabled: false}).
+ * deleted: disable it ({@code isEnabled: false}). Roles and members are the
+ * request's company's; the two cross-company actions answer {@code {data:
+ * [member]}}, the user's membership in each company changed.
  */
 public class AccessController {
 
@@ -84,13 +88,15 @@ public class AccessController {
   private final UserAccountService users;
   private final RoleService roles;
   private final MembershipService members;
+  private final CrossCompanyAccessService acrossCompanies;
   private final EntityEndpoints entities;
 
   public AccessController(UserAccountService users, RoleService roles, MembershipService members,
-      EntityEndpoints entities) {
+      CrossCompanyAccessService acrossCompanies, EntityEndpoints entities) {
     this.users = users;
     this.roles = roles;
     this.members = members;
+    this.acrossCompanies = acrossCompanies;
     this.entities = entities;
   }
 
@@ -109,6 +115,11 @@ public class AccessController {
       users.setPassword(RequestContexts.require(ctx), RequestParams.id(ctx, "User"), JsonBodies.read(ctx, JsonNode.class));
       ctx.status(204);
     });
+    // Across companies: the permission is checked in each company named, not in the request's.
+    routes.post(USERS + "/{id}/assign-role", ctx -> ctx.json(Map.of("data", acrossCompanies.assignRole(
+        RequestContexts.require(ctx), RequestParams.id(ctx, "User"), JsonBodies.read(ctx, JsonNode.class)))));
+    routes.post(USERS + "/{id}/copy-access", ctx -> ctx.json(Map.of("data", acrossCompanies.copyAccess(
+        RequestContexts.require(ctx), RequestParams.id(ctx, "User"), JsonBodies.read(ctx, JsonNode.class)))));
 
     // ---- roles ----
     entities.register(routes, ROLES, Role.DEF, "users.role", EntityEndpoints.Action.READ);

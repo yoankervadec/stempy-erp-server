@@ -8,14 +8,14 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.RoleRepository;
 import com.lesconstructionssapete.stempyerpserver.modules.users.RoleRepository.StoredRole;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
-/** A live role, its stored permissions and the companies where someone holds it. */
-public class FindRoleOperation implements Operation<Long, Optional<FindRoleOperation.RoleDetails>> {
+/** A live role of the company, with its stored permissions. */
+public class FindRoleOperation implements Operation<FindRoleOperation.Input, Optional<FindRoleOperation.RoleDetails>> {
 
-  /**
-   * @param permissions as stored, sorted (may include names no longer declared)
-   * @param companies   where someone holds the role, enabled membership or not
-   */
-  public record RoleDetails(StoredRole role, Set<String> permissions, Set<Long> companies) {
+  public record Input(long companyId, long id) {
+  }
+
+  /** @param permissions as stored, sorted (may include names no longer declared) */
+  public record RoleDetails(StoredRole role, Set<String> permissions) {
   }
 
   private final RoleRepository roles;
@@ -25,8 +25,8 @@ public class FindRoleOperation implements Operation<Long, Optional<FindRoleOpera
   }
 
   @Override
-  public Optional<RoleDetails> execute(UnitOfWork uow, Long id) {
-    return roles.find(uow, id)
-        .map(r -> new RoleDetails(r, roles.permissions(uow, r.id()), roles.companiesUsing(uow, r.id())));
+  public Optional<RoleDetails> execute(UnitOfWork uow, Input in) {
+    return roles.find(uow, in.companyId(), in.id())
+        .map(r -> new RoleDetails(r, roles.permissions(uow, in.companyId(), r.id())));
   }
 }

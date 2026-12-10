@@ -14,7 +14,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoun
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
 
 /**
- * Gives a user a role in a company. Adds (or re-enables) the membership first,
+ * Gives a user a role of a company (roles are each company's own). Adds (or re-enables) the membership first,
  * and makes that company the user's default if they had none. Idempotent.
  * Returns the user's id.
  *
@@ -51,9 +51,10 @@ public class AssignRoleOperation implements Operation<AssignRoleOperation.Input,
     long companyId = access.findCompanyIdByCode(uow, in.companyCode())
         .orElseThrow(() -> new ResourceNotFoundException("COMPANY_NOT_FOUND", "No company with code " + in.companyCode())
             .param("company", in.companyCode()));
-    long roleId = access.findRoleIdByCode(uow, in.roleCode())
-        .orElseThrow(() -> new ResourceNotFoundException("ROLE_NOT_FOUND", "No role with code " + in.roleCode())
-            .param("role", in.roleCode()));
+    long roleId = access.findRoleIdByCode(uow, companyId, in.roleCode())
+        .orElseThrow(() -> new ResourceNotFoundException("ROLE_NOT_FOUND",
+            "No role with code " + in.roleCode() + " in company " + in.companyCode())
+            .param("role", in.roleCode()).param("company", in.companyCode()));
 
     Optional<Boolean> membership = access.membership(uow, userId, companyId);
     boolean hadRole = access.hasRole(uow, userId, companyId, roleId);

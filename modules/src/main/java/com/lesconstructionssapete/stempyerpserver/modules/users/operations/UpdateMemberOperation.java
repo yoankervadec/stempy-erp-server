@@ -69,7 +69,7 @@ public class UpdateMemberOperation implements Operation<UpdateMemberOperation.In
     if (SystemActor.USER_NO.equalsIgnoreCase(user.fields().userNo())) {
       throw ValidationFailedException.field("userId", "RESERVED_USER", "the server's own user has every permission");
     }
-    List<RoleRef> wanted = in.roles() == null ? null : resolveRoles(uow, in.roles());
+    List<RoleRef> wanted = in.roles() == null ? null : resolveRoles(uow, in.companyId(), in.roles());
 
     Optional<Boolean> membership = access.membership(uow, in.userId(), in.companyId());
     boolean wasEnabled = membership.orElse(false);
@@ -130,9 +130,9 @@ public class UpdateMemberOperation implements Operation<UpdateMemberOperation.In
     return null;
   }
 
-  /** 422 on roles: every code must name a live role. */
-  private List<RoleRef> resolveRoles(UnitOfWork uow, Set<String> codes) {
-    List<RoleRef> found = roleRepository.findByCodes(uow, codes);
+  /** 422 on roles: every code must name a live role of the company. */
+  private List<RoleRef> resolveRoles(UnitOfWork uow, long companyId, Set<String> codes) {
+    List<RoleRef> found = roleRepository.findByCodes(uow, companyId, codes);
     Set<String> missing = new TreeSet<>(codes);
     found.forEach(r -> missing.remove(r.code()));
     if (!missing.isEmpty()) {
