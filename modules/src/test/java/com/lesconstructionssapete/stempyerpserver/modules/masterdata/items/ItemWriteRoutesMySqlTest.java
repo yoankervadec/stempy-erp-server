@@ -96,8 +96,8 @@ class ItemWriteRoutesMySqlTest {
   private static void seed(Statement st) throws SQLException {
     TestSeed seed = TestSeed.on(st);
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
-    seed.currency(1, "CAD", "Canadian dollar");
-    seed.unit(1, "UN", "Unit");
+    seed.currency(ACME, 1, "CAD", "Canadian dollar").currency(OTHER, 2, "CAD", "Canadian dollar");
+    seed.unit(ACME, 1, "UN", "Unit").unit(OTHER, 2, "UN", "Unit");
     seed.user(U1, "U1", "Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other editor", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
     seed.role(10, "EDITOR", List.of("masterdata.product.read", "masterdata.product.create",
@@ -213,7 +213,8 @@ class ItemWriteRoutesMySqlTest {
     assertEquals(201, again.statusCode(), again.body());
 
     // another company may use the same number
-    HttpResponse<String> r = send("POST", PRODUCTS, product("P-001", "productCategoryId", 2), other);
+    HttpResponse<String> r = send("POST", PRODUCTS, product("P-001", "productCategoryId", 2, "currencyId", 2,
+        "unitOfMeasureId", 2), other);
     assertEquals(201, r.statusCode(), r.body());
   }
 
@@ -223,6 +224,8 @@ class ItemWriteRoutesMySqlTest {
         fieldErrors(send("POST", PRODUCTS, product("P-REF1", "productCategoryId", 2), editor)));
     assertEquals(Map.of("productCategoryId", "INVALID_REFERENCE"), // soft-deleted
         fieldErrors(send("POST", PRODUCTS, product("P-REF2", "productCategoryId", 3), editor)));
+    assertEquals(Map.of("currencyId", "INVALID_REFERENCE", "unitOfMeasureId", "INVALID_REFERENCE"), // OTHER's
+        fieldErrors(send("POST", PRODUCTS, product("P-REF3", "currencyId", 2, "unitOfMeasureId", 2), editor)));
     // currencies and units are install-wide: any live one will do, an unknown one is refused
     assertEquals(Map.of("currencyId", "INVALID_REFERENCE", "unitOfMeasureId", "INVALID_REFERENCE"),
         fieldErrors(send("POST", PRODUCTS, product("P-REF3", "currencyId", 999, "unitOfMeasureId", 999), editor)));

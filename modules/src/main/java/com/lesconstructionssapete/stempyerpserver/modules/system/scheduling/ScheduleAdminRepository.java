@@ -35,24 +35,24 @@ public class ScheduleAdminRepository {
   }
 
   /** Whether another live schedule in the same scope (company, or system) has this name. */
-  public boolean nameTaken(UnitOfWork uow, Long companyId, String name, long exceptId) {
+  public boolean nameTaken(UnitOfWork uow, long companyId, String name, long exceptId) {
     return Jdbc.queryFirst(uow, """
         SELECT 1 FROM scheduled_jobs
-        WHERE company_key = COALESCE(?, 0) AND name = ? AND deleted_at IS NULL AND id <> ?
+        WHERE company_id = ? AND name = ? AND deleted_at IS NULL AND id <> ?
         LIMIT 1""", rs -> true, companyId, name, exceptId).isPresent();
   }
 
-  public long insertSchedule(UnitOfWork uow, Long companyId, ScheduleFields f, long userId, Instant now) {
+  public long insertSchedule(UnitOfWork uow, long companyId, ScheduleFields f, long userId, Instant now) {
     return Jdbc.insert(uow, """
         INSERT INTO scheduled_jobs (company_id, job_key, name, description, schedule_type, cron_expression,
           interval_value, time_zone, parameters, is_enabled, start_at, end_at, misfire_policy,
           misfire_threshold_seconds, timeout_seconds, max_retries, retry_backoff_seconds, retry_attempt, version,
-          created_at, created_by, updated_at, updated_by, company_key, live_key)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, 1)""",
+          created_at, created_by, updated_at, updated_by, live_key)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, 1)""",
         companyId, f.jobKey(), f.name(), f.description(), f.scheduleType(), f.cronExpression(), f.interval(),
         f.timeZone(), f.parameters(), f.enabled(), f.startAt(), f.endAt(), f.misfirePolicy(),
         f.misfireThresholdSeconds(), f.timeoutSeconds(), f.maxRetries(), f.retryBackoffSeconds(),
-        now, userId, now, userId, companyId == null ? 0L : companyId);
+        now, userId, now, userId);
   }
 
   /**
@@ -128,7 +128,7 @@ public class ScheduleAdminRepository {
     return new StoredSchedule(
         rs.getLong("id"),
         rs.getInt("version"),
-        rs.getObject("company_id", Long.class),
+        rs.getLong("company_id"),
         fields,
         Timestamps.read(rs, "next_run_at"),
         Timestamps.read(rs, "last_run_at"),

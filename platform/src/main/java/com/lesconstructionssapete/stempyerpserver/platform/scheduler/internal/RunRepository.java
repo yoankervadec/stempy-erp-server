@@ -25,7 +25,7 @@ public class RunRepository {
       long id,
       long scheduleId,
       String jobKey,
-      Long companyId,
+      long companyId,
       TriggerType trigger,
       Long requestedBy,
       String parametersOverride,
@@ -47,7 +47,7 @@ public class RunRepository {
    * QUEUED manual run; {@code requestedBy} and {@code parametersOverride} are
    * set only for MANUAL.
    */
-  public record NewRun(long scheduleId, String jobKey, Long companyId, TriggerType trigger, Long requestedBy,
+  public record NewRun(long scheduleId, String jobKey, long companyId, TriggerType trigger, Long requestedBy,
       String parametersOverride, RunStatus status, int attempt, Instant scheduledFor, Instant createdAt,
       Instant startedAt, String instanceId) {
 
@@ -179,7 +179,7 @@ public class RunRepository {
         rs.getLong("id"),
         rs.getLong("schedule_id"),
         rs.getString("job_key"),
-        rs.getObject("company_id", Long.class),
+        rs.getLong("company_id"),
         TriggerType.valueOf(rs.getString("trigger_type")),
         rs.getObject("requested_by", Long.class),
         rs.getString("parameters_override"),

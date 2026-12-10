@@ -1,5 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.system.scheduling;
 
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -123,7 +124,7 @@ public class SchedulingService implements RecordRules {
    * one; scheduleType is required otherwise.
    */
   public long createSchedule(RequestContext rc, JsonNode body, boolean system) {
-    Long companyId = system ? null : rc.companyId();
+    long companyId = system ? SystemActor.COMPANY_ID : rc.companyId();
     permissions.require(rc, system ? SYSTEM : MANAGE);
     Instant now = clock.instant();
     ScheduleForm.Result form = ScheduleForm.apply(body, base(body), true, now);
@@ -260,7 +261,7 @@ public class SchedulingService implements RecordRules {
       permissions.require(rc, SYSTEM_READ);
     }
     StoredSchedule s = uowFactory.executeReadOnly(uow -> findSchedule.execute(uow, id))
-        .filter(found -> system ? found.isSystem() : Long.valueOf(rc.companyId()).equals(found.companyId()))
+        .filter(found -> system ? found.isSystem() : rc.companyId() == found.companyId())
         .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "Schedule " + id + " not found"));
     if (!system) {
       permissions.require(rc, READ);
@@ -272,7 +273,7 @@ public class SchedulingService implements RecordRules {
    * The job must exist here, allow this scope, accept the parameters, and the
    * caller must hold its permission.
    */
-  private void checkJob(RequestContext rc, ScheduleFields f, Long companyId) {
+  private void checkJob(RequestContext rc, ScheduleFields f, long companyId) {
     JobType type = registeredJob(f.jobKey(), "jobKey");
     if (!type.allows(companyId)) {
       throw ValidationFailedException.field("jobKey", "NOT_ALLOWED_FOR_JOB", "job " + type.key() + " can only be "

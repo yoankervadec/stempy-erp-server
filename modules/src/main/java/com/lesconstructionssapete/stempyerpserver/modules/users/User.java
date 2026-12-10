@@ -6,11 +6,11 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.SortKey;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity;
 
 /**
- * Install-wide (one account, member of several companies), so a global table:
- * the createdByUser relation of a company's rows must find a user whatever
- * their home company is.
+ * Install-wide (one account, member of several companies), so every row is
+ * the SYSTEM company's (systemScope): the createdByUser relation of a
+ * company's rows finds a user whatever company the request is in.
  *
- * Uses StandardEntity.defineGlobal rather than Entities.define: it is the
+ * Uses StandardEntity.defineSystem rather than Entities.define: it is the
  * target of the createdByUser / updatedByUser relations, not a holder of them.
  *
  * The generic routes only read it (/access/users); writes are
@@ -26,7 +26,7 @@ public class User extends StandardEntity {
   private String userNo;
   private String name;
 
-  public static final EntityDefinition<User> DEF = StandardEntity.defineGlobal(
+  public static final EntityDefinition<User> DEF = StandardEntity.defineSystem(
       "user", "users", User::new);
 
   public static final Field<User, Boolean> IS_ENABLED = DEF.enabled(

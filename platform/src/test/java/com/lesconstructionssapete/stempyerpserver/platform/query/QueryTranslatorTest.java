@@ -233,24 +233,25 @@ class QueryTranslatorTest {
   }
 
   @Test
-  void onlyWhereNullKeepsAGlobalDefinitionToItsNullRows() {
+  void aSystemScopedDefinitionSeesTheSystemCompanysRows() {
     SQLQuery<TestJob> q = translator.count(TestJob.DEF, parser.parse(Map.of()), 42L, FieldAccess.ALLOW_ALL, 10);
 
     // never the caller's company: the definition sees the install-wide rows only
-    assertEquals("SELECT COUNT(*) FROM (SELECT 1 FROM jobs t0 WHERE TRUE AND t0.company_id IS NULL"
+    assertEquals("SELECT COUNT(*) FROM (SELECT 1 FROM jobs t0 WHERE t0.company_id = ?"
         + " AND t0.deleted_at IS NULL LIMIT ?) counted", q.sql());
-    assertEquals(List.of(11L), q.binds().stream().map(Bind::value).toList());
+    assertEquals(List.of(1L, 11L), q.binds().stream().map(Bind::value).toList());
   }
 
   @Test
-  void onlyWhereNullAlsoHoldsThroughAJoin() {
+  void theSystemScopeAlsoHoldsThroughAJoin() {
     QuerySpec spec = parser.parse(Map.of("where", Map.of("field", "job.name", "op", "equals", "value", "x")));
 
     SQLQuery<TestJobRun> q = translator.count(TestJobRun.DEF, spec, 42L, FieldAccess.ALLOW_ALL, 10);
 
     assertEquals("SELECT COUNT(*) FROM (SELECT 1 FROM job_runs t0 LEFT JOIN jobs t1 ON t1.id = t0.job_id"
-        + " AND t1.company_id IS NULL AND t1.deleted_at IS NULL WHERE TRUE AND t0.company_id IS NULL"
+        + " AND t1.company_id = ? AND t1.deleted_at IS NULL WHERE t0.company_id = ?"
         + " AND t1.name = ? LIMIT ?) counted", q.sql());
+    assertEquals(List.of(1L, 1L, "x", 11L), q.binds().stream().map(Bind::value).toList());
   }
 
   @Test

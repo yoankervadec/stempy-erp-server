@@ -109,15 +109,15 @@ class EntityHintsTest {
 
   @Test
   void anAmountInTheCompanysCurrencyNeedsACompany() {
-    var def = def("priced").globalTable();
+    var def = def("priced").systemScope();
     def.id("id", r -> r.id, (r, v) -> r.id = v);
     var amount = def.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money();
     new EntityRegistry().register(def).freeze(); // a hint alone is fine
 
-    var rounded = def("rounded").globalTable();
+    var rounded = def("rounded").systemScope();
     rounded.id("id", r -> r.id, (r, v) -> r.id = v);
     rounded.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money().rounded();
-    assertRefused("company column", () -> new EntityRegistry().register(rounded).freeze());
+    assertRefused("company-scoped entity", () -> new EntityRegistry().register(rounded).freeze());
     assertTrue(amount.currency().isCompany());
   }
 

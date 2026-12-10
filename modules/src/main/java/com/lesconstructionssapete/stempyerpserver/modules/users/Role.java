@@ -20,7 +20,7 @@ public class Role extends StandardEntity {
   /** Upper-case letters, digits and '_', starting with a letter: ACCOUNTANT, AP_CLERK. */
   static final String CODE_PATTERN = "[A-Z][A-Z0-9_]{0,49}";
 
-  public static final EntityDefinition<Role> DEF = Entities.defineGlobal("role", "roles", Role::new);
+  public static final EntityDefinition<Role> DEF = Entities.defineWithoutCompany("role", "roles", Role::new);
 
   public static final Field<Role, String> CODE = DEF.string(
       "code", "code", Role::code, Role::setCode)

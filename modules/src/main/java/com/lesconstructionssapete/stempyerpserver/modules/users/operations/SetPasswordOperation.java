@@ -55,7 +55,7 @@ public class SetPasswordOperation implements Operation<SetPasswordOperation.Inpu
             .param("user", in.userNo()));
     accounts.replacePassword(uow, user, in.passwordHash(), in.actingUserId(), in.now());
     sessions.revokeAllForUser(uow, user.id(), in.now());
-    audit.record(uow, new AuditEntry("user", user.id(), null, "PASSWORD_CHANGED", in.actingUserId(), in.requestId(),
+    audit.record(uow, new AuditEntry("user", user.id(), SystemActor.COMPANY_ID, "PASSWORD_CHANGED", in.actingUserId(), in.requestId(),
         in.now(), Map.of()));
     return user;
   }

@@ -33,7 +33,8 @@ class CustomerRoutesMySqlTest {
 
   private static final String PASSWORD = "test-password";
   private static final String CUSTOMERS = "/masterdata/customers";
-  private static final long CAD = 1, USD = 2;
+  /** ACME's currencies, and OTHER's own US dollar (currencies are each company's rows). */
+  private static final long CAD = 1, USD = 2, OTHER_USD = 3;
 
   private static MySqlTestStack stack;
   private static String editor; // U1: every customer permission in ACME
@@ -68,7 +69,8 @@ class CustomerRoutesMySqlTest {
   private static void seed(Statement st) throws SQLException {
     TestSeed seed = TestSeed.on(st);
     seed.company(ACME, "ACME").company(OTHER, "OTHER", "base_currency_code", "USD");
-    seed.currency(1, "CAD", "Canadian dollar").currency(2, "USD", "US dollar");
+    seed.currency(ACME, CAD, "CAD", "Canadian dollar").currency(ACME, USD, "USD", "US dollar");
+    seed.currency(OTHER, OTHER_USD, "USD", "US dollar");
     seed.user(U1, "U1", "Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other editor", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
     seed.role(10, "EDITOR", List.of("masterdata.customer.read", "masterdata.customer.create",
@@ -130,7 +132,8 @@ class CustomerRoutesMySqlTest {
     assertEquals(CAD, form.get("currencyId").asLong());
     assertTrue(form.path("customerNo").isMissingNode() || form.get("customerNo").isNull()); // given on save
     assertEquals("CA", form.get("countryCode").asText());
-    assertEquals(USD, MySqlTestStack.json(send("GET", CUSTOMERS + "/new", null, other)).get("currencyId").asLong());
+    assertEquals(OTHER_USD,
+        MySqlTestStack.json(send("GET", CUSTOMERS + "/new", null, other)).get("currencyId").asLong());
 
     JsonNode row = created(customer("C-NEW"), editor);
     assertTrue(row.get("isEnabled").asBoolean());
@@ -142,7 +145,7 @@ class CustomerRoutesMySqlTest {
   void aNumberIsUniqueAmongTheCompanysLiveCustomers() throws Exception {
     JsonNode first = created(customer("C-DUP"), editor);
     assertEquals(Map.of("customerNo", "ALREADY_EXISTS"), fieldErrors(send("POST", CUSTOMERS, customer("C-DUP"), editor)));
-    created(customer("C-DUP", "currencyId", USD), other); // another company
+    created(customer("C-DUP", "currencyId", OTHER_USD), other); // another company
 
     // disabled: still taken
     assertEquals(200, send("PATCH", CUSTOMERS + "/" + first.get("id").asLong(),
@@ -176,16 +179,16 @@ class CustomerRoutesMySqlTest {
   @Test
   void aCustomerWithoutANumberGetsTheNextOfItsCompanysSeries() throws Exception {
     // its own company, so other tests' customers don't move the counter
-    String first = created(customer(null, "currencyId", USD), other).get("customerNo").asText();
+    String first = created(customer(null, "currencyId", OTHER_USD), other).get("customerNo").asText();
     assertTrue(first.matches("CA\\d{6}"), first);
     int n = Integer.parseInt(first.substring(2));
     assertEquals(String.format("CA%06d", n + 1),
-        created(customer(null, "currencyId", USD), other).get("customerNo").asText());
+        created(customer(null, "currencyId", OTHER_USD), other).get("customerNo").asText());
 
     // a number typed in ahead of the series (an import) is skipped, not refused
-    created(customer(String.format("CA%06d", n + 2), "currencyId", USD), other);
+    created(customer(String.format("CA%06d", n + 2), "currencyId", OTHER_USD), other);
     assertEquals(String.format("CA%06d", n + 3),
-        created(customer(null, "currencyId", USD, "name", "Next"), other).get("customerNo").asText());
+        created(customer(null, "currencyId", OTHER_USD, "name", "Next"), other).get("customerNo").asText());
   }
 
   @Test

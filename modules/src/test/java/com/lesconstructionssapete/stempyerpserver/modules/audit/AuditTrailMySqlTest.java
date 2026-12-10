@@ -74,8 +74,8 @@ class AuditTrailMySqlTest {
   private static void seed(Statement st) throws SQLException {
     TestSeed seed = TestSeed.on(st);
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
-    seed.currency(1, "CAD", "Canadian dollar");
-    seed.unit(1, "UN", "Unit");
+    seed.currency(ACME, 1, "CAD", "Canadian dollar");
+    seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Jane Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other auditor", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
     seed.role(10, "EDITOR", List.of("masterdata.product.read", "masterdata.product.create",

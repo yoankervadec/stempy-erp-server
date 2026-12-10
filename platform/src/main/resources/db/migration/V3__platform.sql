@@ -3,9 +3,9 @@
 
 CREATE TABLE `audit_log` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
-  -- The company the changed row belongs to; NULL for install-wide data
+  -- The company the changed row belongs to; SYSTEM (1) for install-wide data
   -- (system schedules, a user's password, ...).
-  `company_id` BIGINT UNSIGNED NULL,
+  `company_id` BIGINT UNSIGNED NOT NULL,
   -- What changed: EntityDefinition.name() for generic writes ("product"),
   -- a stable name for the others ("schedule", "user").
   `entity` VARCHAR(100) NOT NULL,
@@ -25,6 +25,7 @@ CREATE TABLE `audit_log` (
 
   KEY `ix_audit_log_record` (`entity`, `entity_id`, `id`),
   KEY `ix_audit_log_created_at` (`created_at`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
@@ -43,6 +44,7 @@ CREATE TABLE `idempotency_keys` (
 
   UNIQUE KEY `uq_idempotency_keys` (`company_id`, `created_by`, `scope`, `idem_key`),
   KEY `ix_idempotency_keys_created` (`created_at`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
@@ -75,13 +77,15 @@ CREATE TABLE `outbox` (
 
   KEY `ix_outbox_claim` (`status`, `available_at`, `id`),
   KEY `ix_outbox_processed` (`status`, `processed_at`),
+  KEY `ix_outbox_company_id` (`company_id`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 CREATE TABLE `scheduled_jobs` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
-  -- NULL = install-wide system job; otherwise it runs in that company's context.
-  `company_id` BIGINT UNSIGNED NULL,
+  -- SYSTEM (1) = install-wide system job; otherwise it runs in that company's context.
+  `company_id` BIGINT UNSIGNED NOT NULL,
   `version` INT UNSIGNED NOT NULL,
   `job_key` VARCHAR(100) NOT NULL,
   `name` VARCHAR(100) NOT NULL,
@@ -119,11 +123,8 @@ CREATE TABLE `scheduled_jobs` (
   `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
   `live_key` TINYINT NULL,
-  -- company_id, or 0 for a system job, written by the code: names are unique per company and among
-  -- system jobs (NULLs never collide in a UNIQUE key). Goes away when company_id is never NULL (F7).
-  `company_key` BIGINT UNSIGNED NOT NULL,
 
-  UNIQUE KEY `uq_scheduled_jobs_company_name` (`company_key`, `name`, `live_key`),
+  UNIQUE KEY `uq_scheduled_jobs_company_name` (`company_id`, `name`, `live_key`),
   KEY `ix_scheduled_jobs_due` (`is_enabled`, `next_run_at`),
   KEY `ix_scheduled_jobs_job_key` (`job_key`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
@@ -137,7 +138,7 @@ CREATE TABLE `scheduled_job_runs` (
   `schedule_id` BIGINT UNSIGNED NOT NULL,
   -- Copied from the schedule at the time of the run, so history survives edits.
   `job_key` VARCHAR(100) NOT NULL,
-  `company_id` BIGINT UNSIGNED NULL,
+  `company_id` BIGINT UNSIGNED NOT NULL,
   `trigger_type` VARCHAR(32) NOT NULL,
   -- The user who started a MANUAL run (the job acts as them); NULL otherwise.
   `requested_by` BIGINT UNSIGNED NULL,

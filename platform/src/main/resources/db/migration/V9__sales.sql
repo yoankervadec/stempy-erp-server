@@ -239,7 +239,7 @@ CREATE TABLE `sales_invoice_lines` (
   FOREIGN KEY (`invoice_id`) REFERENCES `sales_invoices`(`id`),
   FOREIGN KEY (`product_id`) REFERENCES `products`(`id`),
   FOREIGN KEY (`unit_of_measure_id`) REFERENCES `units_of_measure`(`id`),
-  FOREIGN KEY (`tax_category_code`) REFERENCES `tax_categories`(`code`),
+  FOREIGN KEY (`company_id`, `tax_category_code`) REFERENCES `tax_categories`(`company_id`, `code`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );

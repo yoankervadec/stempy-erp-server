@@ -70,12 +70,12 @@ public class ReplaceDimensionRulesOperation implements Operation<ReplaceDimensio
     v.throwIfInvalid();
 
     Map<String, String> before = new TreeMap<>();
-    dimensions.rules(uow, account.id()).forEach(r -> before.put(r.dimensionCode(), r.rule().name()));
+    dimensions.rules(uow, account.companyId(), account.id()).forEach(r -> before.put(r.dimensionCode(), r.rule().name()));
     if (before.equals(after)) {
       return null;
     }
-    dimensions.deleteRules(uow, account.id());
-    byId.forEach((dimensionId, rule) -> dimensions.insertRule(uow, account.id(), dimensionId, rule,
+    dimensions.deleteRules(uow, account.companyId(), account.id());
+    byId.forEach((dimensionId, rule) -> dimensions.insertRule(uow, account.companyId(), account.id(), dimensionId, rule,
         in.userId(), in.now()));
     accounts.touch(uow, account.companyId(), account.id(), in.userId(), in.now());
     audit.record(uow, new AuditEntry(Account.DEF.name(), account.id(), account.companyId(), AuditEntry.UPDATED,

@@ -200,8 +200,8 @@ class SchedulerEngineMySqlTest {
   private long insertSchedule(String jobKey, String name, Duration nextRunFromNow, String... columns) {
     return uow.execute(u -> {
       long id = Jdbc.insert(u, """
-          INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, version, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, created_by, updated_at, updated_by, company_key, live_key)
-          VALUES (?, ?, 'CRON', '*/15 * * * *', 'UTC', 0, TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), ?, UTC_TIMESTAMP(), ?, 0, 1)""",
+          INSERT INTO scheduled_jobs (company_id, job_key, name, schedule_type, cron_expression, time_zone, version, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, created_by, updated_at, updated_by, live_key)
+          VALUES (1, ?, ?, 'CRON', '*/15 * * * *', 'UTC', 0, TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), ?, UTC_TIMESTAMP(), ?, 1)""",
           jobKey, name, U1, U1);
       if (columns.length > 0) {
         Jdbc.update(u, "UPDATE scheduled_jobs SET " + String.join(", ", columns) + " WHERE id = ?", id);
@@ -275,7 +275,7 @@ class SchedulerEngineMySqlTest {
     assertEquals(OptionalLong.empty(), seen.companyId());
     assertEquals(OptionalLong.empty(), seen.requestedBy());
     assertEquals(SystemActor.USER_ID, seen.requestContext().userId());
-    assertEquals(0, seen.requestContext().companyId());
+    assertEquals(SystemActor.COMPANY_ID, seen.requestContext().companyId());
     assertEquals(stack.services().get(PermissionRegistry.class).names(), seen.requestContext().permissions());
     assertTrue(seen.parameters().isObject() && seen.parameters().isEmpty());
 
@@ -322,8 +322,8 @@ class SchedulerEngineMySqlTest {
   @Test
   void sqlEditsAreRecomputedAndDisablingStopsTheRow() {
     long id = uow.execute(u -> Jdbc.insert(u, """
-        INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, version, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, created_by, updated_at, updated_by, company_key, live_key)
-        VALUES ('test.record', 'Edited', 'CRON', '0 0 1 1 *', 'UTC', 0, TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), ?, UTC_TIMESTAMP(), ?, 0, 1)""",
+        INSERT INTO scheduled_jobs (company_id, job_key, name, schedule_type, cron_expression, time_zone, version, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, created_by, updated_at, updated_by, live_key)
+        VALUES (1, 'test.record', 'Edited', 'CRON', '0 0 1 1 *', 'UTC', 0, TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), ?, UTC_TIMESTAMP(), ?, 1)""",
         U1, U1));
     Instant newYear = CronExpression.parse("0 0 1 1 *").nextAfter(Instant.now(), ZoneOffset.UTC).orElseThrow();
     await("first recompute", () -> newYear.equals(row(id).nextRunAt()));
@@ -401,7 +401,7 @@ class SchedulerEngineMySqlTest {
     uow.run(u -> {
       Instant now = schedules.now(u);
       schedules.lease(u, id, "dead-instance", now.minusSeconds(1));
-      runs.insert(u, new NewRun(id, "test.record", null, TriggerType.SCHEDULE, null, null, RunStatus.RUNNING, 1,
+      runs.insert(u, new NewRun(id, "test.record", SystemActor.COMPANY_ID, TriggerType.SCHEDULE, null, null, RunStatus.RUNNING, 1,
           now.minusSeconds(120), now.minusSeconds(120), now.minusSeconds(120), "dead-instance"));
     });
     awaitStatuses(id, RunStatus.ABANDONED, RunStatus.SUCCEEDED);
@@ -450,7 +450,7 @@ class SchedulerEngineMySqlTest {
     awaitStatuses(id, RunStatus.SUCCEEDED); // a disabled schedule can still be run by hand
     Seen seen = seenBy(id).getFirst();
     assertEquals(U1, seen.requestContext().userId());
-    assertEquals(0, seen.requestContext().companyId());
+    assertEquals(SystemActor.COMPANY_ID, seen.requestContext().companyId());
   }
 
   @Test

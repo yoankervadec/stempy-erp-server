@@ -170,7 +170,7 @@ public class SalesPostingService {
     CustomerInfo customer = found.orElseThrow();
 
     // 2. the taxes, as they are on the invoice date (a gap is now an error, from TaxApi)
-    Currency currency = currencies.currency(uow, invoice.currencyId())
+    Currency currency = currencies.currency(uow, companyId, invoice.currencyId())
         .orElseThrow(() -> new IllegalStateException("Invoice " + invoiceId + " has no live currency"));
     List<TaxLine> taxLines = new ArrayList<>();
     Money subtotal = Money.zero(currency);
@@ -180,7 +180,7 @@ public class SalesPostingService {
       taxLines.add(new TaxLine(String.valueOf(i), amount, lines.get(i).taxCategoryCode()));
     }
     // a credit note of an invoice is taxed as the invoice was: at its date
-    TaxResult tax = taxes.calculate(uow, new TaxRequest(credited != null ? credited.invoiceDate()
+    TaxResult tax = taxes.calculate(uow, companyId, new TaxRequest(credited != null ? credited.invoiceDate()
         : invoice.invoiceDate(), invoice.placeOfSupply(), currency, taxLines));
     Money total = subtotal.plus(tax.taxTotal());
     if (total.amount().signum() <= 0) {

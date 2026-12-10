@@ -23,13 +23,16 @@ public final class Entities {
     return withUsers(StandardEntity.define(name, table, factory));
   }
 
-  /**
-   * The same for an install-wide table shared by every company (currencies,
-   * units of measure): standard columns minus company_id.
-   */
-  public static <E extends StandardEntity> EntityDefinition<E> defineGlobal(String name, String table,
+  /** The same for an install-wide table, its rows owned by the SYSTEM company (system schedules). */
+  public static <E extends StandardEntity> EntityDefinition<E> defineSystem(String name, String table,
       Supplier<E> factory) {
-    return withUsers(StandardEntity.defineGlobal(name, table, factory));
+    return withUsers(StandardEntity.defineSystem(name, table, factory));
+  }
+
+  /** Roles and discount limits, without company_id until roles are per company (FOUNDATION.md F7b). */
+  public static <E extends StandardEntity> EntityDefinition<E> defineWithoutCompany(String name, String table,
+      Supplier<E> factory) {
+    return withUsers(StandardEntity.defineWithoutCompany(name, table, factory));
   }
 
   private static <E extends StandardEntity> EntityDefinition<E> withUsers(EntityDefinition<E> def) {

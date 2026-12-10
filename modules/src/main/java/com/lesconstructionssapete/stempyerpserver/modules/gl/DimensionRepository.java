@@ -8,6 +8,7 @@ import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import java.util.stream.Stream;
 
 /**
  * SQL for what the generic entity routes don't cover: account dimension rules
@@ -64,23 +65,26 @@ public class DimensionRepository {
 
   // ---- account rules ----
 
-  public List<RuleRow> rules(UnitOfWork uow, long accountId) {
+  public List<RuleRow> rules(UnitOfWork uow, long companyId, long accountId) {
     return Jdbc.queryList(uow, """
         SELECT r.dimension_id, d.code, r.rule_type
-          FROM gl_account_dimension_rules r JOIN gl_dimensions d ON d.id = r.dimension_id
-         WHERE r.account_id = ? ORDER BY d.code""",
-        rs -> new RuleRow(rs.getLong(1), rs.getString(2), DimensionRule.valueOf(rs.getString(3))), accountId);
+          FROM gl_account_dimension_rules r JOIN gl_dimensions d ON d.id = r.dimension_id AND d.company_id = r.company_id
+         WHERE r.company_id = ? AND r.account_id = ? ORDER BY d.code""",
+        rs -> new RuleRow(rs.getLong(1), rs.getString(2), DimensionRule.valueOf(rs.getString(3))), companyId,
+        accountId);
   }
 
-  public void deleteRules(UnitOfWork uow, long accountId) {
-    Jdbc.update(uow, "DELETE FROM gl_account_dimension_rules WHERE account_id = ?", accountId);
+  public void deleteRules(UnitOfWork uow, long companyId, long accountId) {
+    Jdbc.update(uow, "DELETE FROM gl_account_dimension_rules WHERE company_id = ? AND account_id = ?", companyId,
+        accountId);
   }
 
-  public void insertRule(UnitOfWork uow, long accountId, long dimensionId, DimensionRule rule, long userId,
-      Instant now) {
+  public void insertRule(UnitOfWork uow, long companyId, long accountId, long dimensionId, DimensionRule rule,
+      long userId, Instant now) {
     Jdbc.update(uow, """
-        INSERT INTO gl_account_dimension_rules (account_id, dimension_id, rule_type, created_at, created_by)
-        VALUES (?, ?, ?, ?, ?)""", accountId, dimensionId, rule, now, userId);
+        INSERT INTO gl_account_dimension_rules (company_id, account_id, dimension_id, rule_type, created_at,
+          created_by)
+        VALUES (?, ?, ?, ?, ?, ?)""", companyId, accountId, dimensionId, rule, now, userId);
   }
 
   // ---- dimension sets ----
@@ -101,21 +105,22 @@ public class DimensionRepository {
         .orElseThrow(() -> new IllegalStateException("dimension set " + hash + " not found after inserting it"));
   }
 
-  public void insertSetEntry(UnitOfWork uow, long setId, long dimensionId, long valueId, long userId,
-      Instant now) {
+  public void insertSetEntry(UnitOfWork uow, long companyId, long setId, long dimensionId, long valueId,
+      long userId, Instant now) {
     Jdbc.update(uow, """
-        INSERT INTO gl_dimension_set_entries (set_id, dimension_id, value_id, created_at, created_by)
-        VALUES (?, ?, ?, ?, ?)""", setId, dimensionId, valueId, now, userId);
+        INSERT INTO gl_dimension_set_entries (company_id, set_id, dimension_id, value_id, created_at, created_by)
+        VALUES (?, ?, ?, ?, ?, ?)""", companyId, setId, dimensionId, valueId, now, userId);
   }
 
   /** A set's (dimension code, value code) pairs, by dimension code. */
-  public List<SetEntry> setEntries(UnitOfWork uow, long setId) {
+  public List<SetEntry> setEntries(UnitOfWork uow, long companyId, long setId) {
     return Jdbc.queryList(uow, """
         SELECT d.code, v.code
           FROM gl_dimension_set_entries e
           JOIN gl_dimensions d ON d.id = e.dimension_id
           JOIN gl_dimension_values v ON v.id = e.value_id
-         WHERE e.set_id = ? ORDER BY d.code""", rs -> new SetEntry(rs.getString(1), rs.getString(2)), setId);
+         WHERE e.company_id = ? AND e.set_id = ? ORDER BY d.code""",
+        rs -> new SetEntry(rs.getString(1), rs.getString(2)), companyId, setId);
   }
 
   /** One rule of one of several accounts. */
@@ -123,15 +128,16 @@ public class DimensionRepository {
   }
 
   /** The rules of these accounts. */
-  public List<AccountRuleRow> rulesOf(UnitOfWork uow, Collection<Long> accountIds) {
+  public List<AccountRuleRow> rulesOf(UnitOfWork uow, long companyId, Collection<Long> accountIds) {
     if (accountIds.isEmpty()) {
       return List.of();
     }
     return Jdbc.queryList(uow, """
         SELECT r.account_id, d.code, r.rule_type
-          FROM gl_account_dimension_rules r JOIN gl_dimensions d ON d.id = r.dimension_id
-         WHERE r.account_id IN (""" + String.join(", ", Collections.nCopies(accountIds.size(), "?")) + ")",
+          FROM gl_account_dimension_rules r JOIN gl_dimensions d ON d.id = r.dimension_id AND d.company_id = r.company_id
+         WHERE r.company_id = ? AND r.account_id IN ("""
+        + String.join(", ", Collections.nCopies(accountIds.size(), "?")) + ")",
         rs -> new AccountRuleRow(rs.getLong(1), rs.getString(2), DimensionRule.valueOf(rs.getString(3))),
-        accountIds.toArray());
+        Stream.concat(Stream.of(companyId), accountIds.stream()).toArray());
   }
 }

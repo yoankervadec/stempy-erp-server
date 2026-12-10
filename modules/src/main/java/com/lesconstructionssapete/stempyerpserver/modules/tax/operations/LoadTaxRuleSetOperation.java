@@ -8,9 +8,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 /**
  * Loads the enabled tax data into a TaxRuleSet. The tables are small (a few
  * hundred rows at most), so everything is read; the rule set picks what is
- * valid on the document date. Input: none.
+ * valid on the document date. Input: the company, whose tax data it is.
  */
-public class LoadTaxRuleSetOperation implements Operation<Void, TaxRuleSet> {
+public class LoadTaxRuleSetOperation implements Operation<Long, TaxRuleSet> {
 
   private final TaxRepository taxes;
 
@@ -19,8 +19,9 @@ public class LoadTaxRuleSetOperation implements Operation<Void, TaxRuleSet> {
   }
 
   @Override
-  public TaxRuleSet execute(UnitOfWork uow, Void input) {
-    return new TaxRuleSet(taxes.jurisdictionCodes(uow), taxes.categoryCodes(uow), taxes.groupCodes(uow),
-        taxes.rates(uow), taxes.groupLines(uow), taxes.rules(uow));
+  public TaxRuleSet execute(UnitOfWork uow, Long companyId) {
+    long c = companyId;
+    return new TaxRuleSet(taxes.jurisdictionCodes(uow, c), taxes.categoryCodes(uow, c), taxes.groupCodes(uow, c),
+        taxes.rates(uow, c), taxes.groupLines(uow, c), taxes.rules(uow, c));
   }
 }

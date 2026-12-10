@@ -40,7 +40,8 @@ public class ExchangeRateService implements RecordRules {
     if (!(record.get(ExchangeRate.CURRENCY_ID.name()) instanceof Long currencyId)) {
       return;
     }
-    String code = findCurrencyCode.execute(uow, currencyId).orElse(null);
+    String code = findCurrencyCode.execute(uow, new FindCurrencyCodeOperation.Input(rc.companyId(), currencyId))
+        .orElse(null);
     if (code == null) {
       return;
     }

@@ -8,7 +8,10 @@ import com.lesconstructionssapete.stempyerpserver.modules.gl.DimensionRepository
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /** An account's dimension rules, by dimension code. */
-public class ListDimensionRulesOperation implements Operation<Long, List<RuleRow>> {
+public class ListDimensionRulesOperation implements Operation<ListDimensionRulesOperation.Input, List<RuleRow>> {
+
+  public record Input(long companyId, long accountId) {
+  }
 
   private final DimensionRepository repository;
 
@@ -17,7 +20,7 @@ public class ListDimensionRulesOperation implements Operation<Long, List<RuleRow
   }
 
   @Override
-  public List<RuleRow> execute(UnitOfWork uow, Long accountId) {
-    return repository.rules(uow, accountId);
+  public List<RuleRow> execute(UnitOfWork uow, Input in) {
+    return repository.rules(uow, in.companyId(), in.accountId());
   }
 }

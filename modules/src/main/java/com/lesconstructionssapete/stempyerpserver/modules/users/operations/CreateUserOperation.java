@@ -42,7 +42,7 @@ public class CreateUserOperation implements Operation<CreateUserOperation.Input,
       throw ValidationFailedException.field("userNo", "ALREADY_EXISTS", "is already used");
     }
     long id = accounts.insertUser(uow, f, in.actingUserId(), in.now());
-    audit.record(uow, new AuditEntry(User.DEF.name(), id, null, AuditEntry.CREATED, in.actingUserId(),
+    audit.record(uow, new AuditEntry(User.DEF.name(), id, SystemActor.COMPANY_ID, AuditEntry.CREATED, in.actingUserId(),
         in.requestId(), in.now(), UserFields.changes(null, f)));
     return id;
   }

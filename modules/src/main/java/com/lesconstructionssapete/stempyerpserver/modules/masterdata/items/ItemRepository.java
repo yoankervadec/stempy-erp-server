@@ -29,7 +29,7 @@ public class ItemRepository {
                cu.code AS currency_code, p.product_category_id, p.tax_category_code, p.unit_cost, p.is_enabled,
                (SELECT b.barcode FROM product_barcodes b
                 WHERE b.product_id = p.id AND b.is_primary AND b.deleted_at IS NULL LIMIT 1) AS primary_barcode
-        FROM products p JOIN currencies cu ON cu.id = p.currency_id
+        FROM products p JOIN currencies cu ON cu.id = p.currency_id AND cu.company_id = p.company_id
         WHERE p.company_id = ? AND p.deleted_at IS NULL AND p.id IN ("""
         + String.join(", ", Collections.nCopies(ids.size(), "?")) + ")",
         rs -> new ProductInfo(rs.getLong("id"), rs.getString("product_no"), rs.getString("name"),
@@ -65,11 +65,11 @@ public class ItemRepository {
         unitAmount, at, userId, productId);
   }
 
-  /** The currencies row of the company's base currency (companies.base_currency_code), if there is one. */
+  /** The company's live currencies row of its base currency (companies.base_currency_code), if there is one. */
   public Optional<Long> findBaseCurrencyId(UnitOfWork uow, long companyId) {
     return Jdbc.queryFirst(uow, """
-        SELECT cu.id FROM companies c JOIN currencies cu ON cu.code = c.base_currency_code
-        WHERE c.id = ?""", rs -> rs.getLong("id"), companyId);
+        SELECT cu.id FROM companies c JOIN currencies cu ON cu.company_id = c.id AND cu.code = c.base_currency_code
+        WHERE c.id = ? AND cu.deleted_at IS NULL""", rs -> rs.getLong("id"), companyId);
   }
 
   // ---- barcodes (docs/ARCHITECTURE.md §32.8) ----

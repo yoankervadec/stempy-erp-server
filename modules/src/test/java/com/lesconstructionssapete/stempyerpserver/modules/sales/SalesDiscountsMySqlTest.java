@@ -99,8 +99,8 @@ class SalesDiscountsMySqlTest {
   private static void seed(Statement st) throws SQLException {
     TestSeed seed = TestSeed.on(st);
     seed.company(ACME, "ACME");
-    seed.currency(1, "CAD", "Canadian dollar");
-    seed.unit(1, "UN", "Unit");
+    seed.currency(ACME, 1, "CAD", "Canadian dollar");
+    seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME).user(U3, "U3", "Manager", ACME)
         .user(U4, "U4", "Reader", ACME).user(U5, "U5", "Other manager", ACME);
     seed.member(U1, ACME).member(U2, ACME).member(U3, ACME).member(U4, ACME).member(U5, ACME);

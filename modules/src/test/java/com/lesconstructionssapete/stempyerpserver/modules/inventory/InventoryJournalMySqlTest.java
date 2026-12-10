@@ -97,9 +97,9 @@ class InventoryJournalMySqlTest {
 
   private static void seed(Statement st) throws SQLException {
     TestSeed seed = TestSeed.on(st);
-    seed.currency(1, "CAD", "Canadian dollar");
+    seed.currency(ACME, 1, "CAD", "Canadian dollar");
     seed.company(ACME, "ACME").company(OTHER_COMPANY, "OTHER");
-    seed.unit(1, "UN", "Unit");
+    seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME);
     seed.member(U1, ACME).member(U1, OTHER_COMPANY).member(U2, ACME);
     seed.role(11, "STOCK_CLERK", List.of("inventory.journal.read", "inventory.journal.create",

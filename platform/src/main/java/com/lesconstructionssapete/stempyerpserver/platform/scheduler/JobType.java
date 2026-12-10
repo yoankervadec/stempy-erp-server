@@ -1,5 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.platform.scheduler;
 
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -34,7 +35,7 @@ public record JobType(String key, String description, Job job, Duration timeout,
 
   /** Where schedules of a job type may live. */
   public enum Scope {
-    /** Install-wide only (company_id NULL): housekeeping that spans companies. */
+    /** Install-wide only (the SYSTEM company's schedules): housekeeping that spans companies. */
     SYSTEM,
     /** One schedule per company that wants it; the job works on that company. */
     COMPANY,
@@ -95,8 +96,8 @@ public record JobType(String key, String description, Job job, Duration timeout,
         Objects.requireNonNull(requiredPermission, "requiredPermission"));
   }
 
-  /** Whether a schedule for this company (null: install-wide) is allowed. */
-  public boolean allows(Long companyId) {
-    return companyId == null ? scope.allowsSystem() : scope.allowsCompany();
+  /** Whether a schedule for this company (SystemActor.COMPANY_ID: install-wide) is allowed. */
+  public boolean allows(long companyId) {
+    return companyId == SystemActor.COMPANY_ID ? scope.allowsSystem() : scope.allowsCompany();
   }
 }

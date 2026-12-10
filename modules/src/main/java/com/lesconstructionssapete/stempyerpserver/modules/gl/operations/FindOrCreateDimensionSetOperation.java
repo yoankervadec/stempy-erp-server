@@ -45,7 +45,7 @@ public class FindOrCreateDimensionSetOperation implements Operation<FindOrCreate
     boolean created = repository.insertSetIfAbsent(uow, in.companyId(), hash, in.userId(), in.now());
     long setId = repository.setId(uow, in.companyId(), hash);
     if (created) {
-      in.pairs().forEach((dimensionId, valueId) -> repository.insertSetEntry(uow, setId, dimensionId, valueId,
+      in.pairs().forEach((dimensionId, valueId) -> repository.insertSetEntry(uow, in.companyId(), setId, dimensionId, valueId,
           in.userId(), in.now()));
     }
     return setId;

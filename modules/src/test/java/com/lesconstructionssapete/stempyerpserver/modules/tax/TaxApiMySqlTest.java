@@ -1,8 +1,12 @@
 package com.lesconstructionssapete.stempyerpserver.modules.tax;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -29,12 +33,15 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
 
 /**
  * TaxApi as other modules get it (from the ServiceRegistry), on the rates and
- * rules of the test seed (seed/tax.sql): one document per province, the Nova
- * Scotia rate change, zero-rated and exempt supplies, and disabled rows.
+ * rules of the test seed (CanadianTaxSeed): one document per province, the
+ * Nova Scotia rate change, zero-rated and exempt supplies, disabled rows, and
+ * each company reading only its own tax data.
  */
 class TaxApiMySqlTest {
 
   private static final LocalDate TODAY = LocalDate.of(2026, 1, 15);
+  private static final long ACME = 2;
+  private static final long OTHER = 3;
 
   private static MySqlTestStack stack;
   private static UnitOfWorkFactory uow;
@@ -44,7 +51,8 @@ class TaxApiMySqlTest {
   @SuppressWarnings("unused")
   static void startStack() throws Exception {
     stack = MySqlTestStack.start(TaxApiMySqlTest.class, AuthSettings.defaults(), st -> {
-      // the seeded tax data is all this test needs
+      // each company comes with the Canadian tax data, all this test needs
+      TestSeed.on(st).company(ACME, "ACME").company(OTHER, "OTHER");
     });
     uow = new UnitOfWorkFactory(stack.dataSource());
     taxes = stack.services().get(TaxApi.class);
@@ -72,8 +80,12 @@ class TaxApiMySqlTest {
   }
 
   private static TaxResult calc(String place, LocalDate date, String category, String amount) {
+    return calc(ACME, place, date, category, amount);
+  }
+
+  private static TaxResult calc(long company, String place, LocalDate date, String category, String amount) {
     // In a transaction of its own here; a document would pass the one that saves it.
-    return uow.execute(u -> taxes.calculate(u, new TaxRequest(date, place, Money.currency("CAD"),
+    return uow.execute(u -> taxes.calculate(u, company, new TaxRequest(date, place, Money.currency("CAD"),
         List.of(new TaxLine("1", cad(amount), category)))));
   }
 
@@ -135,6 +147,20 @@ class TaxApiMySqlTest {
   void datesBeforeTheSeededRatesHaveNoRule() {
     var e = assertThrows(ConflictException.class, () -> calc("CA-QC", LocalDate.of(2012, 12, 31), "STANDARD", "1.00"));
     assertEquals("TAX_RULE_NOT_FOUND", e.code());
+  }
+
+  @Test
+  void eachCompanyReadsItsOwnTaxData() {
+    uow.run(u -> Jdbc.update(u, "UPDATE tax_rates SET is_enabled = FALSE WHERE company_id = ? AND code = 'QST_9_975'",
+        OTHER));
+
+    assertEquals(cad("5.00"), calc(OTHER, "CA-QC", TODAY, "STANDARD", "100.00").taxTotal());
+    assertEquals(cad("14.98"), calc(ACME, "CA-QC", TODAY, "STANDARD", "100.00").taxTotal());
+    uow.executeReadOnly(u -> {
+      assertFalse(taxes.isCategory(u, SystemActor.COMPANY_ID, "STANDARD"));
+      assertTrue(taxes.isCategory(u, ACME, "STANDARD"));
+      return null;
+    });
   }
 
   @Test

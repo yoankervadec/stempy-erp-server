@@ -341,7 +341,7 @@ class GlDimensionsMySqlTest {
     assertEquals(3, Set.of(first, storeOnly, otherStore).size());
     assertEquals(Optional.empty(), dimensions.resolveSet(ACME, U1, Map.of(), "d"));
 
-    assertEquals(codes("PROJECT", "P1", "STORE", "012"), dimensions.describeSet(first));
+    assertEquals(codes("PROJECT", "P1", "STORE", "012"), dimensions.describeSet(ACME, first));
     assertEquals(3L, (long) uow.executeReadOnly(u -> Jdbc.queryFirst(u, "SELECT COUNT(*) FROM gl_dimension_sets",
         rs -> rs.getLong(1)).orElseThrow()));
   }

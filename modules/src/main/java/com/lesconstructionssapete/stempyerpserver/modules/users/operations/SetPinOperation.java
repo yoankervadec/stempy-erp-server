@@ -9,6 +9,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.UserAccountRepos
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
  * Sets a user's PIN (already hashed), or clears it with null
@@ -35,7 +36,7 @@ public class SetPinOperation implements Operation<SetPinOperation.Input, Void> {
   @Override
   public Void execute(UnitOfWork uow, Input in) {
     accounts.setPin(uow, in.userId(), in.pinHash(), in.now());
-    audit.record(uow, new AuditEntry(User.DEF.name(), in.userId(), null,
+    audit.record(uow, new AuditEntry(User.DEF.name(), in.userId(), SystemActor.COMPANY_ID,
         in.pinHash() == null ? "PIN_CLEARED" : "PIN_SET", in.userId(), in.requestId(), in.now(), Map.of()));
     return null;
   }

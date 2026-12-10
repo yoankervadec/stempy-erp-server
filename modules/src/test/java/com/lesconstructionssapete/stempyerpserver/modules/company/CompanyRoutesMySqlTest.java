@@ -48,6 +48,8 @@ class CompanyRoutesMySqlTest {
   private static final String COMPANIES = "/company/companies";
   private static final String RATES = "/company/exchange-rates";
   private static final long CAD = 1, USD = 2, EUR = 3, GBP = 4, JPY = 5, CHF = 6;
+  /** OTHER's own rows: currencies are each company's (FOUNDATION F7). */
+  private static final long OTHER_CAD = 7, OTHER_USD = 8;
 
   private static MySqlTestStack stack;
   private static String editor; // U1: every company permission in ACME
@@ -82,8 +84,10 @@ class CompanyRoutesMySqlTest {
   private static void seed(Statement st) throws SQLException {
     TestSeed seed = TestSeed.on(st);
     seed.company(ACME_ID, "ACME", "description", "Acme inc.").company(OTHER_ID, "OTHER");
-    seed.currency(1, "CAD", "Canadian dollar").currency(2, "USD", "US dollar").currency(3, "EUR", "Euro")
-        .currency(4, "GBP", "Pound").currency(5, "JPY", "Yen").currency(6, "CHF", "Franc");
+    seed.currency(ACME_ID, CAD, "CAD", "Canadian dollar").currency(ACME_ID, USD, "USD", "US dollar")
+        .currency(ACME_ID, EUR, "EUR", "Euro").currency(ACME_ID, GBP, "GBP", "Pound")
+        .currency(ACME_ID, JPY, "JPY", "Yen").currency(ACME_ID, CHF, "CHF", "Franc");
+    seed.currency(OTHER_ID, OTHER_CAD, "CAD", "Canadian dollar").currency(OTHER_ID, OTHER_USD, "USD", "US dollar");
     seed.user(U1, "U1", "Editor", ACME_ID).user(U2, "U2", "Reader", ACME_ID).user(U3, "U3", "Other editor", OTHER_ID);
     seed.member(U1, ACME_ID).member(U2, ACME_ID).member(U3, OTHER_ID);
     seed.role(10, "EDITOR", List.of("company.settings.read", "company.settings.update", "company.exchangeRate.read",
@@ -194,7 +198,7 @@ class CompanyRoutesMySqlTest {
 
     assertTrue(ids(ok(200, stack.send("QUERY", RATES, "{}", reader))).contains(row.get("id").asLong()));
     assertEquals(List.of(), ids(ok(200, stack.send("QUERY", RATES, "{}", other))));
-    rate(other, USD, "2026-01-01", "1.4000"); // the same date in another company
+    rate(other, OTHER_USD, "2026-01-01", "1.4000"); // the same date in another company
 
     // the rate of a date: through the currency's code, latest starting on or before it
     JsonNode found = ok(200, stack.send("QUERY", RATES, """
@@ -256,8 +260,8 @@ class CompanyRoutesMySqlTest {
   @Test
   void theApiUsesTheLatestRateStartingOnOrBeforeTheDate() throws Exception {
     // OTHER's own USD rates, so other tests' ACME rates don't matter
-    rate(other, USD, "2026-07-01", "1.30");
-    rate(other, USD, "2026-08-01", "1.40");
+    rate(other, OTHER_USD, "2026-07-01", "1.30");
+    rate(other, OTHER_USD, "2026-08-01", "1.40");
     CompanyApi api = stack.services().get(CompanyApi.class);
 
     stack.uowFactory().executeReadOnly(uow -> {

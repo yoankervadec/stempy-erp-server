@@ -12,6 +12,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
  * Replaces the caller's own password (already verified and hashed) if it is
@@ -55,7 +56,7 @@ public class ChangeOwnPasswordOperation implements Operation<ChangeOwnPasswordOp
             "Your password was changed meanwhile; try again with the new one"));
     accounts.replacePassword(uow, new UserRef(in.userId()), in.passwordHash(), in.userId(), in.now());
     sessions.revokeOthersForUser(uow, in.userId(), in.keepTokenHash(), in.now());
-    audit.record(uow, new AuditEntry(User.DEF.name(), in.userId(), null, "PASSWORD_CHANGED", in.userId(),
+    audit.record(uow, new AuditEntry(User.DEF.name(), in.userId(), SystemActor.COMPANY_ID, "PASSWORD_CHANGED", in.userId(),
         in.requestId(), in.now(), Map.of()));
     return null;
   }

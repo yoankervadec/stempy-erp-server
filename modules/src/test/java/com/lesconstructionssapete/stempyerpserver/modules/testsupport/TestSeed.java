@@ -28,7 +28,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
  * tables is made here, not in every test.
  *
  * The SYSTEM user and the SYSTEM company hold id 1, so a test's own companies
- * and users start at 2. Runs inside MySqlTestStack's seeder, with foreign key
+ * and users start at 2. Currencies, units and tax data are each company's own
+ * rows (F7): every company gets the Canadian tax data (CanadianTaxSeed), and
+ * its currencies and units from currency() and unit(). Runs inside MySqlTestStack's seeder, with foreign key
  * checks off; live_key is set by the stack afterwards.
  *
  * <pre>
@@ -67,18 +69,20 @@ public final class TestSeed {
 
   /**
    * A company, by default enabled, in CAD, French, America/Toronto and
-   * Canada. {@code more}: column, value, column, value... (e.g.
-   * "is_enabled", false, "description", "Acme Inc.").
+   * Canada, with the Canadian tax data. {@code more}: column, value, column,
+   * value... (e.g. "is_enabled", false, "description", "Acme Inc.").
    */
   public TestSeed company(long id, String code, Object... more) throws SQLException {
-    return insert("companies", concat(new Object[] {"id", id, "code", code}, more));
+    insert("companies", concat(new Object[] {"id", id, "company_id", SystemActor.COMPANY_ID, "code", code}, more));
+    CanadianTaxSeed.apply(this, id);
+    return this;
   }
 
   /** A user; {@code defaultCompanyId} may be null. */
   public TestSeed user(long id, String userNo, String name, Long defaultCompanyId, Object... more)
       throws SQLException {
-    return insert("users", concat(new Object[] {"id", id, "user_no", userNo, "name", name, "default_company_id",
-        defaultCompanyId}, more));
+    return insert("users", concat(new Object[] {"id", id, "company_id", SystemActor.COMPANY_ID, "user_no", userNo,
+        "name", name, "default_company_id", defaultCompanyId}, more));
   }
 
   /** An enabled membership. */
@@ -129,13 +133,32 @@ public final class TestSeed {
 
   // ---- reference data ----
 
-  public TestSeed currency(long id, String code, String name, Object... more) throws SQLException {
-    return insert("currencies", concat(new Object[] {"id", id, "code", code, "name", name}, more));
+  /** A currency of the company. */
+  public TestSeed currency(long companyId, long id, String code, String name, Object... more) throws SQLException {
+    return insert("currencies", concat(new Object[] {"company_id", companyId, "id", id, "code", code, "name", name},
+        more));
   }
 
-  public TestSeed unit(long id, String code, String description, Object... more) throws SQLException {
-    return insert("units_of_measure", concat(new Object[] {"id", id, "code", code, "description", description},
-        more));
+  /** A unit of measure of the company. */
+  public TestSeed unit(long companyId, long id, String code, String description, Object... more)
+      throws SQLException {
+    return insert("units_of_measure", concat(new Object[] {"company_id", companyId, "id", id, "code", code,
+        "description", description}, more));
+  }
+
+  /** The id of the company's row with this code (tax tables, currencies, units...). */
+  public long idOf(String table, long companyId, String code) throws SQLException {
+    try (PreparedStatement ps = st.getConnection().prepareStatement("SELECT id FROM `" + table.replace("`", "")
+        + "` WHERE company_id = ? AND code = ?")) {
+      ps.setLong(1, companyId);
+      ps.setString(2, code);
+      try (ResultSet rs = ps.executeQuery()) {
+        if (!rs.next()) {
+          throw new IllegalStateException("No " + table + " " + code + " in company " + companyId);
+        }
+        return rs.getLong(1);
+      }
+    }
   }
 
   // ---- any table ----

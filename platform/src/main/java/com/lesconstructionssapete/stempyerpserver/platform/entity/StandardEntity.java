@@ -20,9 +20,9 @@ import java.util.function.Supplier;
  * }
  * </pre>
  *
- * Install-wide tables with the same columns minus company_id use
- * {@link #defineGlobal}; tables shaped differently (link tables) use
- * EntityDefinition.of directly.
+ * Install-wide tables (users) use {@link #defineSystem}: the same columns,
+ * the rows owned by the SYSTEM company. Tables shaped differently (link
+ * tables) use EntityDefinition.of directly.
  */
 public abstract class StandardEntity {
 
@@ -41,12 +41,21 @@ public abstract class StandardEntity {
   }
 
   /**
-   * For an install-wide table shared by every company (e.g. users): the
-   * standard columns minus company_id; companyId() stays null.
+   * For an install-wide table (e.g. users): the standard columns, every row
+   * owned by the SYSTEM company (EntityDefinition.systemScope()).
    */
-  public static <E extends StandardEntity> EntityDefinition<E> defineGlobal(String name, String table,
+  public static <E extends StandardEntity> EntityDefinition<E> defineSystem(String name, String table,
       Supplier<E> factory) {
-    return standard(EntityDefinition.of(name, table, factory).globalTable(), false);
+    return standard(EntityDefinition.of(name, table, factory).systemScope(), true);
+  }
+
+  /**
+   * The standard columns minus company_id: roles and discount limits until
+   * roles are per company (docs/FOUNDATION.md F7b), which removes this.
+   */
+  public static <E extends StandardEntity> EntityDefinition<E> defineWithoutCompany(String name, String table,
+      Supplier<E> factory) {
+    return standard(EntityDefinition.of(name, table, factory).noCompanyColumn(), false);
   }
 
   private static <E extends StandardEntity> EntityDefinition<E> standard(EntityDefinition<E> def, boolean company) {

@@ -38,14 +38,14 @@ public interface TaxApi {
    *         TAX_RULE_NOT_FOUND or TAX_RATE_NOT_FOUND: the tax data does not
    *         cover this place, category and date
    */
-  TaxResult calculate(UnitOfWork uow, TaxRequest request);
+  TaxResult calculate(UnitOfWork uow, long companyId, TaxRequest request);
 
   /**
    * Whether {@code code} is an enabled tax category (STANDARD, ZERO_RATED,
    * EXEMPT...): what a product or a document line may name. Exact code, as
    * the tax rules use it.
    */
-  boolean isCategory(UnitOfWork uow, String code);
+  boolean isCategory(UnitOfWork uow, long companyId, String code);
 
   // ---- request ----
 

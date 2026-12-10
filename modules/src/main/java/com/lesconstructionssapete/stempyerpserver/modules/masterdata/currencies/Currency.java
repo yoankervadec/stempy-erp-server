@@ -10,8 +10,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity
 
 /**
  * A currency amounts can be in (currencies, docs/ARCHITECTURE.md §24).
- * Install-wide: every company shares the list. Plain master data: the generic
- * entity routes read and write it.
+ * Each company's own rows (docs/FOUNDATION.md F7), the code unique within the
+ * company. Plain master data: the generic entity routes read and write it.
  *
  * The code is an ISO 4217 code with a minor unit (what shared.Money accepts:
  * CAD, USD, EUR, not XAU), unique and fixed once created, since
@@ -31,7 +31,7 @@ public class Currency extends StandardEntity {
       .sorted()
       .collect(Collectors.joining("|"));
 
-  public static final EntityDefinition<Currency> DEF = Entities.defineGlobal("currency", "currencies",
+  public static final EntityDefinition<Currency> DEF = Entities.define("currency", "currencies",
       Currency::new);
 
   public static final Field<Currency, String> CODE = DEF.string(

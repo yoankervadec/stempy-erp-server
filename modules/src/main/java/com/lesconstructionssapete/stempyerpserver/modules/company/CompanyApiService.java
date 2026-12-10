@@ -35,8 +35,8 @@ public class CompanyApiService implements CompanyApi, CurrencyResolver {
 
   /** CurrencyResolver: a live currencies row's ISO currency (its code is ISO 4217). */
   @Override
-  public Optional<Currency> currency(UnitOfWork uow, long currencyId) {
-    return findCurrencyCode.execute(uow, currencyId).map(code -> {
+  public Optional<Currency> currency(UnitOfWork uow, long companyId, long currencyId) {
+    return findCurrencyCode.execute(uow, new FindCurrencyCodeOperation.Input(companyId, currencyId)).map(code -> {
       try {
         return Money.currency(code);
       } catch (IllegalArgumentException e) {

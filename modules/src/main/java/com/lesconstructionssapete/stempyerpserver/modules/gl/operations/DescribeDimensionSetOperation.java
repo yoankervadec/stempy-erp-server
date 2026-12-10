@@ -8,7 +8,10 @@ import com.lesconstructionssapete.stempyerpserver.modules.gl.DimensionRepository
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /** A set's (dimension code, value code) pairs, by dimension code. */
-public class DescribeDimensionSetOperation implements Operation<Long, List<SetEntry>> {
+public class DescribeDimensionSetOperation implements Operation<DescribeDimensionSetOperation.Input, List<SetEntry>> {
+
+  public record Input(long companyId, long setId) {
+  }
 
   private final DimensionRepository repository;
 
@@ -17,7 +20,7 @@ public class DescribeDimensionSetOperation implements Operation<Long, List<SetEn
   }
 
   @Override
-  public List<SetEntry> execute(UnitOfWork uow, Long setId) {
-    return repository.setEntries(uow, setId);
+  public List<SetEntry> execute(UnitOfWork uow, Input in) {
+    return repository.setEntries(uow, in.companyId(), in.setId());
   }
 }

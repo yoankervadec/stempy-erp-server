@@ -1,7 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.audit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.SQLException;
@@ -65,11 +64,11 @@ class SecurityAuditMySqlTest {
   }
 
   /** Newest first. */
-  private static List<AuditRecord> history(long userId, Long companyId) {
+  private static List<AuditRecord> history(long userId, long companyId) {
     return uow.executeReadOnly(u -> audit.history(u, "user", userId, companyId, 100, 0));
   }
 
-  private static List<String> actions(long userId, Long companyId) {
+  private static List<String> actions(long userId, long companyId) {
     return history(userId, companyId).stream().map(AuditRecord::action).toList();
   }
 
@@ -109,9 +108,10 @@ class SecurityAuditMySqlTest {
   void aPasswordChangeIsAuditedWithoutAnyValue() {
     users.setPassword("U1", "correct horse battery".toCharArray());
 
-    AuditRecord change = history(U1, null).getFirst(); // install-wide: a user's password is not per company
+    // install-wide: a user's password is not per company, so the SYSTEM company's
+    AuditRecord change = history(U1, SystemActor.COMPANY_ID).getFirst();
     assertEquals("PASSWORD_CHANGED", change.action());
-    assertNull(change.companyId());
+    assertEquals(SystemActor.COMPANY_ID, change.companyId());
     assertEquals(0, change.changes().size());
     String hash = uow.executeReadOnly(u -> Jdbc.queryFirst(u,
         "SELECT password_hash FROM user_credentials WHERE user_id = ? AND deleted_at IS NULL", rs -> rs.getString(1), U1))

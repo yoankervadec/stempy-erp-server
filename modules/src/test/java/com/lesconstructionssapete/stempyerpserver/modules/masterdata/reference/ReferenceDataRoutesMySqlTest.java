@@ -69,8 +69,8 @@ class ReferenceDataRoutesMySqlTest {
     TestSeed seed = TestSeed.on(st);
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
     // created by SYSTEM, as rows the server seeds
-    seed.currency(1, "CAD", "CAD");
-    seed.unit(1, "UN", "UN");
+    seed.currency(ACME, 1, "CAD", "CAD");
+    seed.unit(ACME, 1, "UN", "UN");
     seed.user(U1, "U1", "Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other editor", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
     seed.role(10, "EDITOR", List.of("masterdata.currency.read", "masterdata.currency.create",
@@ -111,7 +111,7 @@ class ReferenceDataRoutesMySqlTest {
   // ---- currencies ----
 
   @Test
-  void aCurrencyIsCreatedOnceForEveryCompany() throws Exception {
+  void aCurrencyIsTheCompanysOwn() throws Exception {
     JsonNode row = created(CURRENCIES, Map.of("code", "USD", "name", "US dollar"), editor);
 
     assertEquals("USD", row.get("code").asText());
@@ -119,9 +119,12 @@ class ReferenceDataRoutesMySqlTest {
     assertTrue(row.get("isEnabled").asBoolean());
     assertEquals(U1, row.get("createdBy").asLong());
     assertFalse(row.has("companyId"));
-    assertTrue(codes(CURRENCIES, other).contains("USD")); // the other company sees it too
-    assertEquals(Map.of("code", "ALREADY_EXISTS"), // and can't add it again
-        fieldErrors(send("POST", CURRENCIES, Map.of("code", "USD", "name", "Again"), other)));
+    assertEquals(Map.of("code", "ALREADY_EXISTS"), // once per company
+        fieldErrors(send("POST", CURRENCIES, Map.of("code", "USD", "name", "Again"), editor)));
+    assertFalse(codes(CURRENCIES, other).contains("USD")); // the other company doesn't see it
+    created(CURRENCIES, Map.of("code", "USD", "name", "Dollar US"), other); // and has its own
+    assertEquals(404, send("PATCH", CURRENCIES + "/" + row.get("id").asLong(), Map.of("version", 0, "name", "x"),
+        other).statusCode());
   }
 
   @Test
@@ -164,12 +167,14 @@ class ReferenceDataRoutesMySqlTest {
   // ---- units of measure ----
 
   @Test
-  void aUnitIsSharedAndItsCodeCanBeCorrected() throws Exception {
+  void aUnitIsTheCompanysOwnAndItsCodeCanBeCorrected() throws Exception {
     JsonNode row = created(UNITS, Map.of("code", "BXO", "description", "Box"), editor);
-    assertTrue(codes(UNITS, other).contains("BXO"));
+    assertFalse(codes(UNITS, other).contains("BXO"));
+    assertEquals(404, send("PATCH", UNITS + "/" + row.get("id").asLong(), Map.of("version", 0, "code", "BOX"),
+        other).statusCode());
 
     HttpResponse<String> r = send("PATCH", UNITS + "/" + row.get("id").asLong(), Map.of("version", 0, "code", "BOX"),
-        other);
+        editor);
     assertEquals(200, r.statusCode(), r.body());
     assertEquals("BOX", MySqlTestStack.json(r).get("code").asText());
   }

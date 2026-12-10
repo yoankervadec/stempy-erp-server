@@ -1,5 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.system.scheduling;
 
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -53,8 +54,8 @@ public record ScheduleFields(
    * for a company's, "systemSchedule" for an install-wide one (so the generic
    * history of each resource finds it).
    */
-  public static String auditEntity(Long companyId) {
-    return companyId == null ? SystemSchedule.DEF.name() : Schedule.DEF.name();
+  public static String auditEntity(long companyId) {
+    return companyId == SystemActor.COMPANY_ID ? SystemSchedule.DEF.name() : Schedule.DEF.name();
   }
 
   /** These fields with a job type's default timing: its type, expression and time zone. */

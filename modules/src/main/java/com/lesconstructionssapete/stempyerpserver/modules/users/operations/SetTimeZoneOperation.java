@@ -11,6 +11,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
  * Sets the time zone a user chose for themselves (null: follow each
@@ -41,7 +42,7 @@ public class SetTimeZoneOperation implements Operation<SetTimeZoneOperation.Inpu
       return null;
     }
     accounts.setTimeZone(uow, in.userId(), in.timeZone(), in.now());
-    audit.record(uow, new AuditEntry("user", in.userId(), null, AuditEntry.UPDATED, in.userId(), in.requestId(),
+    audit.record(uow, new AuditEntry("user", in.userId(), SystemActor.COMPANY_ID, AuditEntry.UPDATED, in.userId(), in.requestId(),
         in.now(), Map.of("timeZone", new FieldChange(before, in.timeZone()))));
     return null;
   }

@@ -66,9 +66,9 @@ class ProductSiteRoutesMySqlTest {
 
   private static void seed(Statement st) throws SQLException {
     TestSeed seed = TestSeed.on(st);
-    seed.currency(1, "CAD", "Canadian dollar");
+    seed.currency(ACME, 1, "CAD", "Canadian dollar");
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
-    seed.unit(1, "UN", "Unit");
+    seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Editor", ACME).user(U2, "U2", "Other editor", OTHER);
     seed.member(U1, ACME).member(U2, OTHER);
     seed.role(10, "EDITOR", List.of("inventory.site.read", "inventory.site.delete", "inventory.productSite.read",

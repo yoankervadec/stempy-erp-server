@@ -514,7 +514,7 @@ public final class DocumentEndpoints {
       @Override
       public Optional<java.util.Currency> byId(Long currencyId) {
         return currencyId == null ? Optional.empty()
-            : byId.computeIfAbsent(currencyId, cid -> currencies.resolver().currency(uow, cid));
+            : byId.computeIfAbsent(currencyId, cid -> currencies.resolver().currency(uow, rc.companyId(), cid));
       }
 
       @Override

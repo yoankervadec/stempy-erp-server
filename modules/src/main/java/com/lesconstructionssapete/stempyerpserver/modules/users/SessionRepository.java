@@ -1,5 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.users;
 
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Optional;
@@ -25,10 +26,10 @@ public class SessionRepository {
 
   public void insert(UnitOfWork uow, NewSession s) {
     Jdbc.update(uow, """
-        INSERT INTO user_sessions (user_id, token_hash, created_at, created_by, last_seen_at, expires_at, client_ip,
-          user_agent)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-        s.userId(), s.tokenHash(), s.createdAt(), s.userId(), s.createdAt(), s.expiresAt(),
+        INSERT INTO user_sessions (company_id, user_id, token_hash, created_at, created_by, last_seen_at, expires_at,
+          client_ip, user_agent)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        SystemActor.COMPANY_ID, s.userId(), s.tokenHash(), s.createdAt(), s.userId(), s.createdAt(), s.expiresAt(),
         truncate(s.clientIp(), 45), truncate(s.userAgent(), 255));
   }
 

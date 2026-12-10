@@ -80,6 +80,8 @@ CREATE TABLE `gl_dimension_values` (
 -- (NOT_ALLOWED). No row: optional. Replaced as a whole with the account
 -- (PUT /gl/accounts/{id}/dimension-rules), checked at posting.
 CREATE TABLE `gl_account_dimension_rules` (
+  -- The account's company, repeated (docs/FOUNDATION.md F7).
+  `company_id` BIGINT UNSIGNED NOT NULL,
   `account_id` BIGINT UNSIGNED NOT NULL,
   `dimension_id` BIGINT UNSIGNED NOT NULL,
   `rule_type` VARCHAR(32) NOT NULL,
@@ -88,6 +90,7 @@ CREATE TABLE `gl_account_dimension_rules` (
   `created_by` BIGINT UNSIGNED NOT NULL,
 
   PRIMARY KEY (`account_id`, `dimension_id`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`account_id`) REFERENCES `gl_accounts`(`id`),
   FOREIGN KEY (`dimension_id`) REFERENCES `gl_dimensions`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
@@ -111,6 +114,8 @@ CREATE TABLE `gl_dimension_sets` (
 );
 
 CREATE TABLE `gl_dimension_set_entries` (
+  -- The set's company, repeated (docs/FOUNDATION.md F7).
+  `company_id` BIGINT UNSIGNED NOT NULL,
   `set_id` BIGINT UNSIGNED NOT NULL,
   `dimension_id` BIGINT UNSIGNED NOT NULL,
   `value_id` BIGINT UNSIGNED NOT NULL,
@@ -119,6 +124,7 @@ CREATE TABLE `gl_dimension_set_entries` (
 
   PRIMARY KEY (`set_id`, `dimension_id`),
   KEY `ix_gl_dimension_set_entries_value` (`value_id`, `set_id`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`set_id`) REFERENCES `gl_dimension_sets`(`id`),
   FOREIGN KEY (`dimension_id`) REFERENCES `gl_dimensions`(`id`),
   FOREIGN KEY (`value_id`) REFERENCES `gl_dimension_values`(`id`),
