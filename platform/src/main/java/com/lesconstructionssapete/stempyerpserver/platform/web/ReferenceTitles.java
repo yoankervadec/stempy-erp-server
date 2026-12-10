@@ -110,9 +110,7 @@ final class ReferenceTitles {
       select.append(", NOT ").append(enabled).append(" AS ref_disabled");
     }
     select.append(" FROM ").append(target.table()).append(" WHERE ");
-    if (target.companyColumn() != null) {
-      select.append(target.companyColumn()).append(" = ? AND ");
-    }
+    select.append(target.companyColumn()).append(" = ? AND ");
     select.append(id.column()).append(" IN (");
 
     Map<Long, Map<String, Object>> out = new HashMap<>();
@@ -120,9 +118,7 @@ final class ReferenceTitles {
     for (int from = 0; from < all.size(); from += CHUNK) {
       List<Long> chunk = all.subList(from, Math.min(all.size(), from + CHUNK));
       List<Object> params = new ArrayList<>();
-      if (target.companyColumn() != null) {
-        params.add(target.companyFor(rc.companyId()));
-      }
+      params.add(target.companyFor(rc.companyId()));
       params.addAll(chunk);
       String sql = select + String.join(", ", Collections.nCopies(chunk.size(), "?")) + ")";
       for (Map<String, Object> ref : Jdbc.queryList(uow, sql,

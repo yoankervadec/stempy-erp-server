@@ -99,7 +99,7 @@ class AvailabilityMySqlTest {
     seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Nobody", ACME).user(U3, "U3", "Cashier", ACME);
     seed.member(U1, ACME).member(U2, ACME).member(U3, ACME);
-    seed.role(11, "CASHIER", List.of("inventory.availability.read"));
+    seed.role(ACME, 11, "CASHIER", List.of("inventory.availability.read"));
     seed.administrator(U1, ACME).assign(U3, ACME, 11);
     st.execute("""
         INSERT INTO sites (id, company_id, code, name, kind, is_enabled, created_by, updated_by, version, country_code, created_at, updated_at) VALUES

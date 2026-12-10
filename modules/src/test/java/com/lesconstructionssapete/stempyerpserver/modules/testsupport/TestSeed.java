@@ -29,8 +29,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
  *
  * The SYSTEM user and the SYSTEM company hold id 1, so a test's own companies
  * and users start at 2. Currencies, units and tax data are each company's own
- * rows (F7): every company gets the Canadian tax data (CanadianTaxSeed), and
- * its currencies and units from currency() and unit(). Runs inside MySqlTestStack's seeder, with foreign key
+ * rows (F7): every company gets the Canadian tax data (CanadianTaxSeed) and
+ * its own ADMINISTRATOR role (id administratorRoleId(company)), and its
+ * currencies, units and other roles from currency(), unit() and role(). A
+ * role is assigned in its own company only (F7b). Runs inside MySqlTestStack's seeder, with foreign key
  * checks off; live_key is set by the stack afterwards.
  *
  * <pre>
@@ -39,9 +41,13 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
  * seed.user(U1, "U1", "Admin", ACME);
  * seed.member(U1, ACME);
  * seed.administrator(U1, ACME);
+ * seed.role(ACME, 10, "READER", List.of("masterdata.product.read")).assign(U2, ACME, 10);
  * </pre>
  */
 public final class TestSeed {
+
+  /** Each company's ADMINISTRATOR role has id OFFSET + the company's id, clear of the ids tests pick. */
+  private static final long ADMINISTRATOR_ID_OFFSET = 1_000_000;
 
   /** The columns every table may have, and what a seed row gets when it leaves them out. */
   private static final Set<String> STANDARD = Set.of("version", "created_at", "created_by", "updated_at",
@@ -69,13 +75,20 @@ public final class TestSeed {
 
   /**
    * A company, by default enabled, in CAD, French, America/Toronto and
-   * Canada, with the Canadian tax data. {@code more}: column, value, column,
-   * value... (e.g. "is_enabled", false, "description", "Acme Inc.").
+   * Canada, with the Canadian tax data and an ADMINISTRATOR role (every
+   * permission), as the README's first company. {@code more}: column, value,
+   * column, value... (e.g. "is_enabled", false, "description", "Acme Inc.").
    */
   public TestSeed company(long id, String code, Object... more) throws SQLException {
     insert("companies", concat(new Object[] {"id", id, "company_id", SystemActor.COMPANY_ID, "code", code}, more));
     CanadianTaxSeed.apply(this, id);
-    return this;
+    return role(id, administratorRoleId(id), "ADMINISTRATOR", List.of(), "name", "Administrator",
+        "all_permissions", true);
+  }
+
+  /** The id of the company's ADMINISTRATOR role (company()). */
+  public static long administratorRoleId(long companyId) {
+    return ADMINISTRATOR_ID_OFFSET + companyId;
   }
 
   /** A user; {@code defaultCompanyId} may be null. */
@@ -94,35 +107,29 @@ public final class TestSeed {
     return insert("user_companies", "user_id", userId, "company_id", companyId, "is_enabled", enabled);
   }
 
-  /** A role with these permissions; its name is its code unless {@code more} says otherwise. */
-  public TestSeed role(long id, String code, List<String> permissions, Object... more) throws SQLException {
-    insert("roles", concat(new Object[] {"id", id, "code", code, "name", code}, more));
+  /** A role of the company with these permissions; its name is its code unless {@code more} says otherwise. */
+  public TestSeed role(long companyId, long id, String code, List<String> permissions, Object... more)
+      throws SQLException {
+    insert("roles", concat(new Object[] {"company_id", companyId, "id", id, "code", code, "name", code}, more));
     for (String p : permissions) {
-      insert("role_permissions", "role_id", id, "permission", p);
+      insert("role_permissions", "role_id", id, "company_id", companyId, "permission", p);
     }
     return this;
   }
 
-  /** A role with every permission, like ADMINISTRATOR. */
-  public TestSeed allPermissionsRole(long id, String code) throws SQLException {
-    return role(id, code, List.of(), "all_permissions", true);
+  /** A role of the company with every permission, like ADMINISTRATOR. */
+  public TestSeed allPermissionsRole(long companyId, long id, String code) throws SQLException {
+    return role(companyId, id, code, List.of(), "all_permissions", true);
   }
 
-  /** Gives the user the role in the company (the membership must exist). */
+  /** Gives the user the role, one of the company's own (the membership must exist). */
   public TestSeed assign(long userId, long companyId, long roleId) throws SQLException {
     return insert("user_company_roles", "user_id", userId, "company_id", companyId, "role_id", roleId);
   }
 
-  /** Gives the user the ADMINISTRATOR role the migrations seed. */
+  /** Gives the user the company's ADMINISTRATOR role (company()). */
   public TestSeed administrator(long userId, long companyId) throws SQLException {
-    long roleId;
-    try (ResultSet rs = st.executeQuery("SELECT id FROM roles WHERE code = 'ADMINISTRATOR'")) {
-      if (!rs.next()) {
-        throw new IllegalStateException("No ADMINISTRATOR role");
-      }
-      roleId = rs.getLong(1);
-    }
-    return assign(userId, companyId, roleId);
+    return assign(userId, companyId, administratorRoleId(companyId));
   }
 
   /** GRANT or DENY one permission to the user in the company. */

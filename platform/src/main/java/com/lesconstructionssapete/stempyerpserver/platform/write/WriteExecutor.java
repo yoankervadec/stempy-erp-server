@@ -208,10 +208,8 @@ public final class WriteExecutor {
         .append(String.join(", ", needed.stream().map(Field::column).toList()))
         .append(" FROM ").append(def.table()).append(" WHERE ").append(def.id().column()).append(" = ?");
     List<Bind> binds = new ArrayList<>(List.of(new Bind(FieldType.LONG, id)));
-    if (def.companyColumn() != null) {
-      sql.append(" AND ").append(def.companyColumn()).append(" = ?");
-      binds.add(new Bind(FieldType.LONG, def.companyFor(companyId)));
-    }
+    sql.append(" AND ").append(def.companyColumn()).append(" = ?");
+    binds.add(new Bind(FieldType.LONG, def.companyFor(companyId)));
     try (PreparedStatement ps = uow.connection().prepareStatement(sql.toString())) {
       bindAll(ps, binds);
       try (ResultSet rs = ps.executeQuery()) {
@@ -232,10 +230,8 @@ public final class WriteExecutor {
     StringBuilder sql = new StringBuilder("SELECT 1 FROM ").append(def.table())
         .append(" WHERE ").append(f.column()).append(" = ?");
     List<Bind> binds = new ArrayList<>(List.of(new Bind(f.type(), value)));
-    if (def.companyColumn() != null) {
-      sql.append(" AND ").append(def.companyColumn()).append(" = ?");
-      binds.add(new Bind(FieldType.LONG, def.companyFor(companyId)));
-    }
+    sql.append(" AND ").append(def.companyColumn()).append(" = ?");
+    binds.add(new Bind(FieldType.LONG, def.companyFor(companyId)));
     if (def.liveKeyColumn() != null) {
       sql.append(" AND ").append(def.liveKeyColumn()).append(" IS NOT NULL");
     }
@@ -252,10 +248,8 @@ public final class WriteExecutor {
     StringBuilder sql = new StringBuilder("SELECT ").append(f.column()).append(" FROM ").append(def.table())
         .append(" WHERE ").append(def.id().column()).append(" = ?");
     List<Bind> binds = new ArrayList<>(List.of(new Bind(FieldType.LONG, id)));
-    if (def.companyColumn() != null) {
-      sql.append(" AND ").append(def.companyColumn()).append(" = ?");
-      binds.add(new Bind(FieldType.LONG, def.companyFor(companyId)));
-    }
+    sql.append(" AND ").append(def.companyColumn()).append(" = ?");
+    binds.add(new Bind(FieldType.LONG, def.companyFor(companyId)));
     try (PreparedStatement ps = uow.connection().prepareStatement(sql.toString())) {
       bindAll(ps, binds);
       try (ResultSet rs = ps.executeQuery()) {

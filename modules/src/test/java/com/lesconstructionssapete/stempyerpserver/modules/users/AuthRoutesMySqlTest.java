@@ -79,7 +79,7 @@ class AuthRoutesMySqlTest {
     seed.member(U1, ACME).member(U2, ACME).member(U3, ACME).member(U4, ACME).member(U5, CLOSED).member(U6, ACME)
         .member(U7, ACME).member(U8, ACME).member(U9, ACME).member(U10, ACME);
     // U1 may read products in ACME
-    seed.role(10, "READER", List.of("masterdata.product.read"));
+    seed.role(ACME, 10, "READER", List.of("masterdata.product.read"));
     seed.assign(U1, ACME, 10);
   }
 

@@ -110,10 +110,12 @@ class SchedulingRoutesMySqlTest {
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Scheduling manager", ACME)
         .user(U3, "U3", "Scheduling reader", ACME).user(U4, "U4", "Other manager", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, ACME).member(U4, OTHER);
-    seed.role(10, "SCHED_MANAGER", List.of("scheduler.schedule.read", "scheduler.schedule.manage",
+    seed.role(ACME, 10, "SCHED_MANAGER", List.of("scheduler.schedule.read", "scheduler.schedule.manage",
         "scheduler.schedule.run"));
-    seed.role(11, "SCHED_READER", List.of("scheduler.schedule.read"));
-    seed.administrator(U1, ACME).assign(U2, ACME, 10).assign(U3, ACME, 11).assign(U4, OTHER, 10);
+    seed.role(OTHER, 110, "SCHED_MANAGER", List.of("scheduler.schedule.read", "scheduler.schedule.manage",
+        "scheduler.schedule.run"));
+    seed.role(ACME, 11, "SCHED_READER", List.of("scheduler.schedule.read"));
+    seed.administrator(U1, ACME).assign(U2, ACME, 10).assign(U3, ACME, 11).assign(U4, OTHER, 110);
   }
 
   // ---- helpers ----

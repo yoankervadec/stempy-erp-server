@@ -89,16 +89,6 @@ public class EntityDefinition<E> {
   }
 
   /**
-   * No company column at all: roles and discount limits, whose tables get
-   * company_id with roles per company (docs/FOUNDATION.md F7b), which removes
-   * this. Every other table has one.
-   */
-  public EntityDefinition<E> noCompanyColumn() {
-    this.companyColumn = null;
-    return this;
-  }
-
-  /**
    * Install-wide rows, all owned by the SYSTEM company: reads and writes bind
    * SystemActor.COMPANY_ID instead of the request's company.
    */
@@ -344,7 +334,7 @@ public class EntityDefinition<E> {
     return table;
   }
 
-  /** The column holding the row's company: company_id, id for companies; null until F7b for noCompanyColumn(). */
+  /** The column holding the row's company: company_id, id for companies. Never null. */
   public String companyColumn() {
     return companyColumn;
   }
@@ -355,13 +345,12 @@ public class EntityDefinition<E> {
 
   /**
    * The company whose rows a request in {@code requestCompanyId} reaches:
-   * that company, or SYSTEM for a SYSTEM-scoped entity and (until F7b) for
-   * one with noCompanyColumn(), whose audit entries are install-wide. Bound
-   * wherever the company column is: lists and counts, reads by id, joins and EXISTS
+   * that company, or SYSTEM for a SYSTEM-scoped entity. Bound wherever the
+   * company column is: lists and counts, reads by id, joins and EXISTS
    * through relations, reference titles and checks, and the generic writes.
    */
   public long companyFor(long requestCompanyId) {
-    return scope == Scope.SYSTEM || companyColumn == null ? SystemActor.COMPANY_ID : requestCompanyId;
+    return scope == Scope.SYSTEM ? SystemActor.COMPANY_ID : requestCompanyId;
   }
 
   /** Null when the entity has no soft delete. */
@@ -497,7 +486,7 @@ public class EntityDefinition<E> {
       }
       String at = name + "." + f.name() + ": ";
       if (source.isCompany()) {
-        if (f.isRounded() && (scope == Scope.SYSTEM || companyColumn == null)) {
+        if (f.isRounded() && scope == Scope.SYSTEM) {
           throw new IllegalStateException(at + "an amount in the company's currency needs a company-scoped entity");
         }
       } else if (!source.isParent()) {

@@ -94,7 +94,7 @@ class InventoryPostingMySqlTest {
     seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Other", OTHER);
     seed.member(U1, ACME).member(U2, OTHER);
-    seed.allPermissionsRole(10, "ADMIN").assign(U1, ACME, 10);
+    seed.allPermissionsRole(ACME, 10, "ADMIN").assign(U1, ACME, 10);
     st.execute("""
         INSERT INTO sites (id, company_id, code, name, kind, created_by, updated_by, version, country_code, is_enabled, created_at, updated_at) VALUES
           (1, 2, 'WH', 'Warehouse', 'WAREHOUSE', 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 2, 'MTL', 'Montreal', 'STORE', 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),

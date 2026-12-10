@@ -78,10 +78,12 @@ class AuditTrailMySqlTest {
     seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Jane Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other auditor", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
-    seed.role(10, "EDITOR", List.of("masterdata.product.read", "masterdata.product.create",
+    seed.role(ACME, 10, "EDITOR", List.of("masterdata.product.read", "masterdata.product.create",
         "masterdata.product.update", "masterdata.product.delete", "audit.history.read"));
-    seed.role(11, "READER", List.of("masterdata.product.read"));
-    seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 10);
+    seed.role(OTHER, 110, "EDITOR", List.of("masterdata.product.read", "masterdata.product.create",
+        "masterdata.product.update", "masterdata.product.delete", "audit.history.read"));
+    seed.role(ACME, 11, "READER", List.of("masterdata.product.read"));
+    seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 110);
     seed.insert("product_categories", "id", 1, "company_id", ACME, "code", "HW", "description", "Hardware");
     seed.insert("products", "id", 1, "company_id", ACME, "product_no", "P-001", "name", "Hex Bolt M8",
         "unit_of_measure_id", 1, "unit_amount", "0.2500", "currency_id", 1, "product_category_id", 1, "type",

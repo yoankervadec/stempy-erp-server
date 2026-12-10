@@ -17,10 +17,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
 
 /**
- * Turns the access admin request bodies (users, roles, members) into checked
- * values: every field is type-checked and every problem is reported at once.
- * Rules that need the database (unique codes, existing roles) are the
- * operations'.
+ * Turns the access admin request bodies (users, roles, members, the
+ * cross-company actions) into checked values: every field is type-checked
+ * and every problem is reported at once. Rules that need the database
+ * (unique codes, existing roles and companies) are the operations' and the
+ * services'.
  *
  * PATCH semantics: a field left out keeps its value.
  */
@@ -53,6 +54,14 @@ final class AccessForms {
    * @param overrides permission -> GRANT or DENY
    */
   record MemberResult(Boolean isEnabled, Set<String> roles, Map<String, OverrideEffect> overrides) {
+  }
+
+  /** A parsed assign-role body: one role code, given in each company. */
+  record AssignRoleResult(String role, Set<Long> companies) {
+  }
+
+  /** A parsed copy-access body: a member's roles and overrides in {@code from}, copied to each of {@code to}. */
+  record CopyAccessResult(long from, Set<Long> to) {
   }
 
   private AccessForms() {
@@ -177,7 +186,77 @@ final class AccessForms {
     return new MemberResult(enabled, roles, overrides);
   }
 
+  /** {role, companies}: both required. */
+  static AssignRoleResult assignRole(JsonNode body) {
+    requireObject(body);
+    var v = Validation.check();
+    String role = null;
+    Set<Long> companies = null;
+    for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
+      var e = it.next();
+      String f = e.getKey();
+      JsonNode n = e.getValue();
+      switch (f) {
+        case "role" -> role = text(v, f, n, false, null);
+        case "companies" -> companies = companyIds(v, f, n);
+        default -> v.add(f, "UNKNOWN_FIELD", "unknown field '" + f + "'");
+      }
+    }
+    v.required("role", role).required("companies", companies);
+    v.throwIfInvalid();
+    return new AssignRoleResult(role.strip().toUpperCase(Locale.ROOT), companies);
+  }
+
+  /** {from, to}: both required, and {@code to} may not include {@code from}. */
+  static CopyAccessResult copyAccess(JsonNode body) {
+    requireObject(body);
+    var v = Validation.check();
+    Long from = null;
+    Set<Long> to = null;
+    for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
+      var e = it.next();
+      String f = e.getKey();
+      JsonNode n = e.getValue();
+      switch (f) {
+        case "from" -> from = companyId(v, f, n);
+        case "to" -> to = companyIds(v, f, n);
+        default -> v.add(f, "UNKNOWN_FIELD", "unknown field '" + f + "'");
+      }
+    }
+    v.required("from", from).required("to", to);
+    if (from != null && to != null && to.contains(from)) {
+      v.add("to", "SAME_COMPANY", "can't include the company copied from", Validation.params("company", from));
+    }
+    v.throwIfInvalid();
+    return new CopyAccessResult(from, to);
+  }
+
   // ---- values ----
+
+  private static Long companyId(Validation v, String field, JsonNode n) {
+    if (n.isIntegralNumber() && n.canConvertToLong() && n.longValue() > 0) {
+      return n.longValue();
+    }
+    v.add(field, "INVALID_TYPE", "must be a company id");
+    return null;
+  }
+
+  /** A non-empty list of company ids, sorted, without repeats. */
+  private static Set<Long> companyIds(Validation v, String field, JsonNode n) {
+    if (!n.isArray() || n.isEmpty()) {
+      v.add(field, "INVALID_TYPE", "must be a non-empty list of company ids");
+      return null;
+    }
+    Set<Long> out = new TreeSet<>();
+    for (JsonNode item : n) {
+      if (!(item.isIntegralNumber() && item.canConvertToLong() && item.longValue() > 0)) {
+        v.add(field, "INVALID_TYPE", "must be a non-empty list of company ids");
+        return null;
+      }
+      out.add(item.longValue());
+    }
+    return out;
+  }
 
   private static Set<String> permissions(Validation v, String field, JsonNode n, Set<String> declared) {
     if (!n.isArray()) {

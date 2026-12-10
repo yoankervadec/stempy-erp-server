@@ -163,12 +163,8 @@ public final class QueryTranslator {
   private <E> StringBuilder where(Build<E> b, EntityDefinition<E> root, QuerySpec spec) {
     // 1. Server-owned predicates come first and are never client-controlled.
     StringBuilder where = new StringBuilder();
-    if (root.companyColumn() != null) {
-      where.append("t0.").append(root.companyColumn()).append(" = ?");
-      b.whereBinds.add(new Bind(FieldType.LONG, root.companyFor(b.companyId)));
-    } else {
-      where.append("TRUE");
-    }
+    where.append("t0.").append(root.companyColumn()).append(" = ?");
+    b.whereBinds.add(new Bind(FieldType.LONG, root.companyFor(b.companyId)));
     if (root.softDeleteColumn() != null) {
       where.append(" AND t0.").append(root.softDeleteColumn()).append(" IS NULL");
     }
@@ -341,10 +337,8 @@ public final class QueryTranslator {
       StringBuilder s = new StringBuilder("EXISTS (SELECT 1 FROM ").append(target.table()).append(' ').append(a)
           .append(" WHERE ").append(a).append('.').append(rel.foreignKey())
           .append(" = ").append(alias).append('.').append(def.id().column());
-      if (target.companyColumn() != null) {
-        s.append(" AND ").append(a).append('.').append(target.companyColumn()).append(" = ?");
-        whereBinds.add(new Bind(FieldType.LONG, target.companyFor(companyId)));
-      }
+      s.append(" AND ").append(a).append('.').append(target.companyColumn()).append(" = ?");
+      whereBinds.add(new Bind(FieldType.LONG, target.companyFor(companyId)));
       if (target.softDeleteColumn() != null) {
         s.append(" AND ").append(a).append('.').append(target.softDeleteColumn()).append(" IS NULL");
       }
@@ -362,10 +356,8 @@ public final class QueryTranslator {
       joins.append(" LEFT JOIN ").append(target.table()).append(' ').append(a)
           .append(" ON ").append(a).append('.').append(target.id().column())
           .append(" = ").append(parentAlias).append('.').append(rel.foreignKey());
-      if (target.companyColumn() != null) {
-        joins.append(" AND ").append(a).append('.').append(target.companyColumn()).append(" = ?");
-        joinBinds.add(new Bind(FieldType.LONG, target.companyFor(companyId)));
-      }
+      joins.append(" AND ").append(a).append('.').append(target.companyColumn()).append(" = ?");
+      joinBinds.add(new Bind(FieldType.LONG, target.companyFor(companyId)));
       if (target.softDeleteColumn() != null) {
         joins.append(" AND ").append(a).append('.').append(target.softDeleteColumn()).append(" IS NULL");
       }

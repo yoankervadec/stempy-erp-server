@@ -36,7 +36,8 @@ public class PricingApiService implements PricingApi {
     if (roles.stream().anyMatch(RoleGrant::allPermissions)) {
       return Limits.UNLIMITED;
     }
-    return Limits.highest(findLimits.execute(uow, roles.stream().map(RoleGrant::roleId).toList()));
+    return Limits.highest(findLimits.execute(uow,
+        new FindDiscountLimitsOperation.Input(companyId, roles.stream().map(RoleGrant::roleId).toList())));
   }
 
   @Override

@@ -41,7 +41,7 @@ public class ListMembersOperation implements Operation<ListMembersOperation.Inpu
           : new ArrayList<>(new TreeSet<>(EffectivePermissions.compute(
               access.roleGrants(uow, m.userId(), in.companyId()),
               access.overrides(uow, m.userId(), in.companyId()), registry.names())));
-      out.add(new MemberView(m.userId(), m.userNo(), m.name(), m.userEnabled(), m.isEnabled(),
+      out.add(new MemberView(in.companyId(), m.userId(), m.userNo(), m.name(), m.userEnabled(), m.isEnabled(),
           access.roles(uow, m.userId(), in.companyId()), access.overrideEffects(uow, m.userId(), in.companyId()),
           permissions));
     }

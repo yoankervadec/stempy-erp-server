@@ -115,9 +115,10 @@ class GlReportsMySqlTest {
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Reporter", ACME).user(U3, "U3", "Journal reader", ACME)
         .user(U4, "U4", "Other reporter", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, ACME).member(U4, OTHER);
-    seed.role(10, "REPORTER", List.of("gl.report.read"));
-    seed.role(11, "JOURNAL", List.of("gl.journal.read"));
-    seed.administrator(U1, ACME).assign(U2, ACME, 10).assign(U3, ACME, 11).assign(U4, OTHER, 10);
+    seed.role(ACME, 10, "REPORTER", List.of("gl.report.read"));
+    seed.role(OTHER, 110, "REPORTER", List.of("gl.report.read"));
+    seed.role(ACME, 11, "JOURNAL", List.of("gl.journal.read"));
+    seed.administrator(U1, ACME).assign(U2, ACME, 10).assign(U3, ACME, 11).assign(U4, OTHER, 110);
   }
 
   // ---- helpers ----

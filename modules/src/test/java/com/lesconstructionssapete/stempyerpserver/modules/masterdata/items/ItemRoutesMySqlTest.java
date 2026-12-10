@@ -81,9 +81,11 @@ class ItemRoutesMySqlTest {
     seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Other admin", OTHER);
     seed.member(U1, ACME).member(U2, OTHER);
-    seed.role(10, "CATALOG", List.of("masterdata.product.read", "masterdata.productCategory.read"), "name",
+    seed.role(ACME, 10, "CATALOG", List.of("masterdata.product.read", "masterdata.productCategory.read"), "name",
         "Catalog reader");
-    seed.assign(U1, ACME, 10).assign(U2, OTHER, 10);
+    seed.role(OTHER, 110, "CATALOG", List.of("masterdata.product.read", "masterdata.productCategory.read"), "name",
+        "Catalog reader");
+    seed.assign(U1, ACME, 10).assign(U2, OTHER, 110);
     st.execute("""
         INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
           (1, 2, 'HW', 'Hardware', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),

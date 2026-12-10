@@ -29,12 +29,6 @@ public final class Entities {
     return withUsers(StandardEntity.defineSystem(name, table, factory));
   }
 
-  /** Roles and discount limits, without company_id until roles are per company (FOUNDATION.md F7b). */
-  public static <E extends StandardEntity> EntityDefinition<E> defineWithoutCompany(String name, String table,
-      Supplier<E> factory) {
-    return withUsers(StandardEntity.defineWithoutCompany(name, table, factory));
-  }
-
   private static <E extends StandardEntity> EntityDefinition<E> withUsers(EntityDefinition<E> def) {
     def.manyToOne("createdByUser", () -> User.DEF, "created_by");
     def.manyToOne("updatedByUser", () -> User.DEF, "updated_by");

@@ -24,7 +24,7 @@ java -jar app/target/stempy-erp-server.jar assign-role U1 LCS ADMINISTRATOR  # e
 
 Your dev database already has `U1` with a password and `ADMINISTRATOR` in company `LCS` (id 1).
 
-**Reference data products need.** A product points at a currency and a unit of measure. Both lists are install-wide (every company shares them); add them once through their routes (§5), as a user with `masterdata.currency.create` / `masterdata.unitOfMeasure.create`:
+**Reference data products need.** A product points at a currency and a unit of measure. Both lists are each company's own; add them through their routes (§5), in each company, as a user with `masterdata.currency.create` / `masterdata.unitOfMeasure.create`:
 
 ```http
 POST /masterdata/currencies        { "code": "CAD", "name": "Canadian dollar" }
@@ -284,7 +284,7 @@ Server-managed on every row (returned, never accepted in a body: sending one giv
 | `description` | string | required | max 255 |
 | `isEnabled` | boolean | optional (default `true`) | |
 
-**Currency** (`/masterdata/currencies`, install-wide: every company sees the same list)
+**Currency** (`/masterdata/currencies`, the request's company's own)
 
 | Field | Type | Create | Rules |
 | --- | --- | --- | --- |
@@ -292,7 +292,7 @@ Server-managed on every row (returned, never accepted in a body: sending one giv
 | `name` | string | required | max 100 |
 | `isEnabled` | boolean | optional (default `true`) | |
 
-**Unit of measure** (`/masterdata/units-of-measure`, install-wide)
+**Unit of measure** (`/masterdata/units-of-measure`, the request's company's own)
 
 | Field | Type | Create | Rules |
 | --- | --- | --- | --- |
@@ -986,8 +986,10 @@ The caller's home page: cues, each a filtered list and how many rows it holds ri
 Who may do what, through the API (docs/ARCHITECTURE.md §16.15). Three things, under `/access`:
 
 - **User accounts**: install-wide, one per person (login name `userNo`, name, password).
-- **Roles**: install-wide named sets of permissions (`ACCOUNTANT`, `CLERK`), defined once and reused in every company.
-- **Members**: per company. A user may work in a company once they are a member of it; their roles and per-user overrides (`GRANT` / `DENY` one permission) apply in that company only. These routes always act on **the request's company** (`X-Company-Id`, else your default).
+- **Roles**: each company's own named sets of permissions (`ACCOUNTANT`, `CLERK`). Companies set up alike use the same codes, but a change to company 2's `ACCOUNTANT` stays in company 2.
+- **Members**: per company. A user may work in a company once they are a member of it; their roles (that company's) and per-user overrides (`GRANT` / `DENY` one permission) apply in that company only.
+
+The role and member routes always act on **the request's company** (`X-Company-Id`, else your default). Two actions on a user reach several companies at once (below, "Across companies").
 
 A new person needs all three steps before they can log in: create the account, set its password, give it access to a company.
 
@@ -1006,6 +1008,8 @@ PUT  /access/members/7                 { "roles": ["ACCOUNTANT"] }              
 | `POST` | `/access/users` | `userNo`, `name`, `isEnabled`? | `users.user.manage` | `201 user`, `Location` |
 | `PATCH` | `/access/users/{id}` | `version` + `name`? `isEnabled`? | `users.user.manage` | `200 user` |
 | `POST` | `/access/users/{id}/password` | `{ "password": "..." }` | `users.user.manage` | `204` |
+| `POST` | `/access/users/{id}/assign-role` | `{ "role": "ACCOUNTANT", "companies": [2, 3] }` | `users.access.manage` in each company | `200 { "data": [member] }` |
+| `POST` | `/access/users/{id}/copy-access` | `{ "from": 2, "to": [3, 4] }` | `users.access.read` in `from`, `users.access.manage` in each of `to` | `200 { "data": [member] }` |
 | `QUERY` | `/access/roles` | search (§6) | `users.role.read` | `200` page |
 | `GET` | `/access/roles/{id}` | – | `users.role.read` | `200 role` |
 | `GET` | `/access/roles/{id}/history` | – | `users.role.read` + `audit.history.read` | role changes, permissions included |
@@ -1024,7 +1028,7 @@ Users and roles are never deleted: set `isEnabled` to `false`. A disabled user c
 | --- | --- | --- |
 | user | `userNo` | required; letters, digits, `.`, `_`, `-`, `@`, starting with a letter or digit, max 50; unique without regard to case; cannot be changed; `SYSTEM` is reserved |
 | user | `name` | required, max 255 |
-| role | `code` | required; upper-case letters, digits, `_`, starting with a letter, max 50; unique; cannot be changed |
+| role | `code` | required; upper-case letters, digits, `_`, starting with a letter, max 50; unique in the company; cannot be changed |
 | role | `name` / `description` | required, max 255 / optional, max 255 |
 | role | `allPermissions` | every permission, including ones added by future releases |
 | role | `permissions` | a list of names from `/access/permissions`; replaces the role's list (left out: unchanged). Changing it moves `version` too |
@@ -1035,7 +1039,7 @@ A password is 8 to 256 characters. Setting it ends the user's sessions. The `SYS
 
 ```json
 {
-  "userId": 7, "userNo": "MARIE", "name": "Marie Tremblay",
+  "companyId": 2, "userId": 7, "userNo": "MARIE", "name": "Marie Tremblay",
   "userEnabled": true,
   "isEnabled": true,
   "roles": [{ "id": 3, "code": "ACCOUNTANT", "name": "Accountant", "isEnabled": true }],
@@ -1057,6 +1061,20 @@ In `/meta`, the `member` screen describes these fields (`fields.member`): `isEna
 | A company that has someone who can manage access (`users.access.manage`) can't be left with nobody: not by disabling them, their membership or their role, nor by a `DENY`. | `409 LAST_ACCESS_MANAGER` |
 
 Other codes: `ROLE_NOT_FOUND` and `UNKNOWN_PERMISSION` (422, on `roles` / `overrides` / `permissions`), `INVALID_VALUE` (an override that isn't `GRANT` or `DENY`), `ALREADY_EXISTS`, `RESERVED_USER`, `VERSION_CONFLICT` (409), `USER_NOT_FOUND` (404, `PUT /access/members/{userId}` for an unknown user).
+
+**Across companies.** For someone who works in several companies, without switching `X-Company-Id` for each:
+
+- `assign-role` gives the role with that code in each company listed, on top of the user's other roles there. Every company must have a role with that code.
+- `copy-access` makes the user's roles (by code) and overrides in each company of `to` the same as in `from`, replacing what they had there. Every role code must exist in each target company. The user must be a member of `from`; whether each membership is enabled is not copied (a new one starts enabled).
+
+Each runs as one transaction: one company refused, nothing is written. Instead of the permission in each company, an **install administrator** (someone holding `users.access.manage` in the SYSTEM company, id 1) may act in every company, and gives from what they hold there. The rules above apply in each company: what the change adds in a company must be held there (or, for an install administrator, in the SYSTEM company). The answer lists the user's membership in each company changed, by company id. The audit trail records the change in each company, as a `PUT` would.
+
+| Refused | With |
+| --- | --- |
+| You hold neither the permission in that company nor `users.access.manage` in the SYSTEM company | `403 CANNOT_MANAGE_COMPANY` (the message names the company and the permission) |
+| A company that doesn't exist | `422 COMPANY_NOT_FOUND` on `companies`, `from` or `to` |
+| A company without the role code | `422 ROLE_NOT_FOUND` on `role` or `to` (`params.role`, `params.company`) |
+| `to` includes `from` / the user isn't a member of `from` | `422 SAME_COMPANY` on `to` / `422 NOT_A_MEMBER` on `from` |
 
 Changes made through these routes apply on the user's next request. Changes made with the `assign-role` command or in SQL take up to 5 minutes (`auth.permissions.cacheTtl`).
 
@@ -1431,11 +1449,11 @@ Without `lineNo`, every line and the header move. Answers with the invoice. The 
 Companies can't be created through the API, so the second company is SQL:
 
 ```sql
-INSERT INTO companies (code, description, is_enabled) VALUES ('DEMO', 'Demo company', TRUE);
+-- as in the README's "Create a first user": the company, its currency and its ADMINISTRATOR role (roles are per company)
 ```
 
 ```bash
-java -jar app/target/stempy-erp-server.jar assign-role U1 DEMO ADMINISTRATOR   # U1 now has 2 companies
+java -jar app/target/stempy-erp-server.jar assign-role U1 DEMO ADMINISTRATOR   # DEMO's ADMINISTRATOR; U1 now has 2 companies
 ```
 
 The rest goes through the API (§12), as U1 in LCS:

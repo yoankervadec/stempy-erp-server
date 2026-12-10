@@ -8,8 +8,11 @@ import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Lim
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingRepository;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
-/** The discount limits of these roles, one per role that has a row. */
-public class FindDiscountLimitsOperation implements Operation<Collection<Long>, List<Limits>> {
+/** The discount limits of these roles of the company, one per role that has a row. */
+public class FindDiscountLimitsOperation implements Operation<FindDiscountLimitsOperation.Input, List<Limits>> {
+
+  public record Input(long companyId, Collection<Long> roleIds) {
+  }
 
   private final PricingRepository repository;
 
@@ -18,7 +21,7 @@ public class FindDiscountLimitsOperation implements Operation<Collection<Long>, 
   }
 
   @Override
-  public List<Limits> execute(UnitOfWork uow, Collection<Long> roleIds) {
-    return repository.discountLimits(uow, roleIds);
+  public List<Limits> execute(UnitOfWork uow, Input in) {
+    return repository.discountLimits(uow, in.companyId(), in.roleIds());
   }
 }

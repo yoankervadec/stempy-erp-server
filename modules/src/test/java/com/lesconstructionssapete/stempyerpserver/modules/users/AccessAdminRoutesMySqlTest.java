@@ -74,9 +74,9 @@ class AccessAdminRoutesMySqlTest {
     seed.user(ADMIN, "ADMIN", "Admin", ACME).user(MANAGER, "MANAGER", "Manager", ACME)
         .user(CLERK, "CLERK", "Clerk", ACME).user(BOSS, "BOSS", "Boss", BETA);
     seed.member(ADMIN, ACME).member(MANAGER, ACME).member(CLERK, ACME).member(BOSS, ACME).member(BOSS, BETA);
-    seed.role(10, "ACCESS", List.of("users.access.read", "users.access.manage", "users.role.read",
+    seed.role(ACME, 10, "ACCESS", List.of("users.access.read", "users.access.manage", "users.role.read",
         "users.role.manage", "users.user.read", "users.user.manage", PRODUCT_READ), "name", "Access manager");
-    seed.role(11, "READER", List.of(PRODUCT_READ), "name", "Reader");
+    seed.role(ACME, 11, "READER", List.of(PRODUCT_READ), "name", "Reader");
     seed.administrator(ADMIN, ACME).assign(MANAGER, ACME, 10).assign(CLERK, ACME, 11).assign(BOSS, ACME, 11)
         .administrator(BOSS, BETA);
   }
@@ -335,13 +335,14 @@ class AccessAdminRoutesMySqlTest {
 
   @Test
   void disablingTheOnlyManagersRoleIsALockout() throws Exception {
-    String admin = stack.login("ADMIN", PASSWORD);
-    // BETA's only manager is BOSS, through ADMINISTRATOR
+    String boss = stack.login("BOSS", PASSWORD);
+    // BETA's only manager is BOSS, through BETA's own ADMINISTRATOR
     long administrator = expect(200, send("QUERY", "/access/roles",
-        "{\"where\":{\"field\":\"code\",\"op\":\"equals\",\"value\":\"ADMINISTRATOR\"}}", admin, ACME))
+        "{\"where\":{\"field\":\"code\",\"op\":\"equals\",\"value\":\"ADMINISTRATOR\"}}", boss, BETA))
         .get("data").get(0).get("id").asLong();
+    assertEquals(TestSeed.administratorRoleId(BETA), administrator); // BETA's, not ACME's
     assertRejected(409, "LAST_ACCESS_MANAGER", send("PATCH", "/access/roles/" + administrator,
-        "{\"version\":0,\"isEnabled\":false}", admin, ACME));
+        "{\"version\":0,\"isEnabled\":false}", boss, BETA));
   }
 
   @Test

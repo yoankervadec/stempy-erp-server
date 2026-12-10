@@ -102,7 +102,7 @@ class InventoryJournalMySqlTest {
     seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME);
     seed.member(U1, ACME).member(U1, OTHER_COMPANY).member(U2, ACME);
-    seed.role(11, "STOCK_CLERK", List.of("inventory.journal.read", "inventory.journal.create",
+    seed.role(ACME, 11, "STOCK_CLERK", List.of("inventory.journal.read", "inventory.journal.create",
         "inventory.journal.update"));
     seed.administrator(U1, ACME).administrator(U1, OTHER_COMPANY).assign(U2, ACME, 11);
     st.execute("""

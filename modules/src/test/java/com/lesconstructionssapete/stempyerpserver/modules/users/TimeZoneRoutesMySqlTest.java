@@ -63,8 +63,9 @@ class TimeZoneRoutesMySqlTest {
     seed.user(U1, "U1", "Both", ACME).user(U2, "U2", "Paris", ACME, "time_zone", "Europe/Paris")
         .user(U3, "U3", "Changer", ACME).user(U4, "U4", "Dater", ACME);
     seed.member(U1, ACME).member(U1, WEST).member(U2, ACME).member(U2, WEST).member(U3, ACME).member(U4, ACME);
-    seed.role(10, "READER", List.of("masterdata.product.read"));
-    seed.assign(U1, ACME, 10).assign(U1, WEST, 10).assign(U2, ACME, 10).assign(U2, WEST, 10).assign(U3, ACME, 10)
+    seed.role(ACME, 10, "READER", List.of("masterdata.product.read"));
+    seed.role(WEST, 110, "READER", List.of("masterdata.product.read"));
+    seed.assign(U1, ACME, 10).assign(U1, WEST, 110).assign(U2, ACME, 10).assign(U2, WEST, 110).assign(U3, ACME, 10)
         .assign(U4, ACME, 10);
   }
 

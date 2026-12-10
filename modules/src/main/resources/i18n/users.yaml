@@ -127,6 +127,12 @@ error.CANNOT_MANAGE_USER:
   fr: "Cet utilisateur a, dans l'entreprise {company}, des accès que vous n'avez pas : vous ne pouvez pas modifier son compte"
 error.LAST_ACCESS_MANAGER:
   fr: "L'entreprise {company} n'aurait plus personne pour gérer les accès"
+error.CANNOT_MANAGE_COMPANY:
+  fr: "Il vous faut {permission} dans l'entreprise {company}, ou dans l'entreprise SYSTEM"
+error.SAME_COMPANY:
+  fr: ne peut pas inclure l'entreprise copiée
+error.NOT_A_MEMBER:
+  fr: "Cet utilisateur n'est pas membre de l'entreprise {company}"
 error.UNKNOWN_PERMISSION:
   fr: "Permission inconnue : {permissions}"
 error.WRONG_PASSWORD:

@@ -71,9 +71,11 @@ class ProductSiteRoutesMySqlTest {
     seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Editor", ACME).user(U2, "U2", "Other editor", OTHER);
     seed.member(U1, ACME).member(U2, OTHER);
-    seed.role(10, "EDITOR", List.of("inventory.site.read", "inventory.site.delete", "inventory.productSite.read",
+    seed.role(ACME, 10, "EDITOR", List.of("inventory.site.read", "inventory.site.delete", "inventory.productSite.read",
         "inventory.productSite.create", "inventory.productSite.update", "inventory.productSite.delete"));
-    seed.assign(U1, ACME, 10).assign(U2, OTHER, 10);
+    seed.role(OTHER, 110, "EDITOR", List.of("inventory.site.read", "inventory.site.delete", "inventory.productSite.read",
+        "inventory.productSite.create", "inventory.productSite.update", "inventory.productSite.delete"));
+    seed.assign(U1, ACME, 10).assign(U2, OTHER, 110);
     st.execute("""
         INSERT INTO sites (id, company_id, code, name, kind, created_by, updated_by, version, country_code, is_enabled, created_at, updated_at) VALUES
           (1, 2, 'WH', 'Warehouse', 'WAREHOUSE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 2, 'MTL', 'Montreal', 'STORE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),

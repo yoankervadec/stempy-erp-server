@@ -238,20 +238,23 @@ public class PricingRepository {
         params.toArray());
   }
 
-  /** The live discount limits of these roles. */
-  public List<Limits> discountLimits(UnitOfWork uow, Collection<Long> roleIds) {
+  /** The live, enabled discount limits of these roles of the company. */
+  public List<Limits> discountLimits(UnitOfWork uow, long companyId, Collection<Long> roleIds) {
     if (roleIds.isEmpty()) {
       return List.of();
     }
+    List<Object> params = new ArrayList<>();
+    params.add(companyId);
+    params.addAll(roleIds);
     return Jdbc.queryList(uow, """
         SELECT max_line_discount_percent, max_document_discount_percent, may_override_price,
                max_price_override_percent, may_sell_below_cost, may_use_historical_price, may_adjust_price
-        FROM discount_limits WHERE deleted_at IS NULL AND is_enabled AND role_id IN ("""
+        FROM discount_limits WHERE company_id = ? AND deleted_at IS NULL AND is_enabled AND role_id IN ("""
         + String.join(", ", Collections.nCopies(roleIds.size(), "?")) + ")",
         rs -> new Limits(false, rs.getBigDecimal("max_line_discount_percent"),
             rs.getBigDecimal("max_document_discount_percent"), rs.getBoolean("may_override_price"),
             rs.getBigDecimal("max_price_override_percent"), rs.getBoolean("may_sell_below_cost"),
             rs.getBoolean("may_use_historical_price"), rs.getBoolean("may_adjust_price")),
-        roleIds.toArray());
+        params.toArray());
   }
 }

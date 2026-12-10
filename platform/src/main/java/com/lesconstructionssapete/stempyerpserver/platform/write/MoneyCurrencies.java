@@ -89,10 +89,8 @@ public final class MoneyCurrencies {
     StringBuilder sql = new StringBuilder("SELECT ").append(source.field().column()).append(" FROM ")
         .append(parent.table()).append(" WHERE ").append(parent.id().column()).append(" = ?");
     List<Bind> binds = new ArrayList<>(List.of(new Bind(FieldType.LONG, parentId)));
-    if (parent.companyColumn() != null) {
-      sql.append(" AND ").append(parent.companyColumn()).append(" = ?");
-      binds.add(new Bind(FieldType.LONG, parent.companyFor(companyId)));
-    }
+    sql.append(" AND ").append(parent.companyColumn()).append(" = ?");
+    binds.add(new Bind(FieldType.LONG, parent.companyFor(companyId)));
     if (parent.softDeleteColumn() != null) {
       sql.append(" AND ").append(parent.softDeleteColumn()).append(" IS NULL");
     }

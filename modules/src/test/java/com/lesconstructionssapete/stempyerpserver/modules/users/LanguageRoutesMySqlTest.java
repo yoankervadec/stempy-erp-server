@@ -59,9 +59,10 @@ class LanguageRoutesMySqlTest {
     seed.user(U1, "U1", "Both", ACME).user(U2, "U2", "English", ENCO).user(U3, "U3", "Own", ACME, "language", "en")
         .user(U4, "U4", "Changer", ACME);
     seed.member(U1, ACME).member(U1, ENCO).member(U2, ENCO).member(U3, ACME).member(U4, ACME).member(U4, ENCO);
-    seed.role(10, "READER", List.of("masterdata.product.read"));
-    seed.assign(U1, ACME, 10).assign(U1, ENCO, 10).assign(U2, ENCO, 10).assign(U3, ACME, 10).assign(U4, ACME, 10)
-        .assign(U4, ENCO, 10);
+    seed.role(ACME, 10, "READER", List.of("masterdata.product.read"));
+    seed.role(ENCO, 110, "READER", List.of("masterdata.product.read"));
+    seed.assign(U1, ACME, 10).assign(U1, ENCO, 110).assign(U2, ENCO, 110).assign(U3, ACME, 10).assign(U4, ACME, 10)
+        .assign(U4, ENCO, 110);
   }
 
   private static JsonNode ok(HttpResponse<String> r) throws Exception {

@@ -74,7 +74,7 @@ class ProductBarcodesMySqlTest {
     seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Reader", ACME);
     seed.member(U1, ACME).member(U2, ACME);
-    seed.role(11, "READER", List.of("masterdata.product.read"));
+    seed.role(ACME, 11, "READER", List.of("masterdata.product.read"));
     seed.administrator(U1, ACME).assign(U2, ACME, 11);
   }
 

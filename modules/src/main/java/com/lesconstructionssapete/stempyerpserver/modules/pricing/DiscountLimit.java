@@ -13,14 +13,14 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity
 
 /**
  * What a role may take off a price (discount_limits, docs/ARCHITECTURE.md
- * §32.7): install-wide, as roles are, at most one per role. A user's limit is
+ * §32.7): at most one per role, in the role's company. A user's limit is
  * the highest of their enabled roles in the company (PricingApi.limits); a
  * role without a row gives no discount at all, and a role that gives every
  * permission (allPermissions) gives every limit too.
  */
 public final class DiscountLimit extends StandardEntity {
 
-  public static final EntityDefinition<DiscountLimit> DEF = Entities.defineWithoutCompany("discountLimit",
+  public static final EntityDefinition<DiscountLimit> DEF = Entities.define("discountLimit",
       "discount_limits", DiscountLimit::new);
 
   public static final Field<DiscountLimit, Long> ROLE_ID = DEF.integer("roleId", "role_id", d -> d.roleId,

@@ -73,11 +73,14 @@ class ReferenceDataRoutesMySqlTest {
     seed.unit(ACME, 1, "UN", "UN");
     seed.user(U1, "U1", "Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other editor", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
-    seed.role(10, "EDITOR", List.of("masterdata.currency.read", "masterdata.currency.create",
+    seed.role(ACME, 10, "EDITOR", List.of("masterdata.currency.read", "masterdata.currency.create",
         "masterdata.currency.update", "masterdata.unitOfMeasure.read", "masterdata.unitOfMeasure.create",
         "masterdata.unitOfMeasure.update"));
-    seed.role(11, "READER", List.of("masterdata.currency.read", "masterdata.unitOfMeasure.read"));
-    seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 10);
+    seed.role(OTHER, 110, "EDITOR", List.of("masterdata.currency.read", "masterdata.currency.create",
+        "masterdata.currency.update", "masterdata.unitOfMeasure.read", "masterdata.unitOfMeasure.create",
+        "masterdata.unitOfMeasure.update"));
+    seed.role(ACME, 11, "READER", List.of("masterdata.currency.read", "masterdata.unitOfMeasure.read"));
+    seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 110);
   }
 
   // ---- helpers ----
