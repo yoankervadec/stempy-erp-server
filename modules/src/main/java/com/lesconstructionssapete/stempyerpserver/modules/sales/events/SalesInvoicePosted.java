@@ -17,7 +17,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.events.DomainEvent;
  * @param baseTotal         the total in the company's base currency, as
  *                          posted to receivables
  */
-public record SalesInvoicePosted(long companyId, long invoiceId, String kind, String invoiceNo, long customerId,
+public record SalesInvoicePosted(long companyId, long userId, long invoiceId, String kind, String invoiceNo, long customerId,
     Long creditedInvoiceId, LocalDate invoiceDate, LocalDate dueDate, String currencyCode, BigDecimal total,
     BigDecimal exchangeRate, BigDecimal baseTotal, long journalEntryId) implements DomainEvent {
 }

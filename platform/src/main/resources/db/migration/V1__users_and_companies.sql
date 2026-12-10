@@ -1,6 +1,11 @@
 -- Users, companies and currencies: who signs in, and the companies they work in.
 -- users and companies refer to each other, so the foreign key from users to companies is added last.
 --
+-- The SYSTEM user and the SYSTEM company (docs/FOUNDATION.md F6) are seeded at the end, both at id 1:
+-- every row has a creator (created_by NOT NULL), and what nobody asked for in person (scheduled jobs,
+-- outbox deliveries, CLI commands, seeds) is done as SYSTEM. The code knows them as SystemActor.USER_ID
+-- and SystemActor.COMPANY_ID.
+--
 -- Soft delete (docs/FOUNDATION.md F5): a table with deleted_at has live_key, 1 while the row is live and
 -- NULL once deleted, written by the code. Every unique key ends with it, so a deleted row's code is free
 -- again: MySQL has no partial index, but ignores rows with a NULL in a unique key.
@@ -35,16 +40,14 @@ CREATE TABLE `currencies` (
   `code` CHAR(3) NOT NULL,
   `name` VARCHAR(100) NOT NULL,
   `created_at` DATETIME NOT NULL,
-  `created_by` BIGINT UNSIGNED NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
   `updated_at` DATETIME NOT NULL,
-  `updated_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
   `live_key` TINYINT NULL,
   `is_enabled` BOOLEAN NOT NULL,
 
-  -- Without live_key: companies.base_currency_code refers to it, and MySQL 8.4 wants a foreign key's target
-  -- to be a whole unique key. Currencies are never deleted; F7 makes them per company.
-  UNIQUE KEY `code` (`code`),
+  UNIQUE KEY `code` (`code`, `live_key`),
   CONSTRAINT `fk_currencies_created_by` FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   CONSTRAINT `fk_currencies_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -56,13 +59,14 @@ CREATE TABLE `companies` (
   `description` VARCHAR(255) NULL,
   -- The name on invoices and reports ("Les Constructions Sapete inc."); NULL: the description.
   `legal_name` VARCHAR(255) NULL,
+  -- ISO 4217, like country_code: no foreign key, since currencies become the company's own rows (F7).
   `base_currency_code` CHAR(3) NOT NULL,
   `default_language` CHAR(2) NOT NULL,
   `time_zone` VARCHAR(50) NOT NULL,
   `created_at` DATETIME NOT NULL,
-  `created_by` BIGINT UNSIGNED NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
   `updated_at` DATETIME NOT NULL,
-  `updated_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NOT NULL,
   `is_enabled` BOOLEAN NOT NULL,
   `email` VARCHAR(254) NULL,
   `phone` VARCHAR(30) NULL,
@@ -79,7 +83,6 @@ CREATE TABLE `companies` (
   `qst_number` VARCHAR(20) NULL,
 
   UNIQUE KEY `code` (`code`),
-  CONSTRAINT `fk_companies_base_currency` FOREIGN KEY (`base_currency_code`) REFERENCES `currencies`(`code`),
   CONSTRAINT `fk_companies_created_by` FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   CONSTRAINT `fk_companies_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -92,11 +95,14 @@ CREATE TABLE `company_logos` (
   `image` MEDIUMBLOB NOT NULL,
   `width` INT UNSIGNED NOT NULL,
   `height` INT UNSIGNED NOT NULL,
+  `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
   `updated_at` DATETIME NOT NULL,
-  `updated_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NOT NULL,
 
   PRIMARY KEY (`company_id`),
   CONSTRAINT `fk_company_logos_company` FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
+  CONSTRAINT `fk_company_logos_created_by` FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   CONSTRAINT `fk_company_logos_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
 
@@ -105,19 +111,24 @@ CREATE TABLE `user_credentials` (
   `user_id` BIGINT UNSIGNED NOT NULL,
   `password_hash` VARCHAR(255) NOT NULL,
   `is_enabled` BOOLEAN NOT NULL,
+  -- Who set the password: the user, an administrator, or SYSTEM for the set-password command.
   `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
   `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_user_credentials_live` (`user_id`, `live_key`),
-  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`)
+  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 CREATE TABLE `user_sessions` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `user_id` BIGINT UNSIGNED NOT NULL,
   `token_hash` BINARY(32) NOT NULL,
+  -- created_by is user_id: a session is opened by the user who signs in.
   `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
   `last_seen_at` DATETIME NOT NULL,
   `expires_at` DATETIME NOT NULL,
   `revoked_at` DATETIME NULL,
@@ -127,7 +138,8 @@ CREATE TABLE `user_sessions` (
 
   UNIQUE KEY `uq_user_sessions_token_hash` (`token_hash`),
   KEY `ix_user_sessions_user_id` (`user_id`),
-  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`)
+  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 CREATE TABLE `user_preferences` (
@@ -135,11 +147,27 @@ CREATE TABLE `user_preferences` (
   `pref_key` VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   -- At most 64 KB (the server checks it), hence MEDIUMTEXT (TEXT stops one byte short).
   `value_json` MEDIUMTEXT NOT NULL,
+  -- created_by is user_id: users only write their own preferences.
+  `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
   `updated_at` DATETIME NOT NULL,
 
   PRIMARY KEY (`user_id`, `pref_key`),
-  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`)
+  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
+
+-- The SYSTEM user first, as its own creator, then the SYSTEM company it created; the foreign key from
+-- users to companies comes after both. SYSTEM is disabled and has no credentials, so it can't sign in.
+-- The SYSTEM company never has books and is never offered as a working company; its currency is XXX,
+-- ISO 4217's "no currency".
+INSERT INTO `users` (`id`, `default_company_id`, `version`, `user_no`, `name`, `is_enabled`, `created_at`, `created_by`,
+                     `updated_at`, `updated_by`, `live_key`)
+VALUES (1, 1, 0, 'SYSTEM', 'System', FALSE, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, 1);
+
+INSERT INTO `companies` (`id`, `version`, `code`, `description`, `base_currency_code`, `default_language`, `time_zone`,
+                         `created_at`, `created_by`, `updated_at`, `updated_by`, `is_enabled`, `country_code`)
+VALUES (1, 0, 'SYSTEM', 'System', 'XXX', 'en', 'UTC', UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, TRUE, 'CA');
 
 ALTER TABLE `users`
   ADD CONSTRAINT `fk_users_default_company` FOREIGN KEY (`default_company_id`) REFERENCES `companies`(`id`);

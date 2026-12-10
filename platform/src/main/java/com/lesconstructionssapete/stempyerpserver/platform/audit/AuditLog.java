@@ -32,7 +32,7 @@ public final class AuditLog {
   public static final String READ_PERMISSION = "audit.history.read";
 
   private static final String COLUMNS = """
-      id, company_id, entity, entity_id, action, user_id, request_id, occurred_at, changes""";
+      id, company_id, entity, entity_id, action, created_by, request_id, created_at, changes""";
 
   private final ObjectMapper json;
 
@@ -43,7 +43,7 @@ public final class AuditLog {
   public void record(UnitOfWork uow, AuditEntry entry) {
     Objects.requireNonNull(entry, "entry");
     Jdbc.insert(uow, """
-        INSERT INTO audit_log (company_id, entity, entity_id, action, user_id, request_id, changes, occurred_at)
+        INSERT INTO audit_log (company_id, entity, entity_id, action, created_by, request_id, changes, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
         entry.companyId(), entry.entity(), entry.entityId(), entry.action(), entry.userId(),
         truncate(entry.requestId(), 100), changesJson(entry), entry.occurredAt());
@@ -66,16 +66,16 @@ public final class AuditLog {
             rs.getString("entity"),
             rs.getLong("entity_id"),
             rs.getString("action"),
-            rs.getObject("user_id", Long.class),
+            rs.getLong("created_by"),
             rs.getString("request_id"),
-            Timestamps.read(rs, "occurred_at"),
+            Timestamps.read(rs, "created_at"),
             parse(rs.getString("changes"))),
         entity, entityId, companyId, limit, offset);
   }
 
   /** Deletes up to {@code limit} entries that occurred before {@code cutoff}; returns how many. */
   public int deleteBefore(UnitOfWork uow, Instant cutoff, int limit) {
-    return Jdbc.update(uow, "DELETE FROM audit_log WHERE occurred_at < ? ORDER BY id LIMIT ?", cutoff, limit);
+    return Jdbc.update(uow, "DELETE FROM audit_log WHERE created_at < ? ORDER BY id LIMIT ?", cutoff, limit);
   }
 
   // ---- JSON ----

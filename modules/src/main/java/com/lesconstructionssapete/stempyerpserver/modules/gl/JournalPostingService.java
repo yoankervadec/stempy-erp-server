@@ -113,7 +113,7 @@ public class JournalPostingService implements GeneralLedgerApi {
       Long setId = null;
       if (!line.dimensions().isEmpty()) {
         try {
-          setId = dimensions.resolveSet(companyId, line.dimensions(), "lines[" + i + "].dimensions").orElse(null);
+          setId = dimensions.resolveSet(companyId, rc.userId(), line.dimensions(), "lines[" + i + "].dimensions").orElse(null);
         } catch (ValidationFailedException e) {
           for (FieldError fe : e.fieldErrors()) {
             v.add(fe.field(), fe.code(), fe.message());
@@ -331,7 +331,7 @@ public class JournalPostingService implements GeneralLedgerApi {
     long id = insertEntry.execute(uow, new InsertJournalEntryOperation.Input(rc.companyId(), entryNo, date,
         periodId, description, sourceType, sourceId, sourceNo, reversalOfId, currency, total, lines, rc.userId(),
         rc.requestId(), now));
-    eventBus.publish(uow, new JournalEntryPosted(rc.companyId(), id, entryNo, date, sourceType, sourceId,
+    eventBus.publish(uow, new JournalEntryPosted(rc.companyId(), rc.userId(), id, entryNo, date, sourceType, sourceId,
         reversalOfId, total));
     return new JournalEntryRef(id, entryNo);
   }

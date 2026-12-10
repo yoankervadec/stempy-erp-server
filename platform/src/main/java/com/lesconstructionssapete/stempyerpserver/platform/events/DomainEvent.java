@@ -16,6 +16,12 @@ public interface DomainEvent {
 
   long companyId();
 
+  /**
+   * Who caused it (users.id): the request's user, SYSTEM for scheduled work.
+   * Written as the outbox row's created_by.
+   */
+  long userId();
+
   default String eventType() {
     return getClass().getSimpleName();
   }

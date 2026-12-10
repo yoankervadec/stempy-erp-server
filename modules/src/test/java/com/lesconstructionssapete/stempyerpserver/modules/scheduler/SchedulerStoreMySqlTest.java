@@ -19,10 +19,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
-import com.lesconstructionssapete.stempyerpserver.modules.users.SystemUserService;
-import com.lesconstructionssapete.stempyerpserver.modules.users.UserAccountRepository;
-import com.lesconstructionssapete.stempyerpserver.modules.users.operations.EnsureSystemUserOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.DataAccessException;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -69,13 +67,15 @@ class SchedulerStoreMySqlTest {
     }
   }
 
+  /** SYSTEM holds id 1 of both tables. */
+  private static final long ACME = 2;
+  private static final long U1 = 2, U2 = 3;
+
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, description, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', 'Acme Inc.', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 1, 'U2', 'Clerk', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME", "description", "Acme Inc.");
+    seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME);
+    seed.member(U1, ACME).member(U2, ACME);
   }
 
   @BeforeEach
@@ -92,8 +92,8 @@ class SchedulerStoreMySqlTest {
   /** A due system CRON schedule; returns its id. */
   private long insertDue(String name) {
     return uow.execute(u -> Jdbc.insert(u, """
-        INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, next_run_at, version, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, updated_at, company_key, live_key)
-        VALUES ('test.job', ?, 'CRON', '*/15 * * * *', 'UTC', UTC_TIMESTAMP() - INTERVAL 1 MINUTE, 0, TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 0, 1)""", name));
+        INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, next_run_at, version, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, created_by, updated_at, updated_by, company_key, live_key)
+        VALUES ('test.job', ?, 'CRON', '*/15 * * * *', 'UTC', UTC_TIMESTAMP() - INTERVAL 1 MINUTE, 0, TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, 0, 1)""", name));
   }
 
   /**
@@ -136,8 +136,8 @@ class SchedulerStoreMySqlTest {
     assertThrows(DataAccessException.class, () -> insertDue("Nightly"));
     // the same name in a company is fine
     uow.run(u -> Jdbc.update(u, """
-        INSERT INTO scheduled_jobs (company_id, job_key, name, schedule_type, cron_expression, version, time_zone, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, updated_at, company_key, live_key)
-        VALUES (1, 'test.job', 'Nightly', 'CRON', '0 0 * * *', 0, 'America/Toronto', TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 1, 1)"""));
+        INSERT INTO scheduled_jobs (company_id, job_key, name, schedule_type, cron_expression, version, time_zone, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, created_by, updated_at, updated_by, company_key, live_key)
+        VALUES (2, 'test.job', 'Nightly', 'CRON', '0 0 * * *', 0, 'America/Toronto', TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), 2, UTC_TIMESTAMP(), 2, 2, 1)"""));
     // a soft-deleted schedule frees its name
     uow.run(u -> Jdbc.update(u, "UPDATE scheduled_jobs SET deleted_at = UTC_TIMESTAMP(), live_key = NULL WHERE id = ?", first));
     insertDue("Nightly");
@@ -271,7 +271,7 @@ class SchedulerStoreMySqlTest {
   void manualRunsRecordWhoAskedAndWaitForAFreeSchedule() {
     long id = insertDue("Manual");
     Instant now = now();
-    long runId = uow.execute(u -> runs.insert(u, manual(id, 2, now)));
+    long runId = uow.execute(u -> runs.insert(u, manual(id, U2, now)));
 
     // schedule leased by a running fire: the manual run stays queued
     uow.run(u -> schedules.lease(u, id, "instance-a", now.plusSeconds(60)));
@@ -281,7 +281,7 @@ class SchedulerStoreMySqlTest {
     var queued = uow.execute(u -> runs.lockQueued(u, now, 10, KEYS));
     assertEquals(1, queued.size());
     assertEquals(runId, queued.getFirst().runId());
-    assertEquals(2L, queued.getFirst().requestedBy());
+    assertEquals(U2, queued.getFirst().requestedBy());
     assertEquals(id, queued.getFirst().schedule().id());
     assertEquals(now, queued.getFirst().requestedAt());
 
@@ -292,7 +292,7 @@ class SchedulerStoreMySqlTest {
     var run = uow.executeReadOnly(u -> runs.findById(u, runId)).orElseThrow();
     assertEquals(RunStatus.SUCCEEDED, run.status());
     assertEquals(TriggerType.MANUAL, run.trigger());
-    assertEquals(2L, run.requestedBy());
+    assertEquals(U2, run.requestedBy());
     assertEquals("instance-b", run.instanceId());
     assertEquals(1000, run.resultSummary().length());
     assertEquals(2000L, run.durationMs());
@@ -324,27 +324,30 @@ class SchedulerStoreMySqlTest {
   // ---- SYSTEM user ----
 
   @Test
-  void systemUserIsCreatedOnceDisabledAndSelfCreated() throws SQLException {
-    long id = stack.services().get(SystemActor.class).userId();
-    assertEquals(3, id); // after the seeded users 1 and 2
-    assertEquals(id, stack.services().get(SystemActor.class).userId());
-
+  void systemUserAndCompanyAreSeededAtFixedIds() throws SQLException {
     try (Connection c = stack.dataSource().getConnection();
         Statement st = c.createStatement();
-        var rs = st.executeQuery("SELECT user_no, is_enabled, created_by, updated_by FROM users WHERE id = " + id)) {
+        var rs = st.executeQuery("SELECT user_no, is_enabled, created_by, updated_by, default_company_id FROM users"
+            + " WHERE id = " + SystemActor.USER_ID)) {
       assertTrue(rs.next());
-      assertEquals("SYSTEM", rs.getString("user_no"));
+      assertEquals(SystemActor.USER_NO, rs.getString("user_no"));
       assertFalse(rs.getBoolean("is_enabled"));
-      assertEquals(id, rs.getLong("created_by"));
-      assertEquals(id, rs.getLong("updated_by"));
+      assertEquals(SystemActor.USER_ID, rs.getLong("created_by"));
+      assertEquals(SystemActor.USER_ID, rs.getLong("updated_by"));
+      assertEquals(SystemActor.COMPANY_ID, rs.getLong("default_company_id"));
     }
-    // another server instance finds the same row instead of inserting a second one
-    assertEquals(id, new SystemUserService(uow, java.time.Clock.systemUTC(),
-        new EnsureSystemUserOperation(
-            new UserAccountRepository()))
-        .userId());
-    assertEquals(1, uow.executeReadOnly(u -> Jdbc.queryFirst(u, "SELECT COUNT(*) FROM users WHERE user_no = 'SYSTEM'",
-        rs -> rs.getInt(1))).orElseThrow());
+    try (Connection c = stack.dataSource().getConnection();
+        Statement st = c.createStatement();
+        var rs = st.executeQuery("SELECT code, created_by, updated_by FROM companies WHERE id = "
+            + SystemActor.COMPANY_ID)) {
+      assertTrue(rs.next());
+      assertEquals(SystemActor.COMPANY_CODE, rs.getString("code"));
+      assertEquals(SystemActor.USER_ID, rs.getLong("created_by"));
+      assertEquals(SystemActor.USER_ID, rs.getLong("updated_by"));
+    }
+    assertEquals(0, uow.executeReadOnly(u -> Jdbc.queryFirst(u,
+        "SELECT COUNT(*) FROM user_credentials WHERE user_id = ?", rs -> rs.getInt(1), SystemActor.USER_ID))
+        .orElseThrow());
   }
 
   @Test

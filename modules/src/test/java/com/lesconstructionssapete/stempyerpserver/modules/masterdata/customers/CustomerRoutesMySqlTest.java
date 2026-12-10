@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
 
@@ -35,9 +36,9 @@ class CustomerRoutesMySqlTest {
   private static final long CAD = 1, USD = 2;
 
   private static MySqlTestStack stack;
-  private static String editor; // U1: every customer permission in ACME (company 1)
+  private static String editor; // U1: every customer permission in ACME
   private static String reader; // U2: read only, ACME
-  private static String other; // U3: every customer permission in OTHER (company 2, base currency USD)
+  private static String other; // U3: every customer permission in OTHER (base currency USD)
 
   @BeforeAll
   @SuppressWarnings("unused")
@@ -60,23 +61,20 @@ class CustomerRoutesMySqlTest {
     }
   }
 
+  /** SYSTEM holds id 1 of both tables. */
+  private static final long ACME = 2, OTHER = 3;
+  private static final long U1 = 2, U2 = 3, U3 = 4;
+
   private static void seed(Statement st) throws SQLException {
-    st.execute("""
-        INSERT INTO companies (id, code, is_enabled, base_currency_code, version, default_language, time_zone, created_at, updated_at, country_code) VALUES
-          (1, 'ACME', TRUE, 'CAD', 0, 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', TRUE, 'USD', 0, 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')""");
-    st.execute("INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES (1, 'CAD', 'Canadian dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), "
-        + "(2, 'USD', 'US dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Editor', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 1, 'U2', 'Reader', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (3, 2, 'U3', 'Other editor', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (3, 2, TRUE, UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'EDITOR', 'Editor', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (11, 'READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO role_permissions (role_id, permission) VALUES
-          (10, 'masterdata.customer.read'), (10, 'masterdata.customer.create'),
-          (10, 'masterdata.customer.update'), (10, 'masterdata.customer.delete'),
-          (11, 'masterdata.customer.read')""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (1, 1, 10, UTC_TIMESTAMP()), (2, 1, 11, UTC_TIMESTAMP()), (3, 2, 10, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME").company(OTHER, "OTHER", "base_currency_code", "USD");
+    seed.currency(1, "CAD", "Canadian dollar").currency(2, "USD", "US dollar");
+    seed.user(U1, "U1", "Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other editor", OTHER);
+    seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
+    seed.role(10, "EDITOR", List.of("masterdata.customer.read", "masterdata.customer.create",
+        "masterdata.customer.update", "masterdata.customer.delete"));
+    seed.role(11, "READER", List.of("masterdata.customer.read"));
+    seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 10);
   }
 
   // ---- helpers ----
@@ -137,7 +135,7 @@ class CustomerRoutesMySqlTest {
     JsonNode row = created(customer("C-NEW"), editor);
     assertTrue(row.get("isEnabled").asBoolean());
     assertTrue(row.get("language").isNull());
-    assertEquals(1, row.get("createdBy").asLong());
+    assertEquals(U1, row.get("createdBy").asLong());
   }
 
   @Test

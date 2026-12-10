@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
@@ -86,34 +87,36 @@ class ItemWriteRoutesMySqlTest {
     }
   }
 
+  private static final long ACME = 2;
+  private static final long OTHER = 3;
+  private static final long U1 = 2;
+  private static final long U2 = 3;
+  private static final long U3 = 4;
+
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
-    st.execute("INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES (1, 'CAD', 'Canadian dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("INSERT INTO units_of_measure (id, code, description, is_enabled, version, created_at, updated_at) VALUES (1, 'UN', 'Unit', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Editor', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 1, 'U2', 'Reader', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (3, 2, 'U3', 'Other editor', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (3, 2, TRUE, UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'EDITOR', 'Editor', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (11, 'READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO role_permissions (role_id, permission) VALUES
-          (10, 'masterdata.product.read'), (10, 'masterdata.product.create'),
-          (10, 'masterdata.product.update'), (10, 'masterdata.product.delete'),
-          (10, 'masterdata.productCategory.read'), (10, 'masterdata.productCategory.create'),
-          (10, 'masterdata.productCategory.update'), (10, 'masterdata.productCategory.delete'),
-          (11, 'masterdata.product.read')""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (1, 1, 10, UTC_TIMESTAMP()), (2, 1, 11, UTC_TIMESTAMP()), (3, 2, 10, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME").company(OTHER, "OTHER");
+    seed.currency(1, "CAD", "Canadian dollar");
+    seed.unit(1, "UN", "Unit");
+    seed.user(U1, "U1", "Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other editor", OTHER);
+    seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
+    seed.role(10, "EDITOR", List.of("masterdata.product.read", "masterdata.product.create",
+        "masterdata.product.update", "masterdata.product.delete", "masterdata.productCategory.read",
+        "masterdata.productCategory.create", "masterdata.productCategory.update",
+        "masterdata.productCategory.delete"));
+    seed.role(11, "READER", List.of("masterdata.product.read"));
+    seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 10);
     st.execute("""
         INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, deleted_at, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'HW', 'Hardware', 1, 1, NULL, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 2, 'HW-B', 'Other hardware', 3, 3, NULL, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 1, 'OLD', 'Deleted category', 1, 1, CURRENT_TIMESTAMP, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+          (1, 2, 'HW', 'Hardware', 2, 2, NULL, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (2, 3, 'HW-B', 'Other hardware', 4, 4, NULL, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (3, 2, 'OLD', 'Deleted category', 2, 2, CURRENT_TIMESTAMP, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     st.execute("""
         INSERT INTO products (id, company_id, product_no, name, unit_of_measure_id, unit_amount, currency_id,
                               product_category_id, created_by, updated_by, deleted_at, version, type, tax_category_code, costing_method, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'P-001', 'Hex Bolt M8', 1, 0.2500, 1, 1, 1, 1, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 1, 'P-DEL', 'Deleted product', 1, 1.0000, 1, 1, 1, 1, CURRENT_TIMESTAMP, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 1, 'P-OLDCAT', 'In a deleted category', 1, 1.0000, 1, 3, 1, 1, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+          (1, 2, 'P-001', 'Hex Bolt M8', 1, 0.2500, 1, 1, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (2, 2, 'P-DEL', 'Deleted product', 1, 1.0000, 1, 1, 2, 2, CURRENT_TIMESTAMP, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (3, 2, 'P-OLDCAT', 'In a deleted category', 1, 1.0000, 1, 3, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
   }
 
   // ---- helpers ----
@@ -175,8 +178,8 @@ class ItemWriteRoutesMySqlTest {
     assertEquals("P-NEW", row.get("productNo").asText());
     assertEquals("0.0500", row.get("unitAmount").asText());
     assertEquals(0, row.get("version").asLong());
-    assertEquals(1, row.get("createdBy").asLong());
-    assertEquals(1, row.get("updatedBy").asLong());
+    assertEquals(U1, row.get("createdBy").asLong());
+    assertEquals(U1, row.get("updatedBy").asLong());
     assertEquals(row.get("createdAt"), row.get("updatedAt"));
     Instant.parse(row.get("createdAt").asText());
     assertTrue(row.get("isEnabled").asBoolean()); // database default
@@ -185,8 +188,8 @@ class ItemWriteRoutesMySqlTest {
     assertEquals(row, MySqlTestStack.json(send("GET", PRODUCTS + "/" + id, null, editor)));
     EntityChanged event = eventsFor(id).getFirst();
     assertTrue(event instanceof EntityChanged.Created);
-    assertEquals(1, event.companyId());
-    assertEquals(1, event.userId());
+    assertEquals(ACME, event.companyId());
+    assertEquals(U1, event.userId());
   }
 
   @Test

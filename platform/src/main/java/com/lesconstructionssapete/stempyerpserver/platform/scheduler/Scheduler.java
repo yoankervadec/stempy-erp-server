@@ -14,7 +14,6 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.internal.SchedulerEngine;
 import com.lesconstructionssapete.stempyerpserver.platform.security.CompanyAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
-import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
  * Runs recurring jobs. Code says WHAT (job types, registered here by modules
@@ -86,18 +85,17 @@ public final class Scheduler {
   /**
    * Starts polling. Inserts missing default schedules first.
    *
-   * @param systemActor   who scheduled runs act as
    * @param companyAccess the permissions a manual run's requester has in the
    *                      schedule's company
    * @param permissions   every declared permission: what scheduled runs get
    */
-  public synchronized void start(SchedulerSettings settings, UnitOfWorkFactory uowFactory, SystemActor systemActor,
+  public synchronized void start(SchedulerSettings settings, UnitOfWorkFactory uowFactory,
       CompanyAccess companyAccess, PermissionRegistry permissions) {
     if (engine != null) {
       throw new IllegalStateException("Scheduler already started");
     }
     this.settings = Objects.requireNonNull(settings, "settings");
-    engine = new SchedulerEngine(settings, frozen(), uowFactory, systemActor, companyAccess, permissions.names());
+    engine = new SchedulerEngine(settings, frozen(), uowFactory, companyAccess, permissions.names());
     engine.start();
   }
 

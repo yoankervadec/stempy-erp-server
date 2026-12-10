@@ -96,12 +96,12 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 Each section also ends with its own "Known gaps and limits": §5.4, §16.15, §17.9, §18.8, §19.5, §20.8, §21.11, §22.11, §23.14, §24.4, §25.6, §26.4, §27.4, §28.11.
 
 - **Login throttling** keys failures on user + client IP. Behind Caddy the IP is now the real one (`server.behindProxy=true`, taken from `X-Forwarded-For`). Still missing: a per-user cap independent of IP, and recording the failure before the hash check so parallel attempts can't exceed the limit.
-- **Only with several instances:** the in-memory login throttle (`LoginThrottle`), the per-instance permission cache (`CachedCompanyAccess`; the `assign-role` CLI never invalidates the running server's), the `MAX(id)+1` SYSTEM user insert (`UserAccountRepository`).
+- **Only with several instances:** the in-memory login throttle (`LoginThrottle`), the per-instance permission cache (`CachedCompanyAccess`; the `assign-role` CLI never invalidates the running server's).
 - **Hand-written GL lookups by id** filter on `company_id` in SQL, so another company's row is never returned or changed. A locking read can still wait on another company's locked row with that id (InnoDB locks the row before checking the condition); harmless, and short.
 - **Smaller ones:** Jackson 2.17 is old; one query per dimension set in the account ledger and the journal entry view; no upper bound on `offset`; no security headers (`X-Content-Type-Options`, `Cache-Control`); `PasswordHasher.needsRehash` is never called, so raising the iteration count never upgrades existing hashes; a CORS preflight skips `RequestIdFilter.after` (the request id stays in that thread's MDC); `/health/ready` hits the database on every call; no company-consistency foreign keys on the GL link tables (V11, V13); period close/reopen take no `version` (the same-status check stops a double close).
 
 **Rules to remember** (not gaps, but easy to break):
-- **Standard columns** (schema audit, 2026-12-05, V27): a table people edit has all of `id`, `company_id` (unless install-wide), `version`, `created_at/by`, `updated_at/by`, `deleted_at`. Tables that are left out on purpose: the posted ledger (`gl_journal_*`, reversed instead), immutable or status-only rows (`gl_fiscal_years`, `gl_periods`, `gl_dimension_set*`, `sales_invoice_line_taxes`), logs and queues (`audit_log`, `outbox`, `scheduled_job_runs`, `idempotency_keys`, `user_sessions`), link tables replaced whole and audited on their parent, one-row-per-parent tables (`company_logos`, `user_preferences`, `number_series_counters`), and the seeded `tax_*` tables (no write API yet). `companies` has no `deleted_at`: a company with books is disabled, never deleted. `created_by` / `updated_by` stay **nullable** on install-wide tables (`companies`, `currencies`, `units_of_measure`, `roles`, `number_series`, `scheduled_jobs`): V4 seeds a role and the first company is inserted before any user exists. Everything else writes a user, SYSTEM when nobody asked in person (V27 filled the old NULLs).
+- **Standard columns** (schema audit, 2026-12-05, V27): a table people edit has all of `id`, `company_id` (unless install-wide), `version`, `created_at/by`, `updated_at/by`, `deleted_at`. Tables that are left out on purpose: the posted ledger (`gl_journal_*`, reversed instead), immutable or status-only rows (`gl_fiscal_years`, `gl_periods`, `gl_dimension_set*`, `sales_invoice_line_taxes`), logs and queues (`audit_log`, `outbox`, `scheduled_job_runs`, `idempotency_keys`, `user_sessions`), link tables replaced whole and audited on their parent, one-row-per-parent tables (`company_logos`, `user_preferences`, `number_series_counters`), and the seeded `tax_*` tables (no write API yet). `companies` has no `deleted_at`: a company with books is disabled, never deleted. **Every table has `created_at` and `created_by NOT NULL`** (F6), logs, link tables and the seeded `tax_*` tables included: the SYSTEM user (id 1, seeded by V1) when nobody asked in person. The tables left out above lack only `updated_*`, `version` or `deleted_at`.
 - **No unique `(invoice_id, line_no)` on document lines.** Line numbers follow the array's order on every save, and MySQL checks a unique key row by row (no deferred constraints), so reordering two lines would collide. `gl_journal_lines` has one because entries are written once.
 - **Every migration has a description** (`V5__master_data.sql`). Flyway validates them, so never rename an applied one.
 - **No `CHECK` constraints** (FOUNDATION.md F3, 2026-12-09): allowed values, ranges and cross-column rules live in field validation and the `*Rules` / services, each with a test. Keep the database to keys, `NOT NULL` and indexes. `SchemaConventionsMySqlTest` checks this and the other schema conventions (FOUNDATION.md F2).
@@ -279,7 +279,7 @@ platform/
 │   ├── SessionTokens.java          256-bit random tokens; only SHA-256(token) is stored.
 │   ├── PasswordHasher.java         PBKDF2-HMAC-SHA256, 600k iterations, self-describing format, needsRehash().
 │   ├── LoginThrottle.java          In-memory lockout per user + IP (move to Redis if replicated).
-│   ├── SystemActor.java            Interface: the SYSTEM user's id, for work nobody asked for in person
+│   ├── SystemActor.java            Constants: the SYSTEM user and company (id 1, seeded by V1), for work nobody asked for in person
 │   │                               (scheduled runs, outbox deliveries). Implemented by modules.users, created on first use.
 │   ├── UserDirectory.java          Names users in histories and PDFs. Implemented by modules.users.
 │   └── PermissionChecker.java      SINGLE choke point for permission checks.
@@ -287,7 +287,7 @@ platform/
 ├── i18n/                           Language (FR, EN), Messages (the YAML bundles), LabelKeys (§23.5).
 │
 ├── events/                          Sync handlers + async subscriptions through the outbox (see §18)
-│   ├── DomainEvent.java            Marker: companyId(), eventType(). Use immutable records, past tense.
+│   ├── DomainEvent.java            Marker: companyId(), userId(), eventType(). Use immutable records, past tense.
 │   ├── EventBus.java               subscribe() / subscribeAsync() at startup, freeze(), publish(uow, event):
 │   │                               sync handlers in the caller's transaction, then one outbox row per
 │   │                               matching async subscription. Supertype subscriptions; loop guard (depth 8).
@@ -360,7 +360,7 @@ All migrations live in `platform`, including tables owned by business modules: o
 | Published by | Types |
 | --- | --- |
 | ModuleHost | `UnitOfWorkFactory`, `EventBus`, `EntityRegistry`, `EntityEndpoints`, `DocumentEndpoints` (§23.8), `ResourceCatalog` (§23.3), `Messages` (§23.5), `PermissionRegistry`, `PermissionChecker`, `AuditLog` (§20), `DocumentTypes`, `DocumentNumbers` (§21), `Idempotency` (§22.1), `PdfRenderer`, `PdfPages` (§29), `Scheduler` (job types registered in phase 4, run by `startScheduler`), `Outbox` (async subscriptions registered with the event handlers, delivered by `startOutbox`) |
-| `UsersModule` | `SessionAuthenticator`, `CompanyAccess` (wrapped in `CachedCompanyAccess`), `UsersApi`, `SystemActor`, `UserDirectory` (names users in histories and PDFs) |
+| `UsersModule` | `SessionAuthenticator`, `CompanyAccess` (wrapped in `CachedCompanyAccess`), `UsersApi`, `UserDirectory` (names users in histories and PDFs) |
 | `TaxModule` | `TaxApi` (§19) |
 | `CompanyModule` | `CompanyApi` (§25.4), `CurrencyResolver` (§5.4), `CompanyHeaders` (§29) |
 | `ItemsModule` | `ItemsApi` (§4.5) |
@@ -471,7 +471,6 @@ modules/users/
 ├── AccessForms.java                 Request bodies -> checked values (users, roles, members)
 ├── Role.java, RoleFields.java, UserFields.java
 ├── UsersApiService.java             Implements UsersApi by delegating to AuthService / AuthorizationService.
-├── SystemUserService.java           Implements SystemActor (creates SYSTEM on first use, §17.1).
 ├── UserDirectoryService.java        Implements UserDirectory.
 ├── SessionCleanupService.java       Behind the users.purge-expired-sessions job.
 ├── AuthController.java              POST /auth/login, POST /auth/logout, GET / PATCH /auth/me,
@@ -1197,7 +1196,7 @@ Runs recurring jobs ("every 15 minutes", "daily at 07:00", "every Tuesday", "the
 - **Missed fires are not replayed.** After downtime a schedule runs once (`FIRE_ONCE`) or records a `SKIPPED` run (`SKIP`), then continues from now.
 - **A job is an entry point like a controller.** It calls an orchestrator with the `RequestContext` its `JobContext` provides. The scheduler opens no transaction around it, because a long job may want to commit in batches (`Job.transactional` covers the one-transaction case).
 - **Who a run acts as.** A scheduled run acts as the **SYSTEM** user with every declared permission. A manual run ("run now") acts as **the user who asked**: in a company with their own permissions there (checked again when the run starts), so `created_by` and later the audit log name them.
-- **SYSTEM is created at startup, not by a migration**, as a disabled user with no credentials, created by `SystemActor` on first use (safe with concurrent instances). A migration would take `users.id = 1` on a fresh database, which the README's first-user SQL and the MySQL test seeds use. `set-password SYSTEM` is refused.
+- **SYSTEM is seeded by the first migration** (F6): the SYSTEM user (disabled, no credentials) and the SYSTEM company, both id 1, each created by the SYSTEM user. `SystemActor` holds the ids. The CLI commands (`set-password`, `assign-role`) act as SYSTEM too. Test seeds (`TestSeed`) start their own companies and users at id 2. `set-password SYSTEM` is refused.
 - **Job types guard who may schedule them.** Because scheduled runs have every permission, a job type can name a `permission` that is required to create, change, delete or run its schedules. Its `scope` (SYSTEM, COMPANY or ANY) also limits where schedules may live: housekeeping that spans companies is SYSTEM-only. A permission no module declares fails startup.
 
 ### 17.2 Concepts
@@ -1370,7 +1369,7 @@ eventBus.subscribeAsync("search.index-entity", EntityChanged.class,     // key: 
 | --- | --- |
 | `subscription_key` | Which async handler |
 | `event_type`, `payload` | Event class name and its JSON |
-| `company_id` | `DomainEvent.companyId()` |
+| `company_id`, `created_by` | `DomainEvent.companyId()`, `DomainEvent.userId()` (who caused it) |
 | `status` | `PENDING` -> `PROCESSING` -> `SUCCEEDED` / back to `PENDING` (retry) / `DEAD` |
 | `attempt` | Attempts started (incremented at claim) |
 | `available_at` | Not claimed before this: the retry backoff |
@@ -1539,7 +1538,7 @@ Not recorded: logins, logouts and sessions (activity, not data), manual runs (al
 
 ### 20.3 Table (V8)
 
-`audit_log`: `company_id` (NULL for install-wide data), `entity`, `entity_id`, `action`, `user_id` (NULL when nobody acted: a CLI command), `request_id` (ties the entry to the request's log lines, `job-run-N` or `outbox-N-M`), `changes` JSON (`{"field": {"old": ..., "new": ...}}`, NULL when none), `occurred_at`. Indexed for a record's history (`entity`, `entity_id`, `id`) and for pruning (`occurred_at`). Rows are never updated.
+`audit_log`: `company_id` (NULL for install-wide data), `entity`, `entity_id`, `action`, `created_by` (who acted: SYSTEM for a CLI command or a scheduled run), `request_id` (ties the entry to the request's log lines, `job-run-N` or `outbox-N-M`), `changes` JSON (`{"field": {"old": ..., "new": ...}}`, NULL when none), `created_at`. Indexed for a record's history (`entity`, `entity_id`, `id`) and for pruning (`created_at`). Rows are never updated.
 
 ### 20.4 Reading it
 
@@ -1874,7 +1873,7 @@ modules/gl/
 
 ### 22.5 Journal entries
 
-An entry: company, `entry_no`, `posting_date` (and so its period), `description`, source (`source_type`, `source_id`, `source_no`), `reversal_of_id` / `reversed_by_id`, `posted_at`, `posted_by`. Its lines: `line_no`, account, `debit`, `credit`, `description`, dimension set.
+An entry: company, `entry_no`, `posting_date` (and so its period), `description`, source (`source_type`, `source_id`, `source_no`), `reversal_of_id` / `reversed_by_id`, `created_at` / `created_by` (served as `postedAt` / `postedBy`: an entry is created posted). Its lines: `line_no`, account, `debit`, `credit`, `description`, dimension set.
 
 **Checked at posting** (every problem reported at once, as a `422` or `ValidationFailedException`):
 - at least two lines; each line exactly one of debit / credit above zero, rounded to the currency's minor unit
@@ -2420,7 +2419,7 @@ modules/masterdata/units/        UnitsModule ("masterdata.units"), UnitOfMeasure
 | `currencies` | `version`, `name` (backfilled with the code), `created_by`, `updated_at`, `updated_by`, `deleted_at`; `code` becomes `CHAR(3)` | |
 | `units_of_measure` | `version`, `created_by`, `updated_at`, `updated_by`, `deleted_at`; `description` becomes required (backfilled with the code) | |
 
-`created_by` / `updated_by` are nullable on these two tables only: the rows from before V16 have no recorded author (the SYSTEM user is created at runtime, not by a migration). Every API write fills both.
+`created_by` / `updated_by` are `NOT NULL` like everywhere else (F6): rows nobody created in person name the SYSTEM user.
 
 ### 24.3 Tests
 
@@ -2488,7 +2487,7 @@ No POST or DELETE: making or closing a company is install-level work, and no ins
 | `startingDate` | required; one live rate per currency and date (`RATE_EXISTS`) |
 | `rate` | required, above zero, at most 10 decimals (`DECIMAL(20, 10)`) |
 
-Table (V17): `exchange_rates` with the standard columns, `rate` above zero (field validation), and a unique key on `(company_id, currency_id, starting_date, live_key)`, where `live_key` is 1 while the row is live and NULL once deleted, written by the code (FOUNDATION F5). A concurrent duplicate that passes `RATE_EXISTS` hits the key (409 `DUPLICATE_VALUE`); a deleted rate can be entered again. V17 also gives `companies` the `version`, `created_by`, `updated_at` and `updated_by` columns the generic update needs (authors NULL for existing companies).
+Table (V17): `exchange_rates` with the standard columns, `rate` above zero (field validation), and a unique key on `(company_id, currency_id, starting_date, live_key)`, where `live_key` is 1 while the row is live and NULL once deleted, written by the code (FOUNDATION F5). A concurrent duplicate that passes `RATE_EXISTS` hits the key (409 `DUPLICATE_VALUE`); a deleted rate can be entered again. `companies` has the `version`, `created_by`, `updated_at` and `updated_by` columns the generic update needs.
 
 ### 25.4 Using it from another module
 

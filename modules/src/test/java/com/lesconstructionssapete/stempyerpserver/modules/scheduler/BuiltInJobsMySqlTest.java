@@ -15,6 +15,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
@@ -57,12 +58,15 @@ class BuiltInJobsMySqlTest {
     }
   }
 
+  /** SYSTEM holds id 1 of both tables. */
+  private static final long ACME = 2;
+  private static final long U1 = 2;
+
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, description, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', 'Acme Inc.', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME", "description", "Acme Inc.");
+    seed.user(U1, "U1", "Admin", ACME);
+    seed.member(U1, ACME);
   }
 
   // ---- helpers ----
@@ -77,7 +81,7 @@ class BuiltInJobsMySqlTest {
     long scheduleId = scheduleOf(jobKey);
     long runId = uow.execute(u -> {
       Instant now = schedules.now(u);
-      return runs.insert(u, new NewRun(scheduleId, jobKey, null, TriggerType.MANUAL, 1L, parameters,
+      return runs.insert(u, new NewRun(scheduleId, jobKey, null, TriggerType.MANUAL, U1, parameters,
           RunStatus.QUEUED, 1, now, now, null, null));
     });
     long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
@@ -104,7 +108,7 @@ class BuiltInJobsMySqlTest {
 
   @Test
   void everyBuiltInJobComesWithAScheduleOwnedBySystem() {
-    long system = stack.services().get(SystemActor.class).userId();
+    long system = SystemActor.USER_ID;
     var rows = uow.executeReadOnly(u -> Jdbc.queryList(u, """
         SELECT job_key, cron_expression, time_zone, company_id, created_by FROM scheduled_jobs ORDER BY job_key""",
         rs -> List.of(rs.getString(1), rs.getString(2), rs.getString(3), String.valueOf(rs.getObject(4)),
@@ -123,8 +127,9 @@ class BuiltInJobsMySqlTest {
   @Test
   void pruneDeletesOnlyFinishedRunsOlderThanTheRetention() {
     long target = uow.execute(u -> Jdbc.insert(u, """
-        INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, is_enabled, version, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, updated_at, company_key, live_key)
-        VALUES ('some.job', 'History', 'CRON', '0 0 * * *', 'UTC', FALSE, 0, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 0, 1)"""));
+        INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, is_enabled, version, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, created_by, updated_at, updated_by, company_key, live_key)
+        VALUES ('some.job', 'History', 'CRON', '0 0 * * *', 'UTC', FALSE, 0, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), ?, UTC_TIMESTAMP(), ?, 0, 1)""",
+        SystemActor.USER_ID, SystemActor.USER_ID));
     uow.run(u -> {
       Instant now = schedules.now(u);
       for (int days : new int[] { 200, 100, 31, 5 }) {
@@ -166,8 +171,8 @@ class BuiltInJobsMySqlTest {
       // months ago: 100 (8 years and 4 months), 80 (6 years and 8 months), 1
       for (int months : new int[] { 100, 80, 1 }) {
         Jdbc.update(u, """
-            INSERT INTO audit_log (entity, entity_id, action, occurred_at)
-            VALUES ('product', ?, 'UPDATED', UTC_TIMESTAMP() - INTERVAL ? MONTH)""", months, months);
+            INSERT INTO audit_log (entity, entity_id, action, created_at, created_by)
+            VALUES ('product', ?, 'UPDATED', UTC_TIMESTAMP() - INTERVAL ? MONTH, ?)""", months, months, U1);
       }
     });
     String remaining = "SELECT COUNT(*) FROM audit_log WHERE entity = 'product' AND entity_id IN (100, 80, 1)";
@@ -199,9 +204,9 @@ class BuiltInJobsMySqlTest {
       for (Object[] r : rows) {
         Jdbc.update(u, """
             INSERT INTO outbox (subscription_key, event_type, payload, company_id, status, available_at, created_at,
-              processed_at, attempt)
-            VALUES ('some.key', 'x.Y', '{}', 1, ?, UTC_TIMESTAMP() - INTERVAL 200 DAY,
-              UTC_TIMESTAMP() - INTERVAL 200 DAY, UTC_TIMESTAMP() - INTERVAL ? DAY, 0)""", r[0], r[1]);
+              created_by, processed_at, attempt)
+            VALUES ('some.key', 'x.Y', '{}', ?, ?, UTC_TIMESTAMP() - INTERVAL 200 DAY,
+              UTC_TIMESTAMP() - INTERVAL 200 DAY, ?, UTC_TIMESTAMP() - INTERVAL ? DAY, 0)""", ACME, r[0], U1, r[1]);
       }
     });
 
@@ -218,15 +223,16 @@ class BuiltInJobsMySqlTest {
   @Test
   void sessionPurgeKeepsOnlyLiveSessions() {
     uow.run(u -> Jdbc.update(u, """
-        INSERT INTO user_sessions (user_id, token_hash, created_at, last_seen_at, expires_at, revoked_at) VALUES
-          (1, UNHEX(SHA2('live', 256)),    UTC_TIMESTAMP() - INTERVAL 1 HOUR, UTC_TIMESTAMP(),
+        INSERT INTO user_sessions (user_id, token_hash, created_at, created_by, last_seen_at, expires_at, revoked_at)
+        VALUES
+          (?, UNHEX(SHA2('live', 256)),    UTC_TIMESTAMP() - INTERVAL 1 HOUR, ?, UTC_TIMESTAMP(),
               UTC_TIMESTAMP() + INTERVAL 1 DAY, NULL),
-          (1, UNHEX(SHA2('revoked', 256)), UTC_TIMESTAMP() - INTERVAL 1 HOUR, UTC_TIMESTAMP(),
+          (?, UNHEX(SHA2('revoked', 256)), UTC_TIMESTAMP() - INTERVAL 1 HOUR, ?, UTC_TIMESTAMP(),
               UTC_TIMESTAMP() + INTERVAL 1 DAY, UTC_TIMESTAMP()),
-          (1, UNHEX(SHA2('expired', 256)), UTC_TIMESTAMP() - INTERVAL 8 DAY, UTC_TIMESTAMP() - INTERVAL 1 HOUR,
+          (?, UNHEX(SHA2('expired', 256)), UTC_TIMESTAMP() - INTERVAL 8 DAY, ?, UTC_TIMESTAMP() - INTERVAL 1 HOUR,
               UTC_TIMESTAMP() - INTERVAL 1 MINUTE, NULL),
-          (1, UNHEX(SHA2('idle', 256)),    UTC_TIMESTAMP() - INTERVAL 1 DAY, UTC_TIMESTAMP() - INTERVAL 9 HOUR,
-              UTC_TIMESTAMP() + INTERVAL 5 DAY, NULL)"""));
+          (?, UNHEX(SHA2('idle', 256)),    UTC_TIMESTAMP() - INTERVAL 1 DAY, ?, UTC_TIMESTAMP() - INTERVAL 9 HOUR,
+              UTC_TIMESTAMP() + INTERVAL 5 DAY, NULL)""", U1, U1, U1, U1, U1, U1, U1, U1));
 
     RunRow run = runByHand("users.purge-expired-sessions", null);
     assertEquals(RunStatus.SUCCEEDED, run.status(), run.errorMessage());

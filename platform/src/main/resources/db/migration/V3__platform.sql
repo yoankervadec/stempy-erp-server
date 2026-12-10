@@ -13,34 +13,37 @@ CREATE TABLE `audit_log` (
   -- CREATED, UPDATED, DELETED, or a specific action (ROLE_ASSIGNED,
   -- MEMBERSHIP_GRANTED, PASSWORD_CHANGED, ...).
   `action` VARCHAR(50) NOT NULL,
-  -- Who: the acting user (users.id); NULL when nobody was (a CLI command).
-  `user_id` BIGINT UNSIGNED NULL,
   -- RequestContext.requestId: ties the entry to the request's log lines, a
   -- scheduled run (job-run-N) or an outbox delivery.
   `request_id` VARCHAR(100) NULL,
   -- {"field": {"old": ..., "new": ...}, ...} with API field names; only the
   -- fields whose value changed. NULL when the action carries no values.
   `changes` JSON NULL,
-  `occurred_at` DATETIME NOT NULL,
+  -- When, and who: the acting user; SYSTEM for scheduled work, outbox deliveries and CLI commands.
+  `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
 
   KEY `ix_audit_log_record` (`entity`, `entity_id`, `id`),
-  KEY `ix_audit_log_occurred_at` (`occurred_at`)
+  KEY `ix_audit_log_created_at` (`created_at`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 CREATE TABLE `idempotency_keys` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   `company_id` BIGINT UNSIGNED NOT NULL,
-  `user_id` BIGINT UNSIGNED NOT NULL,
   -- What the key is for, e.g. 'POST /gl/journal-entries': the same key may be
   -- used for two different operations.
   `scope` VARCHAR(100) NOT NULL,
   `idem_key` VARCHAR(100) NOT NULL,
   `request_hash` CHAR(64) NOT NULL,
   `result` VARCHAR(255) NULL,
+  -- created_by: the user who sent the key; another user's key never matches.
   `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
 
-  UNIQUE KEY `uq_idempotency_keys` (`company_id`, `user_id`, `scope`, `idem_key`),
-  KEY `ix_idempotency_keys_created` (`created_at`)
+  UNIQUE KEY `uq_idempotency_keys` (`company_id`, `created_by`, `scope`, `idem_key`),
+  KEY `ix_idempotency_keys_created` (`created_at`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 CREATE TABLE `outbox` (
@@ -64,12 +67,15 @@ CREATE TABLE `outbox` (
   `locked_until` DATETIME NULL,
   -- Message and stack trace of the last failure.
   `last_error` TEXT NULL,
+  -- created_by: the user whose transaction published the event.
   `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
   -- When it became SUCCEEDED or DEAD; the prune job uses it.
   `processed_at` DATETIME NULL,
 
   KEY `ix_outbox_claim` (`status`, `available_at`, `id`),
-  KEY `ix_outbox_processed` (`status`, `processed_at`)
+  KEY `ix_outbox_processed` (`status`, `processed_at`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 CREATE TABLE `scheduled_jobs` (
@@ -108,9 +114,9 @@ CREATE TABLE `scheduled_jobs` (
   `locked_by` VARCHAR(100) NULL,
   `locked_until` DATETIME NULL,
   `created_at` DATETIME NOT NULL,
-  `created_by` BIGINT UNSIGNED NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
   `updated_at` DATETIME NOT NULL,
-  `updated_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
   `live_key` TINYINT NULL,
   -- company_id, or 0 for a system job, written by the code: names are unique per company and among
@@ -144,7 +150,9 @@ CREATE TABLE `scheduled_job_runs` (
   -- "<scheduled_for epoch seconds>:<attempt>" for SCHEDULE / RETRY, NULL for MANUAL:
   -- the database itself refuses to run the same fire twice.
   `fire_key` VARCHAR(40) NULL,
+  -- created_by: requested_by for a MANUAL run, SYSTEM otherwise.
   `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
   `started_at` DATETIME NULL,
   `finished_at` DATETIME NULL,
   `duration_ms` BIGINT UNSIGNED NULL,
@@ -159,7 +167,8 @@ CREATE TABLE `scheduled_job_runs` (
   KEY `ix_scheduled_job_runs_finished_at` (`finished_at`),
   FOREIGN KEY (`schedule_id`) REFERENCES `scheduled_jobs`(`id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`requested_by`) REFERENCES `users`(`id`)
+  FOREIGN KEY (`requested_by`) REFERENCES `users`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 CREATE TABLE `number_series` (
@@ -179,11 +188,11 @@ CREATE TABLE `number_series` (
   `start_value` BIGINT UNSIGNED NOT NULL,
   `is_default` BOOLEAN NOT NULL,
   `is_enabled` BOOLEAN NOT NULL,
-  -- created_by NULL: created by the server (a document type's default series on first use).
+  -- created_by SYSTEM: created by the server (a document type's default series on first use).
   `created_at` DATETIME NOT NULL,
-  `created_by` BIGINT UNSIGNED NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
   `updated_at` DATETIME NOT NULL,
-  `updated_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
   `live_key` TINYINT NULL,
   -- document_type while is_default, else NULL, written by the code: at most one default per
@@ -209,11 +218,14 @@ CREATE TABLE `number_series_counters` (
   `scope` VARCHAR(255) NOT NULL,
   -- The last number issued; start_value - 1 before the first.
   `last_number` BIGINT UNSIGNED NOT NULL,
+  -- created_by SYSTEM: created by the server on first use, like a default series.
   `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
   `updated_at` DATETIME NOT NULL,
 
   UNIQUE KEY `uq_number_series_counters` (`series_id`, `scope`),
   KEY `ix_number_series_counters_company` (`company_id`, `series_id`),
   CONSTRAINT `fk_number_series_counters_company` FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`series_id`) REFERENCES `number_series`(`id`)
+  FOREIGN KEY (`series_id`) REFERENCES `number_series`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );

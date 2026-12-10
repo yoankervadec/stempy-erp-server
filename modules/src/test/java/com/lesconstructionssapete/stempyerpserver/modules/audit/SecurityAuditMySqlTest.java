@@ -13,12 +13,14 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.modules.users.UsersApi;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditRecord;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
  * The hand-written security writes are audited: role assignments,
@@ -49,14 +51,17 @@ class SecurityAuditMySqlTest {
     }
   }
 
+  /** SYSTEM holds id 1 of both tables. */
+  private static final long ACME = 2, OTHER = 3;
+  private static final long U1 = 2, U2 = 3, U3 = 4;
+
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Member', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, NULL, 'U2', 'Newcomer', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (3, 1, 'U3', 'Disabled member', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (3, 1, FALSE, UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'EDITOR', 'Editor', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (11, 'READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (1, 1, 11, UTC_TIMESTAMP()), (3, 1, 11, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME").company(OTHER, "OTHER");
+    seed.user(U1, "U1", "Member", ACME).user(U2, "U2", "Newcomer", null).user(U3, "U3", "Disabled member", ACME);
+    seed.member(U1, ACME).member(U3, ACME, false);
+    seed.role(10, "EDITOR", List.of(), "name", "Editor").role(11, "READER", List.of(), "name", "Reader");
+    seed.assign(U1, ACME, 11).assign(U3, ACME, 11);
   }
 
   /** Newest first. */
@@ -71,32 +76,32 @@ class SecurityAuditMySqlTest {
   @Test
   void aNewRoleIsAuditedOnceAndARepeatIsNot() {
     users.assignRole("U1", "ACME", "EDITOR"); // already a member: only the role is new
-    AuditRecord role = history(1, 1L).getFirst();
+    AuditRecord role = history(U1, ACME).getFirst();
     assertEquals("ROLE_ASSIGNED", role.action());
-    assertEquals(1L, role.companyId());
-    assertNull(role.userId()); // from the command line: nobody acting
+    assertEquals(ACME, role.companyId());
+    assertEquals(SystemActor.USER_ID, role.userId()); // from the command line: SYSTEM
     assertTrue(role.changes().get("role").get("old").isNull());
     assertEquals("EDITOR", role.changes().get("role").get("new").asText());
 
     users.assignRole("U1", "ACME", "EDITOR");
-    assertEquals(List.of("ROLE_ASSIGNED"), actions(1, 1L)); // nothing changed, nothing recorded
+    assertEquals(List.of("ROLE_ASSIGNED"), actions(U1, ACME)); // nothing changed, nothing recorded
   }
 
   @Test
   void aNewMembershipIsAuditedInItsCompany() {
     users.assignRole("U2", "OTHER", "READER");
-    assertEquals(List.of("ROLE_ASSIGNED", "MEMBERSHIP_GRANTED"), actions(2, 2L));
-    AuditRecord membership = history(2, 2L).get(1);
+    assertEquals(List.of("ROLE_ASSIGNED", "MEMBERSHIP_GRANTED"), actions(U2, OTHER));
+    AuditRecord membership = history(U2, OTHER).get(1);
     assertTrue(membership.changes().get("enabled").get("old").isNull()); // there was none
     assertTrue(membership.changes().get("enabled").get("new").asBoolean());
-    assertEquals(List.of(), actions(2, 1L)); // nothing in ACME
+    assertEquals(List.of(), actions(U2, ACME)); // nothing in ACME
   }
 
   @Test
   void reEnablingAMembershipIsAudited() {
     users.assignRole("U3", "ACME", "READER"); // has the role; the membership was disabled
-    assertEquals(List.of("MEMBERSHIP_GRANTED"), actions(3, 1L));
-    AuditRecord membership = history(3, 1L).getFirst();
+    assertEquals(List.of("MEMBERSHIP_GRANTED"), actions(U3, ACME));
+    AuditRecord membership = history(U3, ACME).getFirst();
     assertEquals(false, membership.changes().get("enabled").get("old").asBoolean());
   }
 
@@ -104,12 +109,12 @@ class SecurityAuditMySqlTest {
   void aPasswordChangeIsAuditedWithoutAnyValue() {
     users.setPassword("U1", "correct horse battery".toCharArray());
 
-    AuditRecord change = history(1, null).getFirst(); // install-wide: a user's password is not per company
+    AuditRecord change = history(U1, null).getFirst(); // install-wide: a user's password is not per company
     assertEquals("PASSWORD_CHANGED", change.action());
     assertNull(change.companyId());
     assertEquals(0, change.changes().size());
     String hash = uow.executeReadOnly(u -> Jdbc.queryFirst(u,
-        "SELECT password_hash FROM user_credentials WHERE user_id = 1 AND deleted_at IS NULL", rs -> rs.getString(1)))
+        "SELECT password_hash FROM user_credentials WHERE user_id = ? AND deleted_at IS NULL", rs -> rs.getString(1), U1))
         .orElseThrow();
     assertEquals(0, (int) uow.executeReadOnly(u -> Jdbc.queryFirst(u,
         "SELECT COUNT(*) FROM audit_log WHERE changes IS NOT NULL AND CAST(changes AS CHAR) LIKE ?",

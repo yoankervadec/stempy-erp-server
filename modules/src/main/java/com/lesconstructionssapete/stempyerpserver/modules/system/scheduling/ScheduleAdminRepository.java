@@ -92,10 +92,10 @@ public class ScheduleAdminRepository {
   public long insertManualRun(UnitOfWork uow, StoredSchedule s, long userId, String parameters, Instant now) {
     return Jdbc.insert(uow, """
         INSERT INTO scheduled_job_runs (schedule_id, job_key, company_id, trigger_type, requested_by,
-          parameters_override, status, attempt, scheduled_for, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)""",
+          parameters_override, status, attempt, scheduled_for, created_at, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)""",
         s.id(), s.fields().jobKey(), s.companyId(), TriggerType.MANUAL, userId, parameters, RunStatus.QUEUED,
-        now, now);
+        now, now, userId);
   }
 
   /** Queued runs of a deleted schedule would wait forever: they end SKIPPED. */

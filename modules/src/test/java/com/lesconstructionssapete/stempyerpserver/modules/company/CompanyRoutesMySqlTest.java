@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
@@ -49,9 +50,9 @@ class CompanyRoutesMySqlTest {
   private static final long CAD = 1, USD = 2, EUR = 3, GBP = 4, JPY = 5, CHF = 6;
 
   private static MySqlTestStack stack;
-  private static String editor; // U1: every company permission in ACME (company 1)
+  private static String editor; // U1: every company permission in ACME
   private static String reader; // U2: read only, ACME
-  private static String other; // U3: every company permission in OTHER (company 2)
+  private static String other; // U3: every company permission in OTHER
 
   @BeforeAll
   @SuppressWarnings("unused")
@@ -73,27 +74,23 @@ class CompanyRoutesMySqlTest {
     }
   }
 
+  /** SYSTEM holds id 1 of both tables. */
+  private static final long ACME_ID = 2, OTHER_ID = 3;
+  private static final String ACME = COMPANIES + "/" + ACME_ID;
+  private static final long U1 = 2, U2 = 3, U3 = 4;
+
   private static void seed(Statement st) throws SQLException {
-    st.execute("""
-        INSERT INTO companies (id, code, description, is_enabled, base_currency_code, default_language, version, time_zone, created_at, updated_at, country_code) VALUES
-          (1, 'ACME', 'Acme inc.', TRUE, 'CAD', 'fr', 0, 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', NULL, TRUE, 'CAD', 'fr', 0, 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')""");
-    st.execute("""
-        INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES
-          (1, 'CAD', 'Canadian dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 'USD', 'US dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (3, 'EUR', 'Euro', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (4, 'GBP', 'Pound', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (5, 'JPY', 'Yen', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (6, 'CHF', 'Franc', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Editor', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 1, 'U2', 'Reader', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (3, 2, 'U3', 'Other editor', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (3, 2, TRUE, UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'EDITOR', 'Editor', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (11, 'READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO role_permissions (role_id, permission) VALUES
-          (10, 'company.settings.read'), (10, 'company.settings.update'),
-          (10, 'company.exchangeRate.read'), (10, 'company.exchangeRate.create'),
-          (10, 'company.exchangeRate.update'), (10, 'company.exchangeRate.delete'),
-          (10, 'masterdata.product.read'), (10, 'audit.history.read'),
-          (11, 'company.settings.read'), (11, 'company.exchangeRate.read')""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (1, 1, 10, UTC_TIMESTAMP()), (2, 1, 11, UTC_TIMESTAMP()), (3, 2, 10, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME_ID, "ACME", "description", "Acme inc.").company(OTHER_ID, "OTHER");
+    seed.currency(1, "CAD", "Canadian dollar").currency(2, "USD", "US dollar").currency(3, "EUR", "Euro")
+        .currency(4, "GBP", "Pound").currency(5, "JPY", "Yen").currency(6, "CHF", "Franc");
+    seed.user(U1, "U1", "Editor", ACME_ID).user(U2, "U2", "Reader", ACME_ID).user(U3, "U3", "Other editor", OTHER_ID);
+    seed.member(U1, ACME_ID).member(U2, ACME_ID).member(U3, OTHER_ID);
+    seed.role(10, "EDITOR", List.of("company.settings.read", "company.settings.update", "company.exchangeRate.read",
+        "company.exchangeRate.create", "company.exchangeRate.update", "company.exchangeRate.delete",
+        "masterdata.product.read", "audit.history.read"));
+    seed.role(11, "READER", List.of("company.settings.read", "company.exchangeRate.read"));
+    seed.assign(U1, ACME_ID, 10).assign(U2, ACME_ID, 11).assign(U3, OTHER_ID, 10);
   }
 
   // ---- helpers ----
@@ -129,52 +126,52 @@ class CompanyRoutesMySqlTest {
 
   @Test
   void eachCallerSeesOnlyTheirOwnCompany() throws Exception {
-    assertEquals(List.of(1L), ids(ok(200, stack.send("QUERY", COMPANIES, "{}", reader))));
-    assertEquals(List.of(2L), ids(ok(200, stack.send("QUERY", COMPANIES, "{}", other))));
+    assertEquals(List.of(ACME_ID), ids(ok(200, stack.send("QUERY", COMPANIES, "{}", reader))));
+    assertEquals(List.of(OTHER_ID), ids(ok(200, stack.send("QUERY", COMPANIES, "{}", other))));
 
-    JsonNode acme = ok(200, send("GET", COMPANIES + "/1", null, reader));
+    JsonNode acme = ok(200, send("GET", ACME, null, reader));
     assertEquals("ACME", acme.get("code").asText());
     assertEquals("CAD", acme.get("baseCurrencyCode").asText());
     assertEquals("fr", acme.get("defaultLanguage").asText());
-    assertEquals(404, send("GET", COMPANIES + "/2", null, reader).statusCode());
-    assertEquals(404, send("PATCH", COMPANIES + "/2", Map.of("version", 0, "description", "x"), editor).statusCode());
+    assertEquals(404, send("GET", COMPANIES + "/" + OTHER_ID, null, reader).statusCode());
+    assertEquals(404, send("PATCH", COMPANIES + "/" + OTHER_ID, Map.of("version", 0, "description", "x"), editor).statusCode());
   }
 
   @Test
   void onlyTheDescriptionAndTheLanguageChange() throws Exception {
     assertEquals(Map.of("code", "READ_ONLY", "baseCurrencyCode", "READ_ONLY", "isEnabled", "READ_ONLY"),
-        fieldErrors(send("PATCH", COMPANIES + "/1",
+        fieldErrors(send("PATCH", ACME,
             Map.of("version", 0, "code", "NEW", "baseCurrencyCode", "USD", "isEnabled", false), editor)));
     assertEquals(Map.of("defaultLanguage", "INVALID_FORMAT"),
-        fieldErrors(send("PATCH", COMPANIES + "/1", Map.of("version", 0, "defaultLanguage", "de"), editor)));
-    assertEquals(403, send("PATCH", COMPANIES + "/1", Map.of("version", 0, "description", "x"), reader).statusCode());
+        fieldErrors(send("PATCH", ACME, Map.of("version", 0, "defaultLanguage", "de"), editor)));
+    assertEquals(403, send("PATCH", ACME, Map.of("version", 0, "description", "x"), reader).statusCode());
   }
 
   @Test
   void aNewDefaultLanguageIsUsedAtOnce() throws Exception {
     assertEquals("fr", ok(200, send("GET", "/auth/me", null, other)).get("language").asText());
 
-    long version = ok(200, send("GET", COMPANIES + "/2", null, other)).get("version").asLong();
-    JsonNode row = ok(200, send("PATCH", COMPANIES + "/2",
+    long version = ok(200, send("GET", COMPANIES + "/" + OTHER_ID, null, other)).get("version").asLong();
+    JsonNode row = ok(200, send("PATCH", COMPANIES + "/" + OTHER_ID,
         Map.of("version", version, "description", "Other inc.", "defaultLanguage", "en"), other));
     assertEquals("Other inc.", row.get("description").asText());
     assertEquals(version + 1, row.get("version").asLong());
-    assertEquals(3, row.get("updatedBy").asLong());
+    assertEquals(U3, row.get("updatedBy").asLong());
 
     assertEquals("en", ok(200, send("GET", "/auth/me", null, other)).get("language").asText()); // cache emptied
   }
 
   @Test
   void theTimeZoneIsARegionAndANewOneIsUsedAtOnce() throws Exception {
-    JsonNode acme = ok(200, send("GET", COMPANIES + "/1", null, editor));
+    JsonNode acme = ok(200, send("GET", ACME, null, editor));
     assertEquals("America/Toronto", acme.get("timeZone").asText()); // the column's default
     long version = acme.get("version").asLong();
     for (String zone : new String[] { "-05:00", "EST", "Etc/GMT+5", "America/Nowhere" }) {
       assertEquals(Map.of("timeZone", "UNKNOWN_TIME_ZONE"),
-          fieldErrors(send("PATCH", COMPANIES + "/1", Map.of("version", version, "timeZone", zone), editor)), zone);
+          fieldErrors(send("PATCH", ACME, Map.of("version", version, "timeZone", zone), editor)), zone);
     }
 
-    ok(200, send("PATCH", COMPANIES + "/1", Map.of("version", version, "timeZone", "America/Vancouver"), editor));
+    ok(200, send("PATCH", ACME, Map.of("version", version, "timeZone", "America/Vancouver"), editor));
     try {
       // the cache was emptied: the next request's zone and today are the company's new ones
       JsonNode me = ok(200, send("GET", "/auth/me", null, editor));
@@ -182,7 +179,7 @@ class CompanyRoutesMySqlTest {
       assertEquals(java.time.LocalDate.now(java.time.ZoneId.of("America/Vancouver")).toString(),
           me.get("today").asText());
     } finally {
-      ok(200, send("PATCH", COMPANIES + "/1", Map.of("version", version + 1, "timeZone", "America/Toronto"),
+      ok(200, send("PATCH", ACME, Map.of("version", version + 1, "timeZone", "America/Toronto"),
           editor));
     }
   }
@@ -258,32 +255,32 @@ class CompanyRoutesMySqlTest {
 
   @Test
   void theApiUsesTheLatestRateStartingOnOrBeforeTheDate() throws Exception {
-    // company 2's own USD rates, so other tests' company 1 rates don't matter
+    // OTHER's own USD rates, so other tests' ACME rates don't matter
     rate(other, USD, "2026-07-01", "1.30");
     rate(other, USD, "2026-08-01", "1.40");
     CompanyApi api = stack.services().get(CompanyApi.class);
 
     stack.uowFactory().executeReadOnly(uow -> {
       java.util.Currency usd = Money.currency("USD");
-      assertEquals(Money.currency("CAD"), api.baseCurrency(uow, 2));
-      assertEquals(0, new BigDecimal("1.30").compareTo(api.exchangeRate(uow, 2, usd, LocalDate.of(2026, 7, 31))));
-      assertEquals(0, new BigDecimal("1.40").compareTo(api.exchangeRate(uow, 2, usd, LocalDate.of(2026, 8, 1))));
-      assertEquals(BigDecimal.ONE, api.exchangeRate(uow, 2, Money.currency("CAD"), LocalDate.of(2000, 1, 1)));
+      assertEquals(Money.currency("CAD"), api.baseCurrency(uow, OTHER_ID));
+      assertEquals(0, new BigDecimal("1.30").compareTo(api.exchangeRate(uow, OTHER_ID, usd, LocalDate.of(2026, 7, 31))));
+      assertEquals(0, new BigDecimal("1.40").compareTo(api.exchangeRate(uow, OTHER_ID, usd, LocalDate.of(2026, 8, 1))));
+      assertEquals(BigDecimal.ONE, api.exchangeRate(uow, OTHER_ID, Money.currency("CAD"), LocalDate.of(2000, 1, 1)));
       assertEquals(Money.of("140.00", "CAD"),
-          api.toBaseCurrency(uow, 2, Money.of("100.00", "USD"), LocalDate.of(2026, 9, 1)).rounded());
-      assertEquals(Money.of("5.00", "CAD"), api.toBaseCurrency(uow, 2, Money.of("5.00", "CAD"), LocalDate.of(2026, 9, 1)));
+          api.toBaseCurrency(uow, OTHER_ID, Money.of("100.00", "USD"), LocalDate.of(2026, 9, 1)).rounded());
+      assertEquals(Money.of("5.00", "CAD"), api.toBaseCurrency(uow, OTHER_ID, Money.of("5.00", "CAD"), LocalDate.of(2026, 9, 1)));
 
       ConflictException none = assertThrows(ConflictException.class,
-          () -> api.exchangeRate(uow, 2, Money.currency("EUR"), LocalDate.of(2026, 9, 1)));
+          () -> api.exchangeRate(uow, OTHER_ID, Money.currency("EUR"), LocalDate.of(2026, 9, 1)));
       assertEquals("EXCHANGE_RATE_NOT_FOUND", none.code());
       return null;
     });
   }
 
   // ---- print settings and logo (docs/ARCHITECTURE.md §29.4) ----
-  // On OTHER (company 2, U3), so ACME's row and version stay as the tests above expect.
+  // On OTHER (U3), so ACME's row and version stay as the tests above expect.
 
-  private static final String OTHER = COMPANIES + "/2";
+  private static final String OTHER = COMPANIES + "/" + OTHER_ID;
   private static final String LOGO = OTHER + "/logo";
 
   private static byte[] image(String format, int width, int height) throws Exception {
@@ -334,7 +331,7 @@ class CompanyRoutesMySqlTest {
     assertEquals("CA", saved.get("countryCode").asText());
 
     CompanyHeaders.Header header = new UnitOfWorkFactory(stack.dataSource()).executeReadOnly(
-        uow -> stack.services().get(CompanyHeaders.class).find(uow, 2L)).orElseThrow();
+        uow -> stack.services().get(CompanyHeaders.class).find(uow, OTHER_ID)).orElseThrow();
     assertEquals("Autre Compagnie inc.", header.name());
     assertEquals(List.of("123, rue Principale", "Sherbrooke QC J1H 1A1"), header.addressLines());
     assertEquals("123456789 RT0001", header.gstNumber());
@@ -385,7 +382,7 @@ class CompanyRoutesMySqlTest {
     assertTrue(java.util.Arrays.equals(png, got.body()));
 
     CompanyHeaders.Header header = new UnitOfWorkFactory(stack.dataSource()).executeReadOnly(
-        uow -> stack.services().get(CompanyHeaders.class).find(uow, 2L)).orElseThrow();
+        uow -> stack.services().get(CompanyHeaders.class).find(uow, OTHER_ID)).orElseThrow();
     assertEquals("logo.png", header.logo().fileName());
 
     byte[] jpeg = image("jpg", 100, 50);

@@ -1,10 +1,10 @@
 -- The Canadian tax data, until setup profiles (docs/FOUNDATION.md F11) take it over. Loaded by
 -- MySqlTestStack after the migrations; it was the seed of V4__tax.sql. Verify before production use.
 
-INSERT INTO `tax_jurisdictions` (`code`, `name`, `created_at`, `is_enabled`)
-VALUES ('CA', 'Canada', UTC_TIMESTAMP(), TRUE);
-INSERT INTO `tax_jurisdictions` (`code`, `name`, `parent_id`, `created_at`, `is_enabled`)
-SELECT p.code, p.name, ca.id, UTC_TIMESTAMP(), TRUE
+INSERT INTO `tax_jurisdictions` (`code`, `name`, `created_at`, `created_by`, `is_enabled`)
+VALUES ('CA', 'Canada', UTC_TIMESTAMP(), 1, TRUE);
+INSERT INTO `tax_jurisdictions` (`code`, `name`, `parent_id`, `created_at`, `created_by`, `is_enabled`)
+SELECT p.code, p.name, ca.id, UTC_TIMESTAMP(), 1, TRUE
 FROM tax_jurisdictions ca
 CROSS JOIN (
   SELECT 'CA-AB' AS code, 'Alberta' AS name UNION ALL
@@ -22,16 +22,16 @@ CROSS JOIN (
   SELECT 'CA-YT', 'Yukon') p
 WHERE ca.code = 'CA';
 
-INSERT INTO `tax_categories` (`code`, `description`, `created_at`, `is_enabled`) VALUES
-  ('STANDARD', 'Taxable at the full rates of the place of supply', UTC_TIMESTAMP(), TRUE),
-  ('ZERO_RATED', 'Taxable at 0 % (e.g. basic groceries, exports): input tax credits allowed', UTC_TIMESTAMP(), TRUE),
-  ('EXEMPT', 'Not taxable (e.g. most residential rents): no input tax credits', UTC_TIMESTAMP(), TRUE);
+INSERT INTO `tax_categories` (`code`, `description`, `created_at`, `created_by`, `is_enabled`) VALUES
+  ('STANDARD', 'Taxable at the full rates of the place of supply', UTC_TIMESTAMP(), 1, TRUE),
+  ('ZERO_RATED', 'Taxable at 0 % (e.g. basic groceries, exports): input tax credits allowed', UTC_TIMESTAMP(), 1, TRUE),
+  ('EXEMPT', 'Not taxable (e.g. most residential rents): no input tax credits', UTC_TIMESTAMP(), 1, TRUE);
 
 -- Rates. calculation_order only matters for compound rates (none today).
 INSERT INTO `tax_rates` (`code`, `description`, `jurisdiction_id`, `tax_kind`, `rate`, `is_compound`,
-    `recoverable_percent`, `calculation_order`, `valid_from_date`, `valid_to_date`, `is_enabled`, `created_at`)
+    `recoverable_percent`, `calculation_order`, `valid_from_date`, `valid_to_date`, `is_enabled`, `created_at`, `created_by`)
 SELECT r.code, r.description, j.id, r.kind, r.rate, FALSE, r.recoverable, r.calc_order, r.valid_from, r.valid_to, TRUE,
-  UTC_TIMESTAMP()
+  UTC_TIMESTAMP(), 1
 FROM (
   SELECT 'GST_5' AS code, 'Goods and Services Tax 5 %' AS description, 'CA' AS jurisdiction, 'GST' AS kind,
          5.000000 AS rate, 100 AS recoverable, 0 AS calc_order, DATE '2008-01-01' AS valid_from, NULL AS valid_to
@@ -48,21 +48,21 @@ FROM (
 ) r
 JOIN tax_jurisdictions j ON j.code = r.jurisdiction;
 
-INSERT INTO `tax_groups` (`code`, `description`, `is_enabled`, `created_at`) VALUES
-  ('CA_GST', 'GST only (AB, NT, NU, YT)', TRUE, UTC_TIMESTAMP()),
-  ('QC_GST_QST', 'Quebec: GST + QST', TRUE, UTC_TIMESTAMP()),
-  ('ON_HST', 'Ontario: HST', TRUE, UTC_TIMESTAMP()),
-  ('NB_HST', 'New Brunswick: HST', TRUE, UTC_TIMESTAMP()),
-  ('NL_HST', 'Newfoundland and Labrador: HST', TRUE, UTC_TIMESTAMP()),
-  ('NS_HST', 'Nova Scotia: HST', TRUE, UTC_TIMESTAMP()),
-  ('PE_HST', 'Prince Edward Island: HST', TRUE, UTC_TIMESTAMP()),
-  ('BC_GST_PST', 'British Columbia: GST + PST', TRUE, UTC_TIMESTAMP()),
-  ('MB_GST_RST', 'Manitoba: GST + RST', TRUE, UTC_TIMESTAMP()),
-  ('SK_GST_PST', 'Saskatchewan: GST + PST', TRUE, UTC_TIMESTAMP());
+INSERT INTO `tax_groups` (`code`, `description`, `is_enabled`, `created_at`, `created_by`) VALUES
+  ('CA_GST', 'GST only (AB, NT, NU, YT)', TRUE, UTC_TIMESTAMP(), 1),
+  ('QC_GST_QST', 'Quebec: GST + QST', TRUE, UTC_TIMESTAMP(), 1),
+  ('ON_HST', 'Ontario: HST', TRUE, UTC_TIMESTAMP(), 1),
+  ('NB_HST', 'New Brunswick: HST', TRUE, UTC_TIMESTAMP(), 1),
+  ('NL_HST', 'Newfoundland and Labrador: HST', TRUE, UTC_TIMESTAMP(), 1),
+  ('NS_HST', 'Nova Scotia: HST', TRUE, UTC_TIMESTAMP(), 1),
+  ('PE_HST', 'Prince Edward Island: HST', TRUE, UTC_TIMESTAMP(), 1),
+  ('BC_GST_PST', 'British Columbia: GST + PST', TRUE, UTC_TIMESTAMP(), 1),
+  ('MB_GST_RST', 'Manitoba: GST + RST', TRUE, UTC_TIMESTAMP(), 1),
+  ('SK_GST_PST', 'Saskatchewan: GST + PST', TRUE, UTC_TIMESTAMP(), 1);
 
 -- A group holds every version of its rates; the document date picks one.
-INSERT INTO `tax_group_lines` (`tax_group_id`, `tax_rate_id`, `sort_order`)
-SELECT g.id, r.id, l.sort_order
+INSERT INTO `tax_group_lines` (`tax_group_id`, `tax_rate_id`, `sort_order`, `created_at`, `created_by`)
+SELECT g.id, r.id, l.sort_order, UTC_TIMESTAMP(), 1
 FROM (
   SELECT 'CA_GST' AS grp, 'GST_5' AS rate, 0 AS sort_order
   UNION ALL SELECT 'QC_GST_QST', 'GST_5', 0
@@ -85,8 +85,8 @@ JOIN tax_rates r ON r.code = l.rate;
 
 -- STANDARD supplies: the group of the place of supply, from the date its
 -- current rates start. ZERO_RATED and EXEMPT: no tax, everywhere.
-INSERT INTO `tax_rules` (`jurisdiction_id`, `tax_category_id`, `tax_group_id`, `valid_from_date`, `created_at`, `is_enabled`)
-SELECT j.id, c.id, g.id, s.valid_from, UTC_TIMESTAMP(), TRUE
+INSERT INTO `tax_rules` (`jurisdiction_id`, `tax_category_id`, `tax_group_id`, `valid_from_date`, `created_at`, `created_by`, `is_enabled`)
+SELECT j.id, c.id, g.id, s.valid_from, UTC_TIMESTAMP(), 1, TRUE
 FROM (
   SELECT 'CA-AB' AS jurisdiction, 'CA_GST' AS grp, DATE '2008-01-01' AS valid_from
   UNION ALL SELECT 'CA-NT', 'CA_GST', DATE '2008-01-01'
@@ -106,8 +106,8 @@ JOIN tax_jurisdictions j ON j.code = s.jurisdiction
 JOIN tax_groups g ON g.code = s.grp
 JOIN tax_categories c ON c.code = 'STANDARD';
 
-INSERT INTO `tax_rules` (`jurisdiction_id`, `tax_category_id`, `tax_group_id`, `valid_from_date`, `created_at`, `is_enabled`)
-SELECT j.id, c.id, NULL, DATE '2008-01-01', UTC_TIMESTAMP(), TRUE
+INSERT INTO `tax_rules` (`jurisdiction_id`, `tax_category_id`, `tax_group_id`, `valid_from_date`, `created_at`, `created_by`, `is_enabled`)
+SELECT j.id, c.id, NULL, DATE '2008-01-01', UTC_TIMESTAMP(), 1, TRUE
 FROM tax_jurisdictions j
 JOIN tax_categories c ON c.code IN ('ZERO_RATED', 'EXEMPT')
 WHERE j.code <> 'CA';

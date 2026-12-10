@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 
 /**
@@ -31,6 +32,8 @@ class DocumentRoutesMySqlTest {
 
   private static final String PASSWORD = "test-password";
   private static final String PATH = TestDocumentsModule.PATH;
+  private static final long ACME = 2;
+  private static final long U1 = 2, U2 = 3;
 
   private static MySqlTestStack stack;
   private static String clerk; // every test.order permission + histories
@@ -90,20 +93,15 @@ class DocumentRoutesMySqlTest {
     st.execute("CREATE TABLE test_prices (" + STANDARD + """
         `currency_id` BIGINT UNSIGNED NOT NULL,
         `amount` DECIMAL(19, 4) NOT NULL)""");
-    st.execute("INSERT INTO companies (id, code, is_enabled, base_currency_code, version, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 'CAD', 0, 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
-    st.execute("INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES (1, 'CAD', 'Canadian dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), "
-        + "(2, 'JPY', 'Yen', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Clerk', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 1, 'U2', 'Reader', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'CLERK', 'Clerk', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (11, 'READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO role_permissions (role_id, permission) VALUES
-          (10, 'test.order.read'), (10, 'test.order.create'), (10, 'test.order.update'),
-          (10, 'test.order.delete'), (10, 'audit.history.read'), (11, 'test.order.read'),
-          (10, 'test.price.read'), (10, 'test.price.create'), (10, 'test.price.update')""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (1, 1, 10, UTC_TIMESTAMP()), (2, 1, 11, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME");
+    seed.currency(1, "CAD", "Canadian dollar").currency(2, "JPY", "Yen");
+    seed.user(U1, "U1", "Clerk", ACME).user(U2, "U2", "Reader", ACME);
+    seed.member(U1, ACME).member(U2, ACME);
+    seed.role(10, "CLERK", List.of("test.order.read", "test.order.create", "test.order.update", "test.order.delete",
+        "audit.history.read", "test.price.read", "test.price.create", "test.price.update"));
+    seed.role(11, "READER", List.of("test.order.read"));
+    seed.assign(U1, ACME, 10).assign(U2, ACME, 11);
   }
 
   // ---- helpers ----

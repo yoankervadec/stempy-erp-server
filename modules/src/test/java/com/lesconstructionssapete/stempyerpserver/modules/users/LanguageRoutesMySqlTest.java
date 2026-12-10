@@ -9,6 +9,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 
 /**
  * The request's language (docs/ARCHITECTURE.md §23.5) against the real schema:
@@ -25,8 +27,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestS
 class LanguageRoutesMySqlTest {
 
   private static final String PASSWORD = "correct horse battery";
-  private static final long ACME = 1; // French
-  private static final long ENCO = 2; // English
+  private static final long ACME = 2; // French (SYSTEM is 1)
+  private static final long ENCO = 3; // English
 
   private static MySqlTestStack stack;
 
@@ -48,22 +50,18 @@ class LanguageRoutesMySqlTest {
     }
   }
 
+  private static final long U1 = 2, U2 = 3, U3 = 4, U4 = 5;
+
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, is_enabled, default_language, version, base_currency_code, time_zone, created_at, updated_at, country_code) VALUES"
-        + " (1, 'ACME', TRUE, 'fr', 0, 'CAD', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'ENCO', TRUE, 'en', 0, 'CAD', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME").company(ENCO, "ENCO", "default_language", "en");
     // U1: both companies, ACME by default. U2: ENCO only. U3: chose English. U4: changes theirs.
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, language, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Both',     NULL, 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 2, 'U2', 'English',  NULL, 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 1, 'U3', 'Own',      'en', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (4, 1, 'U4', 'Changer',  NULL, 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (1, 2, TRUE, UTC_TIMESTAMP()), (2, 2, TRUE, UTC_TIMESTAMP()), (3, 1, TRUE, UTC_TIMESTAMP()), (4, 1, TRUE, UTC_TIMESTAMP()), (4, 2, TRUE, UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("INSERT INTO role_permissions (role_id, permission) VALUES (10, 'masterdata.product.read')");
-    st.execute("""
-        INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES
-          (1, 1, 10, UTC_TIMESTAMP()), (1, 2, 10, UTC_TIMESTAMP()), (2, 2, 10, UTC_TIMESTAMP()), (3, 1, 10, UTC_TIMESTAMP()), (4, 1, 10, UTC_TIMESTAMP()), (4, 2, 10, UTC_TIMESTAMP())""");
+    seed.user(U1, "U1", "Both", ACME).user(U2, "U2", "English", ENCO).user(U3, "U3", "Own", ACME, "language", "en")
+        .user(U4, "U4", "Changer", ACME);
+    seed.member(U1, ACME).member(U1, ENCO).member(U2, ENCO).member(U3, ACME).member(U4, ACME).member(U4, ENCO);
+    seed.role(10, "READER", List.of("masterdata.product.read"));
+    seed.assign(U1, ACME, 10).assign(U1, ENCO, 10).assign(U2, ENCO, 10).assign(U3, ACME, 10).assign(U4, ACME, 10)
+        .assign(U4, ENCO, 10);
   }
 
   private static JsonNode ok(HttpResponse<String> r) throws Exception {
@@ -131,7 +129,7 @@ class LanguageRoutesMySqlTest {
     JsonNode cleared = ok(patchMe(token, "{\"language\": null}", ACME));
     assertEquals("fr", cleared.get("language").asText());
     assertEquals("en", meLanguage(token, ENCO));
-    assertEquals(2, count("SELECT COUNT(*) FROM audit_log WHERE entity = 'user' AND entity_id = 4"
+    assertEquals(2, count("SELECT COUNT(*) FROM audit_log WHERE entity = 'user' AND entity_id = " + U4
         + " AND action = 'UPDATED'"));
   }
 

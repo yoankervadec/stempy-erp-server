@@ -18,7 +18,7 @@ final class IdempotencyRepository {
    */
   boolean insertIfAbsent(UnitOfWork uow, IdempotencyKey k, String requestHash, Instant now) {
     return Jdbc.update(uow, """
-        INSERT IGNORE INTO idempotency_keys (company_id, user_id, scope, idem_key, request_hash, created_at)
+        INSERT IGNORE INTO idempotency_keys (company_id, created_by, scope, idem_key, request_hash, created_at)
         VALUES (?, ?, ?, ?, ?, ?)""", k.companyId(), k.userId(), k.scope(), k.key(), requestHash, now) == 1;
   }
 
@@ -26,14 +26,14 @@ final class IdempotencyRepository {
   Optional<Stored> find(UnitOfWork uow, IdempotencyKey k) {
     return Jdbc.queryFirst(uow, """
         SELECT request_hash, result FROM idempotency_keys
-         WHERE company_id = ? AND user_id = ? AND scope = ? AND idem_key = ? FOR SHARE""",
+         WHERE company_id = ? AND created_by = ? AND scope = ? AND idem_key = ? FOR SHARE""",
         rs -> new Stored(rs.getString(1), rs.getString(2)), k.companyId(), k.userId(), k.scope(), k.key());
   }
 
   void setResult(UnitOfWork uow, IdempotencyKey k, String result) {
     Jdbc.update(uow, """
         UPDATE idempotency_keys SET result = ?
-         WHERE company_id = ? AND user_id = ? AND scope = ? AND idem_key = ?""",
+         WHERE company_id = ? AND created_by = ? AND scope = ? AND idem_key = ?""",
         result, k.companyId(), k.userId(), k.scope(), k.key());
   }
 

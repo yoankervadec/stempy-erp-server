@@ -31,6 +31,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.PostingRequest;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.PostingResult;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
@@ -53,7 +54,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 class InventoryPostingMySqlTest {
 
   private static final String PASSWORD = "test-password";
-  private static final long ACME = 1;
+  private static final long ACME = 2;
+  private static final long OTHER = 3;
+  private static final long U1 = 2;
+  private static final long U2 = 3;
   private static final long WH = 1, FLOOR = 2, DEFECTIVE = 3, DISABLED = 4, OTHER_LOCATION = 5;
   private static final long WITH_FALLBACK = 50, SERVICE = 90, OTHER_PRODUCT = 91;
   private static final LocalDate DATE = LocalDate.of(2026, 12, 5);
@@ -62,7 +66,7 @@ class InventoryPostingMySqlTest {
   private static UnitOfWorkFactory uow;
   private static InventoryApi inventory;
   private static String admin;
-  private static final RequestContext RC = new RequestContext("test", 1, ACME, Set.of());
+  private static final RequestContext RC = new RequestContext("test", U1, ACME, Set.of());
 
   @BeforeAll
   @SuppressWarnings("unused")
@@ -84,44 +88,40 @@ class InventoryPostingMySqlTest {
   }
 
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES (1, 'CAD', 'Canadian dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO companies (id, code, is_enabled, base_currency_code, version, default_language, time_zone, created_at, updated_at, country_code) VALUES
-          (1, 'ACME', TRUE, 'CAD', 0, 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', TRUE, 'CAD', 0, 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')""");
-    st.execute("INSERT INTO units_of_measure (id, code, description, is_enabled, version, created_at, updated_at) VALUES (1, 'UN', 'Unit', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 2, 'U2', 'Other', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 2, TRUE, UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, all_permissions, version, is_enabled, created_at, updated_at) VALUES (10, 'ADMIN', 'Administrator', TRUE, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (1, 1, 10, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.currency(1, "CAD", "Canadian dollar");
+    seed.company(ACME, "ACME").company(OTHER, "OTHER");
+    seed.unit(1, "UN", "Unit");
+    seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Other", OTHER);
+    seed.member(U1, ACME).member(U2, OTHER);
+    seed.allPermissionsRole(10, "ADMIN").assign(U1, ACME, 10);
     st.execute("""
         INSERT INTO sites (id, company_id, code, name, kind, created_by, updated_by, version, country_code, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'WH', 'Warehouse', 'WAREHOUSE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 1, 'MTL', 'Montreal', 'STORE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 2, 'O-WH', 'Their warehouse', 'WAREHOUSE', 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+          (1, 2, 'WH', 'Warehouse', 'WAREHOUSE', 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 2, 'MTL', 'Montreal', 'STORE', 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (3, 3, 'O-WH', 'Their warehouse', 'WAREHOUSE', 3, 3, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     st.execute("""
         INSERT INTO locations (id, company_id, site_id, code, name, purpose, is_sellable, negative_policy,
                                is_enabled, created_by, updated_by, version, created_at, updated_at) VALUES
-          (1, 1, 1, 'WH-STOCK', 'Stock', 'STOCK', TRUE, NULL, TRUE, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 1, 2, 'MTL-FLOOR', 'Floor', 'DISPLAY', TRUE, 'ALLOW', TRUE, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 1, 2, 'MTL-DEF', 'Defective', 'DEFECTIVE', FALSE, 'BLOCK', TRUE, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (4, 1, 2, 'OLD', 'Old shelf', 'STOCK', TRUE, NULL, FALSE, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (5, 2, 3, 'O-STOCK', 'Their stock', 'STOCK', TRUE, NULL, TRUE, 2, 2, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+          (1, 2, 1, 'WH-STOCK', 'Stock', 'STOCK', TRUE, NULL, TRUE, 2, 2, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (2, 2, 2, 'MTL-FLOOR', 'Floor', 'DISPLAY', TRUE, 'ALLOW', TRUE, 2, 2, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (3, 2, 2, 'MTL-DEF', 'Defective', 'DEFECTIVE', FALSE, 'BLOCK', TRUE, 2, 2, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (4, 2, 2, 'OLD', 'Old shelf', 'STOCK', TRUE, NULL, FALSE, 2, 2, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (5, 3, 3, 'O-STOCK', 'Their stock', 'STOCK', TRUE, NULL, TRUE, 3, 3, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     st.execute("""
         INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'HW', 'Hardware', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 2, 'HW', 'Hardware', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+          (1, 2, 'HW', 'Hardware', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 3, 'HW', 'Hardware', 3, 3, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     StringBuilder products = new StringBuilder("""
         INSERT INTO products (id, company_id, product_no, name, type, unit_cost, unit_of_measure_id, unit_amount,
                               currency_id, product_category_id, created_by, updated_by, version, tax_category_code,
                               costing_method, is_enabled, created_at, updated_at) VALUES """);
     String rest = ", 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())";
     for (int i = 1; i <= 40; i++) {
-      products.append("(").append(i).append(", 1, 'P-").append(i).append("', 'Product ").append(i)
-          .append("', 'INVENTORY', NULL, 1, 1, 1, 1, 1, 1").append(rest).append(", ");
+      products.append("(").append(i).append(", 2, 'P-").append(i).append("', 'Product ").append(i)
+          .append("', 'INVENTORY', NULL, 1, 1, 1, 1, 2, 2").append(rest).append(", ");
     }
-    products.append("(50, 1, 'P-50', 'With a cost', 'INVENTORY', 2.5, 1, 1, 1, 1, 1, 1").append(rest).append(", ")
-        .append("(90, 1, 'SVC', 'Installation', 'SERVICE', NULL, 1, 1, 1, 1, 1, 1").append(rest).append(", ")
-        .append("(91, 2, 'O-1', 'Their product', 'INVENTORY', NULL, 1, 1, 1, 2, 2, 2").append(rest);
+    products.append("(50, 2, 'P-50', 'With a cost', 'INVENTORY', 2.5, 1, 1, 1, 1, 2, 2").append(rest).append(", ")
+        .append("(90, 2, 'SVC', 'Installation', 'SERVICE', NULL, 1, 1, 1, 1, 2, 2").append(rest).append(", ")
+        .append("(91, 3, 'O-1', 'Their product', 'INVENTORY', NULL, 1, 1, 1, 2, 3, 3").append(rest);
     st.execute(products.toString());
   }
 
@@ -209,8 +209,8 @@ class InventoryPostingMySqlTest {
         rs -> rs.getString(1) + " " + rs.getBigDecimal(2).stripTrailingZeros().toPlainString() + " "
             + rs.getString(3) + " " + rs.getBigDecimal(4).toPlainString() + " " + rs.getString(5) + " "
             + rs.getString(6) + " " + rs.getLong(7)));
-    assertEquals(List.of("OPENING 10 DIRECT 40.0000 test T-1 1", "POSITIVE_ADJ 10 DIRECT 50.0000 test T-1 1",
-        "SALE -4 DIRECT -18.0000 test T-1 1"), ledger);
+    assertEquals(List.of("OPENING 10 DIRECT 40.0000 test T-1 2", "POSITIVE_ADJ 10 DIRECT 50.0000 test T-1 2",
+        "SALE -4 DIRECT -18.0000 test T-1 2"), ledger);
   }
 
   @Test
@@ -377,7 +377,7 @@ class InventoryPostingMySqlTest {
     uow.run(u -> Jdbc.update(u, """
         INSERT INTO product_sites (company_id, product_id, site_id, created_by, updated_by, version, replenishment, created_at, updated_at,
                                    is_enabled, live_key)
-        VALUES (1, 13, 1, 1, 1, 0, 'PURCHASE', UTC_TIMESTAMP(), UTC_TIMESTAMP(), TRUE, 1)"""));
+        VALUES (2, 13, 1, 2, 2, 0, 'PURCHASE', UTC_TIMESTAMP(), UTC_TIMESTAMP(), TRUE, 1)"""));
     assertEquals(409, stack.send("DELETE", "/masterdata/products/13?version=0", null, admin).statusCode());
     assertEquals(200, stack.send("PATCH", "/masterdata/products/13", "{\"version\":0,\"type\":\"NON_INVENTORY\"}",
         admin).statusCode());
@@ -389,7 +389,7 @@ class InventoryPostingMySqlTest {
     long id = uow.execute(u -> Jdbc.insert(u, """
         INSERT INTO locations (company_id, site_id, code, name, purpose, is_sellable, created_by, updated_by, version, is_enabled, created_at, updated_at,
                                live_key)
-        VALUES (1, 1, 'WH-TMP', 'Temporary', 'STOCK', TRUE, 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 1)"""));
+        VALUES (2, 1, 'WH-TMP', 'Temporary', 'STOCK', TRUE, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 1)"""));
     post(in(EntryType.OPENING, 15, id, "1", "1"), out(EntryType.NEGATIVE_ADJ, 15, id, "1"));
     assertAmount("0", balance(15, id).onHand());
     assertEquals(409, stack.send("DELETE", "/inventory/locations/" + id + "?version=0", null, admin).statusCode());

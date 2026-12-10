@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 
 /**
@@ -32,16 +33,16 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
  *
  * One seeded data set is shared by all tests, so tests only read.
  *
- * Seed data (company 1 is the default caller, logged in as U1; company 2 as
- * U2):
+ * Seed data (ACME is the default caller, logged in as U1; OTHER as U2; the
+ * tokens map keys them 1 and 2):
  *
  * <pre>
  * id  company  productNo  name                  unitAmount  category
- *  1  1        P-001      Hex Bolt M8           0.2500      HW
- *  2  1        P-002      Wood screw 50% off    0.1000      HW
- *  3  1        P-003      Wire 14 AWG           1.7500      EL
- *  4  1        P-004      Old bolt              1.0000      HW   (soft-deleted)
- *  5  2        P-B01      Hex Bolt M8           0.3000      HW-B
+ *  1  ACME     P-001      Hex Bolt M8           0.2500      HW
+ *  2  ACME     P-002      Wood screw 50% off    0.1000      HW
+ *  3  ACME     P-003      Wire 14 AWG           1.7500      EL
+ *  4  ACME     P-004      Old bolt              1.0000      HW   (soft-deleted)
+ *  5  OTHER    P-B01      Hex Bolt M8           0.3000      HW-B
  * </pre>
  */
 class ItemRoutesMySqlTest {
@@ -69,33 +70,33 @@ class ItemRoutesMySqlTest {
     }
   }
 
+  /** SYSTEM holds id 1 of both tables. */
+  private static final long ACME = 2, OTHER = 3;
+  private static final long U1 = 2, U2 = 3;
+
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
-    st.execute("INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES (1, 'CAD', 'Canadian dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("INSERT INTO units_of_measure (id, code, description, is_enabled, version, created_at, updated_at) VALUES (1, 'UN', 'Unit', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 2, 'U2', 'Other admin', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 2, TRUE, UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'CATALOG', 'Catalog reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO role_permissions (role_id, permission) VALUES
-          (10, 'masterdata.product.read'), (10, 'masterdata.productCategory.read')""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (1, 1, 10, UTC_TIMESTAMP()), (2, 2, 10, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME").company(OTHER, "OTHER");
+    seed.currency(1, "CAD", "Canadian dollar");
+    seed.unit(1, "UN", "Unit");
+    seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Other admin", OTHER);
+    seed.member(U1, ACME).member(U2, OTHER);
+    seed.role(10, "CATALOG", List.of("masterdata.product.read", "masterdata.productCategory.read"), "name",
+        "Catalog reader");
+    seed.assign(U1, ACME, 10).assign(U2, OTHER, 10);
     st.execute("""
         INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'HW', 'Hardware', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 1, 'EL', 'Electrical', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 2, 'HW-B', 'Other hardware', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+          (1, 2, 'HW', 'Hardware', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (2, 2, 'EL', 'Electrical', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (3, 3, 'HW-B', 'Other hardware', 3, 3, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     st.execute("""
         INSERT INTO products (id, company_id, product_no, name, unit_of_measure_id, unit_amount,
                               currency_id, product_category_id, created_by, updated_by, deleted_at, version, type, tax_category_code, costing_method, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'P-001', 'Hex Bolt M8',        1, 0.2500, 1, 1, 1, 1, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 1, 'P-002', 'Wood screw 50% off', 1, 0.1000, 1, 1, 1, 1, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 1, 'P-003', 'Wire 14 AWG',        1, 1.7500, 1, 2, 1, 1, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (4, 1, 'P-004', 'Old bolt',           1, 1.0000, 1, 1, 1, 1, CURRENT_TIMESTAMP, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (5, 2, 'P-B01', 'Hex Bolt M8',        1, 0.3000, 1, 3, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+          (1, 2, 'P-001', 'Hex Bolt M8',        1, 0.2500, 1, 1, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (2, 2, 'P-002', 'Wood screw 50% off', 1, 0.1000, 1, 1, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (3, 2, 'P-003', 'Wire 14 AWG',        1, 1.7500, 1, 2, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (4, 2, 'P-004', 'Old bolt',           1, 1.0000, 1, 1, 2, 2, CURRENT_TIMESTAMP, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (5, 3, 'P-B01', 'Hex Bolt M8',        1, 0.3000, 1, 3, 3, 3, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
   }
 
   // ---- helpers ----

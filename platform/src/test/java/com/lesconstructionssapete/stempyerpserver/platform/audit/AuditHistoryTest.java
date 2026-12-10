@@ -30,7 +30,7 @@ class AuditHistoryTest {
          "legacy": {"old": 1, "new": 2}}""");
   }
 
-  private static AuditRecord record(Long userId, ObjectNode changes) {
+  private static AuditRecord record(long userId, ObjectNode changes) {
     return new AuditRecord(9, 1L, "widget", 5, "UPDATED", userId, "req-1", AT, changes);
   }
 
@@ -57,14 +57,13 @@ class AuditHistoryTest {
   @Test
   void namesWhoActed() throws Exception {
     var users = Map.of(1L, new UserSummary(1, "U1", "Jane Roy"));
-    var items = AuditHistory.view(List.of(record(1L, changes()), record(2L, changes()), record(null, changes())),
+    var items = AuditHistory.view(List.of(record(1L, changes()), record(2L, changes())),
         TestWidget.DEF, FieldAccess.ALLOW_ALL, users);
     assertEquals(Map.of("id", 1L, "userNo", "U1", "name", "Jane Roy"), items.get(0).get("user"));
     @SuppressWarnings("unchecked")
     Map<String, Object> unknown = (Map<String, Object>) items.get(1).get("user");
     assertEquals(2L, unknown.get("id"));
     assertNull(unknown.get("name")); // a user the directory doesn't know: id only
-    assertNull(items.get(2).get("user")); // nobody acted (a CLI command)
     assertEquals(List.of("id", "action", "occurredAt", "user", "requestId", "changes"),
         List.copyOf(items.get(0).keySet()));
   }

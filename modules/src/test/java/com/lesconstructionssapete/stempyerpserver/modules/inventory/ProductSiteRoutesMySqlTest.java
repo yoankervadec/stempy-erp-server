@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
 
@@ -36,8 +37,8 @@ class ProductSiteRoutesMySqlTest {
   private static final long SERVICE = 90, OTHER_PRODUCT = 91;
 
   private static MySqlTestStack stack;
-  private static String editor; // U1: every inventory permission in ACME (company 1)
-  private static String other; // U2: every inventory permission in OTHER (company 2)
+  private static String editor; // U1: every inventory permission in ACME
+  private static String other; // U2: every inventory permission in OTHER
 
   @BeforeAll
   @SuppressWarnings("unused")
@@ -59,42 +60,39 @@ class ProductSiteRoutesMySqlTest {
     }
   }
 
+  /** SYSTEM holds id 1 of both tables. */
+  private static final long ACME = 2, OTHER = 3;
+  private static final long U1 = 2, U2 = 3;
+
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES (1, 'CAD', 'Canadian dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO companies (id, code, is_enabled, base_currency_code, version, default_language, time_zone, created_at, updated_at, country_code) VALUES
-          (1, 'ACME', TRUE, 'CAD', 0, 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', TRUE, 'CAD', 0, 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')""");
-    st.execute("INSERT INTO units_of_measure (id, code, description, is_enabled, version, created_at, updated_at) VALUES (1, 'UN', 'Unit', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Editor', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 2, 'U2', 'Other editor', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 2, TRUE, UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'EDITOR', 'Editor', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO role_permissions (role_id, permission) VALUES
-          (10, 'inventory.site.read'), (10, 'inventory.site.delete'),
-          (10, 'inventory.productSite.read'), (10, 'inventory.productSite.create'),
-          (10, 'inventory.productSite.update'), (10, 'inventory.productSite.delete')""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (1, 1, 10, UTC_TIMESTAMP()), (2, 2, 10, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.currency(1, "CAD", "Canadian dollar");
+    seed.company(ACME, "ACME").company(OTHER, "OTHER");
+    seed.unit(1, "UN", "Unit");
+    seed.user(U1, "U1", "Editor", ACME).user(U2, "U2", "Other editor", OTHER);
+    seed.member(U1, ACME).member(U2, OTHER);
+    seed.role(10, "EDITOR", List.of("inventory.site.read", "inventory.site.delete", "inventory.productSite.read",
+        "inventory.productSite.create", "inventory.productSite.update", "inventory.productSite.delete"));
+    seed.assign(U1, ACME, 10).assign(U2, OTHER, 10);
     st.execute("""
         INSERT INTO sites (id, company_id, code, name, kind, created_by, updated_by, version, country_code, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'WH', 'Warehouse', 'WAREHOUSE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 1, 'MTL', 'Montreal', 'STORE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 1, 'QC', 'Quebec', 'STORE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (4, 1, 'LAVAL', 'Laval', 'STORE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (5, 2, 'O-WH', 'Their warehouse', 'WAREHOUSE', 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+          (1, 2, 'WH', 'Warehouse', 'WAREHOUSE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 2, 'MTL', 'Montreal', 'STORE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (3, 2, 'QC', 'Quebec', 'STORE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (4, 2, 'LAVAL', 'Laval', 'STORE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (5, 3, 'O-WH', 'Their warehouse', 'WAREHOUSE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     st.execute("""
         INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'HW', 'Hardware', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 2, 'HW', 'Hardware', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+          (1, 2, 'HW', 'Hardware', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 3, 'HW', 'Hardware', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     StringBuilder products = new StringBuilder("""
         INSERT INTO products (id, company_id, product_no, name, type, unit_of_measure_id, unit_amount, currency_id,
                               product_category_id, created_by, updated_by, version, tax_category_code,
                               costing_method, is_enabled, created_at, updated_at) VALUES """);
     String rest = ", 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())";
     for (int i = 1; i <= 20; i++) {
-      products.append("(").append(i).append(", 1, 'P-").append(i).append("', 'Product ").append(i)
+      products.append("(").append(i).append(", 2, 'P-").append(i).append("', 'Product ").append(i)
           .append("', 'INVENTORY', 1, 1, 1, 1, 1, 1").append(rest).append(", ");
     }
-    products.append("(90, 1, 'SVC', 'Installation', 'SERVICE', 1, 1, 1, 1, 1, 1").append(rest).append(", ")
-        .append("(91, 2, 'O-1', 'Their product', 'INVENTORY', 1, 1, 1, 2, 2, 2").append(rest);
+    products.append("(90, 2, 'SVC', 'Installation', 'SERVICE', 1, 1, 1, 1, 1, 1").append(rest).append(", ")
+        .append("(91, 3, 'O-1', 'Their product', 'INVENTORY', 1, 1, 1, 2, 1, 1").append(rest);
     st.execute(products.toString());
   }
 

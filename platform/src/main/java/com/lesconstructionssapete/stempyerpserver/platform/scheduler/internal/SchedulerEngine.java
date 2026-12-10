@@ -58,7 +58,6 @@ public final class SchedulerEngine {
   private final Map<String, JobType> jobTypes;
   private final List<String> jobKeys;
   private final UnitOfWorkFactory uowFactory;
-  private final SystemActor systemActor;
   private final ScheduleRepository schedules = new ScheduleRepository();
   private final RunRepository runs = new RunRepository();
   private final RunRecorder recorder;
@@ -72,22 +71,20 @@ public final class SchedulerEngine {
   private volatile boolean stopped;
 
   public SchedulerEngine(SchedulerSettings settings, Map<String, JobType> jobTypes, UnitOfWorkFactory uowFactory,
-      SystemActor systemActor, CompanyAccess companyAccess, Set<String> allPermissions) {
+      CompanyAccess companyAccess, Set<String> allPermissions) {
     this.settings = Objects.requireNonNull(settings, "settings");
     this.jobTypes = Map.copyOf(jobTypes);
     this.jobKeys = List.copyOf(jobTypes.keySet());
     this.uowFactory = Objects.requireNonNull(uowFactory, "uowFactory");
-    this.systemActor = Objects.requireNonNull(systemActor, "systemActor");
     this.recorder = new RunRecorder(uowFactory, schedules, runs, settings.instanceId());
     this.poller = Executors.newSingleThreadScheduledExecutor(threads("scheduler-poll"));
     this.watchdog = Executors.newSingleThreadScheduledExecutor(threads("scheduler-watchdog"));
     this.workers = Executors.newFixedThreadPool(settings.workerThreads(), virtualThreads("scheduler-worker"));
-    this.runner = new JobRunner(settings, this.jobTypes, uowFactory, schedules, recorder, systemActor,
+    this.runner = new JobRunner(settings, this.jobTypes, uowFactory, schedules, recorder,
         Objects.requireNonNull(companyAccess, "companyAccess"), allPermissions, watchdog);
   }
 
   public void start() {
-    systemActor.userId(); // creates the SYSTEM user now rather than in the first run
     seedDefaultSchedules();
     poller.scheduleWithFixedDelay(this::poll, 0, settings.pollInterval().toMillis(), TimeUnit.MILLISECONDS);
     LOGGER.info("Scheduler started as {}: {} job type(s), {} worker(s), polling every {}", settings.instanceId(),
@@ -281,7 +278,7 @@ public final class SchedulerEngine {
 
   /** Inserts each job type's default schedule if no row (even a deleted one) uses its key. */
   private void seedDefaultSchedules() {
-    long system = systemActor.userId();
+    long system = SystemActor.USER_ID;
     uowFactory.run(uow -> {
       Instant now = schedules.now(uow);
       for (JobType type : jobTypes.values()) {

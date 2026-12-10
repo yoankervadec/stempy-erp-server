@@ -17,7 +17,9 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
 
 /**
@@ -34,9 +36,9 @@ class ReferenceDataRoutesMySqlTest {
   private static final String UNITS = "/masterdata/units-of-measure";
 
   private static MySqlTestStack stack;
-  private static String editor; // U1: every currency / unit permission in ACME (company 1)
+  private static String editor; // U1: every currency / unit permission in ACME
   private static String reader; // U2: read only, ACME
-  private static String other; // U3: every currency / unit permission in OTHER (company 2)
+  private static String other; // U3: every currency / unit permission in OTHER
 
   @BeforeAll
   @SuppressWarnings("unused")
@@ -59,23 +61,23 @@ class ReferenceDataRoutesMySqlTest {
     }
   }
 
+  /** SYSTEM holds id 1 of both tables. */
+  private static final long ACME = 2, OTHER = 3;
+  private static final long U1 = 2, U2 = 3, U3 = 4;
+
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
-    // nobody recorded as their creator (created_by NULL), as for rows the server seeds
-    st.execute("INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES (1, 'CAD', 'CAD', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("INSERT INTO units_of_measure (id, code, description, is_enabled, version, created_at, updated_at) VALUES (1, 'UN', 'UN', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Editor', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 1, 'U2', 'Reader', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (3, 2, 'U3', 'Other editor', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (3, 2, TRUE, UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'EDITOR', 'Editor', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (11, 'READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO role_permissions (role_id, permission) VALUES
-          (10, 'masterdata.currency.read'), (10, 'masterdata.currency.create'), (10, 'masterdata.currency.update'),
-          (10, 'masterdata.unitOfMeasure.read'), (10, 'masterdata.unitOfMeasure.create'),
-          (10, 'masterdata.unitOfMeasure.update'),
-          (11, 'masterdata.currency.read'), (11, 'masterdata.unitOfMeasure.read')""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (1, 1, 10, UTC_TIMESTAMP()), (2, 1, 11, UTC_TIMESTAMP()), (3, 2, 10, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME").company(OTHER, "OTHER");
+    // created by SYSTEM, as rows the server seeds
+    seed.currency(1, "CAD", "CAD");
+    seed.unit(1, "UN", "UN");
+    seed.user(U1, "U1", "Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other editor", OTHER);
+    seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
+    seed.role(10, "EDITOR", List.of("masterdata.currency.read", "masterdata.currency.create",
+        "masterdata.currency.update", "masterdata.unitOfMeasure.read", "masterdata.unitOfMeasure.create",
+        "masterdata.unitOfMeasure.update"));
+    seed.role(11, "READER", List.of("masterdata.currency.read", "masterdata.unitOfMeasure.read"));
+    seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 10);
   }
 
   // ---- helpers ----
@@ -115,7 +117,7 @@ class ReferenceDataRoutesMySqlTest {
     assertEquals("USD", row.get("code").asText());
     assertEquals("US dollar", row.get("name").asText());
     assertTrue(row.get("isEnabled").asBoolean());
-    assertEquals(1, row.get("createdBy").asLong());
+    assertEquals(U1, row.get("createdBy").asLong());
     assertFalse(row.has("companyId"));
     assertTrue(codes(CURRENCIES, other).contains("USD")); // the other company sees it too
     assertEquals(Map.of("code", "ALREADY_EXISTS"), // and can't add it again
@@ -149,14 +151,14 @@ class ReferenceDataRoutesMySqlTest {
   }
 
   @Test
-  void aCurrencyCreatedBeforeV16CanBeRenamed() throws Exception {
+  void aCurrencySeededBySystemCanBeRenamed() throws Exception {
     HttpResponse<String> r = send("GET", CURRENCIES + "/1", null, reader);
     assertEquals(200, r.statusCode(), r.body());
-    assertTrue(MySqlTestStack.json(r).get("createdBy").isNull());
+    assertEquals(SystemActor.USER_ID, MySqlTestStack.json(r).get("createdBy").asLong());
 
     r = send("PATCH", CURRENCIES + "/1", Map.of("version", 0, "name", "Canadian dollar"), editor);
     assertEquals(200, r.statusCode(), r.body());
-    assertEquals(1, MySqlTestStack.json(r).get("updatedBy").asLong());
+    assertEquals(U1, MySqlTestStack.json(r).get("updatedBy").asLong());
   }
 
   // ---- units of measure ----

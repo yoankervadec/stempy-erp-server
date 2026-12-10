@@ -35,6 +35,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.ListDime
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.ReplaceDimensionRulesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.ResolveDimensionsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
@@ -54,8 +55,12 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionCh
 class GlDimensionsMySqlTest {
 
   private static final String PASSWORD = "correct horse battery";
-  private static final long ACME = 1;
-  private static final long OTHER = 2;
+  private static final long ACME = 2;
+  private static final long OTHER = 3;
+  private static final long U1 = 2;
+  private static final long U2 = 3;
+  private static final long U3 = 4;
+  private static final long U4 = 5;
 
   private static MySqlTestStack stack;
   private static UnitOfWorkFactory uow;
@@ -110,24 +115,15 @@ class GlDimensionsMySqlTest {
   }
 
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 1, 'U2', 'Accountant', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 1, 'U3', 'Reader', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (4, 2, 'U4', 'Other accountant', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (3, 1, TRUE, UTC_TIMESTAMP()), (4, 2, TRUE, UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'ACCOUNTANT', 'Accountant', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (11, 'GL_READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO role_permissions (role_id, permission) VALUES
-          (10, 'gl.account.read'), (10, 'gl.account.manage'),
-          (10, 'gl.dimension.read'), (10, 'gl.dimension.create'), (10, 'gl.dimension.update'),
-          (11, 'gl.account.read'), (11, 'gl.dimension.read')""");
-    st.execute("""
-        INSERT INTO user_company_roles (user_id, company_id, role_id, created_at)
-        SELECT 1, 1, id, UTC_TIMESTAMP() FROM roles WHERE code = 'ADMINISTRATOR'""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (2, 1, 10, UTC_TIMESTAMP()), (3, 1, 11, UTC_TIMESTAMP()), (4, 2, 10, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME").company(OTHER, "OTHER");
+    seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Accountant", ACME).user(U3, "U3", "Reader", ACME)
+        .user(U4, "U4", "Other accountant", OTHER);
+    seed.member(U1, ACME).member(U2, ACME).member(U3, ACME).member(U4, OTHER);
+    seed.role(10, "ACCOUNTANT", List.of("gl.account.read", "gl.account.manage", "gl.dimension.read",
+        "gl.dimension.create", "gl.dimension.update"));
+    seed.role(11, "GL_READER", List.of("gl.account.read", "gl.dimension.read"));
+    seed.administrator(U1, ACME).assign(U2, ACME, 10).assign(U3, ACME, 11).assign(U4, OTHER, 10);
   }
 
   // ---- helpers ----
@@ -181,7 +177,7 @@ class GlDimensionsMySqlTest {
 
   private static List<String> resolveErrors(Map<String, String> codes) {
     ValidationFailedException e = assertThrows(ValidationFailedException.class,
-        () -> dimensions.resolveSet(ACME, codes, "lines[0].dimensions"));
+        () -> dimensions.resolveSet(ACME, U1, codes, "lines[0].dimensions"));
     return e.fieldErrors().stream().map(f -> f.field() + ":" + f.code()).sorted().toList();
   }
 
@@ -337,13 +333,13 @@ class GlDimensionsMySqlTest {
     value(store, "013");
     value(project, "P1");
 
-    long first = dimensions.resolveSet(ACME, codes("STORE", "012", "PROJECT", "P1"), "d").orElseThrow();
-    assertEquals(first, dimensions.resolveSet(ACME, codes("PROJECT", "P1", "STORE", "012"), "d").orElseThrow());
-    assertEquals(first, dimensions.resolveSet(ACME, codes("store", "012", "PROJECT", "p1"), "d").orElseThrow());
-    long storeOnly = dimensions.resolveSet(ACME, codes("STORE", "012"), "d").orElseThrow();
-    long otherStore = dimensions.resolveSet(ACME, codes("STORE", "013", "PROJECT", "P1"), "d").orElseThrow();
+    long first = dimensions.resolveSet(ACME, U1, codes("STORE", "012", "PROJECT", "P1"), "d").orElseThrow();
+    assertEquals(first, dimensions.resolveSet(ACME, U1, codes("PROJECT", "P1", "STORE", "012"), "d").orElseThrow());
+    assertEquals(first, dimensions.resolveSet(ACME, U1, codes("store", "012", "PROJECT", "p1"), "d").orElseThrow());
+    long storeOnly = dimensions.resolveSet(ACME, U1, codes("STORE", "012"), "d").orElseThrow();
+    long otherStore = dimensions.resolveSet(ACME, U1, codes("STORE", "013", "PROJECT", "P1"), "d").orElseThrow();
     assertEquals(3, Set.of(first, storeOnly, otherStore).size());
-    assertEquals(Optional.empty(), dimensions.resolveSet(ACME, Map.of(), "d"));
+    assertEquals(Optional.empty(), dimensions.resolveSet(ACME, U1, Map.of(), "d"));
 
     assertEquals(codes("PROJECT", "P1", "STORE", "012"), dimensions.describeSet(first));
     assertEquals(3L, (long) uow.executeReadOnly(u -> Jdbc.queryFirst(u, "SELECT COUNT(*) FROM gl_dimension_sets",
@@ -374,7 +370,7 @@ class GlDimensionsMySqlTest {
     ok(201, call("POST", "/gl/dimension-values", "{\"dimensionId\":" + theirs + ",\"code\":\"012\",\"name\":\"x\"}",
         outsider));
     assertEquals(List.of("lines[0].dimensions.STORE:UNKNOWN_DIMENSION"), resolveErrors(codes("STORE", "012")));
-    assertTrue(dimensions.resolveSet(OTHER, codes("STORE", "012"), "d").isPresent());
+    assertTrue(dimensions.resolveSet(OTHER, U4, codes("STORE", "012"), "d").isPresent());
   }
 
   @Test
@@ -385,7 +381,7 @@ class GlDimensionsMySqlTest {
     value(project, "P1");
     List<Callable<Long>> calls = new ArrayList<>();
     for (int i = 0; i < 8; i++) {
-      calls.add(() -> dimensions.resolveSet(ACME, codes("STORE", "012", "PROJECT", "P1"), "d").orElseThrow());
+      calls.add(() -> dimensions.resolveSet(ACME, U1, codes("STORE", "012", "PROJECT", "P1"), "d").orElseThrow());
     }
     ExecutorService pool = Executors.newFixedThreadPool(4);
     Set<Long> ids = new TreeSet<>();
@@ -406,7 +402,7 @@ class GlDimensionsMySqlTest {
   void fieldErrorsCarryAMessage() throws Exception {
     dimension("STORE");
     ValidationFailedException e = assertThrows(ValidationFailedException.class,
-        () -> dimensions.resolveSet(ACME, codes("STORE", "nope"), "lines[3].dimensions"));
+        () -> dimensions.resolveSet(ACME, U1, codes("STORE", "nope"), "lines[3].dimensions"));
     FieldError fe = e.fieldErrors().get(0);
     assertEquals("lines[3].dimensions.STORE", fe.field());
     assertTrue(fe.message().contains("nope"), fe.message());

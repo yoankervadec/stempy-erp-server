@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.db.DataAccessException;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
@@ -36,6 +37,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTyp
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTypes;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.NumberRequest;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
  * DocumentNumbers as modules get it, on the number_series tables, with test-only document
@@ -44,8 +46,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.NumberReque
  */
 class DocumentNumbersMySqlTest {
 
-  private static final long ACME = 1;
-  private static final long OTHER = 2;
+  private static final long ACME = 2;
+  private static final long OTHER = 3;
 
   /** No parameters, gapless required: an invoice. */
   private static final String INVOICE = "test.invoice";
@@ -93,7 +95,7 @@ class DocumentNumbersMySqlTest {
   @SuppressWarnings("unused")
   static void startStack() throws Exception {
     stack = MySqlTestStack.start(DocumentNumbersMySqlTest.class, AuthSettings.defaults(),
-        st -> st.execute("INSERT INTO companies (id, code, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')"),
+        st -> TestSeed.on(st).company(ACME, "ACME").company(OTHER, "OTHER"),
         List.of(new TestNumberingModule()));
     uow = new UnitOfWorkFactory(stack.dataSource());
     numbers = stack.services().get(DocumentNumbers.class);
@@ -144,8 +146,8 @@ class DocumentNumbersMySqlTest {
       boolean isDefault, boolean enabled, long startValue) {
     uow.run(u -> Jdbc.update(u, """
         INSERT INTO number_series (company_id, document_type, code, pattern, mode, is_default, is_enabled,
-          start_value, version, created_at, updated_at, default_key, live_key)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?, 1)""", company, type, code, pattern, mode,
+          start_value, version, created_at, created_by, updated_at, updated_by, default_key, live_key)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, ?, 1)""", company, type, code, pattern, mode,
         isDefault, enabled, startValue, isDefault ? type : null));
   }
 
@@ -241,9 +243,8 @@ class DocumentNumbersMySqlTest {
             rs.getString(5), rs.getString(6), rs.getString(7), String.valueOf(rs.getObject(8))),
         ACME, INVOICE).orElseThrow());
     // created by SYSTEM: nobody asked for it in person
-    long system = uow.executeReadOnly(u -> Jdbc.queryFirst(u, "SELECT id FROM users WHERE user_no = 'SYSTEM'",
-        rs -> rs.getLong(1)).orElseThrow());
-    assertEquals(List.of("INV", "Test invoices", "INV-{SEQ:6}", "GAPLESS", "1", "1", "1", String.valueOf(system)),
+    assertEquals(List.of("INV", "Test invoices", "INV-{SEQ:6}", "GAPLESS", "1", "1", "1",
+        String.valueOf(SystemActor.USER_ID)),
         row);
   }
 

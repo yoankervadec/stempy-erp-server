@@ -8,6 +8,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.List;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
 import com.lesconstructionssapete.stempyerpserver.platform.security.AuthFilter;
@@ -50,7 +52,7 @@ class AuthRoutesMySqlTest {
     for (String userNo : new String[] { "U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8", "U9", "U10" }) {
       stack.users().setPassword(userNo, PASSWORD.toCharArray());
     }
-    sql("UPDATE user_credentials SET is_enabled = FALSE WHERE user_id = 6");
+    sql("UPDATE user_credentials SET is_enabled = FALSE WHERE user_id = ?", U6);
   }
 
   @AfterAll
@@ -61,28 +63,24 @@ class AuthRoutesMySqlTest {
     }
   }
 
+  /** SYSTEM holds id 1 of both tables. */
+  private static final long ACME = 2, CLOSED = 3;
+  private static final long U1 = 2, U2 = 3, U3 = 4, U4 = 5, U5 = 6, U6 = 7, U7 = 8, U8 = 9, U9 = 10, U10 = 11;
+
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, description, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES"
-        + " (1, 'ACME', 'Acme Inc.', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'CLOSED', 'Closed Ltd.', FALSE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, is_enabled, created_by, updated_by, version, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Admin',               TRUE,  1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 1, 'U2', 'Disabled user',       FALSE, 1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 1, 'U3', 'Disabled later',      TRUE,  1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (4, 1, 'U4', 'Lockout target',      TRUE,  1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (5, 2, 'U5', 'Closed company user', TRUE,  1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (6, 1, 'U6', 'Credential disabled', TRUE,  1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (7, 1, 'U7', 'Password changer',    TRUE,  1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (8, 1, 'U8', 'Changes own',         TRUE,  1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (9, 1, 'U9', 'Mistypes own',        TRUE,  1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (10, 1, 'U10', 'Guesses own',       TRUE,  1, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("""
-        INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES
-          (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (3, 1, TRUE, UTC_TIMESTAMP()), (4, 1, TRUE, UTC_TIMESTAMP()), (5, 2, TRUE, UTC_TIMESTAMP()), (6, 1, TRUE, UTC_TIMESTAMP()), (7, 1, TRUE, UTC_TIMESTAMP()), (8, 1, TRUE, UTC_TIMESTAMP()), (9, 1, TRUE, UTC_TIMESTAMP()), (10, 1, TRUE, UTC_TIMESTAMP())""");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME", "description", "Acme Inc.")
+        .company(CLOSED, "CLOSED", "description", "Closed Ltd.", "is_enabled", false);
+    seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Disabled user", ACME, "is_enabled", false)
+        .user(U3, "U3", "Disabled later", ACME).user(U4, "U4", "Lockout target", ACME)
+        .user(U5, "U5", "Closed company user", CLOSED).user(U6, "U6", "Credential disabled", ACME)
+        .user(U7, "U7", "Password changer", ACME).user(U8, "U8", "Changes own", ACME)
+        .user(U9, "U9", "Mistypes own", ACME).user(U10, "U10", "Guesses own", ACME);
+    seed.member(U1, ACME).member(U2, ACME).member(U3, ACME).member(U4, ACME).member(U5, CLOSED).member(U6, ACME)
+        .member(U7, ACME).member(U8, ACME).member(U9, ACME).member(U10, ACME);
     // U1 may read products in ACME
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("INSERT INTO role_permissions (role_id, permission) VALUES (10, 'masterdata.product.read')");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (1, 1, 10, UTC_TIMESTAMP())");
+    seed.role(10, "READER", List.of("masterdata.product.read"));
+    seed.assign(U1, ACME, 10);
   }
 
   // ---- helpers ----
@@ -146,12 +144,12 @@ class AuthRoutesMySqlTest {
     Instant expiresAt = Instant.parse(body.get("expiresAt").asText());
     assertTrue(!expiresAt.isBefore(before.plus(SETTINGS.maxLifetime())), "expiresAt " + expiresAt);
     JsonNode user = body.get("user");
-    assertEquals(1, user.get("id").asLong());
+    assertEquals(U1, user.get("id").asLong());
     assertEquals("U1", user.get("userNo").asText());
     assertEquals("Admin", user.get("name").asText());
     assertEquals(1, body.get("companies").size());
     assertEquals("ACME", body.get("companies").get(0).get("code").asText());
-    assertEquals(1, body.get("defaultCompanyId").asLong());
+    assertEquals(ACME, body.get("defaultCompanyId").asLong());
   }
 
   @Test
@@ -296,7 +294,7 @@ class AuthRoutesMySqlTest {
     String token = stack.login("U3", PASSWORD);
     assertEquals(200, me(token).statusCode());
 
-    sql("UPDATE users SET is_enabled = FALSE WHERE id = 3");
+    sql("UPDATE users SET is_enabled = FALSE WHERE id = ?", U3);
 
     assertRejected(401, "SESSION_INVALID", me(token));
   }
@@ -351,11 +349,11 @@ class AuthRoutesMySqlTest {
     assertEquals(200, login("U8", "a brand new secret").statusCode());
     try (Connection c = stack.dataSource().getConnection();
         PreparedStatement ps = c.prepareStatement(
-            "SELECT user_id FROM audit_log WHERE entity = 'user' AND entity_id = 8 AND action = 'PASSWORD_CHANGED'"
+            "SELECT created_by FROM audit_log WHERE entity = 'user' AND entity_id = " + U8 + " AND action = 'PASSWORD_CHANGED'"
                 + " ORDER BY id DESC LIMIT 1")) { // the setup's CLI set-password came first
       var rs = ps.executeQuery();
       assertTrue(rs.next(), "audited");
-      assertEquals(8, rs.getLong("user_id")); // the user changed it themselves
+      assertEquals(U8, rs.getLong("created_by")); // the user changed it themselves
     }
   }
 

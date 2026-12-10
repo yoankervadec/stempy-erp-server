@@ -94,25 +94,7 @@ class SchemaConventionsMySqlTest {
           "tax_categories", "tax_group_lines", "tax_groups", "tax_jurisdictions",
           "tax_rates", "tax_rules", "units_of_measure", "user_company_roles",
           "user_credentials", "user_permission_overrides", "user_preferences", "user_sessions",
-          "users")),
-      // F6
-      Map.entry(CREATED_BY, Set.of(
-          "audit_log", "companies", "company_logos", "currencies",
-          "gl_account_dimension_rules", "gl_dimension_set_entries", "gl_dimension_sets", "gl_journal_entries",
-          "gl_journal_lines", "gl_periods", "idempotency_keys", "inventory_balances",
-          "number_series", "number_series_counters", "outbox", "role_permissions",
-          "roles", "sales_invoice_line_taxes", "scheduled_job_runs", "scheduled_jobs",
-          "tax_categories", "tax_group_lines", "tax_groups", "tax_jurisdictions",
-          "tax_rates", "tax_rules", "units_of_measure", "user_companies",
-          "user_company_roles", "user_credentials", "user_permission_overrides", "user_preferences",
-          "user_sessions")),
-      // F7: companies.base_currency_code refers to currencies (code), so that key can't end with live_key
-      Map.entry(LIVE_KEY, Set.of("currencies")),
-      Map.entry(UNIQUE, Set.of("currencies")),
-      // F6
-      Map.entry(UPDATED_BY, Set.of(
-          "companies", "company_logos", "currencies", "number_series",
-          "roles", "scheduled_jobs", "units_of_measure")));
+          "users")));
 
   private static final Set<String> NOT_CHECKED = Set.of("flyway_schema_history");
 

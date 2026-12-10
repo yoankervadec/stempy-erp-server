@@ -13,7 +13,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
  */
 public class LockBalanceOperation implements Operation<LockBalanceOperation.Input, BalanceRow> {
 
-  public record Input(long companyId, long productId, long locationId, Instant now) {
+  /** @param userId the balance's creator if it is missing: who posts */
+  public record Input(long companyId, long productId, long locationId, long userId, Instant now) {
   }
 
   private final LedgerRepository ledger;
@@ -24,6 +25,6 @@ public class LockBalanceOperation implements Operation<LockBalanceOperation.Inpu
 
   @Override
   public BalanceRow execute(UnitOfWork uow, Input in) {
-    return ledger.lockBalance(uow, in.companyId(), in.productId(), in.locationId(), in.now());
+    return ledger.lockBalance(uow, in.companyId(), in.productId(), in.locationId(), in.userId(), in.now());
   }
 }

@@ -3,7 +3,6 @@ package com.lesconstructionssapete.stempyerpserver.platform.numbering.internal;
 import java.time.Clock;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.Supplier;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
@@ -15,6 +14,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.NumberPattern;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.NumberRequest;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.internal.SeriesRepository.SeriesRow;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
  * DocumentNumbers on number_series and number_series_counters (docs/ARCHITECTURE.md §21.5).
@@ -44,21 +44,14 @@ public final class JdbcDocumentNumbers implements DocumentNumbers {
   private final UnitOfWorkFactory uowFactory;
   private final SeriesRepository series;
   private final CounterRepository counters;
-  private final Supplier<Long> systemUser;
   private final Clock clock;
 
-  /**
-   * @param systemUser the SYSTEM user's id, written as the creator of a default
-   *                   series made on first use; asked only then (the users
-   *                   module publishes it after this is built). May give null.
-   */
   public JdbcDocumentNumbers(DocumentTypes types, UnitOfWorkFactory uowFactory, SeriesRepository series,
-      CounterRepository counters, Supplier<Long> systemUser, Clock clock) {
+      CounterRepository counters, Clock clock) {
     this.types = Objects.requireNonNull(types, "types");
     this.uowFactory = Objects.requireNonNull(uowFactory, "uowFactory");
     this.series = Objects.requireNonNull(series, "series");
     this.counters = Objects.requireNonNull(counters, "counters");
-    this.systemUser = Objects.requireNonNull(systemUser, "systemUser");
     this.clock = Objects.requireNonNull(clock, "clock");
   }
 
@@ -86,7 +79,7 @@ public final class JdbcDocumentNumbers implements DocumentNumbers {
         .or(() -> type.defaultSeries() == null ? Optional.empty()
             : uowFactory.autonomous().execute(u -> {
               if (!series.existsDefault(u, companyId, type.key())) {
-                series.insertDefaultIgnoringDuplicates(u, companyId, type, systemUser.get(), clock.instant());
+                series.insertDefaultIgnoringDuplicates(u, companyId, type, SystemActor.USER_ID, clock.instant());
               }
               return series.findDefault(u, companyId, type.key(), true);
             }))

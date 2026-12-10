@@ -26,8 +26,8 @@ public class AuthorizationService {
     this.assignRole = assignRole;
   }
 
-  /** @param actingUserId null when run from the command line */
-  public void assignRole(String userNo, String companyCode, String roleCode, Long actingUserId) {
+  /** @param actingUserId SystemActor.USER_ID when run from the command line */
+  public void assignRole(String userNo, String companyCode, String roleCode, long actingUserId) {
     long userId = uowFactory.execute(uow -> assignRole.execute(uow,
         new AssignRoleOperation.Input(trimmed(userNo), trimmed(companyCode), trimmed(roleCode), actingUserId,
             null, clock.instant())));

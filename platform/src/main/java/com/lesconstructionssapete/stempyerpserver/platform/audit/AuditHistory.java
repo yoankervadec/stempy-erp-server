@@ -84,11 +84,8 @@ public final class AuditHistory {
     return items;
   }
 
-  /** Null when nobody acted (a CLI command); id only if the user can't be found. */
-  private static Map<String, Object> user(Long id, Map<Long, UserSummary> users) {
-    if (id == null) {
-      return null;
-    }
+  /** Id only if the user can't be found. */
+  private static Map<String, Object> user(long id, Map<Long, UserSummary> users) {
     Map<String, Object> user = new LinkedHashMap<>();
     UserSummary s = users.get(id);
     user.put("id", id);

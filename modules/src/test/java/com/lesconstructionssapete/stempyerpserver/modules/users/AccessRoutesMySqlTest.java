@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 
 /**
@@ -64,49 +65,35 @@ class AccessRoutesMySqlTest {
    * GAMMA is a disabled company.
    * </pre>
    */
+  /** SYSTEM holds id 1 of both tables. */
+  private static final long ACME = 2, BETA = 3, GAMMA = 4, DELTA = 5;
+  private static final long ADMIN = 2, MULTI = 3, STALE = 4, NOROLE = 5, MOVED = 6, NEWBIE = 7;
+
   private static void seed(Statement st) throws SQLException {
-    st.execute("""
-        INSERT INTO companies (id, code, description, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES
-          (1, 'ACME', 'Acme', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'BETA', 'Beta', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (3, 'GAMMA', 'Gamma', FALSE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'),
-          (4, 'DELTA', 'Delta', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')""");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'ADMIN', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, NULL, 'MULTI', 'Multi', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 1, 'STALE', 'Stale', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (4, 1, 'NOROLE', 'No role', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (5, 1, 'MOVED', 'Moved', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (6, NULL, 'NEWBIE', 'Newbie', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("""
-        INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES
-          (1, 1, TRUE, UTC_TIMESTAMP()), (1, 3, TRUE, UTC_TIMESTAMP()),
-          (2, 1, TRUE, UTC_TIMESTAMP()), (2, 2, TRUE, UTC_TIMESTAMP()),
-          (3, 1, TRUE, UTC_TIMESTAMP()),
-          (4, 1, TRUE, UTC_TIMESTAMP()),
-          (5, 1, FALSE, UTC_TIMESTAMP()), (5, 2, TRUE, UTC_TIMESTAMP()),
-          (6, 4, TRUE, UTC_TIMESTAMP())""");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME", "description", "Acme").company(BETA, "BETA", "description", "Beta")
+        .company(GAMMA, "GAMMA", "description", "Gamma", "is_enabled", false)
+        .company(DELTA, "DELTA", "description", "Delta");
+    seed.user(ADMIN, "ADMIN", "Admin", ACME).user(MULTI, "MULTI", "Multi", null).user(STALE, "STALE", "Stale", ACME)
+        .user(NOROLE, "NOROLE", "No role", ACME).user(MOVED, "MOVED", "Moved", ACME)
+        .user(NEWBIE, "NEWBIE", "Newbie", null);
+    seed.member(ADMIN, ACME).member(ADMIN, GAMMA).member(MULTI, ACME).member(MULTI, BETA).member(STALE, ACME)
+        .member(NOROLE, ACME).member(MOVED, ACME, false).member(MOVED, BETA).member(NEWBIE, DELTA);
     // ADMINISTRATOR (all permissions) is seeded by the V2 migration
-    st.execute("""
-        INSERT INTO roles (id, code, name, is_enabled, version, all_permissions, created_at, updated_at) VALUES
-          (10, 'READER', 'Reader', TRUE, 0, FALSE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (11, 'CATALOG', 'Catalog', TRUE, 0, FALSE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (12, 'OLD', 'Old', TRUE, 0, FALSE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (13, 'DISABLED', 'Disabled', FALSE, 0, FALSE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute(String.format("""
-        INSERT INTO role_permissions (role_id, permission) VALUES
-          (10, '%1$s'), (11, '%1$s'), (11, '%2$s'), (12, 'masterdata.old.thing'), (13, '%1$s')""",
-        PRODUCT_READ, CATEGORY_READ));
-    st.execute("""
-        INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES
-          (1, 1, (SELECT id FROM roles WHERE code = 'ADMINISTRATOR'), UTC_TIMESTAMP()),
-          (2, 1, 10, UTC_TIMESTAMP()), (2, 2, 11, UTC_TIMESTAMP()), (3, 1, 12, UTC_TIMESTAMP()), (4, 1, 13, UTC_TIMESTAMP())""");
-    st.execute(String.format("""
-        INSERT INTO user_permission_overrides (user_id, company_id, permission, effect, created_at) VALUES
-          (1, 1, '%1$s', 'DENY', UTC_TIMESTAMP()), (3, 1, '%1$s', 'GRANT', UTC_TIMESTAMP())""", CATEGORY_READ));
+    seed.role(10, "READER", List.of(PRODUCT_READ), "name", "Reader")
+        .role(11, "CATALOG", List.of(PRODUCT_READ, CATEGORY_READ), "name", "Catalog")
+        .role(12, "OLD", List.of("masterdata.old.thing"), "name", "Old")
+        .role(13, "DISABLED", List.of(PRODUCT_READ), "name", "Disabled", "is_enabled", false);
+    seed.administrator(ADMIN, ACME).assign(MULTI, ACME, 10).assign(MULTI, BETA, 11).assign(STALE, ACME, 12)
+        .assign(NOROLE, ACME, 13);
+    seed.override(ADMIN, ACME, CATEGORY_READ, "DENY").override(STALE, ACME, CATEGORY_READ, "GRANT");
     // product 1 (ACME) was created by MULTI, whose default company is none
-    st.execute("""
-        INSERT INTO products (id, company_id, product_no, name, unit_of_measure_id, unit_amount, currency_id,
-                              product_category_id, created_by, updated_by, version, type, tax_category_code, costing_method, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'P-A', 'Acme product', 1, 1, 1, 1, 2, 2, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 2, 'P-B', 'Beta product', 1, 1, 1, 1, 1, 1, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    seed.insert("products", "id", 1, "company_id", ACME, "product_no", "P-A", "name", "Acme product",
+        "unit_of_measure_id", 1, "unit_amount", 1, "currency_id", 1, "product_category_id", 1, "created_by", MULTI,
+        "updated_by", MULTI, "type", "INVENTORY", "tax_category_code", "STANDARD", "costing_method", "AVERAGE");
+    seed.insert("products", "id", 2, "company_id", BETA, "product_no", "P-B", "name", "Beta product",
+        "unit_of_measure_id", 1, "unit_amount", 1, "currency_id", 1, "product_category_id", 1, "type", "INVENTORY",
+        "tax_category_code", "STANDARD", "costing_method", "AVERAGE");
   }
 
   // ---- helpers ----
@@ -151,11 +138,11 @@ class AccessRoutesMySqlTest {
     String token = stack.login("MULTI", PASSWORD);
 
     // ACME: READER
-    assertEquals(List.of(PRODUCT_READ), permissions(ok(send("GET", "/auth/me", token, 1L))));
-    assertRejected(403, "PERMISSION_DENIED", send("QUERY", "/masterdata/product-categories", token, 1L));
+    assertEquals(List.of(PRODUCT_READ), permissions(ok(send("GET", "/auth/me", token, ACME))));
+    assertRejected(403, "PERMISSION_DENIED", send("QUERY", "/masterdata/product-categories", token, ACME));
     // BETA: CATALOG, and only BETA's rows
-    assertEquals(List.of(PRODUCT_READ, CATEGORY_READ), permissions(ok(send("GET", "/auth/me", token, 2L))));
-    JsonNode beta = ok(send("QUERY", "/masterdata/products", token, 2L));
+    assertEquals(List.of(PRODUCT_READ, CATEGORY_READ), permissions(ok(send("GET", "/auth/me", token, BETA))));
+    JsonNode beta = ok(send("QUERY", "/masterdata/products", token, BETA));
     assertEquals(1, beta.get("data").size());
     assertEquals("P-B", beta.get("data").get(0).get("productNo").asText());
   }
@@ -200,8 +187,8 @@ class AccessRoutesMySqlTest {
   void companiesTheUserCantWorkInAre403() throws Exception {
     String token = stack.login("ADMIN", PASSWORD);
 
-    assertRejected(403, "COMPANY_ACCESS_DENIED", send("GET", "/auth/me", token, 2L)); // not a member
-    assertRejected(403, "COMPANY_ACCESS_DENIED", send("GET", "/auth/me", token, 3L)); // company disabled
+    assertRejected(403, "COMPANY_ACCESS_DENIED", send("GET", "/auth/me", token, BETA)); // not a member
+    assertRejected(403, "COMPANY_ACCESS_DENIED", send("GET", "/auth/me", token, GAMMA)); // company disabled
     assertRejected(403, "COMPANY_ACCESS_DENIED", send("GET", "/auth/me", token, 99L)); // no such company
   }
 
@@ -210,7 +197,7 @@ class AccessRoutesMySqlTest {
     String token = stack.login("MOVED", PASSWORD); // default ACME, but that membership is disabled
 
     assertEquals("BETA", ok(send("GET", "/auth/me", token, null)).get("company").get("code").asText());
-    assertRejected(403, "COMPANY_ACCESS_DENIED", send("GET", "/auth/me", token, 1L));
+    assertRejected(403, "COMPANY_ACCESS_DENIED", send("GET", "/auth/me", token, ACME));
   }
 
   @Test

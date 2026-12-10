@@ -40,11 +40,13 @@ public final class OutboxRepository {
   }
 
   /** A new PENDING row, available at once. */
-  public long insert(UnitOfWork uow, String subscriptionKey, String eventType, String payload, long companyId) {
+  public long insert(UnitOfWork uow, String subscriptionKey, String eventType, String payload, long companyId,
+      long createdBy) {
     return Jdbc.insert(uow, """
-        INSERT INTO outbox (subscription_key, event_type, payload, company_id, status, attempt, available_at, created_at)
-        VALUES (?, ?, ?, ?, 'PENDING', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())""",
-        subscriptionKey, eventType, payload, companyId);
+        INSERT INTO outbox (subscription_key, event_type, payload, company_id, status, attempt, available_at, created_at,
+          created_by)
+        VALUES (?, ?, ?, ?, 'PENDING', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?)""",
+        subscriptionKey, eventType, payload, companyId, createdBy);
   }
 
   public Optional<OutboxRow> findById(UnitOfWork uow, long id) {

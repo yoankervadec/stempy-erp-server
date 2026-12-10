@@ -8,10 +8,12 @@ CREATE TABLE `tax_jurisdictions` (
   `name` VARCHAR(255) NOT NULL,
   `parent_id` BIGINT UNSIGNED NULL,
   `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
   `is_enabled` BOOLEAN NOT NULL,
 
   UNIQUE KEY `code` (`code`),
-  FOREIGN KEY (`parent_id`) REFERENCES `tax_jurisdictions`(`id`)
+  FOREIGN KEY (`parent_id`) REFERENCES `tax_jurisdictions`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 -- ZERO_RATED and EXEMPT both charge no tax, but differ for input tax credits
@@ -21,9 +23,11 @@ CREATE TABLE `tax_categories` (
   `code` VARCHAR(50) NOT NULL,
   `description` VARCHAR(255) NULL,
   `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
   `is_enabled` BOOLEAN NOT NULL,
 
-  UNIQUE KEY `code` (`code`)
+  UNIQUE KEY `code` (`code`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 CREATE TABLE `tax_rates` (
@@ -43,10 +47,12 @@ CREATE TABLE `tax_rates` (
   `valid_from_date` DATE NOT NULL,
   `valid_to_date` DATE NULL,
   `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
   `is_enabled` BOOLEAN NOT NULL,
 
   UNIQUE KEY `code` (`code`),
-  CONSTRAINT `fk_tax_rates_jurisdiction` FOREIGN KEY (`jurisdiction_id`) REFERENCES `tax_jurisdictions`(`id`)
+  CONSTRAINT `fk_tax_rates_jurisdiction` FOREIGN KEY (`jurisdiction_id`) REFERENCES `tax_jurisdictions`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 CREATE TABLE `tax_groups` (
@@ -54,9 +60,11 @@ CREATE TABLE `tax_groups` (
   `code` VARCHAR(50) NOT NULL,
   `description` VARCHAR(255) NULL,
   `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
   `is_enabled` BOOLEAN NOT NULL,
 
-  UNIQUE KEY `code` (`code`)
+  UNIQUE KEY `code` (`code`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 -- Map `tax_rates` to `tax_groups`
@@ -65,10 +73,13 @@ CREATE TABLE `tax_group_lines` (
   `tax_group_id` BIGINT UNSIGNED NOT NULL,
   `tax_rate_id` BIGINT UNSIGNED NOT NULL,
   `sort_order` INT NOT NULL,
+  `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
 
   UNIQUE KEY `uq_tax_group_lines` (`tax_group_id`, `tax_rate_id`),
   CONSTRAINT `fk_tax_group_lines_group` FOREIGN KEY (`tax_group_id`) REFERENCES `tax_groups`(`id`),
-  CONSTRAINT `fk_tax_group_lines_rate` FOREIGN KEY (`tax_rate_id`) REFERENCES `tax_rates`(`id`)
+  CONSTRAINT `fk_tax_group_lines_rate` FOREIGN KEY (`tax_rate_id`) REFERENCES `tax_rates`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 -- Exactly one rule must apply to a (jurisdiction, category, date); the
@@ -82,10 +93,12 @@ CREATE TABLE `tax_rules` (
   `valid_from_date` DATE NOT NULL,
   `valid_to_date` DATE NULL,
   `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
   `is_enabled` BOOLEAN NOT NULL,
 
   UNIQUE KEY `uq_tax_rules` (`jurisdiction_id`, `tax_category_id`, `valid_from_date`),
   FOREIGN KEY (`jurisdiction_id`) REFERENCES `tax_jurisdictions`(`id`),
   FOREIGN KEY (`tax_category_id`) REFERENCES `tax_categories`(`id`),
-  FOREIGN KEY (`tax_group_id`) REFERENCES `tax_groups`(`id`)
+  FOREIGN KEY (`tax_group_id`) REFERENCES `tax_groups`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );

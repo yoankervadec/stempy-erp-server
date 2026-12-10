@@ -83,10 +83,14 @@ CREATE TABLE `gl_account_dimension_rules` (
   `account_id` BIGINT UNSIGNED NOT NULL,
   `dimension_id` BIGINT UNSIGNED NOT NULL,
   `rule_type` VARCHAR(32) NOT NULL,
+  -- The account's rules are replaced whole on each save: who saved last, and when.
+  `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
 
   PRIMARY KEY (`account_id`, `dimension_id`),
   FOREIGN KEY (`account_id`) REFERENCES `gl_accounts`(`id`),
-  FOREIGN KEY (`dimension_id`) REFERENCES `gl_dimensions`(`id`)
+  FOREIGN KEY (`dimension_id`) REFERENCES `gl_dimensions`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 -- A combination of (dimension, value) pairs, one value per dimension. Created
@@ -97,22 +101,28 @@ CREATE TABLE `gl_dimension_sets` (
   `company_id` BIGINT UNSIGNED NOT NULL,
   -- SHA-256 (hex) of the sorted pairs 'dimensionId=valueId;...'.
   `set_hash` CHAR(64) NOT NULL,
+  -- created_by: whose posting first used the set.
   `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
 
   UNIQUE KEY `uq_gl_dimension_sets_hash` (`company_id`, `set_hash`),
-  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`)
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 CREATE TABLE `gl_dimension_set_entries` (
   `set_id` BIGINT UNSIGNED NOT NULL,
   `dimension_id` BIGINT UNSIGNED NOT NULL,
   `value_id` BIGINT UNSIGNED NOT NULL,
+  `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
 
   PRIMARY KEY (`set_id`, `dimension_id`),
   KEY `ix_gl_dimension_set_entries_value` (`value_id`, `set_id`),
   FOREIGN KEY (`set_id`) REFERENCES `gl_dimension_sets`(`id`),
   FOREIGN KEY (`dimension_id`) REFERENCES `gl_dimensions`(`id`),
-  FOREIGN KEY (`value_id`) REFERENCES `gl_dimension_values`(`id`)
+  FOREIGN KEY (`value_id`) REFERENCES `gl_dimension_values`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 CREATE TABLE `gl_fiscal_years` (
@@ -141,13 +151,17 @@ CREATE TABLE `gl_periods` (
   -- The last close or reopen (the audit log keeps every one).
   `status_changed_at` DATETIME NULL,
   `status_changed_by` BIGINT UNSIGNED NULL,
+  -- created_by: who created the fiscal year.
+  `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
 
   UNIQUE KEY `uq_gl_periods_start` (`company_id`, `start_date`),
   UNIQUE KEY `uq_gl_periods_year_no` (`fiscal_year_id`, `period_no`),
   KEY `ix_gl_periods_dates` (`company_id`, `end_date`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`fiscal_year_id`) REFERENCES `gl_fiscal_years`(`id`),
-  FOREIGN KEY (`status_changed_by`) REFERENCES `users`(`id`)
+  FOREIGN KEY (`status_changed_by`) REFERENCES `users`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 CREATE TABLE `gl_journal_entries` (
@@ -167,8 +181,9 @@ CREATE TABLE `gl_journal_entries` (
   `currency_code` CHAR(3) NOT NULL,
   -- Sum of the debits (= sum of the credits).
   `total` DECIMAL(19, 4) NOT NULL,
-  `posted_at` DATETIME NOT NULL,
-  `posted_by` BIGINT UNSIGNED NOT NULL,
+  -- Posted when created, by whom (postedAt and postedBy in the API).
+  `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
 
   UNIQUE KEY `uq_gl_journal_entries_no` (`company_id`, `entry_no`),
   UNIQUE KEY `uq_gl_journal_entries_reversal_of` (`reversal_of_id`),
@@ -179,7 +194,7 @@ CREATE TABLE `gl_journal_entries` (
   FOREIGN KEY (`period_id`) REFERENCES `gl_periods`(`id`),
   FOREIGN KEY (`reversal_of_id`) REFERENCES `gl_journal_entries`(`id`),
   FOREIGN KEY (`reversed_by_id`) REFERENCES `gl_journal_entries`(`id`),
-  FOREIGN KEY (`posted_by`) REFERENCES `users`(`id`)
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 CREATE TABLE `gl_journal_lines` (
@@ -195,11 +210,14 @@ CREATE TABLE `gl_journal_lines` (
   `description` VARCHAR(255) NULL,
   -- NULL: no dimensions.
   `dimension_set_id` BIGINT UNSIGNED NULL,
+  `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
 
   UNIQUE KEY `uq_gl_journal_lines_no` (`entry_id`, `line_no`),
   KEY `ix_gl_journal_lines_account` (`company_id`, `account_id`, `posting_date`),
   FOREIGN KEY (`entry_id`) REFERENCES `gl_journal_entries`(`id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`account_id`) REFERENCES `gl_accounts`(`id`),
-  FOREIGN KEY (`dimension_set_id`) REFERENCES `gl_dimension_sets`(`id`)
+  FOREIGN KEY (`dimension_set_id`) REFERENCES `gl_dimension_sets`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );

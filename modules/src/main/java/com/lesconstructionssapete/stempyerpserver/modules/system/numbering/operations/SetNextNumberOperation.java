@@ -43,7 +43,8 @@ public class SetNextNumberOperation implements Operation<SetNextNumberOperation.
   public Boolean execute(UnitOfWork uow, Input in) {
     long target = in.nextNumber() - 1;
     Long oldNext = null;
-    if (!repository.insertCounterIfAbsent(uow, in.companyId(), in.seriesId(), in.scope(), target, in.now())) {
+    if (!repository.insertCounterIfAbsent(uow, in.companyId(), in.seriesId(), in.scope(), target, in.userId(),
+        in.now())) {
       long last = repository.lastNumberForUpdate(uow, in.seriesId(), in.scope());
       if (target < last) {
         throw new ConflictException(CANNOT_DECREASE, "The next number is already " + (last + 1)

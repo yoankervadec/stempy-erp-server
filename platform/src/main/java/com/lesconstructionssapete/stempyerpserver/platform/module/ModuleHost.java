@@ -10,14 +10,8 @@ import org.slf4j.LoggerFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditPruneJob;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditSettings;
-import com.lesconstructionssapete.stempyerpserver.platform.pdf.CompanyHeaders;
-import com.lesconstructionssapete.stempyerpserver.platform.pdf.GotenbergRenderer;
-import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfPages;
-import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfRenderer;
-import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditTrail;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
-import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.CurrencyResolver;
@@ -35,6 +29,11 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTyp
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.internal.CounterRepository;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.internal.JdbcDocumentNumbers;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.internal.SeriesRepository;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.CompanyHeaders;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.GotenbergRenderer;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfPages;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfRenderer;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.query.QueryLimits;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.Scheduler;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.SchedulerSettings;
@@ -44,7 +43,6 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.CompanyAcces
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SessionAuthenticator;
-import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import com.lesconstructionssapete.stempyerpserver.platform.security.UserDirectory;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
@@ -52,12 +50,13 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.ErrorTranslator;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ExceptionMapper;
 import com.lesconstructionssapete.stempyerpserver.platform.web.HealthChecks;
 import com.lesconstructionssapete.stempyerpserver.platform.web.HealthRoutes;
-import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.web.HomeRoutes;
+import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.web.MetaRoutes;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceCatalog;
 import com.lesconstructionssapete.stempyerpserver.platform.web.WebServer;
 import com.lesconstructionssapete.stempyerpserver.platform.web.WebServerConfig;
+import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
 
 /**
  * Drives the modules through their phases, the same way for the server, CLI
@@ -176,8 +175,7 @@ public final class ModuleHost {
     var idempotency = new Idempotency(clock);
     registry.register(Idempotency.class, idempotency);
     registry.register(DocumentNumbers.class, new JdbcDocumentNumbers(documentTypes, uowFactory,
-        new SeriesRepository(), new CounterRepository(),
-        () -> registry.find(SystemActor.class).map(SystemActor::userId).orElse(null), clock));
+        new SeriesRepository(), new CounterRepository(), clock));
     modules.forEach(m -> m.registerServices(registry));
     registry.freeze();
     requireCurrencyResolver(registry);
@@ -229,7 +227,7 @@ public final class ModuleHost {
       LoggerFactory.getLogger(ModuleHost.class).info("Scheduler disabled (scheduler.enabled=false)");
       return scheduler;
     }
-    scheduler.start(settings, uowFactory, s.get(SystemActor.class), s.get(CompanyAccess.class), permissions);
+    scheduler.start(settings, uowFactory, s.get(CompanyAccess.class), permissions);
     return scheduler;
   }
 
@@ -260,7 +258,7 @@ public final class ModuleHost {
    */
   public Outbox startOutbox(OutboxSettings settings) {
     ServiceRegistry s = services();
-    outbox.start(settings, uowFactory, s.get(SystemActor.class), permissions);
+    outbox.start(settings, uowFactory, permissions);
     return outbox;
   }
 

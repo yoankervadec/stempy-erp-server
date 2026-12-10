@@ -23,8 +23,11 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
  */
 public class FindOrCreateDimensionSetOperation implements Operation<FindOrCreateDimensionSetOperation.Input, Long> {
 
-  /** @param pairs dimension id -> value id, non-empty */
-  public record Input(long companyId, SortedMap<Long, Long> pairs, Instant now) {
+  /**
+   * @param pairs  dimension id -> value id, non-empty
+   * @param userId the set's creator if it is new
+   */
+  public record Input(long companyId, SortedMap<Long, Long> pairs, long userId, Instant now) {
   }
 
   private final DimensionRepository repository;
@@ -39,10 +42,11 @@ public class FindOrCreateDimensionSetOperation implements Operation<FindOrCreate
       throw new IllegalArgumentException("a dimension set needs at least one pair");
     }
     String hash = hash(in.pairs());
-    boolean created = repository.insertSetIfAbsent(uow, in.companyId(), hash, in.now());
+    boolean created = repository.insertSetIfAbsent(uow, in.companyId(), hash, in.userId(), in.now());
     long setId = repository.setId(uow, in.companyId(), hash);
     if (created) {
-      in.pairs().forEach((dimensionId, valueId) -> repository.insertSetEntry(uow, setId, dimensionId, valueId));
+      in.pairs().forEach((dimensionId, valueId) -> repository.insertSetEntry(uow, setId, dimensionId, valueId,
+          in.userId(), in.now()));
     }
     return setId;
   }

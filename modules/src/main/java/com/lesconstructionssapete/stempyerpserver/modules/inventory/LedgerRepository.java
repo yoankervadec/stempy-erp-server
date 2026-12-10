@@ -69,12 +69,13 @@ public class LedgerRepository {
    * Creates the balance row if it is missing, then locks it until the
    * transaction ends. Call it in (product, location) order.
    */
-  public BalanceRow lockBalance(UnitOfWork uow, long companyId, long productId, long locationId, Instant now) {
+  public BalanceRow lockBalance(UnitOfWork uow, long companyId, long productId, long locationId, long userId,
+      Instant now) {
     Jdbc.update(uow, """
         INSERT INTO inventory_balances (company_id, product_id, location_id, on_hand, reserved, value, version,
-          updated_at)
-        VALUES (?, ?, ?, 0, 0, 0, 0, ?)
-        ON DUPLICATE KEY UPDATE id = id""", companyId, productId, locationId, now);
+          created_at, created_by, updated_at)
+        VALUES (?, ?, ?, 0, 0, 0, 0, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE id = id""", companyId, productId, locationId, now, userId, now);
     return Jdbc.queryFirst(uow, """
         SELECT id, product_id, location_id, on_hand, value, average_cost FROM inventory_balances
         WHERE product_id = ? AND location_id = ? FOR UPDATE""",

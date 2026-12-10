@@ -76,11 +76,12 @@ public class CompanyRepository {
   public void saveLogo(UnitOfWork uow, long companyId, String contentType, byte[] image, int width, int height,
       Instant at, long userId) {
     Jdbc.update(uow, """
-        INSERT INTO company_logos (company_id, content_type, image, width, height, updated_at, updated_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO company_logos (company_id, content_type, image, width, height, created_at, created_by, updated_at,
+          updated_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE content_type = VALUES(content_type), image = VALUES(image), width = VALUES(width),
           height = VALUES(height), updated_at = VALUES(updated_at), updated_by = VALUES(updated_by)""",
-        companyId, contentType, image, width, height, at, userId);
+        companyId, contentType, image, width, height, at, userId, at, userId);
   }
 
   /** Whether there was a logo to remove. */

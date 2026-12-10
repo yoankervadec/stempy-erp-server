@@ -44,7 +44,7 @@ public class InsertJournalEntryOperation implements Operation<InsertJournalEntry
         in.total(), in.now(), in.userId());
     int lineNo = 0;
     for (PostingLine line : in.lines()) {
-      repository.insertLine(uow, id, ++lineNo, in.companyId(), in.postingDate(), line);
+      repository.insertLine(uow, id, ++lineNo, in.companyId(), in.postingDate(), line, in.userId(), in.now());
     }
     Map<String, FieldChange> changes = new LinkedHashMap<>();
     changes.put("entryNo", new FieldChange(null, in.entryNo()));

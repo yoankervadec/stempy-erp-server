@@ -9,7 +9,6 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
 import com.lesconstructionssapete.stempyerpserver.platform.events.outbox.internal.OutboxDispatcher;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
-import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
 
 /**
@@ -44,10 +43,9 @@ public final class Outbox {
    * Starts delivering, unless {@code settings.enabled()} is false (the
    * settings are still kept, for the prune job).
    *
-   * @param systemActor who handlers act as
    * @param permissions every declared permission: what handlers get
    */
-  public synchronized void start(OutboxSettings settings, UnitOfWorkFactory uowFactory, SystemActor systemActor,
+  public synchronized void start(OutboxSettings settings, UnitOfWorkFactory uowFactory,
       PermissionRegistry permissions) {
     if (this.settings != null) {
       throw new IllegalStateException("Outbox already started");
@@ -57,7 +55,7 @@ public final class Outbox {
       LOGGER.info("Outbox delivery disabled on this instance (outbox.enabled=false)");
       return;
     }
-    dispatcher = new OutboxDispatcher(settings, eventBus.asyncSubscriptions(), uowFactory, systemActor,
+    dispatcher = new OutboxDispatcher(settings, eventBus.asyncSubscriptions(), uowFactory,
         permissions.names(), JsonMapperFactory.newObjectMapper());
     dispatcher.start();
   }

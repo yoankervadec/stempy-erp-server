@@ -260,10 +260,12 @@ CREATE TABLE `sales_invoice_line_taxes` (
   `tax` DECIMAL(19, 4) NOT NULL,
   `recoverable` DECIMAL(19, 4) NOT NULL,
   `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
 
   KEY `ix_sales_invoice_line_taxes_line` (`line_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`line_id`) REFERENCES `sales_invoice_lines`(`id`)
+  FOREIGN KEY (`line_id`) REFERENCES `sales_invoice_lines`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 CREATE TABLE `commission_entries` (

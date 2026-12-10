@@ -25,6 +25,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Price;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
@@ -51,6 +52,10 @@ class PricingMySqlTest {
   private static final String PASSWORD = "test-password";
   private static final String CHANGES = "/pricing/price-changes";
   private static final long CAD = 1;
+  private static final long ACME = 2;
+  private static final long OTHER = 3;
+  private static final long U1 = 2;
+  private static final long U2 = 3;
 
   private static MySqlTestStack stack;
   private static UnitOfWorkFactory uow;
@@ -84,24 +89,15 @@ class PricingMySqlTest {
   }
 
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES (1, 'CAD', 'Canadian dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO companies (id, code, is_enabled, base_currency_code, version, default_language, time_zone, created_at, updated_at, country_code) VALUES
-          (1, 'ACME', TRUE, 'CAD', 0, 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', TRUE, 'CAD', 0, 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')""");
-    st.execute("INSERT INTO units_of_measure (id, code, description, version, created_at, updated_at, is_enabled) VALUES (1, 'UN', 'Unit', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), TRUE)");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 1, 'U2', 'Clerk', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (1, 2, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (11, 'PRICING_CLERK', 'Clerk', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO role_permissions (role_id, permission) VALUES
-          (11, 'pricing.priceChange.read'), (11, 'pricing.priceChange.create'),
-          (11, 'pricing.priceChange.update'), (11, 'pricing.price.read')""");
-    st.execute("""
-        INSERT INTO user_company_roles (user_id, company_id, role_id, created_at)
-        SELECT 1, c.id, r.id, UTC_TIMESTAMP() FROM roles r, companies c WHERE r.code = 'ADMINISTRATOR'""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (2, 1, 11, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.currency(CAD, "CAD", "Canadian dollar");
+    seed.company(ACME, "ACME").company(OTHER, "OTHER");
+    seed.unit(1, "UN", "Unit");
+    seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME);
+    seed.member(U1, ACME).member(U1, OTHER).member(U2, ACME);
+    seed.role(11, "PRICING_CLERK", List.of("pricing.priceChange.read", "pricing.priceChange.create",
+        "pricing.priceChange.update", "pricing.price.read"));
+    seed.administrator(U1, ACME).administrator(U1, OTHER).assign(U2, ACME, 11);
   }
 
   // ---- helpers ----
@@ -295,12 +291,12 @@ class PricingMySqlTest {
     JsonNode approved = ok(200, action(id, "approve", admin));
     assertEquals("APPROVED", approved.get("status").asText());
     assertTrue(approved.get("changeNo").asText().matches("PC-\\d{6}"), approved.get("changeNo").asText());
-    assertEquals(1, approved.get("approvedBy").asLong());
+    assertEquals(U1, approved.get("approvedBy").asLong());
     assertTrue(approved.get("appliedAt").isNull());
 
     assertEquals(0, new BigDecimal("10").compareTo(unitAmount(p)));
     assertEquals(1, history(p).size());
-    assertEquals(0, new BigDecimal("10").compareTo(prices(1, List.of(p), today.plusDays(5)).get(p).unitPrice()));
+    assertEquals(0, new BigDecimal("10").compareTo(prices(ACME, List.of(p), today.plusDays(5)).get(p).unitPrice()));
 
     // locked: no change, no delete, no second approval
     assertEquals(409, send("PATCH", CHANGES + "/" + id, "{\"version\": 1, \"description\": \"x\"}", admin)
@@ -331,13 +327,13 @@ class PricingMySqlTest {
     assertEquals(today.minusDays(1).toString(), rows.get(1).get("endsOn").asText());
 
     // the price by date: the old one before today, the new one from today
-    assertEquals(0, new BigDecimal("10").compareTo(prices(1, List.of(p), today.minusDays(1)).get(p).unitPrice()));
-    Price now = prices(1, List.of(p), today).get(p);
+    assertEquals(0, new BigDecimal("10").compareTo(prices(ACME, List.of(p), today.minusDays(1)).get(p).unitPrice()));
+    Price now = prices(ACME, List.of(p), today).get(p);
     assertEquals(0, new BigDecimal("12.5").compareTo(now.unitPrice()));
     assertEquals(PriceSource.PRICE_CHANGE, now.source());
     assertEquals(id, now.sourceId());
     // before the first price: the first price
-    assertEquals(0, new BigDecimal("10").compareTo(prices(1, List.of(p), LocalDate.of(2020, 1, 1)).get(p)
+    assertEquals(0, new BigDecimal("10").compareTo(prices(ACME, List.of(p), LocalDate.of(2020, 1, 1)).get(p)
         .unitPrice()));
 
     // the product's history names the change
@@ -351,7 +347,7 @@ class PricingMySqlTest {
     createdLongAgo(p);
     ok(200, action(id(draft(today, line(p, "12"), admin)), "approve", admin));
     ok(200, action(id(draft(today, line(p, "11"), admin)), "approve", admin));
-    assertEquals(0, new BigDecimal("11").compareTo(prices(1, List.of(p), today).get(p).unitPrice()));
+    assertEquals(0, new BigDecimal("11").compareTo(prices(ACME, List.of(p), today).get(p).unitPrice()));
     assertEquals(0, new BigDecimal("11").compareTo(unitAmount(p)));
     assertEquals(3, history(p).size());
   }
@@ -375,7 +371,7 @@ class PricingMySqlTest {
     // once the first is cancelled, the second goes through
     JsonNode cancelled = ok(200, action(first, "cancel", admin));
     assertEquals("CANCELLED", cancelled.get("status").asText());
-    assertEquals(1, cancelled.get("cancelledBy").asLong());
+    assertEquals(U1, cancelled.get("cancelledBy").asLong());
     assertEquals("APPROVED", ok(200, action(second, "approve", admin)).get("status").asText());
 
     HttpResponse<String> cancelDraft = action(past, "cancel", admin);
@@ -401,7 +397,7 @@ class PricingMySqlTest {
     assertEquals("APPLIED", ok(200, send("GET", CHANGES + "/" + due, null, admin)).get("status").asText());
     assertEquals("APPROVED", ok(200, send("GET", CHANGES + "/" + later, null, admin)).get("status").asText());
     assertEquals(0, new BigDecimal("14").compareTo(unitAmount(p)));
-    assertEquals(0, new BigDecimal("14").compareTo(prices(1, List.of(p), today).get(p).unitPrice()));
+    assertEquals(0, new BigDecimal("14").compareTo(prices(ACME, List.of(p), today).get(p).unitPrice()));
 
     runJob(); // nothing more to do
     assertEquals(2, history(p).size());
@@ -522,7 +518,7 @@ class PricingMySqlTest {
         stack.services().get(com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.class), uow);
     var language = com.lesconstructionssapete.stempyerpserver.platform.i18n.Language.FR;
     // only the change's read permission: the labels don't need the products' or currencies'
-    var rc = new RequestContext("print-test", 1, 1, Set.of("pricing.priceChange.read"), language);
+    var rc = new RequestContext("print-test", U1, ACME, Set.of("pricing.priceChange.read"), language);
     var printed = print.print(rc, id, new com.lesconstructionssapete.stempyerpserver.platform.web.DocumentPrint.Context(
         language, new com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfFormats(language),
         stack.services().get(com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages.class),
@@ -567,14 +563,14 @@ class PricingMySqlTest {
   @Test
   void anotherCompanysProductsAndChangesStayApart() throws Exception {
     long p = product("10.0000", null);
-    assertTrue(prices(2, List.of(p), today).isEmpty());
+    assertTrue(prices(OTHER, List.of(p), today).isEmpty());
     String body = """
         {"effectiveDate": "%s", "lines": [%s]}""".formatted(today.plusDays(1), line(p, "11"));
-    HttpResponse<String> r = stack.send("POST", CHANGES, body, admin, 2L);
+    HttpResponse<String> r = stack.send("POST", CHANGES, body, admin, OTHER);
     assertEquals(Map.of("lines[0].productId", "INVALID_REFERENCE"), fieldErrors(r));
     long acme = id(draft(today.plusDays(1), line(p, "11"), admin));
     assertEquals(404, stack.send("POST", CHANGES + "/" + acme + "/approve", "", admin,
-        2L).statusCode());
+        OTHER).statusCode());
     assertEquals(403, send("POST", CHANGES + "/" + acme + "/cancel", "", clerk).statusCode());
   }
 }

@@ -42,6 +42,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.CompanyAcces
 import com.lesconstructionssapete.stempyerpserver.platform.security.LoginThrottle;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PasswordHasher;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SessionTokens;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.shared.TimeZones;
 
@@ -271,9 +272,9 @@ public class AuthService {
           .lengthBetween("password", password, MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH)
           .throwIfInvalid();
       String hash = hasher.hash(password); // before the transaction, like login
-      // From the command line: nobody acting, no request.
+      // From the command line: done as SYSTEM, no request.
       uowFactory.execute(uow -> setPassword.execute(uow,
-          new SetPasswordOperation.Input(trimmedUserNo, hash, null, null, now())));
+          new SetPasswordOperation.Input(trimmedUserNo, hash, SystemActor.USER_ID, null, now())));
     } finally {
       PasswordHasher.wipe(password);
     }

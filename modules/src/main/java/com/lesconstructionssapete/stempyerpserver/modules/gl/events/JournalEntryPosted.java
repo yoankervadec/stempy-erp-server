@@ -12,6 +12,6 @@ import com.lesconstructionssapete.stempyerpserver.platform.events.DomainEvent;
  * @param sourceType MANUAL, or the posting module's document type
  * @param total      the sum of the debits, in the company's base currency
  */
-public record JournalEntryPosted(long companyId, long entryId, String entryNo, LocalDate postingDate,
+public record JournalEntryPosted(long companyId, long userId, long entryId, String entryNo, LocalDate postingDate,
     String sourceType, Long sourceId, Long reversalOfId, BigDecimal total) implements DomainEvent {
 }

@@ -74,10 +74,12 @@ public class RoleRepository {
         rs -> rs.getString("permission"), roleId));
   }
 
-  public void replacePermissions(UnitOfWork uow, long roleId, Set<String> permissions) {
+  public void replacePermissions(UnitOfWork uow, long roleId, Set<String> permissions, long actingUserId,
+      Instant now) {
     Jdbc.update(uow, "DELETE FROM role_permissions WHERE role_id = ?", roleId);
     for (String p : permissions) {
-      Jdbc.update(uow, "INSERT INTO role_permissions (role_id, permission) VALUES (?, ?)", roleId, p);
+      Jdbc.update(uow, "INSERT INTO role_permissions (role_id, permission, created_at, created_by) VALUES (?, ?, ?, ?)",
+          roleId, p, now, actingUserId);
     }
   }
 
