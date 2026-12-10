@@ -32,15 +32,16 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.JobType;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.Scheduler;
 
 /**
- * The scheduler admin API over HTTP: the schedule, systemSchedule,
- * scheduleRun and systemScheduleRun resources (generic reads, /meta),
- * permissions and scopes, validation, versions, previews, runNow and
- * history. The scheduler is not started: these tests are about what the API
+ * The scheduler admin API over HTTP: the schedule and scheduleRun resources
+ * (generic reads, /meta), permissions, the request company (the SYSTEM
+ * company's schedules are the install-wide ones, F7c), validation, versions,
+ * previews, runNow and history. The scheduler is not started: these tests are about what the API
  * stores (the engine has its own tests).
  *
  * Users: U1 administrator of ACME (every permission), U2 scheduling manager
  * of ACME (scheduler.schedule.read/manage/run only), U3 scheduling reader of ACME, U4
- * scheduling manager of OTHER.
+ * scheduling manager of OTHER, ROOT install administrator (SYSTEM's
+ * ADMINISTRATOR, member of no working company).
  */
 class SchedulingRoutesMySqlTest {
 
@@ -51,6 +52,7 @@ class SchedulingRoutesMySqlTest {
   private static final long U2 = 3;
   private static final long U3 = 4;
   private static final long U4 = 5;
+  private static final long ROOT = 6;
 
   /** Test job types: one company-only and protected by a permission, one for any scope with parameter rules. */
   static final class TestJobsModule implements ERPModule {
@@ -81,19 +83,21 @@ class SchedulingRoutesMySqlTest {
   private static String manager;
   private static String reader;
   private static String outsider;
+  private static String root;
 
   @BeforeAll
   @SuppressWarnings("unused")
   static void startStack() throws Exception {
     stack = MySqlTestStack.start(SchedulingRoutesMySqlTest.class, AuthSettings.defaults(),
         SchedulingRoutesMySqlTest::seed, List.of(new TestJobsModule()));
-    for (String userNo : new String[] { "U1", "U2", "U3", "U4" }) {
+    for (String userNo : new String[] { "U1", "U2", "U3", "U4", "ROOT" }) {
       stack.users().setPassword(userNo, PASSWORD.toCharArray());
     }
     admin = stack.login("U1", PASSWORD);
     manager = stack.login("U2", PASSWORD);
     reader = stack.login("U3", PASSWORD);
     outsider = stack.login("U4", PASSWORD);
+    root = stack.login("ROOT", PASSWORD);
   }
 
   @AfterAll
@@ -116,17 +120,19 @@ class SchedulingRoutesMySqlTest {
         "scheduler.schedule.run"));
     seed.role(ACME, 11, "SCHED_READER", List.of("scheduler.schedule.read"));
     seed.administrator(U1, ACME).assign(U2, ACME, 10).assign(U3, ACME, 11).assign(U4, OTHER, 110);
+    // SYSTEM's ADMINISTRATOR is the one the V2 migration seeds, id 1
+    seed.user(ROOT, "ROOT", "Root", SystemActor.COMPANY_ID).member(ROOT, SystemActor.COMPANY_ID)
+        .assign(ROOT, SystemActor.COMPANY_ID, 1);
   }
 
   // ---- helpers ----
 
   private static final String SCHEDULES = SchedulingController.PATH;
-  private static final String SYSTEM_SCHEDULES = SchedulingController.SYSTEM_PATH;
   private static final String RUNS = SchedulingController.RUNS_PATH;
-  private static final String SYSTEM_RUNS = SchedulingController.SYSTEM_RUNS_PATH;
 
   private static HttpResponse<String> call(String method, String path, String body, String token) throws Exception {
-    return stack.send(method, path, body, token, token.equals(outsider) ? OTHER : ACME);
+    long company = token.equals(outsider) ? OTHER : token.equals(root) ? SystemActor.COMPANY_ID : ACME;
+    return stack.send(method, path, body, token, company);
   }
 
   private static JsonNode json(HttpResponse<String> r) throws Exception {
@@ -177,10 +183,10 @@ class SchedulingRoutesMySqlTest {
     return ok(201, call("POST", SCHEDULES, body, manager));
   }
 
-  /** Creates an install-wide schedule of {@code jobKey} as the administrator; returns it. */
+  /** Creates an install-wide schedule of {@code jobKey} as ROOT, in the SYSTEM company; returns it. */
   private static JsonNode createSystemSchedule(String jobKey) throws Exception {
-    return ok(201, call("POST", SYSTEM_SCHEDULES, "{\"name\": \"System " + (++counter) + "\", \"jobKey\": \""
-        + jobKey + "\", \"scheduleType\": \"INTERVAL\", \"interval\": \"PT1H\"}", admin));
+    return ok(201, call("POST", SCHEDULES, "{\"name\": \"System " + (++counter) + "\", \"jobKey\": \""
+        + jobKey + "\", \"scheduleType\": \"INTERVAL\", \"interval\": \"PT1H\"}", root));
   }
 
   /** The run-now action's runs of a schedule, newest first. */
@@ -199,21 +205,33 @@ class SchedulingRoutesMySqlTest {
 
   @Test
   void jobTypesShowScopeAndPermission() throws Exception {
+    // a working company: the COMPANY and ANY jobs (the real ones are all SYSTEM)
     JsonNode types = ok(200, call("GET", "/scheduler/job-types", null, reader));
-    List<String> keys = new ArrayList<>();
-    types.forEach(t -> keys.add(t.get("key").asText()));
-    assertTrue(keys.containsAll(List.of("scheduler.prune-runs", "users.purge-expired-sessions", "test.any",
-        "test.report")), keys.toString());
+    assertEquals(List.of("test.any", "test.report"), keys(types));
     for (JsonNode t : types) {
       if (t.get("key").asText().equals("test.report")) {
         assertEquals("COMPANY", t.get("scope").asText());
         assertEquals("masterdata.product.update", t.get("permission").asText());
       }
+    }
+    // the SYSTEM company: the SYSTEM and ANY ones
+    JsonNode system = ok(200, call("GET", "/scheduler/job-types", null, root));
+    List<String> keys = keys(system);
+    assertTrue(keys.containsAll(List.of("scheduler.prune-runs", "users.purge-expired-sessions", "test.any")),
+        keys.toString());
+    assertFalse(keys.contains("test.report"));
+    for (JsonNode t : system) {
       if (t.get("key").asText().equals("scheduler.prune-runs")) {
         assertEquals("SYSTEM", t.get("scope").asText());
         assertEquals("30 3 * * *", t.get("defaultSchedule").get("expression").asText());
       }
     }
+  }
+
+  private static List<String> keys(JsonNode types) {
+    List<String> keys = new ArrayList<>();
+    types.forEach(t -> keys.add(t.get("key").asText()));
+    return keys;
   }
 
   // ---- the resources in /meta (§23) ----
@@ -269,10 +287,12 @@ class SchedulingRoutesMySqlTest {
       }
     }
 
-    // jobKey: the job types a company schedule may run, named in the reader's language
+    // jobKey: every job type (which ones the company may schedule: /scheduler/job-types), named in the reader's
+    // language
     JsonNode jobKey = field(schedule, "jobKey");
     assertEquals("enum", jobKey.get("type").asText());
-    assertEquals(List.of("test.any", "test.report"), values(jobKey)); // the real jobs are all SYSTEM
+    assertTrue(values(jobKey).containsAll(List.of("test.any", "test.report", "users.purge-expired-sessions")),
+        values(jobKey).toString());
     assertEquals("Rapport de l'entreprise", label(jobKey, "test.report"));
     assertEquals("{\"create\":false,\"update\":false}", jobKey.get("writable").toString());
     // the cron expression and the interval follow the schedule type (§23.7)
@@ -309,20 +329,15 @@ class SchedulingRoutesMySqlTest {
     assertEquals(SCHEDULES + "/{id}/run-now", runNow.get("path").asText());
     assertEquals("json", runNow.get("params").get(0).get("type").asText());
 
-    // install-wide schedules and runs: only with scheduler.system.read; their own job types
-    assertNull(resource("systemSchedule", manager));
-    assertNull(resource("systemScheduleRun", manager));
-    JsonNode system = resource("systemSchedule", admin);
-    assertEquals(SYSTEM_SCHEDULES, system.get("path").asText());
-    List<String> systemJobs = values(field(system, "jobKey"));
-    assertTrue(systemJobs.containsAll(List.of("test.any", "users.purge-expired-sessions", "scheduler.prune-runs")),
-        systemJobs.toString());
-    assertFalse(systemJobs.contains("test.report"));
-    assertEquals("Supprimer les sessions expirées", label(field(system, "jobKey"), "users.purge-expired-sessions"));
-    assertEquals("systemScheduleRun", system.get("layout").get("collections").get(0).get("source")
+    // install-wide schedules: the same resource, in the SYSTEM company (English, its language)
+    JsonNode system = resource("schedule", root);
+    assertEquals(SCHEDULES, system.get("path").asText());
+    assertEquals("Delete expired sessions", label(field(system, "jobKey"), "users.purge-expired-sessions"));
+    assertEquals("scheduleRun", system.get("layout").get("collections").get(0).get("source")
         .get("resource").asText());
+    assertNull(resource("systemSchedule", root)); // gone (F7c)
 
-    // a run: read only; its stack trace only with scheduler.system.manage
+    // a run: read only; its stack trace only with scheduler.schedule.manage
     JsonNode run = resource("scheduleRun", reader);
     assertEquals(RUNS, run.get("path").asText());
     assertEquals("Exécution manuelle", label(field(run, "trigger"), "MANUAL"));
@@ -387,15 +402,15 @@ class SchedulingRoutesMySqlTest {
   @Test
   void aNewScheduleWithoutTimingTakesItsJobsDefault() throws Exception {
     // users.purge-expired-sessions comes with "15 * * * *" in America/Toronto
-    JsonNode s = ok(201, call("POST", SYSTEM_SCHEDULES, "{\"name\": \"Purge " + (++counter)
-        + "\", \"jobKey\": \"users.purge-expired-sessions\"}", admin));
+    JsonNode s = ok(201, call("POST", SCHEDULES, "{\"name\": \"Purge " + (++counter)
+        + "\", \"jobKey\": \"users.purge-expired-sessions\"}", root));
     assertEquals("CRON", s.get("scheduleType").asText());
     assertEquals("15 * * * *", s.get("cronExpression").asText());
     assertEquals("America/Toronto", s.get("timeZone").asText());
     // any timing given is the body's own
-    JsonNode own = ok(201, call("POST", SYSTEM_SCHEDULES, "{\"name\": \"Purge " + (++counter)
+    JsonNode own = ok(201, call("POST", SCHEDULES, "{\"name\": \"Purge " + (++counter)
         + "\", \"jobKey\": \"users.purge-expired-sessions\", \"scheduleType\": \"INTERVAL\", \"interval\": \"PT6H\"}",
-        admin));
+        root));
     assertEquals("PT6H", own.get("interval").asText());
     assertTrue(own.get("cronExpression").isNull());
     // a job without a default schedule needs one
@@ -419,13 +434,13 @@ class SchedulingRoutesMySqlTest {
     assertEquals(List.of("jobKey:UNKNOWN_JOB"), errors(call("POST", SCHEDULES,
         "{\"name\": \"x\", \"jobKey\": \"no.such-job\", \"scheduleType\": \"CRON\", \"cronExpression\": \"@daily\"}",
         manager)));
-    // a SYSTEM-only job cannot be scheduled for a company, nor a COMPANY-only one install-wide
+    // a SYSTEM-only job cannot be scheduled for a working company, nor a COMPANY-only one in the SYSTEM company
     assertEquals(List.of("jobKey:NOT_ALLOWED_FOR_JOB"), errors(call("POST", SCHEDULES,
         "{\"name\": \"x\", \"jobKey\": \"users.purge-expired-sessions\", \"scheduleType\": \"CRON\","
             + " \"cronExpression\": \"@daily\"}", manager)));
-    assertEquals(List.of("jobKey:NOT_ALLOWED_FOR_JOB"), errors(call("POST", SYSTEM_SCHEDULES,
+    assertEquals(List.of("jobKey:NOT_ALLOWED_FOR_JOB"), errors(call("POST", SCHEDULES,
         "{\"name\": \"x\", \"jobKey\": \"test.report\", \"scheduleType\": \"CRON\", \"cronExpression\": \"@daily\"}",
-        admin)));
+        root)));
     // the job type's own parameter rules
     assertEquals(List.of("parameters.days:INVALID_TYPE"), errors(call("POST", SCHEDULES,
         "{\"name\": \"x\", \"jobKey\": \"test.any\", \"scheduleType\": \"CRON\", \"cronExpression\": \"@daily\","
@@ -450,37 +465,37 @@ class SchedulingRoutesMySqlTest {
         + " \"cronExpression\": \"@daily\"}";
     assertEquals(List.of("name:ALREADY_EXISTS"), errors(call("POST", SCHEDULES, body, manager)));
     ok(201, call("POST", SCHEDULES, body, outsider)); // another company may use it
-    ok(201, call("POST", SYSTEM_SCHEDULES, body, admin)); // and so may a system schedule
+    ok(201, call("POST", SCHEDULES, body, root)); // and so may the SYSTEM company
   }
 
   // ---- who sees what ----
 
   @Test
-  void systemSchedulesAreTheirOwnResource() throws Exception {
+  void systemSchedulesAreTheSystemCompanys() throws Exception {
     long system = createSystemSchedule("test.any").get("id").asLong();
     long company = createCompanySchedule(null).get("id").asLong();
 
-    // without scheduler.system.read / .manage: refused outright
-    rejected(403, "PERMISSION_DENIED", call("QUERY", SYSTEM_SCHEDULES, "{}", manager));
-    rejected(403, "PERMISSION_DENIED", call("GET", SYSTEM_SCHEDULES + "/" + system, null, manager));
-    rejected(403, "PERMISSION_DENIED", call("POST", SYSTEM_SCHEDULES, "{\"name\": \"Mine\", \"jobKey\":"
-        + " \"test.any\", \"scheduleType\": \"INTERVAL\", \"interval\": \"PT1H\"}", manager));
-    rejected(403, "PERMISSION_DENIED", call("POST", SYSTEM_SCHEDULES + "/" + system + "/run-now", null, manager));
-
-    // each resource sees its own rows only, whoever asks
-    assertFalse(ids(query(SCHEDULES, null, admin)).contains(system));
+    // a working company never sees them, whatever it holds (ACME's administrator holds everything there)
+    for (String token : List.of(manager, admin)) {
+      assertFalse(ids(query(SCHEDULES, null, token)).contains(system));
+      rejected(404, "NOT_FOUND", call("GET", SCHEDULES + "/" + system, null, token));
+      rejected(404, "NOT_FOUND", call("PATCH", SCHEDULES + "/" + system, "{\"version\": 0, \"isEnabled\": false}",
+          token));
+      rejected(404, "NOT_FOUND", call("POST", SCHEDULES + "/" + system + "/run-now", null, token));
+    }
     assertTrue(ids(query(SCHEDULES, null, admin)).contains(company));
-    assertTrue(ids(query(SYSTEM_SCHEDULES, null, admin)).contains(system));
-    assertFalse(ids(query(SYSTEM_SCHEDULES, null, admin)).contains(company));
-    rejected(404, "NOT_FOUND", call("GET", SCHEDULES + "/" + system, null, admin));
-    rejected(404, "NOT_FOUND", call("GET", SYSTEM_SCHEDULES + "/" + company, null, admin));
-    rejected(404, "NOT_FOUND", call("PATCH", SCHEDULES + "/" + system, "{\"version\": 0, \"isEnabled\": false}",
-        admin));
-    rejected(404, "NOT_FOUND", call("POST", SYSTEM_SCHEDULES + "/" + company + "/run-now", null, admin));
-    rejected(404, "NOT_FOUND", call("DELETE", SYSTEM_SCHEDULES + "/" + company + "?version=0", null, admin));
+
+    // the SYSTEM company sees its own only
+    assertTrue(ids(query(SCHEDULES, null, root)).contains(system));
+    assertFalse(ids(query(SCHEDULES, null, root)).contains(company));
+    rejected(404, "NOT_FOUND", call("GET", SCHEDULES + "/" + company, null, root));
+    rejected(404, "NOT_FOUND", call("POST", SCHEDULES + "/" + company + "/run-now", null, root));
+    rejected(404, "NOT_FOUND", call("DELETE", SCHEDULES + "/" + company + "?version=0", null, root));
     // the count and the export go through the same filter
-    assertEquals(query(SYSTEM_SCHEDULES, null, admin).size(),
-        ok(200, call("QUERY", SYSTEM_SCHEDULES + "/count", "{}", admin)).get("count").asInt());
+    assertEquals(query(SCHEDULES, null, root).size(),
+        ok(200, call("QUERY", SCHEDULES + "/count", "{}", root)).get("count").asInt());
+    // the old install-wide routes are gone
+    assertEquals(404, call("QUERY", "/scheduler/system-schedules", "{}", root).statusCode());
   }
 
   @Test
@@ -598,18 +613,19 @@ class SchedulingRoutesMySqlTest {
   }
 
   @Test
-  void systemSchedulesAreAuditedUnderTheirOwnResource() throws Exception {
+  void systemSchedulesAreAuditedInTheSystemCompany() throws Exception {
     long id = createSystemSchedule("test.any").get("id").asLong();
-    ok(200, call("PATCH", SYSTEM_SCHEDULES + "/" + id, "{\"version\": 0, \"maxRetries\": 3}", admin));
+    ok(200, call("PATCH", SCHEDULES + "/" + id, "{\"version\": 0, \"maxRetries\": 3}", root));
 
-    JsonNode items = ok(200, call("GET", SYSTEM_SCHEDULES + "/" + id + "/history", null, admin)).get("data");
+    JsonNode items = ok(200, call("GET", SCHEDULES + "/" + id + "/history", null, root)).get("data");
     assertEquals(List.of("UPDATED", "CREATED"), List.of(items.get(0).get("action").asText(),
         items.get(1).get("action").asText()));
     AuditLog audit = stack.services().get(AuditLog.class);
     var uow = new UnitOfWorkFactory(stack.dataSource());
-    long system = SystemActor.COMPANY_ID;
-    assertEquals(2, uow.executeReadOnly(u -> audit.history(u, "systemSchedule", id, system, 10, 0)).size());
-    assertTrue(uow.executeReadOnly(u -> audit.history(u, "schedule", id, system, 10, 0)).isEmpty());
+    assertEquals(2, uow.executeReadOnly(u -> audit.history(u, "schedule", id, SystemActor.COMPANY_ID, 10, 0))
+        .size());
+    // a working company finds no history of it
+    assertEquals(0, ok(200, call("GET", SCHEDULES + "/" + id + "/history", null, admin)).get("data").size());
   }
 
   private static List<String> fieldNames(JsonNode node) {
@@ -630,7 +646,7 @@ class SchedulingRoutesMySqlTest {
     rejected(400, "INVALID_PARAMETER", call("GET", SCHEDULES + "/" + id + "/preview?count=500", null, reader));
 
     long system = createSystemSchedule("test.any").get("id").asLong(); // every hour
-    assertEquals(2, ok(200, call("GET", SYSTEM_SCHEDULES + "/" + system + "/preview?count=2", null, admin))
+    assertEquals(2, ok(200, call("GET", SCHEDULES + "/" + system + "/preview?count=2", null, root))
         .get("times").size());
     rejected(404, "NOT_FOUND", call("GET", SCHEDULES + "/" + system + "/preview", null, admin));
   }
@@ -697,29 +713,28 @@ class SchedulingRoutesMySqlTest {
   }
 
   @Test
-  void systemRunsAndStackTracesAreForAdministrators() throws Exception {
+  void systemRunsAreTheSystemCompanysAndStackTracesAreForManagers() throws Exception {
     long system = createSystemSchedule("users.purge-expired-sessions").get("id").asLong();
-    ok(200, call("POST", SYSTEM_SCHEDULES + "/" + system + "/run-now", null, admin));
-    long systemRun = runsOf(SYSTEM_RUNS, system, admin).get(0).get("id").asLong();
-    // install-wide runs are another resource: not among a company's, and not for the manager
+    ok(200, call("POST", SCHEDULES + "/" + system + "/run-now", null, root));
+    long systemRun = runsOf(RUNS, system, root).get(0).get("id").asLong();
+    // install-wide runs are the SYSTEM company's: not among a working company's
     assertTrue(runsOf(RUNS, system, admin).isEmpty());
     rejected(404, "NOT_FOUND", call("GET", RUNS + "/" + systemRun, null, admin));
-    rejected(403, "PERMISSION_DENIED", call("GET", SYSTEM_RUNS + "/" + systemRun, null, manager));
-    assertEquals("MANUAL", ok(200, call("GET", SYSTEM_RUNS + "/" + systemRun, null, admin)).get("trigger").asText());
+    assertEquals("MANUAL", ok(200, call("GET", RUNS + "/" + systemRun, null, root)).get("trigger").asText());
 
     long companyId = createCompanySchedule(null).get("id").asLong();
     ok(200, call("POST", SCHEDULES + "/" + companyId + "/run-now", null, manager));
     long failed = runsOf(RUNS, companyId, manager).get(0).get("id").asLong();
-    assertTrue(runsOf(SYSTEM_RUNS, companyId, admin).isEmpty());
+    assertTrue(runsOf(RUNS, companyId, root).isEmpty());
     sql("UPDATE scheduled_job_runs SET status = 'FAILED', error_message = 'boom', error_detail = 'at Foo.bar()'"
         + " WHERE id = " + failed);
     sql("UPDATE scheduled_jobs SET last_status = 'FAILED' WHERE id = " + companyId);
     assertEquals("FAILED", ok(200, call("GET", SCHEDULES + "/" + companyId, null, manager)).get("lastStatus")
         .asText());
-    JsonNode failedRun = ok(200, call("GET", RUNS + "/" + failed, null, manager));
+    JsonNode failedRun = ok(200, call("GET", RUNS + "/" + failed, null, reader));
     assertEquals("boom", failedRun.get("errorMessage").asText());
-    assertFalse(failedRun.has("errorDetail")); // stack traces are for administrators
-    assertEquals("at Foo.bar()", ok(200, call("GET", RUNS + "/" + failed, null, admin)).get("errorDetail")
+    assertFalse(failedRun.has("errorDetail")); // stack traces are for whoever manages the schedules
+    assertEquals("at Foo.bar()", ok(200, call("GET", RUNS + "/" + failed, null, manager)).get("errorDetail")
         .asText());
   }
 

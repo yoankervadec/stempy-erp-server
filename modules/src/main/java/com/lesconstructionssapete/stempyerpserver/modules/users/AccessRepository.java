@@ -16,6 +16,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.RoleRepository.R
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.CompanySummary;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
  * Memberships (user_companies), role assignments and permission overrides:
@@ -48,8 +49,8 @@ public class AccessRepository {
         JOIN users u ON u.id = uc.user_id
         WHERE uc.user_id = ? AND uc.is_enabled AND c.is_enabled
         ORDER BY c.code""",
-        rs -> new CompanyRow(new CompanySummary(rs.getLong("id"), rs.getString("code"), rs.getString("description")),
-            rs.getBoolean("is_default")),
+        rs -> new CompanyRow(new CompanySummary(rs.getLong("id"), rs.getString("code"), rs.getString("description"),
+            rs.getLong("id") == SystemActor.COMPANY_ID), rs.getBoolean("is_default")),
         userId);
   }
 
@@ -134,8 +135,11 @@ public class AccessRepository {
         userId, companyId, now, actingUserId);
   }
 
-  /** Only when the user has no default yet. */
+  /** Only when the user has no default yet, and never the SYSTEM company: it is no working company (F7c). */
   public void setDefaultCompanyIfMissing(UnitOfWork uow, long userId, long companyId) {
+    if (companyId == SystemActor.COMPANY_ID) {
+      return;
+    }
     Jdbc.update(uow, "UPDATE users SET default_company_id = ? WHERE id = ? AND default_company_id IS NULL",
         companyId, userId);
   }

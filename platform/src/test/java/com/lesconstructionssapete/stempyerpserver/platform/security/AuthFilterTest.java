@@ -37,6 +37,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.WebServerConfig;
  * The filter on a real server, with fakes: "good-token" is user 7, a member of
  * companies 42 (default, permission x.read) and 43 (no permissions);
  * "multi-token" is user 8, member of 42 and 43 with no usable default.
+ * Both are members of the SYSTEM company (1) too, holding x.read, sys.read
+ * there; only sys.read is a system module's.
  */
 class AuthFilterTest {
 
@@ -61,6 +63,7 @@ class AuthFilterTest {
       public Optional<Set<String>> permissions(long userId, long companyId) {
         return companyId == 42 ? Optional.of(Set.of("x.read"))
             : companyId == 43 ? Optional.of(Set.of())
+            : companyId == SystemActor.COMPANY_ID ? Optional.of(Set.of("x.read", "sys.read"))
             : Optional.empty();
       }
 
@@ -77,7 +80,7 @@ class AuthFilterTest {
       }
     };
     server = new WebServer(new WebServerConfig("127.0.0.1", 0),
-        new ExceptionMapper(new ErrorTranslator()), new AuthFilter(sessions, access, EVENING)::handle);
+        new ExceptionMapper(new ErrorTranslator()), new AuthFilter(sessions, access, EVENING, Set.of("sys.read"))::handle);
     server.start(routes -> {
       routes.get("/public", ctx -> {
         handlerRan.set(true);
@@ -88,6 +91,7 @@ class AuthFilterTest {
         ctx.json(RequestContexts.require(ctx));
       });
       routes.get("/user-only", ctx -> ctx.result(Long.toString(RequestContexts.requireUserId(ctx))));
+      routes.alsoInSystemCompany().get("/system", ctx -> ctx.json(RequestContexts.require(ctx)));
     });
   }
 
@@ -180,6 +184,24 @@ class AuthFilterTest {
     HttpResponse<String> r = get("/private", "Bearer good-token", "99");
     assertEquals(403, r.statusCode());
     assertEquals("COMPANY_ACCESS_DENIED", code(r));
+  }
+
+  // ---- the SYSTEM company (F7c) ----
+
+  @Test
+  void theSystemCompanyReachesOnlyTheRoutesThatServeIt() throws Exception {
+    HttpResponse<String> r = get("/private", "Bearer good-token", "1");
+    assertEquals(403, r.statusCode());
+    assertEquals("SYSTEM_COMPANY", code(r));
+
+    var body = JSON.readTree(get("/system", "Bearer good-token", "1").body());
+    assertEquals(1, body.get("companyId").asLong());
+    // holding only the system modules' permissions there
+    assertEquals("[\"sys.read\"]", body.get("permissions").toString());
+
+    // a working company on a system route: the usual company, the usual permissions
+    var working = JSON.readTree(get("/system", "Bearer good-token", "42").body());
+    assertEquals("[\"x.read\"]", working.get("permissions").toString());
   }
 
   @Test

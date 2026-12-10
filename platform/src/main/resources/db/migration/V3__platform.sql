@@ -127,6 +127,7 @@ CREATE TABLE `scheduled_jobs` (
   UNIQUE KEY `uq_scheduled_jobs_company_name` (`company_id`, `name`, `live_key`),
   KEY `ix_scheduled_jobs_due` (`is_enabled`, `next_run_at`),
   KEY `ix_scheduled_jobs_job_key` (`job_key`),
+  UNIQUE KEY `uq_scheduled_jobs_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
@@ -166,7 +167,7 @@ CREATE TABLE `scheduled_job_runs` (
   KEY `ix_scheduled_job_runs_schedule` (`schedule_id`, `id`),
   KEY `ix_scheduled_job_runs_status` (`status`),
   KEY `ix_scheduled_job_runs_finished_at` (`finished_at`),
-  FOREIGN KEY (`schedule_id`) REFERENCES `scheduled_jobs`(`id`),
+  FOREIGN KEY (`company_id`, `schedule_id`) REFERENCES `scheduled_jobs`(`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`requested_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
@@ -202,6 +203,7 @@ CREATE TABLE `number_series` (
 
   UNIQUE KEY `uq_number_series` (`company_id`, `document_type`, `code`, `live_key`),
   UNIQUE KEY `uq_number_series_default` (`company_id`, `default_key`, `live_key`),
+  UNIQUE KEY `uq_number_series_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
@@ -227,6 +229,6 @@ CREATE TABLE `number_series_counters` (
   UNIQUE KEY `uq_number_series_counters` (`series_id`, `scope`),
   KEY `ix_number_series_counters_company` (`company_id`, `series_id`),
   CONSTRAINT `fk_number_series_counters_company` FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`series_id`) REFERENCES `number_series`(`id`),
+  FOREIGN KEY (`company_id`, `series_id`) REFERENCES `number_series`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );

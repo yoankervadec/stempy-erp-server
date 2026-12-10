@@ -24,8 +24,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.schedule.Sc
  * field names and limits are the resources' (ScheduleColumns).
  *
  * PATCH semantics: a field left out keeps its value, a field sent as null
- * clears it (where it may be empty). jobKey is set on create only; the scope
- * is the resource's (schedule or systemSchedule), never the body's.
+ * clears it (where it may be empty). jobKey is set on create only; the
+ * company is the request's, never the body's.
  */
 final class ScheduleForm {
 

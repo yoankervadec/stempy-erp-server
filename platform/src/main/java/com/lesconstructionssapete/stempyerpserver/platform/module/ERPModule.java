@@ -18,6 +18,17 @@ public interface ERPModule {
   String name();
 
   /**
+   * Whether the module's routes also serve requests in the SYSTEM company
+   * (FOUNDATION.md F7c): users and access, the install-wide schedules. A
+   * request there reaches only these modules' routes, and holds only the
+   * permissions they and the platform declare. The others keep a company's
+   * books, which the SYSTEM company never has.
+   */
+  default boolean servesSystemCompany() {
+    return false;
+  }
+
+  /**
    * Declares every permission the module checks, field permissions included.
    * Runs first, so entity field permissions can be validated against it.
    */

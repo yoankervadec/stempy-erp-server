@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.ope
 
 import java.time.Instant;
 
+import com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.Schedule;
 import com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.ScheduleAdminRepository;
 import com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.ScheduleFields;
 import com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.StoredSchedule;
@@ -14,7 +15,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictExcepti
 /**
  * Soft-deletes a schedule (its run history stays) and ends its queued manual
  * runs as SKIPPED. A run already in progress finishes normally. Audited as
- * DELETED (entity "schedule", or "systemSchedule" for an install-wide one).
+ * DELETED (entity "schedule").
  */
 public class DeleteScheduleOperation implements Operation<DeleteScheduleOperation.Input, Void> {
 
@@ -35,7 +36,7 @@ public class DeleteScheduleOperation implements Operation<DeleteScheduleOperatio
       throw new ConflictException("VERSION_CONFLICT", "The schedule was changed by someone else; reload and retry");
     }
     repository.skipQueuedRuns(uow, in.current().id(), in.now(), "Schedule deleted before the run started");
-    audit.record(uow, new AuditEntry(ScheduleFields.auditEntity(in.current().companyId()), in.current().id(),
+    audit.record(uow, new AuditEntry(Schedule.DEF.name(), in.current().id(),
         in.current().companyId(), AuditEntry.DELETED,
         in.userId(), in.requestId(), in.now(), null));
     return null;

@@ -44,7 +44,7 @@ Optional, to test permissions and multiple companies, see §13.
 | Base URL | `http://localhost:8080` |
 | Body | JSON. Send `Content-Type: application/json` (Postman's raw/JSON does it). |
 | Authentication | `Authorization: Bearer <token>`, the token from `POST /auth/login`. |
-| Company | `X-Company-Id: <id>` picks the company the request acts in. Optional: without it the server uses your default company (or your only one). |
+| Company | `X-Company-Id: <id>` picks the company the request acts in. Optional: without it the server uses your default company (or your only working one). Id 1 is the SYSTEM company, for administration only (§4, login). |
 | Request id | Every response has `X-Request-Id`; send your own to correlate with the server log (it is printed on each log line). |
 | Times | ISO-8601 UTC instants: `2026-11-22T15:04:05Z`. Whole seconds. |
 | Decimals | Returned as JSON **strings** (`"0.2500"`) so no precision is lost. Send them as strings or numbers. |
@@ -82,7 +82,7 @@ Every error has the same shape (RFC 7807, `Content-Type: application/problem+jso
 | --- | --- | --- |
 | 400 | `BAD_REQUEST`, `COMPANY_REQUIRED`, `INVALID_COMPANY_ID`, `INVALID_PARAMETER` | Malformed JSON / unknown property in a fixed body (login), no company chosen when you have several, bad `X-Company-Id`, bad query parameter (`limit`, `status`, ...) |
 | 401 | `UNAUTHENTICATED`, `SESSION_INVALID`, `AUTH_HEADER_INVALID`, `INVALID_CREDENTIALS` | No / bad / expired token, wrong login |
-| 403 | `PERMISSION_DENIED`, `COMPANY_ACCESS_DENIED` | Missing permission (named in `detail`), not a member of that company |
+| 403 | `PERMISSION_DENIED`, `COMPANY_ACCESS_DENIED`, `SYSTEM_COMPANY` | Missing permission (named in `detail`), not a member of that company, a route the SYSTEM company doesn't reach (§4, login) |
 | 404 | `NOT_FOUND` | No such row **in your company** (another company's row is also 404) |
 | 409 | `VERSION_CONFLICT`, `RECORD_LOCKED`, `DUPLICATE_VALUE`, `RUN_ALREADY_QUEUED`, `TOO_MANY_PREFERENCES` | Someone changed the row since you read it (`current` has it as it is now); the record can't change in its state (a posted document); concurrent duplicate; a manual run of that schedule is already waiting; 500 preferences already |
 | 422 | `VALIDATION_FAILED` (see `errors`: `REQUIRED`, `ALREADY_EXISTS`, `INVALID_REFERENCE`, `DISABLED`, `LOCKED`, `UNKNOWN_LINE`, ...), `INVALID_REFERENCE` | Field problems (`LOCKED`: a field the record's state freezes, see its `_meta.locked`); a reference the pre-checks couldn't see |
@@ -116,14 +116,15 @@ Every error has the same shape (RFC 7807, `Content-Type: application/problem+jso
   "expiresAt": "2026-11-29T15:00:00Z",
   "idleTimeoutSeconds": 28800,
   "user": { "id": 1, "userNo": "U1", "name": "Admin", "language": null },
-  "companies": [ { "id": 1, "code": "LCS", "description": null } ],
-  "defaultCompanyId": 1,
+  "companies": [ { "id": 2, "code": "LCS", "description": null, "isSystem": false } ],
+  "defaultCompanyId": 2,
   "language": "fr"
 }
 ```
 
 - The token is shown only here. A session ends after 8 h without use, after 7 days in any case, at logout, or when the password changes.
-- `defaultCompanyId` is `null` when you belong to several companies and have no default: then every company-scoped request needs `X-Company-Id`.
+- `defaultCompanyId` is `null` when you belong to several companies and have no default: then every company-scoped request needs `X-Company-Id`. Without a default, your only working company is it; the SYSTEM company only if it is your only one.
+- `isSystem` marks the **SYSTEM company** (id 1). It has no books: a request there reaches only sign-in and your own settings (`/auth/*`), users and access (`/access/*`), the install-wide schedules (`/scheduler/*`), `/meta` and `/home`; any other route answers `403 SYSTEM_COMPANY`, and there you hold only those modules' permissions, so `/meta` shows nothing else. Its members are the install administrators. Don't offer it as a working company: show it apart, for administration.
 - Wrong user number and wrong password give the same `401 INVALID_CREDENTIALS`.
 - `language` is what the server will answer in for the default company: your own choice (`user.language`), else that company's default.
 
@@ -513,11 +514,11 @@ Errors in the body are `422` with per-path codes, e.g. `UNKNOWN_FIELD`, `NOT_FIL
 
 Recurring jobs ("every 15 minutes", "daily at 07:00", "first Monday of the month"). **Job types** are code: each module registers what it can run (`GET /scheduler/job-types`). **Schedules** are rows of `scheduled_jobs` saying which job runs when, for which company, with which parameters. The server re-reads them every poll (`scheduler.pollInterval`, 5 s), so a change applies without a restart, also when made with plain SQL.
 
-Schedules come in two **scopes**, each its own resource with the same fields and routes: a **company's** schedules (`{path}` = `/scheduler/schedules`, run in the request's company) and **install-wide** ones (`{path}` = `/scheduler/system-schedules`, run outside any company: the server's own housekeeping). The scope is the path's: a body never names it.
+Schedules (`{path}` = `/scheduler/schedules`) are the **request company's**: they run in that company. In the **SYSTEM company** (§4, login) they are the **install-wide** ones, which run outside any working company: the server's own housekeeping. The company is the request's (`X-Company-Id`): a body never names it.
 
 | Method | Path | Body | Permission | Returns |
 | --- | --- | --- | --- | --- |
-| `GET` | `/scheduler/job-types` | – | `.read` or `system.read` | `200 [jobType]` |
+| `GET` | `/scheduler/job-types` | – | `.read` | `200 [jobType]`: those the request's company may schedule (`COMPANY` and `ANY`; `SYSTEM` and `ANY` in the SYSTEM company) |
 | `QUERY` | `{path}` | a search (§6) | read | `200 { "data": [schedule], "page": {...} }` |
 | `GET` | `{path}/new` | – | read | `200` a new schedule's values |
 | `POST` | `{path}` | the schedule's fields | manage | `201 schedule`, `Location` |
@@ -527,22 +528,20 @@ Schedules come in two **scopes**, each its own resource with the same fields and
 | `GET` | `{path}/{id}/history?limit=&offset=` | – | read + `audit.history.read` | `200 { "data": [entry], "page": {...} }`, newest first (§5) |
 | `GET` | `{path}/{id}/preview?count=10` | – | read | `200 preview` |
 | `POST` | `{path}/{id}/run-now` | none, `{}` or `{ "parameters": {...} }` | run | `200 schedule`; the run is in its runs |
-| `POST` | `/scheduler/preview` | `scheduleType`, `cronExpression` / `interval`, `timeZone`, `startAt`, `endAt`, `count` | `.manage` or `system` | `200 preview` (nothing saved) |
+| `POST` | `/scheduler/preview` | `scheduleType`, `cronExpression` / `interval`, `timeZone`, `startAt`, `endAt`, `count` | `.manage` | `200 preview` (nothing saved) |
 | `QUERY` | `/scheduler/runs` | a search (§6) | `.read` | `200 { "data": [run], "page": {...} }`, newest first |
 | `GET` | `/scheduler/runs/{id}` | – | `.read` | `200 run` |
-| `QUERY` | `/scheduler/system-runs` | a search (§6) | `system.read` | the same, for install-wide schedules |
-| `GET` | `/scheduler/system-runs/{id}` | – | `system.read` | `200 run` |
 
-Permissions: for a company's schedules, read / manage / run are `scheduler.schedule.read`, `scheduler.schedule.manage`, `scheduler.schedule.run` (`.read` above), on **the request's company**; another company's schedule is `404`. For install-wide ones, read is `scheduler.system.read` (`system.read`) and both manage and run are `scheduler.system.manage` (`system`); without them the routes are `403`. Each path sees its own scope only: a company schedule's id under `/scheduler/system-schedules` is `404`, and the reverse. Lists default to `limit` 50 (max 500).
+Permissions: read / manage / run are `scheduler.schedule.read`, `scheduler.schedule.manage`, `scheduler.schedule.run` (`.read` above), held in **the request's company** (in the SYSTEM company for the install-wide ones); another company's schedule, the SYSTEM company's included, is `404`. Lists default to `limit` 50 (max 500).
 
-**For the generic screens** (§11, docs/ARCHITECTURE.md §23): the resources `schedule` and `scheduleRun` (a company's), `systemSchedule` and `systemScheduleRun` (install-wide), in the menu group `system.scheduling`: generic list, filters, record page and history.
+**For the generic screens** (§11, docs/ARCHITECTURE.md §23): the resources `schedule` and `scheduleRun`, in the menu group `system.scheduling`: generic list, filters, record page and history.
 
-- `jobKey` is an `enum` whose `values` are the job types this scope may run, each with its name (show those names; a job type's `description` stays English). A key that is no longer on this server (a schedule made by an older one) is still read as it is, and is missing from `values`. Set on create only.
+- `jobKey` is an `enum` whose `values` are every job type, each with its name (show those names; a job type's `description` stays English). Offer only those `GET /scheduler/job-types` lists: the others are refused (`NOT_ALLOWED_FOR_JOB`). A key that is no longer on this server (a schedule made by an older one) is still read as it is, and is missing from `values`. Set on create only.
 - `cronExpression` and `interval` carry `visibleWhen` (§11): each is shown only for its `scheduleType`.
 - `parameters` (and a run's `parametersOverride`) is of type `json`: a JSON object, edited as such. The job type checks it on save (`parameters.days: INVALID_TYPE`).
-- The record page has five sections, the schedule's runs (a layout collection whose `source` is `scheduleRun`, or `systemScheduleRun`, by `scheduleId`), and a custom tab `preview` the client draws from `GET {path}/{id}/preview` (its texts: `nextRuns`, `at`, `local`, `none`).
+- The record page has five sections, the schedule's runs (a layout collection whose `source` is `scheduleRun`, by `scheduleId`), and a custom tab `preview` the client draws from `GET {path}/{id}/preview` (its texts: `nextRuns`, `at`, `local`, `none`).
 - A schedule's `_meta.actions` offers **`runNow`** (with a confirmation naming the schedule, and an optional `parameters` object) to holders of run, when its job type is on this server and you hold the job's own permission. `_meta.can.update` and `.delete` are false without the job's permission.
-- A run is read only. Its `errorDetail` field is there only for holders of `scheduler.system.manage`.
+- A run is read only. Its `errorDetail` field is there only for holders of `scheduler.schedule.manage`.
 
 A job type may also name a **permission of its own** (`permission` in `GET /scheduler/job-types`). Creating, changing, deleting or running a schedule of that job then needs it too. Scheduled runs act as the `SYSTEM` user with every permission, so this check is what stops anyone from scheduling work they could not do themselves.
 
@@ -599,7 +598,7 @@ POST /scheduler/schedules
 
 ### Runs
 
-A run is one execution: `trigger` is `SCHEDULE`, `RETRY` or `MANUAL`; `status` goes `QUEUED` (manual, waiting) → `RUNNING` → `SUCCEEDED`, `FAILED`, `TIMED_OUT` or `ABANDONED` (its server stopped). `SKIPPED` is a missed fire under `misfirePolicy: SKIP`, or a queued run whose schedule was deleted. A run still going is `QUEUED` or `RUNNING`; one that ended badly is `FAILED`, `TIMED_OUT` or `ABANDONED`. A run also carries `scheduleId`, `jobKey` (as it was), `requestedBy`, `parametersOverride`, `attempt`, `scheduledFor`, `startedAt`, `finishedAt`, `durationMs`, `instanceId`, `resultSummary` and `errorMessage`; `errorDetail` (the stack trace) only for holders of `scheduler.system.manage`. Filter them like any list: by `scheduleId`, `status`, `trigger`, dates.
+A run is one execution: `trigger` is `SCHEDULE`, `RETRY` or `MANUAL`; `status` goes `QUEUED` (manual, waiting) → `RUNNING` → `SUCCEEDED`, `FAILED`, `TIMED_OUT` or `ABANDONED` (its server stopped). `SKIPPED` is a missed fire under `misfirePolicy: SKIP`, or a queued run whose schedule was deleted. A run still going is `QUEUED` or `RUNNING`; one that ended badly is `FAILED`, `TIMED_OUT` or `ABANDONED`. A run also carries `scheduleId`, `jobKey` (as it was), `requestedBy`, `parametersOverride`, `attempt`, `scheduledFor`, `startedAt`, `finishedAt`, `durationMs`, `instanceId`, `resultSummary` and `errorMessage`; `errorDetail` (the stack trace) only for holders of `scheduler.schedule.manage`. Filter them like any list: by `scheduleId`, `status`, `trigger`, dates.
 
 **Run now** (`POST {path}/{id}/run-now`, the `runNow` action) queues a run that acts **as you**. In a company it gets your own permissions there, checked again when it starts, and `requestedBy` records you. It works on a disabled schedule too, to try a job before turning it on, and it does not change the regular schedule. One queued run per schedule at a time: a second request gets `409 RUN_ALREADY_QUEUED`. If the schedule is running at that moment, the queued run starts when that run ends. It answers with the schedule; follow the run in the schedule's runs (`QUERY /scheduler/runs` with `scheduleId`, newest first) or with `GET /scheduler/runs/{id}`.
 
@@ -882,7 +881,7 @@ What the caller may see and do in the request's company, for building menus, lis
 ```
 GET /meta
 Authorization: Bearer <token>
-X-Company-Id: 1            (multi-company users)
+X-Company-Id: 2            (multi-company users)
 If-None-Match: "<etag>"    (optional: 304 when nothing changed)
 ```
 
@@ -1515,11 +1514,11 @@ PUT  /access/members/{U1's id}   { "overrides": { "masterdata.product.delete": "
 
 **Scheduler**
 - [ ] `POST /scheduler/preview` with `"cronExpression": "0 9 * * MON#1"`: the first Monday of each coming month. With `"0 0 30 2 *"`: `422 INVALID_CRON` ("never fires").
-- [ ] Create a schedule with `"cronExpression": "*/1 * * * *"` and a job from `/scheduler/job-types`; within a minute `QUERY /scheduler/runs` where `scheduleId` equals it shows a `SUCCEEDED` run (`/scheduler/system-runs` for an install-wide one).
+- [ ] Create a schedule with `"cronExpression": "*/1 * * * *"` and a job from `/scheduler/job-types`; within a minute `QUERY /scheduler/runs` where `scheduleId` equals it shows a `SUCCEEDED` run (in the SYSTEM company for an install-wide one).
 - [ ] `PATCH` it with `"isEnabled": false`: `nextRunAt` becomes `null` within a few seconds, and no new runs appear.
 - [ ] Run now twice quickly: the second is `409 RUN_ALREADY_QUEUED`. The run's `requestedBy` is you.
 - [ ] Create an install-wide schedule of `users.purge-expired-sessions` with only `name` and `jobKey`: it takes the job's default, `CRON` `15 * * * *`.
-- [ ] As U2 (no `scheduler.system.read`): `systemSchedule` is missing from `/meta`, `QUERY /scheduler/system-schedules` is `403`, and an install-wide schedule's id under `/scheduler/schedules` is `404`.
+- [ ] In a working company, an install-wide schedule's id under `/scheduler/schedules` is `404`; with `X-Company-Id: 1`, `QUERY /masterdata/customers` is `403 SYSTEM_COMPANY` and `/meta` shows only the `users` and `system.scheduling` groups.
 - [ ] Stop the server while a long job runs: its run ends `ABANDONED`, and a server still running takes the schedule over.
 
 **Searching**

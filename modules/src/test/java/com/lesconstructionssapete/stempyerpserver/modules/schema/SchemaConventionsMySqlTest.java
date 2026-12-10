@@ -39,6 +39,11 @@ class SchemaConventionsMySqlTest {
 
   /** Every table has company_id BIGINT UNSIGNED NOT NULL with a foreign key to companies (F7). */
   static final String COMPANY_ID = "COMPANY_ID";
+  /**
+   * A foreign key to any table but users and companies (the SYSTEM-owned ones a row of any company points at)
+   * pairs company_id with company_id, so a row can only point at a row of its own company (F7c).
+   */
+  static final String COMPANY_FK = "COMPANY_FK";
   /** Every table has created_at and created_by, created_by BIGINT UNSIGNED NOT NULL, FK to users (F6). */
   static final String CREATED_BY = "CREATED_BY";
   /** updated_by, where a table has it, is BIGINT UNSIGNED NOT NULL with a foreign key to users (F6). */
@@ -91,6 +96,9 @@ class SchemaConventionsMySqlTest {
   /** Today's violations: rule -> tables. */
   static final Map<String, Set<String>> ALLOWED = Map.of();
 
+  /** The tables a company-scoped row may reference with a single column: SYSTEM owns their rows. */
+  private static final Set<String> SYSTEM_TARGETS = Set.of("users", "companies");
+
   private static final Set<String> NOT_CHECKED = Set.of("flyway_schema_history");
 
   private static MySqlTestStack stack;
@@ -114,8 +122,8 @@ class SchemaConventionsMySqlTest {
       String extra, String generation) {
   }
 
-  private record ForeignKey(String name, List<String> columns, String referencedTable, String updateRule,
-      String deleteRule) {
+  private record ForeignKey(String name, List<String> columns, List<String> referencedColumns,
+      String referencedTable, String updateRule, String deleteRule) {
   }
 
   @Test
@@ -137,7 +145,8 @@ class SchemaConventionsMySqlTest {
               "YES".equals(rs.getString(5)), rs.getString(6), rs.getString(7), rs.getString(8))));
       Map<String, ForeignKey> byName = new LinkedHashMap<>();
       query(c, """
-          SELECT k.TABLE_NAME, k.CONSTRAINT_NAME, k.COLUMN_NAME, k.REFERENCED_TABLE_NAME, r.UPDATE_RULE, r.DELETE_RULE
+          SELECT k.TABLE_NAME, k.CONSTRAINT_NAME, k.COLUMN_NAME, k.REFERENCED_TABLE_NAME, r.UPDATE_RULE, r.DELETE_RULE,
+                 k.REFERENCED_COLUMN_NAME
             FROM information_schema.KEY_COLUMN_USAGE k
             JOIN information_schema.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA
                  AND r.TABLE_NAME = k.TABLE_NAME AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME
@@ -146,11 +155,12 @@ class SchemaConventionsMySqlTest {
             String key = rs.getString(1) + "." + rs.getString(2);
             ForeignKey fk = byName.get(key);
             if (fk == null) {
-              fk = new ForeignKey(rs.getString(2), new ArrayList<>(), rs.getString(4), rs.getString(5),
-                  rs.getString(6));
+              fk = new ForeignKey(rs.getString(2), new ArrayList<>(), new ArrayList<>(), rs.getString(4),
+                  rs.getString(5), rs.getString(6));
               byName.put(key, fk);
             }
             fk.columns().add(rs.getString(3));
+            fk.referencedColumns().add(rs.getString(7));
           });
       byName.forEach((k, fk) -> foreignKeys.computeIfAbsent(k.substring(0, k.indexOf('.')), t -> new ArrayList<>())
           .add(fk));
@@ -217,6 +227,13 @@ class SchemaConventionsMySqlTest {
       for (ForeignKey fk : fks) {
         if (!restricts(fk.updateRule()) || !restricts(fk.deleteRule())) {
           v.add(FK_ACTION, fk.columns() + " ON UPDATE " + fk.updateRule() + " ON DELETE " + fk.deleteRule());
+        }
+        if (!SYSTEM_TARGETS.contains(fk.referencedTable())) {
+          int i = fk.columns().indexOf("company_id");
+          if (i < 0 || !fk.referencedColumns().get(i).equals("company_id")) {
+            v.add(COMPANY_FK, fk.columns() + " -> " + fk.referencedTable() + fk.referencedColumns()
+                + " doesn't pair company_id with company_id");
+          }
         }
       }
 

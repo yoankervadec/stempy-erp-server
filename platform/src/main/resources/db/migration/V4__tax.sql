@@ -14,8 +14,9 @@ CREATE TABLE `tax_jurisdictions` (
   `is_enabled` BOOLEAN NOT NULL,
 
   UNIQUE KEY `code` (`company_id`, `code`),
+  UNIQUE KEY `uq_tax_jurisdictions_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`parent_id`) REFERENCES `tax_jurisdictions`(`id`),
+  FOREIGN KEY (`company_id`, `parent_id`) REFERENCES `tax_jurisdictions`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
@@ -31,6 +32,7 @@ CREATE TABLE `tax_categories` (
   `is_enabled` BOOLEAN NOT NULL,
 
   UNIQUE KEY `code` (`company_id`, `code`),
+  UNIQUE KEY `uq_tax_categories_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
@@ -57,8 +59,9 @@ CREATE TABLE `tax_rates` (
   `is_enabled` BOOLEAN NOT NULL,
 
   UNIQUE KEY `code` (`company_id`, `code`),
+  UNIQUE KEY `uq_tax_rates_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  CONSTRAINT `fk_tax_rates_jurisdiction` FOREIGN KEY (`jurisdiction_id`) REFERENCES `tax_jurisdictions`(`id`),
+  CONSTRAINT `fk_tax_rates_jurisdiction` FOREIGN KEY (`company_id`, `jurisdiction_id`) REFERENCES `tax_jurisdictions`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
@@ -72,6 +75,7 @@ CREATE TABLE `tax_groups` (
   `is_enabled` BOOLEAN NOT NULL,
 
   UNIQUE KEY `code` (`company_id`, `code`),
+  UNIQUE KEY `uq_tax_groups_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
@@ -88,8 +92,8 @@ CREATE TABLE `tax_group_lines` (
 
   UNIQUE KEY `uq_tax_group_lines` (`tax_group_id`, `tax_rate_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  CONSTRAINT `fk_tax_group_lines_group` FOREIGN KEY (`tax_group_id`) REFERENCES `tax_groups`(`id`),
-  CONSTRAINT `fk_tax_group_lines_rate` FOREIGN KEY (`tax_rate_id`) REFERENCES `tax_rates`(`id`),
+  CONSTRAINT `fk_tax_group_lines_group` FOREIGN KEY (`company_id`, `tax_group_id`) REFERENCES `tax_groups`(`company_id`, `id`),
+  CONSTRAINT `fk_tax_group_lines_rate` FOREIGN KEY (`company_id`, `tax_rate_id`) REFERENCES `tax_rates`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
@@ -111,8 +115,8 @@ CREATE TABLE `tax_rules` (
   UNIQUE KEY `uq_tax_rules` (`jurisdiction_id`, `tax_category_id`, `valid_from_date`),
   KEY `ix_tax_rules_company_id` (`company_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`jurisdiction_id`) REFERENCES `tax_jurisdictions`(`id`),
-  FOREIGN KEY (`tax_category_id`) REFERENCES `tax_categories`(`id`),
-  FOREIGN KEY (`tax_group_id`) REFERENCES `tax_groups`(`id`),
+  FOREIGN KEY (`company_id`, `jurisdiction_id`) REFERENCES `tax_jurisdictions`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `tax_category_id`) REFERENCES `tax_categories`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `tax_group_id`) REFERENCES `tax_groups`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );

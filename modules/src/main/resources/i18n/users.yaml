@@ -77,8 +77,8 @@ screen.member.value.effect.DENY:
   en: Denied
   fr: Refusée
 
-# the job type's name on install-wide schedules (system.scheduling: SYSTEM jobs are systemSchedule's)
-systemSchedule.value.jobKey.users.purge-expired-sessions:
+# the job type's name (system.scheduling)
+schedule.value.jobKey.users.purge-expired-sessions:
   en: Delete expired sessions
   fr: Supprimer les sessions expirées
 

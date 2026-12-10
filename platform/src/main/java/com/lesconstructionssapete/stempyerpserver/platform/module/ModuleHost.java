@@ -2,8 +2,10 @@ package com.lesconstructionssapete.stempyerpserver.platform.module;
 
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 import org.slf4j.LoggerFactory;
 
@@ -83,6 +85,8 @@ public final class ModuleHost {
 
   private final List<ERPModule> modules;
   private final PermissionRegistry permissions = new PermissionRegistry();
+  /** What a request in the SYSTEM company may hold: the platform's and the system modules' permissions. */
+  private final Set<String> systemCompanyPermissions = new HashSet<>();
   private final EntityRegistry entities = new EntityRegistry();
   private final DocumentTypes documentTypes = new DocumentTypes();
   private final Messages messages;
@@ -97,7 +101,14 @@ public final class ModuleHost {
     this.modules = List.copyOf(modules);
     permissions.declare(AuditLog.READ_PERMISSION,
         "See the change history of records (who changed what, when), on top of the record's read permission");
-    this.modules.forEach(m -> m.registerPermissions(permissions));
+    systemCompanyPermissions.addAll(permissions.names());
+    for (ERPModule m : this.modules) {
+      Set<String> before = Set.copyOf(permissions.names());
+      m.registerPermissions(permissions);
+      if (m.servesSystemCompany()) {
+        permissions.names().stream().filter(n -> !before.contains(n)).forEach(systemCompanyPermissions::add);
+      }
+    }
     permissions.freeze();
     this.modules.forEach(m -> m.registerEntities(entities));
     entities.freeze(permissions::contains); // throws on a bad relation or undeclared field permission
@@ -272,14 +283,14 @@ public final class ModuleHost {
     var health = new HealthChecks().add("database",
         () -> uowFactory.executeReadOnly(uow -> Jdbc.queryFirst(uow, "SELECT 1", rs -> rs.getInt(1))));
     var authFilter = new AuthFilter(s.get(SessionAuthenticator.class), s.get(CompanyAccess.class),
-        Clock.systemUTC());
+        Clock.systemUTC(), Set.copyOf(systemCompanyPermissions));
     var server = new WebServer(config, new ExceptionMapper(new ErrorTranslator(), messages), authFilter::handle);
     server.start(routes -> {
       HealthRoutes.register(routes, health);
       ResourceCatalog catalog = s.get(ResourceCatalog.class);
       modules.forEach(m -> {
         catalog.enterModule(m.name());
-        m.registerRoutes(routes, s);
+        m.registerRoutes(m.servesSystemCompany() ? routes.alsoInSystemCompany() : routes, s);
       });
       catalog.freeze();
       List<String> missing = catalog.missingLabels(messages);
@@ -290,8 +301,10 @@ public final class ModuleHost {
       if (!badLinks.isEmpty()) {
         throw new IllegalStateException("Drill-downs or cues that lead nowhere (§23.15 C10, D15):\n" + String.join("\n", badLinks));
       }
-      new MetaRoutes(catalog, s.get(PermissionChecker.class), messages).register(routes);
-      new HomeRoutes(catalog, s.get(PermissionChecker.class), messages, s.get(EntityEndpoints.class)).register(routes);
+      // in the SYSTEM company they show what its permissions reach
+      new MetaRoutes(catalog, s.get(PermissionChecker.class), messages).register(routes.alsoInSystemCompany());
+      new HomeRoutes(catalog, s.get(PermissionChecker.class), messages, s.get(EntityEndpoints.class))
+          .register(routes.alsoInSystemCompany());
     });
     return server;
   }

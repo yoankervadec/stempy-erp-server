@@ -186,7 +186,13 @@ java -jar app/target/stempy-erp-server.jar assign-role ADMIN MYCO ADMINISTRATOR
 
 `assign-role` also adds the company membership and makes it the user's default company.
 
-After that, the administrator creates the other users, roles and company access through the API (`/access`, docs/API_GUIDE.md §12). The SYSTEM company has an `ADMINISTRATOR` role of its own: whoever holds it, or `users.access.manage` there, is an install administrator, who may give roles in every company at once (`/access/users/{id}/assign-role`).
+After that, the administrator creates the other users, roles and company access through the API (`/access`, docs/API_GUIDE.md §12).
+
+The SYSTEM company has an `ADMINISTRATOR` role of its own: whoever holds `users.access.manage` there is an install administrator, who may give roles in every company at once (`/access/users/{id}/assign-role`), and the SYSTEM company's members manage the install-wide schedules (`/scheduler/schedules` with `X-Company-Id: 1`). It has no books: a request there reaches only users, access and schedules. To make the first user one too (it never becomes their default company):
+
+```bash
+java -jar app/target/stempy-erp-server.jar assign-role ADMIN SYSTEM ADMINISTRATOR
+```
 
 Then log in with `POST /auth/login`. See [docs/API_GUIDE.md](docs/API_GUIDE.md) for the request formats, or import the Postman collection in [docs/postman/](docs/postman/).
 

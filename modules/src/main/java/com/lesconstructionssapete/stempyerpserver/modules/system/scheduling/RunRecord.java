@@ -7,9 +7,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.RunStatus;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.TriggerType;
 
 /**
- * A scheduled_job_runs row, as both run resources read it: ScheduleRun (a
- * company's) and SystemScheduleRun (install-wide). Fields declared once, by
- * RunColumns.
+ * A scheduled_job_runs row, as the run resource (ScheduleRun) reads it;
+ * its fields are declared by RunColumns.
  */
 public abstract class RunRecord {
 

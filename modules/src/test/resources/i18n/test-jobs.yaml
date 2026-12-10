@@ -1,48 +1,26 @@
 # Test-only texts of the "test-jobs" modules (SchedulingRoutesMySqlTest, SchedulerEngineMySqlTest):
-# each job type's name, on the schedule resources whose scope it allows (docs/ARCHITECTURE.md §17.5):
-# schedule for COMPANY and ANY jobs, systemSchedule for SYSTEM and ANY ones.
+# each job type's name (docs/ARCHITECTURE.md §17.5).
 schedule.value.jobKey.test.report:
   en: Company report
   fr: Rapport de l'entreprise
 schedule.value.jobKey.test.any:
   en: Anything
   fr: N'importe quoi
-systemSchedule.value.jobKey.test.any:
-  en: Anything
-  fr: N'importe quoi
 schedule.value.jobKey.test.record:
-  en: Records what it saw
-  fr: Note ce qu'elle a vu
-systemSchedule.value.jobKey.test.record:
   en: Records what it saw
   fr: Note ce qu'elle a vu
 schedule.value.jobKey.test.fail:
   en: Always fails
   fr: Échoue toujours
-systemSchedule.value.jobKey.test.fail:
-  en: Always fails
-  fr: Échoue toujours
 schedule.value.jobKey.test.block:
-  en: Waits for the gate
-  fr: Attend la barrière
-systemSchedule.value.jobKey.test.block:
   en: Waits for the gate
   fr: Attend la barrière
 schedule.value.jobKey.test.sql-block:
   en: Blocks in a query
   fr: Bloque dans une requête
-systemSchedule.value.jobKey.test.sql-block:
-  en: Blocks in a query
-  fr: Bloque dans une requête
 schedule.value.jobKey.test.params:
   en: Needs a numeric days
   fr: Demande un nombre de jours
-systemSchedule.value.jobKey.test.params:
-  en: Needs a numeric days
-  fr: Demande un nombre de jours
 schedule.value.jobKey.test.default:
-  en: Comes with a schedule
-  fr: Vient avec une planification
-systemSchedule.value.jobKey.test.default:
   en: Comes with a schedule
   fr: Vient avec une planification

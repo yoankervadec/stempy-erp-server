@@ -19,6 +19,7 @@ CREATE TABLE `commission_plans` (
   `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_commission_plans_live` (`company_id`, `code`, `live_key`),
+  UNIQUE KEY `uq_commission_plans_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
@@ -44,9 +45,9 @@ CREATE TABLE `commission_plan_rates` (
   UNIQUE KEY `uq_commission_plan_rates_category` (`plan_id`, `product_category_id`, `live_key`),
   UNIQUE KEY `uq_commission_plan_rates_product` (`plan_id`, `product_id`, `live_key`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`plan_id`) REFERENCES `commission_plans`(`id`),
-  FOREIGN KEY (`product_category_id`) REFERENCES `product_categories`(`id`),
-  FOREIGN KEY (`product_id`) REFERENCES `products`(`id`),
+  FOREIGN KEY (`company_id`, `plan_id`) REFERENCES `commission_plans`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `product_category_id`) REFERENCES `product_categories`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `product_id`) REFERENCES `products`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -70,9 +71,10 @@ CREATE TABLE `sales_staff` (
 
   UNIQUE KEY `uq_sales_staff_live` (`company_id`, `code`, `live_key`),
   UNIQUE KEY `uq_sales_staff_user` (`company_id`, `user_id`, `live_key`),
+  UNIQUE KEY `uq_sales_staff_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`user_id`) REFERENCES `users`(`id`),
-  FOREIGN KEY (`commission_plan_id`) REFERENCES `commission_plans`(`id`),
+  FOREIGN KEY (`company_id`, `commission_plan_id`) REFERENCES `commission_plans`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -95,13 +97,14 @@ CREATE TABLE `sales_setup` (
   `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_sales_setup_live` (`company_id`, `live_key`),
+  UNIQUE KEY `uq_sales_setup_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`receivables_account_id`) REFERENCES `gl_accounts`(`id`),
-  FOREIGN KEY (`revenue_account_id`) REFERENCES `gl_accounts`(`id`),
-  FOREIGN KEY (`gst_account_id`) REFERENCES `gl_accounts`(`id`),
-  FOREIGN KEY (`hst_account_id`) REFERENCES `gl_accounts`(`id`),
-  FOREIGN KEY (`qst_account_id`) REFERENCES `gl_accounts`(`id`),
-  FOREIGN KEY (`pst_account_id`) REFERENCES `gl_accounts`(`id`),
+  FOREIGN KEY (`company_id`, `receivables_account_id`) REFERENCES `gl_accounts`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `revenue_account_id`) REFERENCES `gl_accounts`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `gst_account_id`) REFERENCES `gl_accounts`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `hst_account_id`) REFERENCES `gl_accounts`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `qst_account_id`) REFERENCES `gl_accounts`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `pst_account_id`) REFERENCES `gl_accounts`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -123,9 +126,9 @@ CREATE TABLE `sales_category_accounts` (
 
   UNIQUE KEY `uq_sales_category_accounts_live` (`setup_id`, `product_category_id`, `live_key`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`setup_id`) REFERENCES `sales_setup`(`id`),
-  FOREIGN KEY (`product_category_id`) REFERENCES `product_categories`(`id`),
-  FOREIGN KEY (`revenue_account_id`) REFERENCES `gl_accounts`(`id`),
+  FOREIGN KEY (`company_id`, `setup_id`) REFERENCES `sales_setup`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `product_category_id`) REFERENCES `product_categories`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `revenue_account_id`) REFERENCES `gl_accounts`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -187,15 +190,16 @@ CREATE TABLE `sales_invoices` (
   KEY `ix_sales_invoices_customer` (`company_id`, `customer_id`, `invoice_date`),
   KEY `ix_sales_invoices_date` (`company_id`, `invoice_date`),
   KEY `ix_sales_invoices_credited` (`company_id`, `credited_invoice_id`),
-  CONSTRAINT `fk_sales_invoices_credited` FOREIGN KEY (`credited_invoice_id`) REFERENCES `sales_invoices`(`id`),
+  CONSTRAINT `fk_sales_invoices_credited` FOREIGN KEY (`company_id`, `credited_invoice_id`) REFERENCES `sales_invoices`(`company_id`, `id`),
   CONSTRAINT `fk_sales_invoices_discount_approved_by` FOREIGN KEY (`discount_approved_by_user_id`) REFERENCES `users`(`id`),
-  CONSTRAINT `fk_sales_invoices_sales_staff` FOREIGN KEY (`sales_staff_id`) REFERENCES `sales_staff`(`id`),
+  CONSTRAINT `fk_sales_invoices_sales_staff` FOREIGN KEY (`company_id`, `sales_staff_id`) REFERENCES `sales_staff`(`company_id`, `id`),
   CONSTRAINT `fk_sales_invoices_staff` FOREIGN KEY (`staff_id`) REFERENCES `users`(`id`),
+  UNIQUE KEY `uq_sales_invoices_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`customer_id`) REFERENCES `customers`(`id`),
-  FOREIGN KEY (`currency_id`) REFERENCES `currencies`(`id`),
+  FOREIGN KEY (`company_id`, `customer_id`) REFERENCES `customers`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `currency_id`) REFERENCES `currencies`(`company_id`, `id`),
   FOREIGN KEY (`posted_by`) REFERENCES `users`(`id`),
-  FOREIGN KEY (`journal_entry_id`) REFERENCES `gl_journal_entries`(`id`),
+  FOREIGN KEY (`company_id`, `journal_entry_id`) REFERENCES `gl_journal_entries`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -234,11 +238,12 @@ CREATE TABLE `sales_invoice_lines` (
 
   KEY `ix_sales_invoice_lines_invoice` (`invoice_id`, `line_no`),
   CONSTRAINT `fk_sales_invoice_lines_approved_by` FOREIGN KEY (`approved_by_user_id`) REFERENCES `users`(`id`),
-  CONSTRAINT `fk_sales_invoice_lines_sales_staff` FOREIGN KEY (`sales_staff_id`) REFERENCES `sales_staff`(`id`),
+  CONSTRAINT `fk_sales_invoice_lines_sales_staff` FOREIGN KEY (`company_id`, `sales_staff_id`) REFERENCES `sales_staff`(`company_id`, `id`),
+  UNIQUE KEY `uq_sales_invoice_lines_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`invoice_id`) REFERENCES `sales_invoices`(`id`),
-  FOREIGN KEY (`product_id`) REFERENCES `products`(`id`),
-  FOREIGN KEY (`unit_of_measure_id`) REFERENCES `units_of_measure`(`id`),
+  FOREIGN KEY (`company_id`, `invoice_id`) REFERENCES `sales_invoices`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `product_id`) REFERENCES `products`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `unit_of_measure_id`) REFERENCES `units_of_measure`(`company_id`, `id`),
   FOREIGN KEY (`company_id`, `tax_category_code`) REFERENCES `tax_categories`(`company_id`, `code`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
@@ -262,9 +267,9 @@ CREATE TABLE `sales_invoice_line_taxes` (
   `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
 
-  KEY `ix_sales_invoice_line_taxes_line` (`line_id`),
+  KEY `ix_sales_invoice_line_taxes_line` (`company_id`, `line_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`line_id`) REFERENCES `sales_invoice_lines`(`id`),
+  FOREIGN KEY (`company_id`, `line_id`) REFERENCES `sales_invoice_lines`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
@@ -291,12 +296,12 @@ CREATE TABLE `commission_entries` (
   `live_key` TINYINT NULL,
 
   KEY `ix_commission_entries_staff_date` (`company_id`, `sales_staff_id`, `entry_date`),
-  KEY `ix_commission_entries_line` (`line_id`),
+  KEY `ix_commission_entries_line` (`company_id`, `line_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`sales_staff_id`) REFERENCES `sales_staff`(`id`),
-  FOREIGN KEY (`invoice_id`) REFERENCES `sales_invoices`(`id`),
-  FOREIGN KEY (`line_id`) REFERENCES `sales_invoice_lines`(`id`),
-  FOREIGN KEY (`commission_plan_id`) REFERENCES `commission_plans`(`id`),
+  FOREIGN KEY (`company_id`, `sales_staff_id`) REFERENCES `sales_staff`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `invoice_id`) REFERENCES `sales_invoices`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `line_id`) REFERENCES `sales_invoice_lines`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `commission_plan_id`) REFERENCES `commission_plans`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );

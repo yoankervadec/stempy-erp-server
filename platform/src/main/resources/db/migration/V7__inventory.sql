@@ -26,7 +26,8 @@ CREATE TABLE `sites` (
   `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_sites_company_code` (`company_id`, `code`, `live_key`),
-  KEY `fk_sites_default_location` (`default_location_id`),
+  KEY `fk_sites_default_location` (`company_id`, `default_location_id`),
+  UNIQUE KEY `uq_sites_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
@@ -53,9 +54,10 @@ CREATE TABLE `locations` (
   `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_locations_company_code` (`company_id`, `code`, `live_key`),
-  KEY `ix_locations_site` (`site_id`),
+  KEY `ix_locations_site` (`company_id`, `site_id`),
+  UNIQUE KEY `uq_locations_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`site_id`) REFERENCES `sites`(`id`),
+  FOREIGN KEY (`company_id`, `site_id`) REFERENCES `sites`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -82,12 +84,12 @@ CREATE TABLE `product_sites` (
   `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_product_sites_live` (`product_id`, `site_id`, `live_key`),
-  KEY `ix_product_sites_site` (`site_id`),
-  KEY `ix_product_sites_from_site` (`replenished_from_site_id`),
+  KEY `ix_product_sites_site` (`company_id`, `site_id`),
+  KEY `ix_product_sites_from_site` (`company_id`, `replenished_from_site_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`product_id`) REFERENCES `products`(`id`),
-  FOREIGN KEY (`site_id`) REFERENCES `sites`(`id`),
-  FOREIGN KEY (`replenished_from_site_id`) REFERENCES `sites`(`id`),
+  FOREIGN KEY (`company_id`, `product_id`) REFERENCES `products`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `site_id`) REFERENCES `sites`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `replenished_from_site_id`) REFERENCES `sites`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -109,11 +111,12 @@ CREATE TABLE `inventory_setup` (
   `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_inventory_setup_live` (`company_id`, `live_key`),
+  UNIQUE KEY `uq_inventory_setup_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`inventory_account_id`) REFERENCES `gl_accounts`(`id`),
-  FOREIGN KEY (`cogs_account_id`) REFERENCES `gl_accounts`(`id`),
-  FOREIGN KEY (`adjustment_account_id`) REFERENCES `gl_accounts`(`id`),
-  FOREIGN KEY (`opening_account_id`) REFERENCES `gl_accounts`(`id`),
+  FOREIGN KEY (`company_id`, `inventory_account_id`) REFERENCES `gl_accounts`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `cogs_account_id`) REFERENCES `gl_accounts`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `adjustment_account_id`) REFERENCES `gl_accounts`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `opening_account_id`) REFERENCES `gl_accounts`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -137,11 +140,11 @@ CREATE TABLE `inventory_category_accounts` (
 
   UNIQUE KEY `uq_inventory_category_accounts_live` (`setup_id`, `product_category_id`, `live_key`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`setup_id`) REFERENCES `inventory_setup`(`id`),
-  FOREIGN KEY (`product_category_id`) REFERENCES `product_categories`(`id`),
-  FOREIGN KEY (`inventory_account_id`) REFERENCES `gl_accounts`(`id`),
-  FOREIGN KEY (`cogs_account_id`) REFERENCES `gl_accounts`(`id`),
-  FOREIGN KEY (`adjustment_account_id`) REFERENCES `gl_accounts`(`id`),
+  FOREIGN KEY (`company_id`, `setup_id`) REFERENCES `inventory_setup`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `product_category_id`) REFERENCES `product_categories`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `inventory_account_id`) REFERENCES `gl_accounts`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `cogs_account_id`) REFERENCES `gl_accounts`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `adjustment_account_id`) REFERENCES `gl_accounts`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -173,10 +176,11 @@ CREATE TABLE `inventory_entries` (
   KEY `ix_inventory_entries_product` (`company_id`, `product_id`, `location_id`, `id`),
   KEY `ix_inventory_entries_location` (`company_id`, `location_id`, `id`),
   KEY `ix_inventory_entries_source` (`company_id`, `source_type`, `source_id`),
+  UNIQUE KEY `uq_inventory_entries_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`product_id`) REFERENCES `products`(`id`),
-  FOREIGN KEY (`location_id`) REFERENCES `locations`(`id`),
-  FOREIGN KEY (`applies_to_entry_id`) REFERENCES `inventory_entries`(`id`),
+  FOREIGN KEY (`company_id`, `product_id`) REFERENCES `products`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `location_id`) REFERENCES `locations`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `applies_to_entry_id`) REFERENCES `inventory_entries`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
@@ -200,8 +204,8 @@ CREATE TABLE `inventory_balances` (
   UNIQUE KEY `uq_inventory_balances` (`product_id`, `location_id`),
   KEY `ix_inventory_balances_location` (`company_id`, `location_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`product_id`) REFERENCES `products`(`id`),
-  FOREIGN KEY (`location_id`) REFERENCES `locations`(`id`),
+  FOREIGN KEY (`company_id`, `product_id`) REFERENCES `products`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `location_id`) REFERENCES `locations`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
@@ -220,10 +224,10 @@ CREATE TABLE `inventory_value_entries` (
   `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
 
-  KEY `ix_inventory_value_entries_entry` (`entry_id`),
+  KEY `ix_inventory_value_entries_entry` (`company_id`, `entry_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`entry_id`) REFERENCES `inventory_entries`(`id`),
-  FOREIGN KEY (`journal_entry_id`) REFERENCES `gl_journal_entries`(`id`),
+  FOREIGN KEY (`company_id`, `entry_id`) REFERENCES `inventory_entries`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `journal_entry_id`) REFERENCES `gl_journal_entries`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
@@ -250,9 +254,10 @@ CREATE TABLE `inventory_journals` (
 
   UNIQUE KEY `uq_inventory_journals_no` (`company_id`, `journal_no`, `live_key`),
   KEY `ix_inventory_journals_date` (`company_id`, `posting_date`),
+  UNIQUE KEY `uq_inventory_journals_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`posted_by`) REFERENCES `users`(`id`),
-  FOREIGN KEY (`journal_entry_id`) REFERENCES `gl_journal_entries`(`id`),
+  FOREIGN KEY (`company_id`, `journal_entry_id`) REFERENCES `gl_journal_entries`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -285,13 +290,13 @@ CREATE TABLE `inventory_journal_lines` (
 
   KEY `ix_inventory_journal_lines_journal` (`journal_id`, `line_no`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`journal_id`) REFERENCES `inventory_journals`(`id`),
-  FOREIGN KEY (`product_id`) REFERENCES `products`(`id`),
-  FOREIGN KEY (`location_id`) REFERENCES `locations`(`id`),
-  FOREIGN KEY (`entry_id`) REFERENCES `inventory_entries`(`id`),
+  FOREIGN KEY (`company_id`, `journal_id`) REFERENCES `inventory_journals`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `product_id`) REFERENCES `products`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `location_id`) REFERENCES `locations`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `entry_id`) REFERENCES `inventory_entries`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
 
 ALTER TABLE `sites`
-  ADD CONSTRAINT `fk_sites_default_location` FOREIGN KEY (`default_location_id`) REFERENCES `locations`(`id`);
+  ADD CONSTRAINT `fk_sites_default_location` FOREIGN KEY (`company_id`, `default_location_id`) REFERENCES `locations`(`company_id`, `id`);

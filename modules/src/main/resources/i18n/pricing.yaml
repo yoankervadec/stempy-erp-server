@@ -316,7 +316,7 @@ error.CONFLICTING_CHANGE:
 numberSeries.value.documentType.pricing.price-change:
   en: Price changes
   fr: Changements de prix
-# the job type's name on install-wide schedules (system.scheduling: SYSTEM jobs are systemSchedule's)
-systemSchedule.value.jobKey.pricing.apply-price-changes:
+# the job type's name (system.scheduling)
+schedule.value.jobKey.pricing.apply-price-changes:
   en: Apply price changes
   fr: Appliquer les changements de prix

@@ -24,15 +24,13 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 /**
  * Administration of the scheduler (docs/ARCHITECTURE.md §17.5): schedules
  * (scheduled_jobs) and their runs (scheduled_job_runs) under /scheduler, as
- * the resources schedule and scheduleRun (the caller's company) and
- * systemSchedule and systemScheduleRun (install-wide, company_id NULL):
- * generic lists and record pages, writes and runNow through
+ * the resources schedule and scheduleRun (the request company's; in the
+ * SYSTEM company, the install-wide ones): generic lists and record pages, writes and runNow through
  * SchedulingService. The scheduler itself is platform code
  * (platform.scheduler); this module only edits its tables and checks who may.
  *
- * Permissions: scheduler.schedule.read, .manage, .run for the caller's
- * company; scheduler.system.read and scheduler.system.manage for
- * install-wide schedules.
+ * Permissions: scheduler.schedule.read, .manage, .run, held in the request's
+ * company (in SYSTEM for the install-wide schedules).
  */
 public class SchedulingModule implements ERPModule {
 
@@ -48,20 +46,24 @@ public class SchedulingModule implements ERPModule {
     return "system.scheduling";
   }
 
+  /** In the SYSTEM company its schedules are the install-wide ones. */
+  @Override
+  public boolean servesSystemCompany() {
+    return true;
+  }
+
   @Override
   public void registerPermissions(PermissionRegistry permissions) {
     permissions
         .declare(SchedulingService.READ, "See the company's schedules, their run history and the job types")
-        .declare(SchedulingService.MANAGE, "Create, change and delete the company's schedules")
-        .declare(SchedulingService.RUN, "Run the company's schedules now (the run acts as you)")
-        .declare(SchedulingService.SYSTEM_READ, "See install-wide (system) schedules and their runs")
-        .declare(SchedulingService.SYSTEM, "Change and run install-wide (system) schedules, see run stack traces");
+        .declare(SchedulingService.MANAGE, "Create, change and delete the company's schedules, see run stack traces")
+        .declare(SchedulingService.RUN, "Run the company's schedules now (the run acts as you)");
   }
 
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
-    // read generically, two resources per table (company_id set, or NULL); written by SchedulingService
-    entityRegistry.registerAll(Schedule.class, SystemSchedule.class, ScheduleRun.class, SystemScheduleRun.class);
+    // read generically, the request company's rows; written by SchedulingService
+    entityRegistry.registerAll(Schedule.class, ScheduleRun.class);
   }
 
   @Override
@@ -77,13 +79,12 @@ public class SchedulingModule implements ERPModule {
 
   @Override
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
-    // jobs were registered in the phase before, so each scope's jobKey can list them all
-    oneOf(Schedule.FIELDS.jobKey, service.jobKeys(false));
-    oneOf(SystemSchedule.FIELDS.jobKey, service.jobKeys(true));
+    // jobs were registered in the phase before, so jobKey can list them all
+    oneOf(Schedule.FIELDS.jobKey, service.jobKeys());
     new SchedulingController(service, serviceRegistry.get(EntityEndpoints.class)).register(routes);
   }
 
-  /** No job of a scope: any key is accepted by the field, and refused by SchedulingService (UNKNOWN_JOB). */
+  /** No job at all: any key is accepted by the field, and refused by SchedulingService (UNKNOWN_JOB). */
   private static void oneOf(Field<?, String> jobKey,
       List<String> keys) {
     if (keys.isEmpty()) {

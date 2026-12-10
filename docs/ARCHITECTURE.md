@@ -1061,8 +1061,9 @@ Permission names are stored as strings, not as foreign keys to a `permissions` t
 The session identifies only the _user_. The client says which company each request is for with an `X-Company-Id` header:
 
 - Header present: must be a company the user is an enabled member of, else 403 `COMPANY_ACCESS_DENIED`.
-- Header absent: the user's `default_company_id` (if still a valid membership), else their only membership; if they have several and no valid default, 400 `COMPANY_REQUIRED`.
+- Header absent: the user's `default_company_id` (if still a valid membership), else their only working membership, else the SYSTEM company if it is their only one; if they have several and no valid default, 400 `COMPANY_REQUIRED`.
 - Single-company users never need to send the header; the client for multi-company users always sends it.
+- **The SYSTEM company** (id 1, FOUNDATION F7c) has no books. A request there reaches only the routes of the modules that serve it (`ERPModule.servesSystemCompany`: `users`, `system.scheduling`), plus `/meta` and `/home`: `ModuleHost` hands those modules `Routes.alsoInSystemCompany()`, whose handlers mark the request, and `AuthFilter` answers any other route 403 `SYSTEM_COMPANY` when it resolves the company. There the caller holds only the permissions those modules and the platform declare, so `/meta`, `/home` and every check show and allow nothing else; the access rules (`AccessChecks`, §16.6) still read the stored grants, so an install administrator gives from what SYSTEM's roles hold. Its members are the install administrators: they manage users, access in every company (cross-company actions, §16.6) and the install-wide schedules (§17.5). `/auth/login` marks it `isSystem`, for the client to keep it apart. User accounts stay reachable from every company (decided 2026-12-10): a company's access admin still creates the users it adds.
 
 Why not a "switch company" endpoint that changes the session: two windows share one session token, so switching in one would silently change the company the other writes to. Per-request selection makes "compare company 1 and company 2 side by side" safe.
 
@@ -1125,6 +1126,7 @@ Adds the membership if missing, then the role. Run once on a fresh install with 
 | ------------------------------------------------ | ------ | ------------------------ |
 | Missing permission                               | 403    | `PERMISSION_DENIED`      |
 | `X-Company-Id` not an enabled membership         | 403    | `COMPANY_ACCESS_DENIED`  |
+| A route the SYSTEM company doesn't reach         | 403    | `SYSTEM_COMPANY`         |
 | Several memberships, no header, no valid default | 400    | `COMPANY_REQUIRED`       |
 | `X-Company-Id` not a number                      | 400    | `INVALID_COMPANY_ID`     |
 
@@ -1249,35 +1251,31 @@ While a job runs, the watchdog **renews the lease** every lease/3 and **enforces
 
 ### 17.5 Admin API and permissions
 
-Module `modules/system/scheduling` (`SchedulingModule`), routes under `/scheduler`. Since 2026-12-08 schedules and runs are generic resources (§23), two per table, because `scheduled_jobs.company_id` and `scheduled_job_runs.company_id` are NULL for install-wide rows:
+Module `modules/system/scheduling` (`SchedulingModule`), routes under `/scheduler`. Schedules and runs are generic resources (§23), over the request company's rows; the module serves the SYSTEM company (§16.7), where they are the install-wide ones (F7c, 2026-12-10: the `systemSchedule` / `systemScheduleRun` resources of 2026-12-08, their `/scheduler/system-*` routes and the `scheduler.system.*` permissions are gone):
 
 | Resource | Path | Rows | Read with |
 | --- | --- | --- | --- |
-| `schedule` (`Schedule`) | `/scheduler/schedules` | the request company's (`company_id = ?`) | `scheduler.schedule.read` |
-| `systemSchedule` (`SystemSchedule`) | `/scheduler/system-schedules` | install-wide (`globalTable().onlyWhereNull("company_id")`, §23.4) | `scheduler.system.read` |
+| `schedule` (`Schedule`) | `/scheduler/schedules` | the request company's (`company_id = ?`); in SYSTEM, the install-wide ones | `scheduler.schedule.read` |
 | `scheduleRun` (`ScheduleRun`) | `/scheduler/runs` | the request company's runs | `scheduler.schedule.read` |
-| `systemScheduleRun` (`SystemScheduleRun`) | `/scheduler/system-runs` | install-wide runs | `scheduler.system.read` |
 
-Decided 2026-12-08 over teaching the entity framework "this company plus NULL rows": two resources keep every generic route (query, count, export, record, history, references) scoped by one fixed predicate, and each scope gets its own permission, `jobKey` values and audit entity. A schedule pair shares its fields through `ScheduleRecord` / `ScheduleColumns` (one declaration, two definitions); runs through `RunRecord` / `RunColumns`.
+The fields are declared by `ScheduleColumns` / `RunColumns` over `ScheduleRecord` / `RunRecord`, a leftover of the two definitions per table.
 
-- **Reads** are generic: `QUERY`, `/count`, `/export`, `GET /new`, `GET /{id}`, `/history`. Runs are read only (`register(READ)`), filterable by `scheduleId`, `status`, `trigger`, newest first; a run's `errorDetail` has `readPermission(scheduler.system.manage)`.
-- **Writes** are hand-written through `SchedulingService` (`entities.writes`, `declareWrite(DELETE)` and its own `DELETE` route), `ScheduleForm`'s rules: POST / PATCH answer with the record as `GET` shows it. The scope is the path's, never the body's (`scope` is gone). `jobKey` is set on create only. A create that gives no `scheduleType`, `cronExpression` or `interval` takes the job type's `DefaultSchedule` (type, expression, time zone), as the engine does for its own default rows.
-- `jobKey` is `Field.oneOf` the job types the scope allows (`SchedulingService.jobKeys`: COMPANY and ANY for `schedule`, SYSTEM and ANY for `systemSchedule`), set in `registerRoutes` once jobs are registered (phase 4); no `oneOf` when a scope has none (production has no COMPANY job yet), the service still answers `UNKNOWN_JOB` / `NOT_ALLOWED_FOR_JOB`. `parameters` is a `json` field (§23.4), checked by the job type's `ParameterValidator`.
+- **Reads** are generic: `QUERY`, `/count`, `/export`, `GET /new`, `GET /{id}`, `/history`. Runs are read only (`register(READ)`), filterable by `scheduleId`, `status`, `trigger`, newest first; a run's `errorDetail` has `readPermission(scheduler.schedule.manage)`.
+- **Writes** are hand-written through `SchedulingService` (`entities.writes`, `declareWrite(DELETE)` and its own `DELETE` route), `ScheduleForm`'s rules: POST / PATCH answer with the record as `GET` shows it. The company is the request's, never the body's (`scope` is gone). `jobKey` is set on create only. A create that gives no `scheduleType`, `cronExpression` or `interval` takes the job type's `DefaultSchedule` (type, expression, time zone), as the engine does for its own default rows.
+- `jobKey` is `Field.oneOf` every job type (`SchedulingService.jobKeys`), set in `registerRoutes` once jobs are registered (phase 4). Which ones the request's company may schedule is `JobType.allows`: COMPANY and ANY in a working company, SYSTEM and ANY in SYSTEM; `GET /scheduler/job-types` lists only those, and a create of another answers `NOT_ALLOWED_FOR_JOB`. `parameters` is a `json` field (§23.4), checked by the job type's `ParameterValidator`.
 - **`SchedulingService` is the schedules' `RecordRules`**: `canUpdate` / `canDelete` false without the job type's own permission, `canAct("runNow")` false also for a job this server doesn't have (§23.9).
-- **Actions and page**: `runNow` (`POST {path}/{id}/run-now`, confirmed, an optional `ActionParam.json("parameters")`) queues a MANUAL run acting as the caller and answers with the schedule; the run shows in the page's `runs` collection (source: the scope's run resource by `scheduleId`). `cronExpression` / `interval` are `visibleWhen` their `scheduleType` (§23.7). The `preview` custom tab is drawn by the client from `GET {path}/{id}/preview`; `POST /scheduler/preview` and `GET /scheduler/job-types` stay hand-written.
-- **Audit**: a schedule's entries are under its resource's name, `schedule` or `systemSchedule` (`ScheduleFields.auditEntity`); V36 moved the existing install-wide ones.
+- **Actions and page**: `runNow` (`POST {path}/{id}/run-now`, confirmed, an optional `ActionParam.json("parameters")`) queues a MANUAL run acting as the caller and answers with the schedule; the run shows in the page's `runs` collection (source: `scheduleRun` by `scheduleId`). `cronExpression` / `interval` are `visibleWhen` their `scheduleType` (§23.7). The `preview` custom tab is drawn by the client from `GET {path}/{id}/preview`; `POST /scheduler/preview` and `GET /scheduler/job-types` stay hand-written.
+- **Audit**: a schedule's entries are under `schedule`, in its company (SYSTEM for the install-wide ones).
 
 | Permission | Allows |
 | --- | --- |
-| `scheduler.schedule.read` | the request company's schedules and runs, job types |
-| `scheduler.schedule.manage` | create, change, delete the company's schedules |
+| `scheduler.schedule.read` | the request company's schedules and runs, the job types it may schedule |
+| `scheduler.schedule.manage` | create, change, delete the company's schedules, and stack traces of failed runs |
 | `scheduler.schedule.run` | run the company's schedules now (acting as the caller) |
-| `scheduler.system.read` | install-wide schedules and their runs, job types (V36 gave it to every role and override holding `scheduler.system.manage`) |
-| `scheduler.system.manage` | create, change, delete and run install-wide schedules, and stack traces of failed runs |
 
-On top of these, the job type's own `permission`, if any. The module edits the tables with its own repository; it never touches the engine (`platform.scheduler.internal`, enforced by ArchUnit).
+Held in the SYSTEM company, they cover the install-wide schedules. On top of these, the job type's own `permission`, if any. The module edits the tables with its own repository; it never touches the engine (`platform.scheduler.internal`, enforced by ArchUnit).
 
-**Labels** (`system.scheduling.yaml`): each of the four resources has its own (`schedule.field.cronExpression`, `systemSchedule.section.timing`...), the enums are `enum.ScheduleType`, `enum.MisfirePolicy`, `enum.RunStatus`, `enum.TriggerType`. **A new job type needs its name** under `<resource>.value.jobKey.<key>` in both languages, in the bundle of the module that registers it: `schedule` for a COMPANY job, `systemSchedule` for a SYSTEM job, both for ANY. The platform's jobs are in `system.scheduling.yaml`. The server won't start without them, and a test module registering jobs ships them too (`test-jobs.yaml` in the modules' test resources). The `schedule` screen (`SchedulingScreen`, 2026-12-05) was dropped with the change.
+**Labels** (`system.scheduling.yaml`): `schedule.*` and `scheduleRun.*` (`schedule.field.cronExpression`, `scheduleRun.section.timing`...), the enums are `enum.ScheduleType`, `enum.MisfirePolicy`, `enum.RunStatus`, `enum.TriggerType`. **A new job type needs its name** under `schedule.value.jobKey.<key>` in both languages, in the bundle of the module that registers it, whatever its scope. The platform's jobs are in `system.scheduling.yaml`. The server won't start without them, and a test module registering jobs ships them too (`test-jobs.yaml` in the modules' test resources). The `schedule` screen (`SchedulingScreen`, 2026-12-05) was dropped with the 2026-12-08 change.
 
 ### 17.6 Settings (`application.properties`)
 
@@ -1307,9 +1305,8 @@ public void registerJobs(Scheduler scheduler, ServiceRegistry services) {
 }
 ```
 
-- Name it in the module's bundle, for each schedule resource its scope allows, or the server won't start (§17.5):
-  `schedule.value.jobKey.sales.daily-summary: {en: Daily sales summary, fr: Résumé quotidien des ventes}`
-  (`systemSchedule.value.jobKey.<key>` for a SYSTEM job, both for ANY).
+- Name it in the module's bundle, whatever its scope, or the server won't start (§17.5):
+  `schedule.value.jobKey.sales.daily-summary: {en: Daily sales summary, fr: Résumé quotidien des ventes}`.
 - Long loops call `ctx.throwIfCancelled()` between batches; `ctx.setResultSummary("42 invoices sent")` shows up in the history.
 - A job that should exist on every install declares `.withDefaultSchedule(DefaultSchedule.cron(...))`. It is inserted on first start if no row (even a deleted one) uses the key, and never overwritten.
 - Built in: `scheduler.prune-runs` (platform, daily 03:30), `outbox.prune` (platform, daily 03:45, §18), `audit.prune` (platform, daily 04:00, §20), `idempotency.prune` (platform, daily 04:15, §22.1) and `users.purge-expired-sessions` (hourly at :15), all SYSTEM-only.
@@ -1542,7 +1539,7 @@ Not recorded: logins, logouts and sessions (activity, not data), manual runs (al
 
 ### 20.4 Reading it
 
-- `GET {entity path}/{id}/history`, added by `EntityEndpoints.register` next to READ, (schedules' too, since 2026-12-08: `schedule` and `systemSchedule`, §17.5): newest first, paged, the caller's company only, with who acted (`id`, `userNo`, `name`). Needs the record's read permission **and** `audit.history.read` (declared by ModuleHost; `ADMINISTRATOR` has it).
+- `GET {entity path}/{id}/history`, added by `EntityEndpoints.register` next to READ, (schedules' too, since 2026-12-08: `schedule`, §17.5): newest first, paged, the caller's company only, with who acted (`id`, `userNo`, `name`). Needs the record's read permission **and** `audit.history.read` (declared by ModuleHost; `ADMINISTRATOR` has it).
 - `AuditLog.history(uow, entity, id, companyId, limit, offset)` for code; `AuditHistory.view(...)` builds the masked response.
 
 ### 20.5 Adding audit to a hand-written write
@@ -2041,7 +2038,7 @@ All optional, all with a default:
 - Enum values come from the enum class itself (`FieldType.javaType().getEnumConstants()`); nothing is declared.
 - Values known only at startup (the declared document types) are a string field with `Field.oneOf(values)` (2026-12-08), set before the routes are registered: `/meta` shows it as `enum` with labelled `values` (`<resource>.value.<field>.<value>`, `LabelKeys.fieldValue`, part of the startup check), a write of another value is `INVALID_VALUE`, and a row holding a value no longer declared reads as it is. First use: `numberSeries.documentType` (§21.7).
 - **JSON values** (2026-12-08): `DEF.json(name, column, ...)` declares a `FieldType.JSON` field, a JSON object in a JSON (or text) column, read as a `JsonNode` so the API shows it nested. `/meta` type `json`; written from a JSON object only (anything else is `INVALID_VALUE`); filterable with `isNull` only, never sortable; stored text that no longer parses reads as a string. What the object may hold is the module's rule (`validateWrite` or its own write). An action parameter can be one too (`ActionParam.json`). First use: a schedule's `parameters` (§17.5).
-- **A definition over part of a table** (2026-12-08): `EntityDefinition.onlyWhereNull(column)` keeps the definition to rows where that column is NULL, wherever the company predicate applies (lists, counts, exports, reads by id, joins and EXISTS through relations, reference titles and checks, the generic writes' WHERE). With `globalTable()` it gives a table whose rows are a company's or install-wide two resources: the company's (the default company column never sees a NULL) and the install-wide one. First use: `systemSchedule`, `systemScheduleRun` (§17.5).
+- **Scope** (FOUNDATION F7a): an entity is COMPANY-scoped (every generic read and write binds the request's company) or SYSTEM-scoped (`systemScope()`, bound to the SYSTEM company whatever the request's: `User`). The 2026-12-08 `onlyWhereNull` / `globalTable()` pair is gone; the install-wide schedules are the SYSTEM company's rows of `schedule` (F7c, §17.5).
 - A reference is only shown as a picker if the caller can read the target resource; otherwise it is a read-only id.
 - **Disabled rows** (FOUNDATION F5): an entity declares its flag with `DEF.enabled(...)` (`isEnabled` on `is_enabled`, true on create). Lists show disabled rows; `/meta` gives each resource's `enabledField`, so pickers offer enabled rows only, and adds `isEnabled = true` to every lookup's `where`; `_refs` marks a disabled target `"disabled": true`; the generic writes refuse a reference newly pointing at one (`422 DISABLED`) and keep one the row already held. Hand-written writes use the same rule through `platform/write/References`; a module may refuse more under its own code (`ACCOUNT_DISABLED` at posting).
 
