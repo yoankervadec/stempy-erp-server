@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
@@ -31,6 +32,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTyp
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTypes;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.NumberRequest;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
  * The numbering admin API over HTTP: the numberSeries and
@@ -45,8 +47,13 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.NumberReque
 class NumberingRoutesMySqlTest {
 
   private static final String PASSWORD = "correct horse battery";
-  private static final long ACME = 1;
-  private static final long OTHER = 2;
+  private static final long ACME = 2;
+  private static final long OTHER = 3;
+  private static final long U1 = 2;
+  private static final long U2 = 3;
+  private static final long U3 = 4;
+  private static final long U4 = 5;
+  private static final long U5 = 6;
 
   private static final String ORDER = "test.order";
   private static final String INVOICE = "test.invoice";
@@ -118,23 +125,14 @@ class NumberingRoutesMySqlTest {
   }
 
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 1, 'U2', 'Numbering manager', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 1, 'U3', 'Numbering reader', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (4, 2, 'U4', 'Other manager', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (5, 1, 'U5', 'Nobody', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (3, 1, TRUE, UTC_TIMESTAMP()), (4, 2, TRUE, UTC_TIMESTAMP()), (5, 1, TRUE, UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'NUM_MANAGER', 'Manager', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (11, 'NUM_READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO role_permissions (role_id, permission) VALUES
-          (10, 'numbering.series.read'), (10, 'numbering.series.manage'), (11, 'numbering.series.read')""");
-    st.execute("""
-        INSERT INTO user_company_roles (user_id, company_id, role_id, created_at)
-        SELECT 1, 1, id, UTC_TIMESTAMP() FROM roles WHERE code = 'ADMINISTRATOR'""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (2, 1, 10, UTC_TIMESTAMP()), (3, 1, 11, UTC_TIMESTAMP()), (4, 2, 10, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME").company(OTHER, "OTHER");
+    seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Numbering manager", ACME)
+        .user(U3, "U3", "Numbering reader", ACME).user(U4, "U4", "Other manager", OTHER).user(U5, "U5", "Nobody", ACME);
+    seed.member(U1, ACME).member(U2, ACME).member(U3, ACME).member(U4, OTHER).member(U5, ACME);
+    seed.role(10, "NUM_MANAGER", List.of("numbering.series.read", "numbering.series.manage"));
+    seed.role(11, "NUM_READER", List.of("numbering.series.read"));
+    seed.administrator(U1, ACME).assign(U2, ACME, 10).assign(U3, ACME, 11).assign(U4, OTHER, 10);
   }
 
   // ---- helpers ----
@@ -328,7 +326,7 @@ class NumberingRoutesMySqlTest {
     assertTrue(s.get("isDefault").asBoolean());
     assertTrue(s.get("isEnabled").asBoolean());
     assertEquals("[]", s.get("_meta").get("locked").toString()); // not used yet
-    assertEquals(2, s.get("createdBy").asLong());
+    assertEquals(U2, s.get("createdBy").asLong());
     // Numbers now come from it, not from the type's built-in CO.
     assertEquals("P07-00100", issue(order("7", "1")));
   }
@@ -422,10 +420,8 @@ class NumberingRoutesMySqlTest {
     assertTrue(s.get("isDefault").asBoolean());
     assertEquals(3, get(s.get("id").asLong()).get("_meta").get("locked").size()); // used
     // nobody asked for it in person: created by SYSTEM
-    long system = uow.executeReadOnly(u -> Jdbc.queryFirst(u, "SELECT id FROM users WHERE user_no = 'SYSTEM'",
-        rs -> rs.getLong(1)).orElseThrow());
-    assertEquals(system, s.get("createdBy").asLong());
-    assertEquals(system, s.get("updatedBy").asLong());
+    assertEquals(SystemActor.USER_ID, s.get("createdBy").asLong());
+    assertEquals(SystemActor.USER_ID, s.get("updatedBy").asLong());
   }
 
   // ---- delete ----

@@ -33,7 +33,7 @@ class EventBusAsyncTest {
   record Enqueued(String key, DomainEvent event) {
   }
 
-  record OtherEvent(long companyId) implements DomainEvent {
+  record OtherEvent(long companyId, long userId) implements DomainEvent {
   }
 
   private final List<Enqueued> enqueued = new ArrayList<>();

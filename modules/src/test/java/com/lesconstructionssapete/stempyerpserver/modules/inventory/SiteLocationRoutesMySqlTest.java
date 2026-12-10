@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
 
@@ -34,9 +35,9 @@ class SiteLocationRoutesMySqlTest {
   private static final String LOCATIONS = "/inventory/locations";
 
   private static MySqlTestStack stack;
-  private static String editor; // U1: every site and location permission in ACME (company 1)
+  private static String editor; // U1: every site and location permission in ACME
   private static String reader; // U2: read only, ACME
-  private static String other; // U3: every permission in OTHER (company 2)
+  private static String other; // U3: every permission in OTHER
 
   @BeforeAll
   @SuppressWarnings("unused")
@@ -59,24 +60,21 @@ class SiteLocationRoutesMySqlTest {
     }
   }
 
+  /** SYSTEM holds id 1 of both tables. */
+  private static final long ACME = 2, OTHER = 3;
+  private static final long U1 = 2, U2 = 3, U3 = 4;
+
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES (1, 'CAD', 'Canadian dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO companies (id, code, is_enabled, base_currency_code, version, default_language, time_zone, created_at, updated_at, country_code) VALUES
-          (1, 'ACME', TRUE, 'CAD', 0, 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', TRUE, 'CAD', 0, 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')""");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Editor', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 1, 'U2', 'Reader', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (3, 2, 'U3', 'Other editor', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (3, 2, TRUE, UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'EDITOR', 'Editor', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (11, 'READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO role_permissions (role_id, permission) VALUES
-          (10, 'inventory.site.read'), (10, 'inventory.site.create'),
-          (10, 'inventory.site.update'), (10, 'inventory.site.delete'),
-          (10, 'inventory.location.read'), (10, 'inventory.location.create'),
-          (10, 'inventory.location.update'), (10, 'inventory.location.delete'),
-          (11, 'inventory.site.read'), (11, 'inventory.location.read')""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (1, 1, 10, UTC_TIMESTAMP()), (2, 1, 11, UTC_TIMESTAMP()), (3, 2, 10, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.currency(1, "CAD", "Canadian dollar");
+    seed.company(ACME, "ACME").company(OTHER, "OTHER");
+    seed.user(U1, "U1", "Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other editor", OTHER);
+    seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
+    seed.role(10, "EDITOR", List.of("inventory.site.read", "inventory.site.create", "inventory.site.update",
+        "inventory.site.delete", "inventory.location.read", "inventory.location.create",
+        "inventory.location.update", "inventory.location.delete"));
+    seed.role(11, "READER", List.of("inventory.site.read", "inventory.location.read"));
+    seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 10);
   }
 
   // ---- helpers ----

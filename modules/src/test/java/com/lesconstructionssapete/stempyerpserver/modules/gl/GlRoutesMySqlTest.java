@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
@@ -39,8 +40,12 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 class GlRoutesMySqlTest {
 
   private static final String PASSWORD = "correct horse battery";
-  private static final long ACME = 1;
-  private static final long OTHER = 2;
+  private static final long ACME = 2;
+  private static final long OTHER = 3;
+  private static final long U1 = 2;
+  private static final long U2 = 3;
+  private static final long U3 = 4;
+  private static final long U4 = 5;
 
   private static MySqlTestStack stack;
   private static UnitOfWorkFactory uow;
@@ -83,23 +88,15 @@ class GlRoutesMySqlTest {
   }
 
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 1, 'U2', 'Accountant', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 1, 'U3', 'Reader', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (4, 2, 'U4', 'Other accountant', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (3, 1, TRUE, UTC_TIMESTAMP()), (4, 2, TRUE, UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'ACCOUNTANT', 'Accountant', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (11, 'GL_READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO role_permissions (role_id, permission) VALUES
-          (10, 'gl.account.read'), (10, 'gl.account.manage'), (10, 'gl.period.read'), (10, 'gl.period.manage'),
-          (11, 'gl.account.read'), (11, 'gl.period.read')""");
-    st.execute("""
-        INSERT INTO user_company_roles (user_id, company_id, role_id, created_at)
-        SELECT 1, 1, id, UTC_TIMESTAMP() FROM roles WHERE code = 'ADMINISTRATOR'""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (2, 1, 10, UTC_TIMESTAMP()), (3, 1, 11, UTC_TIMESTAMP()), (4, 2, 10, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME").company(OTHER, "OTHER");
+    seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Accountant", ACME).user(U3, "U3", "Reader", ACME)
+        .user(U4, "U4", "Other accountant", OTHER);
+    seed.member(U1, ACME).member(U2, ACME).member(U3, ACME).member(U4, OTHER);
+    seed.role(10, "ACCOUNTANT", List.of("gl.account.read", "gl.account.manage", "gl.period.read",
+        "gl.period.manage"));
+    seed.role(11, "GL_READER", List.of("gl.account.read", "gl.period.read"));
+    seed.administrator(U1, ACME).assign(U2, ACME, 10).assign(U3, ACME, 11).assign(U4, OTHER, 10);
   }
 
   // ---- helpers ----
@@ -166,7 +163,7 @@ class GlRoutesMySqlTest {
     assertTrue(a.get("manualPosting").asBoolean());
     assertTrue(a.get("isEnabled").asBoolean());
     assertEquals(0, a.get("version").asInt());
-    assertEquals(2, a.get("createdBy").asLong());
+    assertEquals(U2, a.get("createdBy").asLong());
     // The generic GET returns the same row; _meta is per caller (the reader can't update it).
     JsonNode read = getAccount(id);
     ((ObjectNode) a).remove("_meta");
@@ -378,7 +375,7 @@ class GlRoutesMySqlTest {
     long id = year("2026-01-01").get("periods").get(0).get("id").asLong();
     JsonNode closed = ok(200, call("POST", "/gl/periods/" + id + "/close", null, accountant));
     assertEquals("CLOSED", closed.get("status").asText());
-    assertEquals(2, closed.get("statusChangedBy").asLong());
+    assertEquals(U2, closed.get("statusChangedBy").asLong());
     rejected(409, "PERIOD_ALREADY_CLOSED", call("POST", "/gl/periods/" + id + "/close", null, accountant));
     // Reopening is its own permission: the accountant role lacks it.
     rejected(403, "PERMISSION_DENIED", call("POST", "/gl/periods/" + id + "/reopen", null, accountant));

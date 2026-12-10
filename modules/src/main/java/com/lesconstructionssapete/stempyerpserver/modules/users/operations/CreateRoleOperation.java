@@ -42,7 +42,7 @@ public class CreateRoleOperation implements Operation<CreateRoleOperation.Input,
       throw ValidationFailedException.field("code", "ALREADY_EXISTS", "is already used");
     }
     long id = roles.insert(uow, in.fields(), in.actingUserId(), in.now());
-    roles.replacePermissions(uow, id, in.permissions());
+    roles.replacePermissions(uow, id, in.permissions(), in.actingUserId(), in.now());
     Map<String, FieldChange> changes = new LinkedHashMap<>(RoleFields.changes(null, in.fields()));
     if (!in.permissions().isEmpty()) {
       changes.put("permissions", new FieldChange(null, new ArrayList<>(in.permissions())));

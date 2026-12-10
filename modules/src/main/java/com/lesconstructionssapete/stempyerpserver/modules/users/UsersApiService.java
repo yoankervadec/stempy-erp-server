@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /** The module's public API, delegating to the orchestrator that owns each action. */
 final class UsersApiService implements UsersApi {
@@ -35,6 +36,6 @@ final class UsersApiService implements UsersApi {
 
   @Override
   public void assignRole(String userNo, String companyCode, String roleCode) {
-    authorization.assignRole(userNo, companyCode, roleCode, null);
+    authorization.assignRole(userNo, companyCode, roleCode, SystemActor.USER_ID);
   }
 }

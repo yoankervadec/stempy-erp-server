@@ -53,7 +53,7 @@ public class ChangeOwnPasswordOperation implements Operation<ChangeOwnPasswordOp
         .filter(c -> c.id() == in.credentialId())
         .orElseThrow(() -> new ConflictException("PASSWORD_CHANGED",
             "Your password was changed meanwhile; try again with the new one"));
-    accounts.replacePassword(uow, new UserRef(in.userId()), in.passwordHash(), in.now());
+    accounts.replacePassword(uow, new UserRef(in.userId()), in.passwordHash(), in.userId(), in.now());
     sessions.revokeOthersForUser(uow, in.userId(), in.keepTokenHash(), in.now());
     audit.record(uow, new AuditEntry(User.DEF.name(), in.userId(), null, "PASSWORD_CHANGED", in.userId(),
         in.requestId(), in.now(), Map.of()));

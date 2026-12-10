@@ -27,6 +27,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.events.SalesInvoicePosted;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
@@ -56,6 +57,9 @@ class SalesInvoicePostingMySqlTest {
   private static final String INVOICES = SalesModule.INVOICES_PATH;
   private static final String DATE = "2026-11-15";
   private static final long CAD = 1, USD = 2, EUR = 3;
+  private static final long ACME = 2;
+  private static final long U1 = 2;
+  private static final long U2 = 3;
 
   static final List<SalesInvoicePosted> EVENTS = new CopyOnWriteArrayList<>();
 
@@ -134,25 +138,17 @@ class SalesInvoicePostingMySqlTest {
   }
 
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, is_enabled, base_currency_code, version, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 'CAD', 0, 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
-    st.execute("INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES (1, 'CAD', 'Canadian dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), "
-        + "(2, 'USD', 'US dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (3, 'EUR', 'Euro', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("INSERT INTO units_of_measure (id, code, description, version, created_at, updated_at, is_enabled) VALUES (1, 'UN', 'Unit', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), TRUE)");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 1, 'U2', 'Clerk', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME");
+    seed.currency(CAD, "CAD", "Canadian dollar").currency(USD, "USD", "US dollar").currency(EUR, "EUR", "Euro");
+    seed.unit(1, "UN", "Unit");
+    seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME);
+    seed.member(U1, ACME).member(U2, ACME);
+    seed.role(11, "SALES_CLERK", List.of("sales.invoice.read", "sales.invoice.create", "sales.invoice.update"));
+    seed.administrator(U1, ACME).assign(U2, ACME, 11);
     // each user is sales staff: their new invoices go to them (§33.11)
     st.execute("INSERT INTO sales_staff (company_id, code, name, user_id, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES "
-        + "(1, 'S1', 'Staff 1', 1, 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (1, 'S2', 'Staff 2', 2, 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (11, 'SALES_CLERK', 'Clerk', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO role_permissions (role_id, permission) VALUES
-          (11, 'sales.invoice.read'), (11, 'sales.invoice.create'), (11, 'sales.invoice.update')""");
-    st.execute("""
-        INSERT INTO user_company_roles (user_id, company_id, role_id, created_at)
-        SELECT 1, 1, id, UTC_TIMESTAMP() FROM roles WHERE code = 'ADMINISTRATOR'""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (2, 1, 11, UTC_TIMESTAMP())");
+        + "(2, 'S1', 'Staff 1', 2, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 'S2', 'Staff 2', 3, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
   }
 
   // ---- helpers ----
@@ -243,12 +239,12 @@ class SalesInvoicePostingMySqlTest {
     assertEquals("Quebec client", inv.get("billToName").asText());
     assertEquals("1 rue Principale", inv.get("billToAddressLine1").asText());
     assertEquals("QC", inv.get("billToProvinceCode").asText());
-    assertEquals(1, inv.get("postedBy").asLong());
+    assertEquals(U1, inv.get("postedBy").asLong());
     assertFalse(inv.get("postedAt").isNull());
     assertEquals("[\"*\"]", inv.get("_meta").get("locked").toString());
     // what a posted invoice still offers: moving its lines to other sales staff (§33.11)
     assertEquals("[{\"name\":\"reassignSalesStaff\",\"confirm\":null}]", inv.get("_meta").get("actions").toString());
-    assertEquals(1, inv.get("staffId").asLong()); // who posted it
+    assertEquals(U1, inv.get("staffId").asLong()); // who posted it
 
     // the entry: receivables against sales, labour (its category's account), GST and QST payable
     long entry = inv.get("journalEntryId").asLong();
@@ -528,7 +524,7 @@ class SalesInvoicePostingMySqlTest {
     var print = new SalesInvoicePrintService(stack.services().get(DocumentEndpoints.class),
         Document.of(SalesInvoice.DEF).collection(SalesInvoice.LINES_REL), stack.services().get(CustomersApi.class),
         uow);
-    var rc = new RequestContext("print-test", 1, 1, Set.of("sales.invoice.read", "masterdata.customer.read",
+    var rc = new RequestContext("print-test", U1, ACME, Set.of("sales.invoice.read", "masterdata.customer.read",
         "masterdata.currency.read", "masterdata.unitOfMeasure.read"), language);
     var company = new CompanyHeaders.Header("Acme inc.", null, List.of("10 rue du Port", "Montréal QC H2Y 1A1"),
         "514 555-0100", null, "123456789 RT0001", "1234567890 TQ0001");

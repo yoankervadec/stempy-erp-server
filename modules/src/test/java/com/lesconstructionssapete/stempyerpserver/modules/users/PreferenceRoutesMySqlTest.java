@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 
 /**
  * GET / PUT / DELETE /auth/me/preferences (docs/ARCHITECTURE.md §27) against
@@ -50,17 +51,17 @@ class PreferenceRoutesMySqlTest {
     }
   }
 
+  /** SYSTEM holds id 1 of both tables. */
+  private static final long ACME = 2, BETA = 3;
+  private static final long U1 = 2, U2 = 3, U3 = 4, U4 = 5, U5 = 6;
+
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'BETA', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME").company(BETA, "BETA");
     // U1: two companies and no default, so company-scoped routes need X-Company-Id.
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, NULL, 'U1', 'Two companies', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 1,    'U2', 'Other user',    1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 1,    'U3', 'Validation',    1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (4, 1,    'U4', 'Many keys',     1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (5, 1,    'U5', 'Deleter',       1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (1, 2, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (3, 1, TRUE, UTC_TIMESTAMP()), (4, 1, TRUE, UTC_TIMESTAMP()), (5, 1, TRUE, UTC_TIMESTAMP())");
+    seed.user(U1, "U1", "Two companies", null).user(U2, "U2", "Other user", ACME).user(U3, "U3", "Validation", ACME)
+        .user(U4, "U4", "Many keys", ACME).user(U5, "U5", "Deleter", ACME);
+    seed.member(U1, ACME).member(U1, BETA).member(U2, ACME).member(U3, ACME).member(U4, ACME).member(U5, ACME);
   }
 
   private static String token(String userNo) throws Exception {
@@ -165,7 +166,7 @@ class PreferenceRoutesMySqlTest {
     String token = token("U1"); // two companies, no default
     assertEquals(400, stack.send("GET", "/auth/me", null, token).statusCode()); // COMPANY_REQUIRED
     assertEquals(200, stack.send("PUT", BASE + "/any.company", "{\"value\": 1}", token, 99L).statusCode());
-    assertEquals(200, stack.send("GET", BASE, null, token, 2L).statusCode());
+    assertEquals(200, stack.send("GET", BASE, null, token, BETA).statusCode());
     assertEquals(204, stack.send("DELETE", BASE + "/any.company", null, token, 99L).statusCode());
   }
 
@@ -203,9 +204,12 @@ class PreferenceRoutesMySqlTest {
     String token = token("U4");
     try (Connection c = stack.dataSource().getConnection();
         PreparedStatement ps = c.prepareStatement(
-            "INSERT INTO user_preferences (user_id, pref_key, value_json, updated_at) VALUES (4, ?, 'true', NOW())")) {
+            "INSERT INTO user_preferences (user_id, pref_key, value_json, created_at, created_by, updated_at)"
+                + " VALUES (?, ?, 'true', NOW(), ?, NOW())")) {
       for (int i = 0; i < 499; i++) {
-        ps.setString(1, "k" + i);
+        ps.setLong(1, U4);
+        ps.setString(2, "k" + i);
+        ps.setLong(3, U4);
         ps.addBatch();
       }
       ps.executeBatch();

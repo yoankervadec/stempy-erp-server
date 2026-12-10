@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditRecord;
@@ -66,29 +67,25 @@ class AuditTrailMySqlTest {
     }
   }
 
+  /** SYSTEM holds id 1 of both tables. */
+  private static final long ACME = 2, OTHER = 3;
+  private static final long U1 = 2, U2 = 3, U3 = 4;
+
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
-    st.execute("INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES (1, 'CAD', 'Canadian dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("INSERT INTO units_of_measure (id, code, description, is_enabled, version, created_at, updated_at) VALUES (1, 'UN', 'Unit', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Jane Editor', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 1, 'U2', 'Reader', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (3, 2, 'U3', 'Other auditor', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (3, 2, TRUE, UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'EDITOR', 'Editor', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (11, 'READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO role_permissions (role_id, permission) VALUES
-          (10, 'masterdata.product.read'), (10, 'masterdata.product.create'),
-          (10, 'masterdata.product.update'), (10, 'masterdata.product.delete'), (10, 'audit.history.read'),
-          (11, 'masterdata.product.read')""");
-    st.execute("""
-        INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (1, 1, 10, UTC_TIMESTAMP()), (2, 1, 11, UTC_TIMESTAMP()), (3, 2, 10, UTC_TIMESTAMP())""");
-    st.execute("""
-        INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, version, is_enabled, created_at, updated_at)
-        VALUES (1, 1, 'HW', 'Hardware', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("""
-        INSERT INTO products (id, company_id, product_no, name, unit_of_measure_id, unit_amount, currency_id,
-                              product_category_id, created_by, updated_by, version, type, tax_category_code, costing_method, is_enabled, created_at, updated_at)
-        VALUES (1, 1, 'P-001', 'Hex Bolt M8', 1, 0.2500, 1, 1, 1, 1, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME").company(OTHER, "OTHER");
+    seed.currency(1, "CAD", "Canadian dollar");
+    seed.unit(1, "UN", "Unit");
+    seed.user(U1, "U1", "Jane Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other auditor", OTHER);
+    seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
+    seed.role(10, "EDITOR", List.of("masterdata.product.read", "masterdata.product.create",
+        "masterdata.product.update", "masterdata.product.delete", "audit.history.read"));
+    seed.role(11, "READER", List.of("masterdata.product.read"));
+    seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 10);
+    seed.insert("product_categories", "id", 1, "company_id", ACME, "code", "HW", "description", "Hardware");
+    seed.insert("products", "id", 1, "company_id", ACME, "product_no", "P-001", "name", "Hex Bolt M8",
+        "unit_of_measure_id", 1, "unit_amount", "0.2500", "currency_id", 1, "product_category_id", 1, "type",
+        "INVENTORY", "tax_category_code", "STANDARD", "costing_method", "AVERAGE");
   }
 
   // ---- helpers ----
@@ -109,7 +106,7 @@ class AuditTrailMySqlTest {
 
   /** Newest first. */
   private static List<AuditRecord> history(long productId) {
-    return uow.executeReadOnly(u -> audit.history(u, "product", productId, 1L, 100, 0));
+    return uow.executeReadOnly(u -> audit.history(u, "product", productId, ACME, 100, 0));
   }
 
   private static List<String> actions(long productId) {
@@ -124,8 +121,8 @@ class AuditTrailMySqlTest {
 
     AuditRecord created = history(id).getFirst();
     assertEquals("CREATED", created.action());
-    assertEquals(1L, created.companyId());
-    assertEquals(1L, created.userId());
+    assertEquals(ACME, created.companyId());
+    assertEquals(U1, created.userId());
     assertFalse(created.requestId() == null || created.requestId().isBlank());
     JsonNode productNo = created.changes().get("productNo");
     assertTrue(productNo.get("old").isNull());
@@ -201,7 +198,7 @@ class AuditTrailMySqlTest {
     assertEquals("UPDATED", latest.get("action").asText());
     assertEquals("Washer", latest.get("changes").get("name").get("old").asText());
     assertEquals("Big washer", latest.get("changes").get("name").get("new").asText());
-    assertEquals(1, latest.get("user").get("id").asLong());
+    assertEquals(U1, latest.get("user").get("id").asLong());
     assertEquals("U1", latest.get("user").get("userNo").asText());
     assertEquals("Jane Editor", latest.get("user").get("name").asText());
     Instant.parse(latest.get("occurredAt").asText());

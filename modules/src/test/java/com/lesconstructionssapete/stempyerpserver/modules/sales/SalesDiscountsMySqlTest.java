@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 
 /**
@@ -31,7 +32,7 @@ class SalesDiscountsMySqlTest {
   private static final String INVOICES = SalesModule.INVOICES_PATH;
   private static final String DATE = "2026-11-15"; // within the seeded tax rates
   private static final long CAD = 1;
-  private static final long MANAGER_ID = 3;
+  private static final long MANAGER_ID = 4; // U3
 
   private static MySqlTestStack stack;
   private static String admin; // U1: ADMINISTRATOR (every limit)
@@ -91,29 +92,23 @@ class SalesDiscountsMySqlTest {
     }
   }
 
+  /** SYSTEM holds id 1 of both tables. */
+  private static final long ACME = 2;
+  private static final long U1 = 2, U2 = 3, U3 = 4, U4 = 5, U5 = 6;
+
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, is_enabled, base_currency_code, version, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 'CAD', 0, 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
-    st.execute("INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES (1, 'CAD', 'Canadian dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("INSERT INTO units_of_measure (id, code, description, version, created_at, updated_at, is_enabled) VALUES (1, 'UN', 'Unit', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), TRUE)");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 1, 'U2', 'Clerk', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (3, 1, 'U3', 'Manager', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (4, 1, 'U4', 'Reader', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (5, 1, 'U5', 'Other manager', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (3, 1, TRUE, UTC_TIMESTAMP()), (4, 1, TRUE, UTC_TIMESTAMP()), (5, 1, TRUE, UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (11, 'CLERK', 'Clerk', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (12, 'MANAGER', 'Manager', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (13, 'READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("""
-        INSERT INTO role_permissions (role_id, permission) VALUES
-          (11, 'sales.invoice.read'), (11, 'sales.invoice.create'), (11, 'sales.invoice.update'),
-          (12, 'sales.invoice.read'), (12, 'sales.invoice.create'), (12, 'sales.invoice.update'),
-          (13, 'sales.invoice.read')""");
-    st.execute("""
-        INSERT INTO user_company_roles (user_id, company_id, role_id, created_at)
-        SELECT 1, 1, id, UTC_TIMESTAMP() FROM roles WHERE code = 'ADMINISTRATOR'""");
-    st.execute("""
-        INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES
-          (2, 1, 11, UTC_TIMESTAMP()), (3, 1, 12, UTC_TIMESTAMP()), (4, 1, 13, UTC_TIMESTAMP()), (5, 1, 12, UTC_TIMESTAMP())""");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME");
+    seed.currency(1, "CAD", "Canadian dollar");
+    seed.unit(1, "UN", "Unit");
+    seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME).user(U3, "U3", "Manager", ACME)
+        .user(U4, "U4", "Reader", ACME).user(U5, "U5", "Other manager", ACME);
+    seed.member(U1, ACME).member(U2, ACME).member(U3, ACME).member(U4, ACME).member(U5, ACME);
+    seed.role(11, "CLERK", List.of("sales.invoice.read", "sales.invoice.create", "sales.invoice.update"));
+    seed.role(12, "MANAGER", List.of("sales.invoice.read", "sales.invoice.create", "sales.invoice.update"));
+    seed.role(13, "READER", List.of("sales.invoice.read"));
+    seed.administrator(U1, ACME).assign(U2, ACME, 11).assign(U3, ACME, 12).assign(U4, ACME, 13)
+        .assign(U5, ACME, 12);
   }
 
   // ---- tests ----
@@ -203,7 +198,7 @@ class SalesDiscountsMySqlTest {
         .formatted(quebec, DATE, line(bolts, "1", "")), admin)));
     // a server-set field is not the client's to send
     assertEquals(List.of("lines[0].approvedByUserId:READ_ONLY"), errors(send("POST", INVOICES,
-        invoice(line(bolts, "1", "\"approvedByUserId\": 1")), admin)));
+        invoice(line(bolts, "1", "\"approvedByUserId\": " + U1)), admin)));
   }
 
   @Test

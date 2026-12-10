@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
@@ -43,8 +44,12 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.Scheduler;
 class SchedulingRoutesMySqlTest {
 
   private static final String PASSWORD = "correct horse battery";
-  private static final long ACME = 1;
-  private static final long OTHER = 2;
+  private static final long ACME = 2;
+  private static final long OTHER = 3;
+  private static final long U1 = 2;
+  private static final long U2 = 3;
+  private static final long U3 = 4;
+  private static final long U4 = 5;
 
   /** Test job types: one company-only and protected by a permission, one for any scope with parameter rules. */
   static final class TestJobsModule implements ERPModule {
@@ -99,23 +104,15 @@ class SchedulingRoutesMySqlTest {
   }
 
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, description, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES"
-        + " (1, 'ACME', 'Acme Inc.', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA'), (2, 'OTHER', 'Other Ltd.', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 1, 'U2', 'Scheduling manager', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 1, 'U3', 'Scheduling reader', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (4, 2, 'U4', 'Other manager', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP()), (3, 1, TRUE, UTC_TIMESTAMP()), (4, 2, TRUE, UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (10, 'SCHED_MANAGER', 'Manager', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (11, 'SCHED_READER', 'Reader', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO role_permissions (role_id, permission) VALUES
-          (10, 'scheduler.schedule.read'), (10, 'scheduler.schedule.manage'), (10, 'scheduler.schedule.run'), (11, 'scheduler.schedule.read')""");
-    st.execute("""
-        INSERT INTO user_company_roles (user_id, company_id, role_id, created_at)
-        SELECT 1, 1, id, UTC_TIMESTAMP() FROM roles WHERE code = 'ADMINISTRATOR'""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (2, 1, 10, UTC_TIMESTAMP()), (3, 1, 11, UTC_TIMESTAMP()), (4, 2, 10, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME", "description", "Acme Inc.").company(OTHER, "OTHER", "description", "Other Ltd.");
+    seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Scheduling manager", ACME)
+        .user(U3, "U3", "Scheduling reader", ACME).user(U4, "U4", "Other manager", OTHER);
+    seed.member(U1, ACME).member(U2, ACME).member(U3, ACME).member(U4, OTHER);
+    seed.role(10, "SCHED_MANAGER", List.of("scheduler.schedule.read", "scheduler.schedule.manage",
+        "scheduler.schedule.run"));
+    seed.role(11, "SCHED_READER", List.of("scheduler.schedule.read"));
+    seed.administrator(U1, ACME).assign(U2, ACME, 10).assign(U3, ACME, 11).assign(U4, OTHER, 10);
   }
 
   // ---- helpers ----
@@ -374,7 +371,7 @@ class SchedulingRoutesMySqlTest {
     assertEquals(300, s.get("misfireThresholdSeconds").asInt());
     assertEquals(2, s.get("maxRetries").asInt());
     assertEquals(7, s.get("parameters").get("days").asInt()); // JSON, not a string
-    assertEquals(2, s.get("createdBy").asLong());
+    assertEquals(U2, s.get("createdBy").asLong());
     assertTrue(s.get("runningOn").isNull());
     assertFalse(s.has("companyId"));
 
@@ -594,7 +591,7 @@ class SchedulingRoutesMySqlTest {
     ok(204, call("DELETE", path + "?version=1", null, manager));
     AuditLog audit = stack.services().get(AuditLog.class);
     var uow = new UnitOfWorkFactory(stack.dataSource());
-    assertEquals("DELETED", uow.executeReadOnly(u -> audit.history(u, "schedule", id, 1L, 1, 0)).getFirst().action());
+    assertEquals("DELETED", uow.executeReadOnly(u -> audit.history(u, "schedule", id, ACME, 1, 0)).getFirst().action());
   }
 
   @Test
@@ -664,7 +661,7 @@ class SchedulingRoutesMySqlTest {
     JsonNode run = runs.get(0);
     assertEquals("QUEUED", run.get("status").asText());
     assertEquals("MANUAL", run.get("trigger").asText());
-    assertEquals(2, run.get("requestedBy").asLong());
+    assertEquals(U2, run.get("requestedBy").asLong());
     assertEquals(3, run.get("parametersOverride").get("days").asInt());
     assertEquals("test.any", run.get("jobKey").asText());
     // one run, to follow it after runNow; its user named for whoever may read users

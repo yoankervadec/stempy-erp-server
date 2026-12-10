@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -62,22 +63,22 @@ class OutboxDispatcherMySqlTest {
       Duration.ofDays(90), "instance-a");
 
   // One event type per behaviour, so each subscription sees only its own.
-  record Ping(long companyId, String tag) implements DomainEvent {
+  record Ping(long companyId, long userId, String tag) implements DomainEvent {
   }
 
-  record Flaky(long companyId, String tag) implements DomainEvent {
+  record Flaky(long companyId, long userId, String tag) implements DomainEvent {
   }
 
-  record Doomed(long companyId, String tag) implements DomainEvent {
+  record Doomed(long companyId, long userId, String tag) implements DomainEvent {
   }
 
-  record Slow(long companyId, String tag) implements DomainEvent {
+  record Slow(long companyId, long userId, String tag) implements DomainEvent {
   }
 
-  record Blocking(long companyId, String tag) implements DomainEvent {
+  record Blocking(long companyId, long userId, String tag) implements DomainEvent {
   }
 
-  record StuckInSql(long companyId, String tag) implements DomainEvent {
+  record StuckInSql(long companyId, long userId, String tag) implements DomainEvent {
   }
 
   /** What a test handler saw. */
@@ -137,7 +138,6 @@ class OutboxDispatcherMySqlTest {
   private static MySqlTestStack stack;
   private static UnitOfWorkFactory uow;
   private static EventBus bus;
-  private static long systemUserId;
   private final OutboxRepository outbox = new OutboxRepository();
 
   @BeforeAll
@@ -148,7 +148,6 @@ class OutboxDispatcherMySqlTest {
     uow = new UnitOfWorkFactory(stack.dataSource());
     bus = stack.services().get(EventBus.class);
     stack.host().startOutbox(SETTINGS);
-    systemUserId = stack.services().get(SystemActor.class).userId();
   }
 
   @AfterAll
@@ -159,12 +158,15 @@ class OutboxDispatcherMySqlTest {
     }
   }
 
+  /** SYSTEM holds id 1 of both tables. */
+  private static final long ACME = 2;
+  private static final long U1 = 2;
+
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, description, is_enabled, version, base_currency_code, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', 'Acme Inc.', TRUE, 0, 'CAD', 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME", "description", "Acme Inc.");
+    seed.user(U1, "U1", "Admin", ACME);
+    seed.member(U1, ACME);
   }
 
   @BeforeEach
@@ -227,16 +229,16 @@ class OutboxDispatcherMySqlTest {
   private long insertRow(String key, String eventType, String payload, String status, int attempt,
       String lockedBy, String lockedUntilSql) {
     return uow.execute(u -> Jdbc.insert(u, "INSERT INTO outbox (subscription_key, event_type, payload, company_id,"
-        + " status, attempt, available_at, locked_by, locked_until, created_at) VALUES (?, ?, ?, 1, ?, ?,"
-        + " UTC_TIMESTAMP(), ?, " + lockedUntilSql + ", UTC_TIMESTAMP())",
-        key, eventType, payload, status, attempt, lockedBy));
+        + " status, attempt, available_at, locked_by, locked_until, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?,"
+        + " UTC_TIMESTAMP(), ?, " + lockedUntilSql + ", UTC_TIMESTAMP(), ?)",
+        key, eventType, payload, ACME, status, attempt, lockedBy, U1));
   }
 
   // ---- delivery ----
 
   @Test
   void aCommittedEventIsDeliveredOnceAsSystem() {
-    publish(new Ping(1, "committed"));
+    publish(new Ping(ACME, U1, "committed"));
     awaitStatus("committed", OutboxStatus.SUCCEEDED);
 
     List<Seen> seen = seen("committed");
@@ -247,10 +249,10 @@ class OutboxDispatcherMySqlTest {
     assertEquals("test.record", d.subscriptionKey());
     assertEquals(1, d.attempt());
     assertEquals(8, d.maxAttempts()); // outbox.defaultMaxAttempts
-    assertEquals(1, d.companyId());
+    assertEquals(ACME, d.companyId());
     assertEquals(row.createdAt(), d.enqueuedAt());
-    assertEquals(systemUserId, d.requestContext().userId());
-    assertEquals(1, d.requestContext().companyId());
+    assertEquals(SystemActor.USER_ID, d.requestContext().userId());
+    assertEquals(ACME, d.requestContext().companyId());
     assertTrue(d.requestContext().permissions().containsAll(stack.services().get(PermissionRegistry.class).names()));
     assertTrue(seen.getFirst().thread().startsWith("outbox-worker-"), seen.getFirst().thread());
 
@@ -264,7 +266,7 @@ class OutboxDispatcherMySqlTest {
   @Test
   void aRolledBackEventLeavesNoRowAndIsNeverDelivered() throws Exception {
     try (UnitOfWork u = uow.begin()) {
-      bus.publish(u, new Ping(1, "rolled-back"));
+      bus.publish(u, new Ping(ACME, U1, "rolled-back"));
       assertEquals(1, Jdbc.queryFirst(u, "SELECT COUNT(*) FROM outbox WHERE payload->>'$.tag' = 'rolled-back'",
           rs -> rs.getInt(1)).orElseThrow()); // written in the publisher's transaction...
       u.rollback();
@@ -276,7 +278,7 @@ class OutboxDispatcherMySqlTest {
 
   @Test
   void aFailingHandlerIsRetriedWithBackoffUntilItSucceeds() {
-    publish(new Flaky(1, "flaky"));
+    publish(new Flaky(ACME, U1, "flaky"));
     awaitStatus("flaky", OutboxStatus.SUCCEEDED);
 
     List<Seen> seen = seen("flaky");
@@ -291,7 +293,7 @@ class OutboxDispatcherMySqlTest {
 
   @Test
   void aHandlerThatAlwaysFailsEndsDead() throws Exception {
-    publish(new Doomed(1, "doomed"));
+    publish(new Doomed(ACME, U1, "doomed"));
     awaitStatus("doomed", OutboxStatus.DEAD);
 
     OutboxRow row = onlyRow("doomed");
@@ -306,7 +308,7 @@ class OutboxDispatcherMySqlTest {
 
   @Test
   void aHandlerPastItsTimeoutIsInterruptedAndCountsAsFailed() {
-    publish(new Slow(1, "slow"));
+    publish(new Slow(ACME, U1, "slow"));
     awaitStatus("slow", OutboxStatus.DEAD);
 
     OutboxRow row = onlyRow("slow");
@@ -318,7 +320,7 @@ class OutboxDispatcherMySqlTest {
   @Test
   void aHandlerBlockedInAQueryIsStoppedAtItsTimeout() {
     long started = System.nanoTime();
-    publish(new StuckInSql(1, "stuck"));
+    publish(new StuckInSql(ACME, U1, "stuck"));
     awaitStatus("stuck", OutboxStatus.DEAD);
 
     long seconds = Duration.ofNanos(System.nanoTime() - started).toSeconds();
@@ -333,8 +335,9 @@ class OutboxDispatcherMySqlTest {
 
   @Test
   void aRowWhoseLeaseExpiredIsDeliveredAgain() {
-    long id = insertRow("test.record", Ping.class.getName(), "{\"companyId\": 1, \"tag\": \"orphan\"}",
-        "PROCESSING", 1, "crashed-instance", "UTC_TIMESTAMP() - INTERVAL 1 MINUTE");
+    long id = insertRow("test.record", Ping.class.getName(),
+        "{\"companyId\": " + ACME + ", \"userId\": " + U1 + ", \"tag\": \"orphan\"}", "PROCESSING", 1,
+        "crashed-instance", "UTC_TIMESTAMP() - INTERVAL 1 MINUTE");
     awaitStatus("orphan", OutboxStatus.SUCCEEDED);
 
     OutboxRow row = onlyRow("orphan");
@@ -346,8 +349,9 @@ class OutboxDispatcherMySqlTest {
 
   @Test
   void aLiveLeaseOfAnotherInstanceIsLeftAlone() throws Exception {
-    long id = insertRow("test.record", Ping.class.getName(), "{\"companyId\": 1, \"tag\": \"leased\"}",
-        "PROCESSING", 1, "other-instance", "UTC_TIMESTAMP() + INTERVAL 1 MINUTE");
+    long id = insertRow("test.record", Ping.class.getName(),
+        "{\"companyId\": " + ACME + ", \"userId\": " + U1 + ", \"tag\": \"leased\"}", "PROCESSING", 1,
+        "other-instance", "UTC_TIMESTAMP() + INTERVAL 1 MINUTE");
     settle();
     OutboxRow row = onlyRow("leased");
     assertEquals(id, row.id());
@@ -358,9 +362,9 @@ class OutboxDispatcherMySqlTest {
 
   @Test
   void aRowThatCannotBeReadBackIsDeadAtOnce() {
-    insertRow("test.record", "com.example.RenamedEvent", "{\"companyId\": 1, \"tag\": \"unreadable\"}", "PENDING",
+    insertRow("test.record", "com.example.RenamedEvent", "{\"companyId\": " + ACME + ", \"tag\": \"unreadable\"}", "PENDING",
         0, null, "NULL");
-    insertRow("test.record", Ping.class.getName(), "{\"companyId\": 1, \"tag\": \"bad-json\", \"extra\": 1}",
+    insertRow("test.record", Ping.class.getName(), "{\"companyId\": " + ACME + ", \"tag\": \"bad-json\", \"extra\": 1}",
         "PENDING", 0, null, "NULL");
     awaitStatus("unreadable", OutboxStatus.DEAD);
     awaitStatus("bad-json", OutboxStatus.DEAD);
@@ -380,13 +384,12 @@ class OutboxDispatcherMySqlTest {
   void twoInstancesDeliverEachMessageExactlyOnce() {
     var second = new Outbox(bus);
     var services = stack.services();
-    second.start(SETTINGS.withInstanceId("instance-b"), uow, services.get(SystemActor.class),
-        services.get(PermissionRegistry.class));
+    second.start(SETTINGS.withInstanceId("instance-b"), uow, services.get(PermissionRegistry.class));
     try {
       int n = 100;
       uow.run(u -> {
         for (int i = 0; i < n; i++) {
-          bus.publish(u, new Ping(1, "shared-" + i));
+          bus.publish(u, new Ping(ACME, U1, "shared-" + i));
         }
       });
       await("all " + n + " delivered", () -> uow.executeReadOnly(u -> Jdbc.queryFirst(u,
@@ -411,7 +414,7 @@ class OutboxDispatcherMySqlTest {
   @Test
   @Order(Integer.MAX_VALUE)
   void shutdownInterruptsRunningHandlersAndReleasesTheirMessages() {
-    publish(new Blocking(1, "blocking"));
+    publish(new Blocking(ACME, U1, "blocking"));
     await("running", () -> !seen("blocking").isEmpty());
     assertEquals(OutboxStatus.PROCESSING, onlyRow("blocking").status());
 

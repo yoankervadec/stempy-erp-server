@@ -75,7 +75,8 @@ public class ReplaceDimensionRulesOperation implements Operation<ReplaceDimensio
       return null;
     }
     dimensions.deleteRules(uow, account.id());
-    byId.forEach((dimensionId, rule) -> dimensions.insertRule(uow, account.id(), dimensionId, rule));
+    byId.forEach((dimensionId, rule) -> dimensions.insertRule(uow, account.id(), dimensionId, rule,
+        in.userId(), in.now()));
     accounts.touch(uow, account.companyId(), account.id(), in.userId(), in.now());
     audit.record(uow, new AuditEntry(Account.DEF.name(), account.id(), account.companyId(), AuditEntry.UPDATED,
         in.userId(), in.requestId(), in.now(), Map.of("dimensionRules", new FieldChange(before, after))));

@@ -10,17 +10,16 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.operations.Creat
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CreateSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CreateUserOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.DeletePreferenceOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.users.operations.EnsureSystemUserOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindApproverOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindCredentialOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindRoleGrantsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindLoginCandidateOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindRoleGrantsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindRoleOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindUserAccountOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindUserSummariesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.GetUserProfileOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ListPreferencesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ListMembersOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ListPreferencesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ListUserCompaniesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.LoadEffectivePermissionsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.LoadUserGrantsOperation;
@@ -56,7 +55,6 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.PasswordHash
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SessionAuthenticator;
-import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import com.lesconstructionssapete.stempyerpserver.platform.security.UserDirectory;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
@@ -72,7 +70,6 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  * company and load the user's permissions in it
  * - UsersApi, the module's public API (set-password, assign-role; approvers'
  * PINs and roles, for limits, §32.7)
- * - SystemActor, the SYSTEM user scheduled work runs as (created on first use)
  *
  * Jobs: users.purge-expired-sessions (hourly by default).
  *
@@ -182,8 +179,6 @@ public class UsersModule implements ERPModule {
 
     serviceRegistry.register(UserDirectory.class,
         new UserDirectoryService(new FindUserSummariesOperation(accounts)));
-    serviceRegistry.register(SystemActor.class,
-        new SystemUserService(uowFactory, clock, new EnsureSystemUserOperation(accounts)));
   }
 
   @Override

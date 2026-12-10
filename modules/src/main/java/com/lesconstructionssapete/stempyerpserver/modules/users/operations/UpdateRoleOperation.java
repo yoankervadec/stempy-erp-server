@@ -52,7 +52,7 @@ public class UpdateRoleOperation implements Operation<UpdateRoleOperation.Input,
     Map<String, FieldChange> changes = new LinkedHashMap<>(RoleFields.changes(current.fields(), in.fields()));
     Set<String> before = roles.permissions(uow, in.id());
     if (in.permissions() != null && !before.equals(in.permissions())) {
-      roles.replacePermissions(uow, in.id(), in.permissions());
+      roles.replacePermissions(uow, in.id(), in.permissions(), in.actingUserId(), in.now());
       changes.put("permissions", new FieldChange(new ArrayList<>(before),
           new ArrayList<>(new TreeSet<>(in.permissions()))));
     }

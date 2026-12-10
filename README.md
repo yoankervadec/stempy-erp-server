@@ -154,18 +154,17 @@ Each line carries the request id (`[...]` after the thread name), so `./dev req 
 
 ### Create a first user
 
-On a fresh database nobody can call the API yet, and companies can't be created through it, so insert the first company and user by hand (after the server has started once, so the tables exist):
+On a fresh database nobody can call the API yet, and companies can't be created through it, so insert the first company and user by hand (after the server has started once, so the tables exist). The first migration already holds the SYSTEM user and company, both id 1: rows made by hand name SYSTEM as their creator.
 
 ```sql
--- A company's base currency must exist first (CAD unless you set base_currency_code).
-INSERT INTO currencies (code, name) VALUES ('CAD', 'Canadian dollar');
-INSERT INTO companies (code, description, is_enabled) VALUES ('MYCO', 'My company', TRUE);
-
--- The first user is its own creator: created_by / updated_by point at itself.
--- It takes the next free id: the server may already have created its SYSTEM user.
-INSERT INTO users (id, user_no, name, created_by, updated_by)
-SELECT n.id, 'ADMIN', 'Administrator', n.id, n.id
-FROM (SELECT COALESCE(MAX(id), 0) + 1 AS id FROM users) n;
+-- The currency the company keeps its books in (base_currency_code is an ISO code, checked by the server).
+INSERT INTO currencies (version, code, name, is_enabled, created_at, created_by, updated_at, updated_by, live_key)
+VALUES (0, 'CAD', 'Canadian dollar', TRUE, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, 1);
+INSERT INTO companies (version, code, description, base_currency_code, default_language, time_zone, country_code,
+                       is_enabled, created_at, created_by, updated_at, updated_by)
+VALUES (0, 'MYCO', 'My company', 'CAD', 'fr', 'America/Toronto', 'CA', TRUE, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1);
+INSERT INTO users (version, user_no, name, is_enabled, created_at, created_by, updated_at, updated_by, live_key)
+VALUES (0, 'ADMIN', 'Administrator', TRUE, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, 1);
 ```
 
 Then give it a password and the built-in `ADMINISTRATOR` role in that company:

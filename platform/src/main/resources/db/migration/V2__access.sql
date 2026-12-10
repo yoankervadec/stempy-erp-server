@@ -13,9 +13,9 @@ CREATE TABLE `roles` (
   `all_permissions` BOOLEAN NOT NULL,
   `is_enabled` BOOLEAN NOT NULL,
   `created_at` DATETIME NOT NULL,
-  `created_by` BIGINT UNSIGNED NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
   `updated_at` DATETIME NOT NULL,
-  `updated_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NOT NULL,
   `deleted_at` DATETIME NULL,
   `live_key` TINYINT NULL,
 
@@ -27,9 +27,13 @@ CREATE TABLE `roles` (
 CREATE TABLE `role_permissions` (
   `role_id` BIGINT UNSIGNED NOT NULL,
   `permission` VARCHAR(150) NOT NULL,
+  -- A role's permissions are replaced whole on each save: who saved last, and when.
+  `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
 
   PRIMARY KEY (`role_id`, `permission`),
-  FOREIGN KEY (`role_id`) REFERENCES `roles`(`id`)
+  FOREIGN KEY (`role_id`) REFERENCES `roles`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 CREATE TABLE `user_companies` (
@@ -37,7 +41,7 @@ CREATE TABLE `user_companies` (
   `company_id` BIGINT UNSIGNED NOT NULL,
   `is_enabled` BOOLEAN NOT NULL,
   `created_at` DATETIME NOT NULL,
-  `created_by` BIGINT UNSIGNED NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
 
   PRIMARY KEY (`user_id`, `company_id`),
   KEY `ix_user_companies_company_id` (`company_id`),
@@ -52,7 +56,7 @@ CREATE TABLE `user_company_roles` (
   `company_id` BIGINT UNSIGNED NOT NULL,
   `role_id` BIGINT UNSIGNED NOT NULL,
   `created_at` DATETIME NOT NULL,
-  `created_by` BIGINT UNSIGNED NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
 
   PRIMARY KEY (`user_id`, `company_id`, `role_id`),
   KEY `ix_user_company_roles_role_id` (`role_id`),
@@ -69,7 +73,7 @@ CREATE TABLE `user_permission_overrides` (
   `permission` VARCHAR(150) NOT NULL,
   `effect` VARCHAR(32) NOT NULL,
   `created_at` DATETIME NOT NULL,
-  `created_by` BIGINT UNSIGNED NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
 
   PRIMARY KEY (`user_id`, `company_id`, `permission`),
   FOREIGN KEY (`user_id`, `company_id`) REFERENCES `user_companies`(`user_id`, `company_id`),
@@ -78,7 +82,7 @@ CREATE TABLE `user_permission_overrides` (
 
 -- Assigned to nobody: bootstrap the first administrator with
 --   java -jar stempy-erp-server.jar assign-role USER_NO COMPANY_CODE ADMINISTRATOR
-INSERT INTO `roles` (`version`, `code`, `name`, `description`, `all_permissions`, `is_enabled`, `created_at`, `updated_at`,
-                     `live_key`)
+INSERT INTO `roles` (`version`, `code`, `name`, `description`, `all_permissions`, `is_enabled`, `created_at`,
+                     `created_by`, `updated_at`, `updated_by`, `live_key`)
 VALUES (0, 'ADMINISTRATOR', 'Administrator', 'Every permission, including those added by future releases', TRUE, TRUE,
-        UTC_TIMESTAMP(), UTC_TIMESTAMP(), 1);
+        UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, 1);

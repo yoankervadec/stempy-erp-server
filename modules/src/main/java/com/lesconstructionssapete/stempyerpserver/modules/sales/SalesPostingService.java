@@ -292,7 +292,7 @@ public class SalesPostingService {
       applyCredit.execute(uow, new ApplyCreditOperation.Input(companyId, credited.id(), credited.creditedTotal(),
           credited.total(), total.amount(), invoiceNo, now, rc.userId(), rc.requestId()));
     }
-    eventBus.publish(uow, new SalesInvoicePosted(companyId, invoiceId, invoice.kind().name(), invoiceNo,
+    eventBus.publish(uow, new SalesInvoicePosted(companyId, rc.userId(), invoiceId, invoice.kind().name(), invoiceNo,
         invoice.customerId(), invoice.creditedInvoiceId(), invoice.invoiceDate(), invoice.dueDate(),
         currency.getCurrencyCode(), total.amount(), rate, journal.receivables().amount(), entry.id()));
   }

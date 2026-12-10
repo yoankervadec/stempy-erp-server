@@ -193,12 +193,16 @@ CREATE TABLE `inventory_balances` (
   `average_cost` DECIMAL(19, 6) NULL,
   `version` INT UNSIGNED NOT NULL,
   `updated_at` DATETIME NOT NULL,
+  -- created_by: whose posting first moved the product at the location.
+  `created_at` DATETIME NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
 
   UNIQUE KEY `uq_inventory_balances` (`product_id`, `location_id`),
   KEY `ix_inventory_balances_location` (`company_id`, `location_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`product_id`) REFERENCES `products`(`id`),
-  FOREIGN KEY (`location_id`) REFERENCES `locations`(`id`)
+  FOREIGN KEY (`location_id`) REFERENCES `locations`(`id`),
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 CREATE TABLE `inventory_value_entries` (

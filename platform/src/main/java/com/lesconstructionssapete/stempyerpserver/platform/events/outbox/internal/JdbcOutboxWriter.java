@@ -30,6 +30,6 @@ public final class JdbcOutboxWriter implements OutboxWriter {
       throw new IllegalStateException("Event " + event.getClass().getName() + " for async subscription "
           + subscriptionKey + " cannot be written as JSON", e);
     }
-    outbox.insert(uow, subscriptionKey, event.getClass().getName(), payload, event.companyId());
+    outbox.insert(uow, subscriptionKey, event.getClass().getName(), payload, event.companyId(), event.userId());
   }
 }

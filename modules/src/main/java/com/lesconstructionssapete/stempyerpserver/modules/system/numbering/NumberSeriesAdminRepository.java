@@ -119,11 +119,12 @@ public class NumberSeriesAdminRepository {
 
   /** Creates a counter at {@code lastNumber}; false if it already exists (it is left unchanged). */
   public boolean insertCounterIfAbsent(UnitOfWork uow, long companyId, long seriesId, String scope,
-      long lastNumber, Instant now) {
+      long lastNumber, long userId, Instant now) {
     return Jdbc.update(uow, """
-        INSERT IGNORE INTO number_series_counters (company_id, series_id, scope, last_number, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?)""",
-        companyId, seriesId, scope, lastNumber, now, now) == 1;
+        INSERT IGNORE INTO number_series_counters (company_id, series_id, scope, last_number, created_at, created_by,
+          updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        companyId, seriesId, scope, lastNumber, now, userId, now) == 1;
   }
 
   /**

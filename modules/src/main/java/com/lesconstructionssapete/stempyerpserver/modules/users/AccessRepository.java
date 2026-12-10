@@ -114,7 +114,7 @@ public class AccessRepository {
   }
 
   /** Adds the membership, or re-enables it if it was disabled. */
-  public void grantMembership(UnitOfWork uow, long userId, long companyId, Long actingUserId, Instant now) {
+  public void grantMembership(UnitOfWork uow, long userId, long companyId, long actingUserId, Instant now) {
     Jdbc.update(uow, """
         INSERT INTO user_companies (user_id, company_id, is_enabled, created_at, created_by)
         VALUES (?, ?, TRUE, ?, ?)
@@ -129,7 +129,7 @@ public class AccessRepository {
   }
 
   /** Idempotent. */
-  public void assignRole(UnitOfWork uow, long userId, long companyId, long roleId, Long actingUserId, Instant now) {
+  public void assignRole(UnitOfWork uow, long userId, long companyId, long roleId, long actingUserId, Instant now) {
     Jdbc.update(uow, """
         INSERT INTO user_company_roles (user_id, company_id, role_id, created_at, created_by)
         VALUES (?, ?, ?, ?, ?)
@@ -215,7 +215,7 @@ public class AccessRepository {
 
   /** Adds the override or changes its effect. */
   public void setOverride(UnitOfWork uow, long userId, long companyId, String permission, OverrideEffect effect,
-      Long actingUserId, Instant now) {
+      long actingUserId, Instant now) {
     Jdbc.update(uow, """
         INSERT INTO user_permission_overrides (user_id, company_id, permission, effect, created_at, created_by)
         VALUES (?, ?, ?, ?, ?, ?)

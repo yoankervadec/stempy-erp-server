@@ -67,7 +67,6 @@ public final class OutboxDispatcher {
   private final Map<String, AsyncSubscription<?>> subscriptions;
   private final List<String> keys;
   private final UnitOfWorkFactory uowFactory;
-  private final SystemActor systemActor;
   private final Set<String> allPermissions;
   private final ObjectMapper json;
   private final OutboxRepository outbox = new OutboxRepository();
@@ -86,14 +85,13 @@ public final class OutboxDispatcher {
   private long nextReapAtNanos = System.nanoTime(); // nanoTime may be negative: never compare with 0
 
   public OutboxDispatcher(OutboxSettings settings, List<AsyncSubscription<?>> subscriptions,
-      UnitOfWorkFactory uowFactory, SystemActor systemActor, Set<String> allPermissions, ObjectMapper json) {
+      UnitOfWorkFactory uowFactory, Set<String> allPermissions, ObjectMapper json) {
     this.settings = Objects.requireNonNull(settings, "settings");
     Map<String, AsyncSubscription<?>> byKey = new LinkedHashMap<>();
     subscriptions.forEach(s -> byKey.put(s.key(), s));
     this.subscriptions = Map.copyOf(byKey);
     this.keys = List.copyOf(byKey.keySet());
     this.uowFactory = Objects.requireNonNull(uowFactory, "uowFactory");
-    this.systemActor = Objects.requireNonNull(systemActor, "systemActor");
     this.allPermissions = Set.copyOf(allPermissions);
     this.json = Objects.requireNonNull(json, "json");
     this.poller = threads("outbox-poll").newThread(this::loop);
@@ -102,7 +100,6 @@ public final class OutboxDispatcher {
   }
 
   public void start() {
-    systemActor.userId(); // creates the SYSTEM user now rather than in the first delivery
     poller.start();
     LOGGER.info("Outbox dispatcher started as {}: {} async subscription(s) {}, {} worker(s), polling every {}",
         settings.instanceId(), keys.size(), keys, settings.workerThreads(), settings.pollInterval());
@@ -256,7 +253,7 @@ public final class OutboxDispatcher {
       DomainEvent event = read(row, sub);
       var delivery = new OutboxDelivery(row.id(), row.subscriptionKey(), claim.attempt(), maxAttempts,
           row.companyId(), row.createdAt(), new RequestContext("outbox-" + row.id() + "-" + claim.attempt(),
-              systemActor.userId(), row.companyId(), allPermissions));
+              SystemActor.USER_ID, row.companyId(), allPermissions));
       sub.deliver(delivery, event);
     } catch (UnreadableEventException e) {
       failure = e;

@@ -58,7 +58,8 @@ public class CreateFiscalYearOperation implements Operation<CreateFiscalYearOper
     long yearId = repository.insertFiscalYear(uow, in.companyId(), in.startDate(), end, in.userId(), in.now());
     for (int n = 1; n <= PERIODS; n++) {
       LocalDate start = in.startDate().plusMonths(n - 1L);
-      repository.insertPeriod(uow, in.companyId(), yearId, n, start, start.plusMonths(1).minusDays(1));
+      repository.insertPeriod(uow, in.companyId(), yearId, n, start, start.plusMonths(1).minusDays(1),
+          in.userId(), in.now());
     }
     Map<String, FieldChange> changes = new LinkedHashMap<>();
     changes.put("startDate", new FieldChange(null, in.startDate().toString()));

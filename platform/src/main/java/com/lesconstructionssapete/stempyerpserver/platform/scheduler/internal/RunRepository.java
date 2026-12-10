@@ -13,6 +13,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.RunStatus;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.TriggerType;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /** scheduled_job_runs, the run history. Raw SQL, no rules. */
 public class RunRepository {
@@ -78,7 +79,8 @@ public class RunRepository {
 
   /**
    * Inserts a run and returns its id. A run inserted already finished (SKIPPED)
-   * gets finished_at = createdAt.
+   * gets finished_at = createdAt. Its creator is the user who requested it,
+   * SYSTEM if nobody did.
    *
    * @throws com.lesconstructionssapete.stempyerpserver.platform.db.DataAccessException
    *         on a duplicate fire (same schedule, fire time and attempt)
@@ -86,11 +88,12 @@ public class RunRepository {
   public long insert(UnitOfWork uow, NewRun r) {
     return Jdbc.insert(uow, """
         INSERT INTO scheduled_job_runs (schedule_id, job_key, company_id, trigger_type, requested_by,
-          parameters_override, status, attempt, scheduled_for, fire_key, created_at, started_at, finished_at,
-          instance_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+          parameters_override, status, attempt, scheduled_for, fire_key, created_at, created_by, started_at,
+          finished_at, instance_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         r.scheduleId(), r.jobKey(), r.companyId(), r.trigger(), r.requestedBy(), r.parametersOverride(),
-        r.status(), r.attempt(), r.scheduledFor(), r.fireKey(), r.createdAt(), r.startedAt(),
+        r.status(), r.attempt(), r.scheduledFor(), r.fireKey(), r.createdAt(),
+        r.requestedBy() == null ? SystemActor.USER_ID : r.requestedBy(), r.startedAt(),
         r.status().isFinished() ? r.createdAt() : null, r.instanceId());
   }
 

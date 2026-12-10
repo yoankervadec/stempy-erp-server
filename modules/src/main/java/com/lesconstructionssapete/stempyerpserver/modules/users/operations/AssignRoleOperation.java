@@ -25,10 +25,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.F
 public class AssignRoleOperation implements Operation<AssignRoleOperation.Input, Long> {
 
   /**
-   * @param actingUserId null when run from the command line
+   * @param actingUserId SystemActor.USER_ID when run from the command line
    * @param requestId    null when run from the command line
    */
-  public record Input(String userNo, String companyCode, String roleCode, Long actingUserId, String requestId,
+  public record Input(String userNo, String companyCode, String roleCode, long actingUserId, String requestId,
       Instant now) {
   }
 

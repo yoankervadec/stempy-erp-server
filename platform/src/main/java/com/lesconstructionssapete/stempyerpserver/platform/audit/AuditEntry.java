@@ -17,13 +17,13 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.F
  * @param companyId the company the row belongs to; null for install-wide data
  * @param action    {@link #CREATED}, {@link #UPDATED}, {@link #DELETED}, or a
  *                  specific action in UPPER_SNAKE_CASE ("ROLE_ASSIGNED")
- * @param userId    who acted (users.id); null when nobody did (a CLI command)
+ * @param userId    who acted (users.id): SYSTEM when nobody did in person (a CLI command, a job)
  * @param requestId RequestContext.requestId; null when there is none
  * @param occurredAt when the change happened (the write's time)
  * @param changes   API field name -> old and new value, only what changed; may
  *                  be empty (a delete, a password change: never its value)
  */
-public record AuditEntry(String entity, long entityId, Long companyId, String action, Long userId, String requestId,
+public record AuditEntry(String entity, long entityId, Long companyId, String action, long userId, String requestId,
     Instant occurredAt, Map<String, FieldChange> changes) {
 
   public static final String CREATED = "CREATED";

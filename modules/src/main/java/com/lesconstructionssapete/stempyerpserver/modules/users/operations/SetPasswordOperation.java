@@ -24,10 +24,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 public class SetPasswordOperation implements Operation<SetPasswordOperation.Input, UserRef> {
 
   /**
-   * @param actingUserId null when run from the command line
+   * @param actingUserId SystemActor.USER_ID when run from the command line
    * @param requestId    null when run from the command line
    */
-  public record Input(String userNo, String passwordHash, Long actingUserId, String requestId, Instant now) {
+  public record Input(String userNo, String passwordHash, long actingUserId, String requestId, Instant now) {
     @Override
     public String toString() {
       return "Input[userNo=" + userNo + "]";
@@ -53,7 +53,7 @@ public class SetPasswordOperation implements Operation<SetPasswordOperation.Inpu
     UserRef user = accounts.findByUserNo(uow, in.userNo())
         .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "No user with number " + in.userNo())
             .param("user", in.userNo()));
-    accounts.replacePassword(uow, user, in.passwordHash(), in.now());
+    accounts.replacePassword(uow, user, in.passwordHash(), in.actingUserId(), in.now());
     sessions.revokeAllForUser(uow, user.id(), in.now());
     audit.record(uow, new AuditEntry("user", user.id(), null, "PASSWORD_CHANGED", in.actingUserId(), in.requestId(),
         in.now(), Map.of()));

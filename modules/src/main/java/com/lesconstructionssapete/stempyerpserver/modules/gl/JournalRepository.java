@@ -18,15 +18,15 @@ public class JournalRepository {
 
   private static final String ENTRY_COLUMNS = """
       id, company_id, entry_no, posting_date, period_id, description, source_type, source_id, source_no,
-      reversal_of_id, reversed_by_id, currency_code, total, posted_at, posted_by""";
+      reversal_of_id, reversed_by_id, currency_code, total, created_at, created_by""";
 
   private static StoredEntry entry(ResultSet rs) throws SQLException {
     return new StoredEntry(rs.getLong("id"), rs.getLong("company_id"), rs.getString("entry_no"),
         rs.getObject("posting_date", LocalDate.class), rs.getLong("period_id"), rs.getString("description"),
         rs.getString("source_type"), rs.getObject("source_id", Long.class), rs.getString("source_no"),
         rs.getObject("reversal_of_id", Long.class), rs.getObject("reversed_by_id", Long.class),
-        rs.getString("currency_code"), rs.getBigDecimal("total"), Timestamps.read(rs, "posted_at"),
-        rs.getLong("posted_by"));
+        rs.getString("currency_code"), rs.getBigDecimal("total"), Timestamps.read(rs, "created_at"),
+        rs.getLong("created_by"));
   }
 
   /** The company's base currency (companies.base_currency_code). */
@@ -40,20 +40,21 @@ public class JournalRepository {
       BigDecimal total, Instant postedAt, long postedBy) {
     return Jdbc.insert(uow, """
         INSERT INTO gl_journal_entries (company_id, entry_no, posting_date, period_id, description, source_type,
-          source_id, source_no, reversal_of_id, currency_code, total, posted_at, posted_by)
+          source_id, source_no, reversal_of_id, currency_code, total, created_at, created_by)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         companyId, entryNo, postingDate, periodId, description, sourceType, sourceId, sourceNo, reversalOfId,
         currency, total, postedAt, postedBy);
   }
 
+  /** The line's creator and time are the entry's: who posted it, when. */
   public void insertLine(UnitOfWork uow, long entryId, int lineNo, long companyId, LocalDate postingDate,
-      PostingLine line) {
+      PostingLine line, long postedBy, Instant postedAt) {
     Jdbc.update(uow, """
         INSERT INTO gl_journal_lines (entry_id, line_no, company_id, posting_date, account_id, debit, credit,
-          description, dimension_set_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+          description, dimension_set_id, created_at, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         entryId, lineNo, companyId, postingDate, line.accountId(), line.debit(), line.credit(), line.description(),
-        line.dimensionSetId());
+        line.dimensionSetId(), postedAt, postedBy);
   }
 
   public Optional<StoredEntry> find(UnitOfWork uow, long companyId, long id) {

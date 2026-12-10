@@ -76,9 +76,11 @@ public class DimensionRepository {
     Jdbc.update(uow, "DELETE FROM gl_account_dimension_rules WHERE account_id = ?", accountId);
   }
 
-  public void insertRule(UnitOfWork uow, long accountId, long dimensionId, DimensionRule rule) {
-    Jdbc.update(uow, "INSERT INTO gl_account_dimension_rules (account_id, dimension_id, rule_type) VALUES (?, ?, ?)",
-        accountId, dimensionId, rule);
+  public void insertRule(UnitOfWork uow, long accountId, long dimensionId, DimensionRule rule, long userId,
+      Instant now) {
+    Jdbc.update(uow, """
+        INSERT INTO gl_account_dimension_rules (account_id, dimension_id, rule_type, created_at, created_by)
+        VALUES (?, ?, ?, ?, ?)""", accountId, dimensionId, rule, now, userId);
   }
 
   // ---- dimension sets ----
@@ -87,9 +89,10 @@ public class DimensionRepository {
    * Inserts the set's row; false if a set with this hash exists (only a shared
    * lock is taken then, so concurrent first uses don't deadlock).
    */
-  public boolean insertSetIfAbsent(UnitOfWork uow, long companyId, String hash, Instant now) {
-    return Jdbc.update(uow, "INSERT IGNORE INTO gl_dimension_sets (company_id, set_hash, created_at) VALUES (?, ?, ?)",
-        companyId, hash, now) == 1;
+  public boolean insertSetIfAbsent(UnitOfWork uow, long companyId, String hash, long userId, Instant now) {
+    return Jdbc.update(uow, """
+        INSERT IGNORE INTO gl_dimension_sets (company_id, set_hash, created_at, created_by) VALUES (?, ?, ?, ?)""",
+        companyId, hash, now, userId) == 1;
   }
 
   public long setId(UnitOfWork uow, long companyId, String hash) {
@@ -98,9 +101,11 @@ public class DimensionRepository {
         .orElseThrow(() -> new IllegalStateException("dimension set " + hash + " not found after inserting it"));
   }
 
-  public void insertSetEntry(UnitOfWork uow, long setId, long dimensionId, long valueId) {
-    Jdbc.update(uow, "INSERT INTO gl_dimension_set_entries (set_id, dimension_id, value_id) VALUES (?, ?, ?)",
-        setId, dimensionId, valueId);
+  public void insertSetEntry(UnitOfWork uow, long setId, long dimensionId, long valueId, long userId,
+      Instant now) {
+    Jdbc.update(uow, """
+        INSERT INTO gl_dimension_set_entries (set_id, dimension_id, value_id, created_at, created_by)
+        VALUES (?, ?, ?, ?, ?)""", setId, dimensionId, valueId, now, userId);
   }
 
   /** A set's (dimension code, value code) pairs, by dimension code. */

@@ -86,21 +86,6 @@ public class UserAccountRepository {
   }
 
   /**
-   * Inserts a disabled user that is its own creator (created_by / updated_by
-   * point at itself, like the first user of an install), with the next free
-   * id. Does nothing if the user number, or that id, was taken meanwhile by a
-   * concurrent insert: read it back with findAnyByUserNo.
-   */
-  public void insertSelfCreatedDisabledUser(UnitOfWork uow, String userNo, String name, Instant now) {
-    Jdbc.update(uow, """
-        INSERT IGNORE INTO users (id, version, user_no, name, is_enabled, created_at, created_by, updated_at,
-          updated_by, live_key)
-        SELECT n.id, 0, ?, ?, FALSE, ?, n.id, ?, n.id, 1
-        FROM (SELECT COALESCE(MAX(id), 0) + 1 AS id FROM users) n""",
-        userNo, name, now, now);
-  }
-
-  /**
    * A live user's own language and, when {@code companyId} isn't null, that
    * company's default. Empty if the user (or the company) doesn't exist.
    */
@@ -173,14 +158,18 @@ public class UserAccountRepository {
     return new Credential(rs.getLong("id"), rs.getString("password_hash"), rs.getBoolean("is_enabled"));
   }
 
-  /** Soft-deletes the current credential(s) and inserts the new one (keeps history). */
-  public void replacePassword(UnitOfWork uow, UserRef user, String passwordHash, Instant now) {
+  /**
+   * Soft-deletes the current credential(s) and inserts the new one (keeps history).
+   *
+   * @param actingUserId who set it: the user, an administrator, or SYSTEM (the set-password command)
+   */
+  public void replacePassword(UnitOfWork uow, UserRef user, String passwordHash, long actingUserId, Instant now) {
     Jdbc.update(uow, """
         UPDATE user_credentials SET deleted_at = ?, live_key = NULL WHERE user_id = ? AND deleted_at IS NULL""",
         now, user.id());
     Jdbc.update(uow, """
-        INSERT INTO user_credentials (user_id, password_hash, is_enabled, created_at, live_key)
-        VALUES (?, ?, TRUE, ?, 1)""", user.id(), passwordHash, now);
+        INSERT INTO user_credentials (user_id, password_hash, is_enabled, created_at, created_by, live_key)
+        VALUES (?, ?, TRUE, ?, ?, 1)""", user.id(), passwordHash, now, actingUserId);
   }
 
   private static UserProfile profile(ResultSet rs) throws SQLException {

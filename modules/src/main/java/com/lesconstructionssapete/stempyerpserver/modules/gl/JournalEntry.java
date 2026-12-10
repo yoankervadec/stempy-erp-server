@@ -45,9 +45,9 @@ public final class JournalEntry {
       e -> e.currencyCode, (e, v) -> e.currencyCode = v).readOnly();
   public static final Field<JournalEntry, BigDecimal> TOTAL = DEF.decimal("total", "total", e -> e.total,
       (e, v) -> e.total = v).readOnly();
-  public static final Field<JournalEntry, Instant> POSTED_AT = DEF.instant("postedAt", "posted_at",
+  public static final Field<JournalEntry, Instant> POSTED_AT = DEF.instant("postedAt", "created_at",
       e -> e.postedAt, (e, v) -> e.postedAt = v).readOnly();
-  public static final Field<JournalEntry, Long> POSTED_BY = DEF.integer("postedBy", "posted_by", e -> e.postedBy,
+  public static final Field<JournalEntry, Long> POSTED_BY = DEF.integer("postedBy", "created_by", e -> e.postedBy,
       (e, v) -> e.postedBy = v).readOnly();
 
   public static final Relation<JournalEntry, Period> PERIOD_REL = DEF.manyToOne("period", () -> Period.DEF,

@@ -4,6 +4,7 @@ import java.time.Instant;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
  * SQL for number_series_counters. Rows are created with INSERT IGNORE
@@ -19,13 +20,17 @@ public final class CounterRepository {
         rs -> true, seriesId, scope).isPresent();
   }
 
-  /** Creates the counter; ignored if it exists (a duplicate takes only a shared lock). */
+  /**
+   * Creates the counter, as SYSTEM (the server makes it on first use); ignored
+   * if it exists (a duplicate takes only a shared lock).
+   */
   public void insertIgnoringDuplicate(UnitOfWork uow, long companyId, long seriesId, String scope, long lastNumber,
       Instant now) {
     Jdbc.update(uow, """
-        INSERT IGNORE INTO number_series_counters (company_id, series_id, scope, last_number, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?)""",
-        companyId, seriesId, scope, lastNumber, now, now);
+        INSERT IGNORE INTO number_series_counters (company_id, series_id, scope, last_number, created_at, created_by,
+          updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        companyId, seriesId, scope, lastNumber, now, SystemActor.USER_ID, now);
   }
 
   /**

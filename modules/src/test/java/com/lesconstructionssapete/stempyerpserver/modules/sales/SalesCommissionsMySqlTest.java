@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
+import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
@@ -83,7 +84,7 @@ class SalesCommissionsMySqlTest {
         {"code": "STD", "name": "Standard", "defaultRatePercent": "2",
          "rates": [{"productCategoryId": %d, "ratePercent": "5"}, {"productId": %d, "ratePercent": "8"}]}"""
         .formatted(hardware, drill), admin)));
-    alice = staff("ALICE", "Alice", ",\"userId\": 1, \"commissionPlanId\": " + standard);
+    alice = staff("ALICE", "Alice", ",\"userId\": " + U1 + ", \"commissionPlanId\": " + standard);
     bob = staff("BOB", "Bob (outside rep)", ",\"commissionPlanId\": " + standard);
     carol = staff("CAROL", "Carol (no plan)", "");
     retired = staff("OLD", "Retired", ",\"isEnabled\": false");
@@ -97,23 +98,19 @@ class SalesCommissionsMySqlTest {
     }
   }
 
+  /** SYSTEM holds id 1 of both tables. */
+  private static final long ACME = 2;
+  private static final long U1 = 2, U2 = 3;
+
   private static void seed(Statement st) throws SQLException {
-    st.execute("INSERT INTO companies (id, code, is_enabled, base_currency_code, version, default_language, time_zone, created_at, updated_at, country_code) VALUES (1, 'ACME', TRUE, 'CAD', 0, 'fr', 'America/Toronto', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'CA')");
-    st.execute("INSERT INTO currencies (id, code, name, is_enabled, version, created_at, updated_at) VALUES (1, 'CAD', 'Canadian dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()), "
-        + "(2, 'USD', 'US dollar', TRUE, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("INSERT INTO units_of_measure (id, code, description, version, created_at, updated_at, is_enabled) VALUES (1, 'UN', 'Unit', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), TRUE)");
-    st.execute("""
-        INSERT INTO users (id, default_company_id, user_no, name, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 1, 'U1', 'Admin', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 1, 'U2', 'Clerk', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("INSERT INTO user_companies (user_id, company_id, is_enabled, created_at) VALUES (1, 1, TRUE, UTC_TIMESTAMP()), (2, 1, TRUE, UTC_TIMESTAMP())");
-    st.execute("INSERT INTO roles (id, code, name, version, all_permissions, is_enabled, created_at, updated_at) VALUES (11, 'SALES_CLERK', 'Clerk', 0, FALSE, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
-    st.execute("""
-        INSERT INTO role_permissions (role_id, permission) VALUES
-          (11, 'sales.invoice.read'), (11, 'sales.invoice.create'), (11, 'sales.invoice.update')""");
-    st.execute("""
-        INSERT INTO user_company_roles (user_id, company_id, role_id, created_at)
-        SELECT 1, 1, id, UTC_TIMESTAMP() FROM roles WHERE code = 'ADMINISTRATOR'""");
-    st.execute("INSERT INTO user_company_roles (user_id, company_id, role_id, created_at) VALUES (2, 1, 11, UTC_TIMESTAMP())");
+    TestSeed seed = TestSeed.on(st);
+    seed.company(ACME, "ACME");
+    seed.currency(1, "CAD", "Canadian dollar").currency(2, "USD", "US dollar");
+    seed.unit(1, "UN", "Unit");
+    seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME);
+    seed.member(U1, ACME).member(U2, ACME);
+    seed.role(11, "SALES_CLERK", List.of("sales.invoice.read", "sales.invoice.create", "sales.invoice.update"));
+    seed.administrator(U1, ACME).assign(U2, ACME, 11);
   }
 
   // ---- tests ----
@@ -179,7 +176,7 @@ class SalesCommissionsMySqlTest {
     List<Long> lineStaff = new ArrayList<>();
     posted.get("lines").forEach(l -> lineStaff.add(l.get("salesStaffId").asLong()));
     assertEquals(List.of(alice, alice, bob, alice, carol), lineStaff);
-    assertEquals(1, posted.get("staffId").asLong());
+    assertEquals(U1, posted.get("staffId").asLong());
   }
 
   @Test
@@ -313,7 +310,7 @@ class SalesCommissionsMySqlTest {
     assertEquals(List.of("defaultRatePercent:TOO_LARGE"), errors(send("POST", "/sales/commission-plans",
         "{\"code\": \"BIG\", \"name\": \"Big\", \"defaultRatePercent\": \"101\"}", admin)));
     assertEquals(List.of("userId:ALREADY_EXISTS"), errors(send("POST", "/sales/sales-staff",
-        "{\"code\": \"ALICE2\", \"name\": \"Alice again\", \"userId\": 1}", admin)));
+        "{\"code\": \"ALICE2\", \"name\": \"Alice again\", \"userId\": " + U1 + "}", admin)));
     // the entries are read-only: no route writes them
     assertEquals(404, send("POST", "/sales/commission-entries", "{}", admin).statusCode());
   }

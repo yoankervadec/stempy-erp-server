@@ -98,10 +98,11 @@ public class DimensionService {
    * The set for {dimension code: value code}, created on first use in a short
    * transaction of its own. Empty for no dimensions.
    *
+   * @param userId      who posts: the set's creator if it is new
    * @param fieldPrefix how problems are reported, e.g. "lines[2].dimensions"
    * @throws ValidationFailedException an unknown or disabled dimension or value
    */
-  public Optional<Long> resolveSet(long companyId, Map<String, String> codes, String fieldPrefix) {
+  public Optional<Long> resolveSet(long companyId, long userId, Map<String, String> codes, String fieldPrefix) {
     if (codes.isEmpty()) {
       return Optional.empty();
     }
@@ -110,7 +111,7 @@ public class DimensionService {
     SortedMap<Long, Long> pairs = own.executeReadOnly(uow -> resolveDimensions.execute(uow,
         new ResolveDimensionsOperation.Input(companyId, codes, fieldPrefix)));
     return Optional.of(own.execute(uow -> findOrCreateSet.execute(uow,
-        new FindOrCreateDimensionSetOperation.Input(companyId, pairs, clock.instant()))));
+        new FindOrCreateDimensionSetOperation.Input(companyId, pairs, userId, clock.instant()))));
   }
 
   /** A set's {dimension code: value code}, by dimension code. */

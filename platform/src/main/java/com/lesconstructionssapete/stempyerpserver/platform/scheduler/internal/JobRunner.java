@@ -54,21 +54,19 @@ final class JobRunner {
   private final UnitOfWorkFactory uowFactory;
   private final ScheduleRepository schedules;
   private final RunRecorder recorder;
-  private final SystemActor systemActor;
   private final CompanyAccess companyAccess;
   private final Set<String> allPermissions;
   private final ScheduledExecutorService watchdog;
   private final Set<ActiveRun> active = ConcurrentHashMap.newKeySet();
 
   JobRunner(SchedulerSettings settings, Map<String, JobType> jobTypes, UnitOfWorkFactory uowFactory,
-      ScheduleRepository schedules, RunRecorder recorder, SystemActor systemActor, CompanyAccess companyAccess,
+      ScheduleRepository schedules, RunRecorder recorder, CompanyAccess companyAccess,
       Set<String> allPermissions, ScheduledExecutorService watchdog) {
     this.settings = settings;
     this.jobTypes = jobTypes;
     this.uowFactory = uowFactory;
     this.schedules = schedules;
     this.recorder = recorder;
-    this.systemActor = systemActor;
     this.companyAccess = companyAccess;
     this.allPermissions = Set.copyOf(allPermissions);
     this.watchdog = watchdog;
@@ -170,7 +168,7 @@ final class JobRunner {
     }
     long companyId = company == null ? 0 : company;
     if (claim.trigger() != TriggerType.MANUAL) {
-      return dated(new RequestContext(requestId, systemActor.userId(), companyId, allPermissions), false);
+      return dated(new RequestContext(requestId, SystemActor.USER_ID, companyId, allPermissions), false);
     }
     long user = claim.requestedBy();
     if (company == null) {
