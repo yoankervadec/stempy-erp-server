@@ -6,8 +6,11 @@ import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyRepository;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
-/** The code of a live currency (currencies are install-wide); empty if there is none. Input: its id. */
-public class FindCurrencyCodeOperation implements Operation<Long, Optional<String>> {
+/** The code of a live currency of the company; empty if there is none. */
+public class FindCurrencyCodeOperation implements Operation<FindCurrencyCodeOperation.Input, Optional<String>> {
+
+  public record Input(long companyId, long currencyId) {
+  }
 
   private final CompanyRepository companies;
 
@@ -16,7 +19,7 @@ public class FindCurrencyCodeOperation implements Operation<Long, Optional<Strin
   }
 
   @Override
-  public Optional<String> execute(UnitOfWork uow, Long currencyId) {
-    return companies.findCurrencyCode(uow, currencyId);
+  public Optional<String> execute(UnitOfWork uow, Input in) {
+    return companies.findCurrencyCode(uow, in.companyId(), in.currencyId());
   }
 }

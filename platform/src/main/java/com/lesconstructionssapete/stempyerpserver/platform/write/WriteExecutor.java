@@ -210,9 +210,8 @@ public final class WriteExecutor {
     List<Bind> binds = new ArrayList<>(List.of(new Bind(FieldType.LONG, id)));
     if (def.companyColumn() != null) {
       sql.append(" AND ").append(def.companyColumn()).append(" = ?");
-      binds.add(new Bind(FieldType.LONG, companyId));
+      binds.add(new Bind(FieldType.LONG, def.companyFor(companyId)));
     }
-    sql.append(def.onlyWhereNullSql(null));
     try (PreparedStatement ps = uow.connection().prepareStatement(sql.toString())) {
       bindAll(ps, binds);
       try (ResultSet rs = ps.executeQuery()) {
@@ -235,9 +234,8 @@ public final class WriteExecutor {
     List<Bind> binds = new ArrayList<>(List.of(new Bind(f.type(), value)));
     if (def.companyColumn() != null) {
       sql.append(" AND ").append(def.companyColumn()).append(" = ?");
-      binds.add(new Bind(FieldType.LONG, companyId));
+      binds.add(new Bind(FieldType.LONG, def.companyFor(companyId)));
     }
-    sql.append(def.onlyWhereNullSql(null));
     if (def.liveKeyColumn() != null) {
       sql.append(" AND ").append(def.liveKeyColumn()).append(" IS NOT NULL");
     }
@@ -256,9 +254,8 @@ public final class WriteExecutor {
     List<Bind> binds = new ArrayList<>(List.of(new Bind(FieldType.LONG, id)));
     if (def.companyColumn() != null) {
       sql.append(" AND ").append(def.companyColumn()).append(" = ?");
-      binds.add(new Bind(FieldType.LONG, companyId));
+      binds.add(new Bind(FieldType.LONG, def.companyFor(companyId)));
     }
-    sql.append(def.onlyWhereNullSql(null));
     try (PreparedStatement ps = uow.connection().prepareStatement(sql.toString())) {
       bindAll(ps, binds);
       try (ResultSet rs = ps.executeQuery()) {

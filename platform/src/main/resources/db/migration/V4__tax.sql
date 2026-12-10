@@ -1,9 +1,11 @@
 -- Sales tax (docs/ARCHITECTURE.md §19): jurisdictions, categories, rates, groups and the rules that
--- pick a group for a place of supply. No data: setup profiles fill it (docs/FOUNDATION.md F11).
+-- pick a group for a place of supply. Each company's own rows (docs/FOUNDATION.md F7): no data here,
+-- setup profiles fill it when a company is created (F11).
 
 -- ISO 3166 codes: CA for federal taxes, CA-QC ... for provinces and territories.
 CREATE TABLE `tax_jurisdictions` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `company_id` BIGINT UNSIGNED NOT NULL,
   `code` VARCHAR(50) NOT NULL,
   `name` VARCHAR(255) NOT NULL,
   `parent_id` BIGINT UNSIGNED NULL,
@@ -11,7 +13,8 @@ CREATE TABLE `tax_jurisdictions` (
   `created_by` BIGINT UNSIGNED NOT NULL,
   `is_enabled` BOOLEAN NOT NULL,
 
-  UNIQUE KEY `code` (`code`),
+  UNIQUE KEY `code` (`company_id`, `code`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`parent_id`) REFERENCES `tax_jurisdictions`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
@@ -20,18 +23,21 @@ CREATE TABLE `tax_jurisdictions` (
 -- (zero-rated supplies allow them, exempt ones do not), so they stay distinct.
 CREATE TABLE `tax_categories` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `company_id` BIGINT UNSIGNED NOT NULL,
   `code` VARCHAR(50) NOT NULL,
   `description` VARCHAR(255) NULL,
   `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
   `is_enabled` BOOLEAN NOT NULL,
 
-  UNIQUE KEY `code` (`code`),
+  UNIQUE KEY `code` (`company_id`, `code`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 CREATE TABLE `tax_rates` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `company_id` BIGINT UNSIGNED NOT NULL,
   `code` VARCHAR(50) NOT NULL,
   `description` VARCHAR(255) NULL,
   -- The jurisdiction that levies it: CA for GST, CA-QC for QST, CA-ON for Ontario HST.
@@ -50,26 +56,30 @@ CREATE TABLE `tax_rates` (
   `created_by` BIGINT UNSIGNED NOT NULL,
   `is_enabled` BOOLEAN NOT NULL,
 
-  UNIQUE KEY `code` (`code`),
+  UNIQUE KEY `code` (`company_id`, `code`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   CONSTRAINT `fk_tax_rates_jurisdiction` FOREIGN KEY (`jurisdiction_id`) REFERENCES `tax_jurisdictions`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 CREATE TABLE `tax_groups` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `company_id` BIGINT UNSIGNED NOT NULL,
   `code` VARCHAR(50) NOT NULL,
   `description` VARCHAR(255) NULL,
   `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
   `is_enabled` BOOLEAN NOT NULL,
 
-  UNIQUE KEY `code` (`code`),
+  UNIQUE KEY `code` (`company_id`, `code`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
 -- Map `tax_rates` to `tax_groups`
 CREATE TABLE `tax_group_lines` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `company_id` BIGINT UNSIGNED NOT NULL,
   `tax_group_id` BIGINT UNSIGNED NOT NULL,
   `tax_rate_id` BIGINT UNSIGNED NOT NULL,
   `sort_order` INT NOT NULL,
@@ -77,6 +87,7 @@ CREATE TABLE `tax_group_lines` (
   `created_by` BIGINT UNSIGNED NOT NULL,
 
   UNIQUE KEY `uq_tax_group_lines` (`tax_group_id`, `tax_rate_id`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   CONSTRAINT `fk_tax_group_lines_group` FOREIGN KEY (`tax_group_id`) REFERENCES `tax_groups`(`id`),
   CONSTRAINT `fk_tax_group_lines_rate` FOREIGN KEY (`tax_rate_id`) REFERENCES `tax_rates`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
@@ -87,6 +98,7 @@ CREATE TABLE `tax_group_lines` (
 -- (zero-rated or exempt), which is different from "no rule" (an error).
 CREATE TABLE `tax_rules` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `company_id` BIGINT UNSIGNED NOT NULL,
   `jurisdiction_id` BIGINT UNSIGNED NOT NULL,
   `tax_category_id` BIGINT UNSIGNED NOT NULL,
   `tax_group_id` BIGINT UNSIGNED NULL,
@@ -97,6 +109,8 @@ CREATE TABLE `tax_rules` (
   `is_enabled` BOOLEAN NOT NULL,
 
   UNIQUE KEY `uq_tax_rules` (`jurisdiction_id`, `tax_category_id`, `valid_from_date`),
+  KEY `ix_tax_rules_company_id` (`company_id`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`jurisdiction_id`) REFERENCES `tax_jurisdictions`(`id`),
   FOREIGN KEY (`tax_category_id`) REFERENCES `tax_categories`(`id`),
   FOREIGN KEY (`tax_group_id`) REFERENCES `tax_groups`(`id`),

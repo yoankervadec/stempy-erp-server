@@ -91,8 +91,8 @@ class RoleCenterMySqlTest {
   private static void seed(Statement st) throws SQLException {
     TestSeed seed = TestSeed.on(st);
     seed.company(ACME, "ACME");
-    seed.currency(1, "CAD", "Canadian dollar");
-    seed.unit(1, "UN", "Unit");
+    seed.currency(ACME, 1, "CAD", "Canadian dollar");
+    seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME).user(U3, "U3", "Reader", ACME);
     seed.member(U1, ACME).member(U2, ACME).member(U3, ACME);
     // each user is sales staff: their new invoices go to them (§33.11)

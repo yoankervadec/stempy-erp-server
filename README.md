@@ -154,18 +154,23 @@ Each line carries the request id (`[...]` after the thread name), so `./dev req 
 
 ### Create a first user
 
-On a fresh database nobody can call the API yet, and companies can't be created through it, so insert the first company and user by hand (after the server has started once, so the tables exist). The first migration already holds the SYSTEM user and company, both id 1: rows made by hand name SYSTEM as their creator.
+On a fresh database nobody can call the API yet, and companies can't be created through it, so insert the first company and user by hand (after the server has started once, so the tables exist). The first migration already holds the SYSTEM user and company, both id 1: rows made by hand name SYSTEM as their creator. Companies and users belong to the SYSTEM company (`company_id = 1`); currencies are the new company's own.
 
 ```sql
+INSERT INTO companies (company_id, version, code, description, base_currency_code, default_language, time_zone,
+                       country_code, is_enabled, created_at, created_by, updated_at, updated_by)
+VALUES (1, 0, 'MYCO', 'My company', 'CAD', 'fr', 'America/Toronto', 'CA', TRUE, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1);
+SET @company = LAST_INSERT_ID();
 -- The currency the company keeps its books in (base_currency_code is an ISO code, checked by the server).
-INSERT INTO currencies (version, code, name, is_enabled, created_at, created_by, updated_at, updated_by, live_key)
-VALUES (0, 'CAD', 'Canadian dollar', TRUE, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, 1);
-INSERT INTO companies (version, code, description, base_currency_code, default_language, time_zone, country_code,
-                       is_enabled, created_at, created_by, updated_at, updated_by)
-VALUES (0, 'MYCO', 'My company', 'CAD', 'fr', 'America/Toronto', 'CA', TRUE, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1);
-INSERT INTO users (version, user_no, name, is_enabled, created_at, created_by, updated_at, updated_by, live_key)
-VALUES (0, 'ADMIN', 'Administrator', TRUE, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, 1);
+INSERT INTO currencies (company_id, version, code, name, is_enabled, created_at, created_by, updated_at, updated_by,
+                        live_key)
+VALUES (@company, 0, 'CAD', 'Canadian dollar', TRUE, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, 1);
+INSERT INTO users (company_id, version, user_no, name, is_enabled, created_at, created_by, updated_at, updated_by,
+                   live_key)
+VALUES (1, 0, 'ADMIN', 'Administrator', TRUE, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, 1);
 ```
+
+The company has no units of measure or tax data yet: setup profiles will provide them (docs/FOUNDATION.md F11).
 
 Then give it a password and the built-in `ADMINISTRATOR` role in that company:
 

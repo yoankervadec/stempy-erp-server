@@ -10,16 +10,15 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RecordLayout;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
 /**
- * Master data: currencies (docs/ARCHITECTURE.md §24). Install-wide records
- * with no rules beyond their field declarations, served by the generic
+ * Master data: currencies (docs/ARCHITECTURE.md §24). Each company's own
+ * records, with no rules beyond their field declarations, served by the generic
  * EntityEndpoints:
  *
  * <pre>
  * QUERY /masterdata/currencies   GET / PATCH /masterdata/currencies/{id}   POST
  * </pre>
  *
- * No DELETE: a currency is disabled instead. The list is shared by every
- * company, so a change made with one company's permission is seen by all.
+ * No DELETE: a currency is disabled instead.
  *
  * Depends on the users module (created_by / updated_by relations); must come
  * before masterdata.items, whose products point at currencies.

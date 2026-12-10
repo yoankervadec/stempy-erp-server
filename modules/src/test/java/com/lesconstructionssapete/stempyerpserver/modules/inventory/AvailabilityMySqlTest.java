@@ -94,9 +94,9 @@ class AvailabilityMySqlTest {
 
   private static void seed(Statement st) throws SQLException {
     TestSeed seed = TestSeed.on(st);
-    seed.currency(1, "CAD", "Canadian dollar");
+    seed.currency(ACME, 1, "CAD", "Canadian dollar");
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
-    seed.unit(1, "UN", "Unit");
+    seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Nobody", ACME).user(U3, "U3", "Cashier", ACME);
     seed.member(U1, ACME).member(U2, ACME).member(U3, ACME);
     seed.role(11, "CASHIER", List.of("inventory.availability.read"));

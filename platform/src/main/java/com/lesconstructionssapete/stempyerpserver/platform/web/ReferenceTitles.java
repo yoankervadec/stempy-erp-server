@@ -113,9 +113,6 @@ final class ReferenceTitles {
     if (target.companyColumn() != null) {
       select.append(target.companyColumn()).append(" = ? AND ");
     }
-    for (String c : target.onlyWhereNullColumns()) {
-      select.append(c).append(" IS NULL AND ");
-    }
     select.append(id.column()).append(" IN (");
 
     Map<Long, Map<String, Object>> out = new HashMap<>();
@@ -124,7 +121,7 @@ final class ReferenceTitles {
       List<Long> chunk = all.subList(from, Math.min(all.size(), from + CHUNK));
       List<Object> params = new ArrayList<>();
       if (target.companyColumn() != null) {
-        params.add(rc.companyId());
+        params.add(target.companyFor(rc.companyId()));
       }
       params.addAll(chunk);
       String sql = select + String.join(", ", Collections.nCopies(chunk.size(), "?")) + ")";

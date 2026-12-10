@@ -69,9 +69,9 @@ class ProductBarcodesMySqlTest {
 
   private static void seed(Statement st) throws SQLException {
     TestSeed seed = TestSeed.on(st);
-    seed.currency(1, "CAD", "Canadian dollar");
+    seed.currency(ACME, 1, "CAD", "Canadian dollar");
     seed.company(ACME, "ACME");
-    seed.unit(1, "UN", "Unit");
+    seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Reader", ACME);
     seed.member(U1, ACME).member(U2, ACME);
     seed.role(11, "READER", List.of("masterdata.product.read"));

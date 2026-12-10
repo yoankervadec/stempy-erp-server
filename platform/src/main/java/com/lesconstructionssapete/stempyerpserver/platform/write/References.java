@@ -56,9 +56,8 @@ public final class References {
     List<Bind> binds = new ArrayList<>(List.of(new Bind(FieldType.LONG, id)));
     if (target.companyColumn() != null) {
       sql.append(" AND ").append(target.companyColumn()).append(" = ?");
-      binds.add(new Bind(FieldType.LONG, companyId));
+      binds.add(new Bind(FieldType.LONG, target.companyFor(companyId)));
     }
-    sql.append(target.onlyWhereNullSql(null));
     if (target.softDeleteColumn() != null) {
       sql.append(" AND ").append(target.softDeleteColumn()).append(" IS NULL");
     }

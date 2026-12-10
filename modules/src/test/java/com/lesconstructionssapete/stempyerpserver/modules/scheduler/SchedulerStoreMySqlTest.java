@@ -92,8 +92,8 @@ class SchedulerStoreMySqlTest {
   /** A due system CRON schedule; returns its id. */
   private long insertDue(String name) {
     return uow.execute(u -> Jdbc.insert(u, """
-        INSERT INTO scheduled_jobs (job_key, name, schedule_type, cron_expression, time_zone, next_run_at, version, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, created_by, updated_at, updated_by, company_key, live_key)
-        VALUES ('test.job', ?, 'CRON', '*/15 * * * *', 'UTC', UTC_TIMESTAMP() - INTERVAL 1 MINUTE, 0, TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, 0, 1)""", name));
+        INSERT INTO scheduled_jobs (company_id, job_key, name, schedule_type, cron_expression, time_zone, next_run_at, version, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, created_by, updated_at, updated_by, live_key)
+        VALUES (1, 'test.job', ?, 'CRON', '*/15 * * * *', 'UTC', UTC_TIMESTAMP() - INTERVAL 1 MINUTE, 0, TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, 1)""", name));
   }
 
   /**
@@ -113,12 +113,12 @@ class SchedulerStoreMySqlTest {
   }
 
   private static NewRun scheduled(long scheduleId, Instant scheduledFor, int attempt, Instant now) {
-    return new NewRun(scheduleId, "test.job", null, attempt == 1 ? TriggerType.SCHEDULE : TriggerType.RETRY, null,
+    return new NewRun(scheduleId, "test.job", SystemActor.COMPANY_ID, attempt == 1 ? TriggerType.SCHEDULE : TriggerType.RETRY, null,
         null, RunStatus.RUNNING, attempt, scheduledFor, now, now, "instance-a");
   }
 
   private static NewRun manual(long scheduleId, long userId, Instant now) {
-    return new NewRun(scheduleId, "test.job", null, TriggerType.MANUAL, userId, "{\"dryRun\": true}",
+    return new NewRun(scheduleId, "test.job", SystemActor.COMPANY_ID, TriggerType.MANUAL, userId, "{\"dryRun\": true}",
         RunStatus.QUEUED, 1, now, now, null, null);
   }
 
@@ -136,8 +136,8 @@ class SchedulerStoreMySqlTest {
     assertThrows(DataAccessException.class, () -> insertDue("Nightly"));
     // the same name in a company is fine
     uow.run(u -> Jdbc.update(u, """
-        INSERT INTO scheduled_jobs (company_id, job_key, name, schedule_type, cron_expression, version, time_zone, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, created_by, updated_at, updated_by, company_key, live_key)
-        VALUES (2, 'test.job', 'Nightly', 'CRON', '0 0 * * *', 0, 'America/Toronto', TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), 2, UTC_TIMESTAMP(), 2, 2, 1)"""));
+        INSERT INTO scheduled_jobs (company_id, job_key, name, schedule_type, cron_expression, version, time_zone, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, created_by, updated_at, updated_by, live_key)
+        VALUES (2, 'test.job', 'Nightly', 'CRON', '0 0 * * *', 0, 'America/Toronto', TRUE, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), 2, UTC_TIMESTAMP(), 2, 1)"""));
     // a soft-deleted schedule frees its name
     uow.run(u -> Jdbc.update(u, "UPDATE scheduled_jobs SET deleted_at = UTC_TIMESTAMP(), live_key = NULL WHERE id = ?", first));
     insertDue("Nightly");
@@ -151,7 +151,7 @@ class SchedulerStoreMySqlTest {
     long id = insertDue("Recompute");
     ScheduleRow row = find(id);
     assertEquals("test.job", row.jobKey());
-    assertNull(row.companyId());
+    assertEquals(SystemActor.COMPANY_ID, row.companyId());
     assertNull(row.fingerprint());
     assertTrue(row.enabled());
 
@@ -300,9 +300,9 @@ class SchedulerStoreMySqlTest {
 
   @Test
   void manualRunsRequireARequesterAndOnlyThem() {
-    assertThrows(IllegalArgumentException.class, () -> new NewRun(1, "test.job", null, TriggerType.MANUAL, null,
+    assertThrows(IllegalArgumentException.class, () -> new NewRun(1, "test.job", SystemActor.COMPANY_ID, TriggerType.MANUAL, null,
         null, RunStatus.QUEUED, 1, Instant.EPOCH, Instant.EPOCH, null, null));
-    assertThrows(IllegalArgumentException.class, () -> new NewRun(1, "test.job", null, TriggerType.SCHEDULE, 1L,
+    assertThrows(IllegalArgumentException.class, () -> new NewRun(1, "test.job", SystemActor.COMPANY_ID, TriggerType.SCHEDULE, 1L,
         null, RunStatus.RUNNING, 1, Instant.EPOCH, Instant.EPOCH, Instant.EPOCH, "a"));
   }
 

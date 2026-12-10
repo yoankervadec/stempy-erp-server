@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -604,8 +605,9 @@ class SchedulingRoutesMySqlTest {
         items.get(1).get("action").asText()));
     AuditLog audit = stack.services().get(AuditLog.class);
     var uow = new UnitOfWorkFactory(stack.dataSource());
-    assertEquals(2, uow.executeReadOnly(u -> audit.history(u, "systemSchedule", id, null, 10, 0)).size());
-    assertTrue(uow.executeReadOnly(u -> audit.history(u, "schedule", id, null, 10, 0)).isEmpty());
+    long system = SystemActor.COMPANY_ID;
+    assertEquals(2, uow.executeReadOnly(u -> audit.history(u, "systemSchedule", id, system, 10, 0)).size());
+    assertTrue(uow.executeReadOnly(u -> audit.history(u, "schedule", id, system, 10, 0)).isEmpty());
   }
 
   private static List<String> fieldNames(JsonNode node) {

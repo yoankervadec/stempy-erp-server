@@ -86,15 +86,8 @@ class SchemaConventionsMySqlTest {
 
   /** Today's violations: rule -> tables. */
   static final Map<String, Set<String>> ALLOWED = Map.ofEntries(
-      // F7
-      Map.entry(COMPANY_ID, Set.of(
-          "audit_log", "companies", "currencies", "discount_limits",
-          "gl_account_dimension_rules", "gl_dimension_set_entries", "idempotency_keys", "outbox",
-          "role_permissions", "roles", "scheduled_job_runs", "scheduled_jobs",
-          "tax_categories", "tax_group_lines", "tax_groups", "tax_jurisdictions",
-          "tax_rates", "tax_rules", "units_of_measure", "user_company_roles",
-          "user_credentials", "user_permission_overrides", "user_preferences", "user_sessions",
-          "users")));
+      // F7b: roles per company, and the discount limits keyed by role
+      Map.entry(COMPANY_ID, Set.of("discount_limits", "role_permissions", "roles")));
 
   private static final Set<String> NOT_CHECKED = Set.of("flyway_schema_history");
 

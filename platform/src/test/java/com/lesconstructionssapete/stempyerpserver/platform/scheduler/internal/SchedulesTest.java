@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -22,7 +23,7 @@ class SchedulesTest {
 
   private static ScheduleRow row(ScheduleType type, String cron, String interval, boolean enabled, Instant startAt,
       Instant endAt) {
-    return new ScheduleRow(1, null, "test.job", "Test", type, cron, interval, "UTC", null, enabled, startAt, endAt,
+    return new ScheduleRow(1, SystemActor.COMPANY_ID, "test.job", "Test", type, cron, interval, "UTC", null, enabled, startAt, endAt,
         MisfirePolicy.FIRE_ONCE, 300, null, 0, 60, null, null, 0, null, null, null, null, CREATED);
   }
 

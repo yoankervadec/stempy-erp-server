@@ -140,8 +140,8 @@ class SalesInvoicePostingMySqlTest {
   private static void seed(Statement st) throws SQLException {
     TestSeed seed = TestSeed.on(st);
     seed.company(ACME, "ACME");
-    seed.currency(CAD, "CAD", "Canadian dollar").currency(USD, "USD", "US dollar").currency(EUR, "EUR", "Euro");
-    seed.unit(1, "UN", "Unit");
+    seed.currency(ACME, CAD, "CAD", "Canadian dollar").currency(ACME, USD, "USD", "US dollar").currency(ACME, EUR, "EUR", "Euro");
+    seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME);
     seed.member(U1, ACME).member(U2, ACME);
     seed.role(11, "SALES_CLERK", List.of("sales.invoice.read", "sales.invoice.create", "sales.invoice.update"));

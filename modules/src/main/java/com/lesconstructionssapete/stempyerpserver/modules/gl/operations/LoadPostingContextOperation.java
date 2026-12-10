@@ -74,7 +74,7 @@ public class LoadPostingContextOperation implements Operation<LoadPostingContext
     Set<Long> used = new HashSet<>(byId.keySet());
     byNo.values().forEach(a -> used.add(a.id()));
     Map<Long, Map<String, DimensionRule>> rules = new HashMap<>();
-    for (var r : dimensions.rulesOf(uow, List.copyOf(used))) {
+    for (var r : dimensions.rulesOf(uow, in.companyId(), List.copyOf(used))) {
       rules.computeIfAbsent(r.accountId(), k -> new HashMap<>()).put(r.dimensionCode().toUpperCase(Locale.ROOT),
           r.rule());
     }

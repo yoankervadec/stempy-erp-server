@@ -920,7 +920,7 @@ public final class EntityEndpoints {
       long id = idParam(ctx, entity);
       int limit = RequestParams.integer(ctx, "limit", limits.defaultPageSize(), 1, limits.maxPageSize());
       int offset = RequestParams.integer(ctx, "offset", 0, 0, Integer.MAX_VALUE);
-      Long company = entity.companyColumn() == null ? null : rc.companyId();
+      long company = entity.companyFor(rc.companyId());
       List<Map<String, Object>> items = uowFactory.executeReadOnly(uow -> {
         List<AuditRecord> records = audit.history(uow, entity.name(), id, company, limit + 1, offset);
         Set<Long> userIds = records.stream().map(AuditRecord::userId).filter(Objects::nonNull)

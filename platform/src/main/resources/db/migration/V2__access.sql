@@ -60,6 +60,8 @@ CREATE TABLE `user_company_roles` (
 
   PRIMARY KEY (`user_id`, `company_id`, `role_id`),
   KEY `ix_user_company_roles_role_id` (`role_id`),
+  KEY `ix_user_company_roles_company_id` (`company_id`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`user_id`, `company_id`) REFERENCES `user_companies`(`user_id`, `company_id`),
   FOREIGN KEY (`role_id`) REFERENCES `roles`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
@@ -76,6 +78,8 @@ CREATE TABLE `user_permission_overrides` (
   `created_by` BIGINT UNSIGNED NOT NULL,
 
   PRIMARY KEY (`user_id`, `company_id`, `permission`),
+  KEY `ix_user_permission_overrides_company_id` (`company_id`),
+  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`user_id`, `company_id`) REFERENCES `user_companies`(`user_id`, `company_id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );

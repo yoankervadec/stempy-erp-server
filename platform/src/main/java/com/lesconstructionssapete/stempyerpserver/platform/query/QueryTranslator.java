@@ -165,11 +165,10 @@ public final class QueryTranslator {
     StringBuilder where = new StringBuilder();
     if (root.companyColumn() != null) {
       where.append("t0.").append(root.companyColumn()).append(" = ?");
-      b.whereBinds.add(new Bind(FieldType.LONG, b.companyId));
+      b.whereBinds.add(new Bind(FieldType.LONG, root.companyFor(b.companyId)));
     } else {
       where.append("TRUE");
     }
-    where.append(root.onlyWhereNullSql("t0"));
     if (root.softDeleteColumn() != null) {
       where.append(" AND t0.").append(root.softDeleteColumn()).append(" IS NULL");
     }
@@ -344,9 +343,8 @@ public final class QueryTranslator {
           .append(" = ").append(alias).append('.').append(def.id().column());
       if (target.companyColumn() != null) {
         s.append(" AND ").append(a).append('.').append(target.companyColumn()).append(" = ?");
-        whereBinds.add(new Bind(FieldType.LONG, companyId));
+        whereBinds.add(new Bind(FieldType.LONG, target.companyFor(companyId)));
       }
-      s.append(target.onlyWhereNullSql(a));
       if (target.softDeleteColumn() != null) {
         s.append(" AND ").append(a).append('.').append(target.softDeleteColumn()).append(" IS NULL");
       }
@@ -366,9 +364,8 @@ public final class QueryTranslator {
           .append(" = ").append(parentAlias).append('.').append(rel.foreignKey());
       if (target.companyColumn() != null) {
         joins.append(" AND ").append(a).append('.').append(target.companyColumn()).append(" = ?");
-        joinBinds.add(new Bind(FieldType.LONG, companyId));
+        joinBinds.add(new Bind(FieldType.LONG, target.companyFor(companyId)));
       }
-      joins.append(target.onlyWhereNullSql(a));
       if (target.softDeleteColumn() != null) {
         joins.append(" AND ").append(a).append('.').append(target.softDeleteColumn()).append(" IS NULL");
       }

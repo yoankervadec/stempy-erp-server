@@ -204,8 +204,8 @@ class PreferenceRoutesMySqlTest {
     String token = token("U4");
     try (Connection c = stack.dataSource().getConnection();
         PreparedStatement ps = c.prepareStatement(
-            "INSERT INTO user_preferences (user_id, pref_key, value_json, created_at, created_by, updated_at)"
-                + " VALUES (?, ?, 'true', NOW(), ?, NOW())")) {
+            "INSERT INTO user_preferences (company_id, user_id, pref_key, value_json, created_at, created_by,"
+                + " updated_at) VALUES (1, ?, ?, 'true', NOW(), ?, NOW())")) {
       for (int i = 0; i < 499; i++) {
         ps.setLong(1, U4);
         ps.setString(2, "k" + i);

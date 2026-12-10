@@ -19,6 +19,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.DefaultSche
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.MisfirePolicy;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.RunStatus;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.schedule.ScheduleType;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
  * scheduled_jobs, for the scheduler itself. Raw SQL, no rules.
@@ -100,15 +101,15 @@ public class ScheduleRepository {
         .isPresent();
   }
 
-  /** Inserts a system schedule; ignored if a concurrent instance inserted it (unique name). */
+  /** Inserts a system schedule (the SYSTEM company's); ignored if a concurrent instance inserted it (unique name). */
   public void insertDefault(UnitOfWork uow, String jobKey, String name, ScheduleType type, String expression,
       String timeZone, long createdBy, Instant now) {
     Jdbc.update(uow, """
-        INSERT IGNORE INTO scheduled_jobs (version, job_key, name, schedule_type, cron_expression, interval_value,
-          time_zone, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds,
-          retry_attempt, created_at, created_by, updated_at, updated_by, company_key, live_key)
-        VALUES (0, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, 1)""",
-        jobKey, name, type, type == ScheduleType.CRON ? expression : null,
+        INSERT IGNORE INTO scheduled_jobs (company_id, version, job_key, name, schedule_type, cron_expression,
+          interval_value, time_zone, is_enabled, misfire_policy, misfire_threshold_seconds, max_retries,
+          retry_backoff_seconds, retry_attempt, created_at, created_by, updated_at, updated_by, live_key)
+        VALUES (?, 0, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?, 0, ?, ?, ?, ?, 1)""",
+        SystemActor.COMPANY_ID, jobKey, name, type, type == ScheduleType.CRON ? expression : null,
         type == ScheduleType.INTERVAL ? expression : null, timeZone, DefaultSchedule.MISFIRE_POLICY,
         DefaultSchedule.MISFIRE_THRESHOLD_SECONDS, DefaultSchedule.MAX_RETRIES, DefaultSchedule.RETRY_BACKOFF_SECONDS,
         now, createdBy, now, createdBy);
@@ -186,7 +187,7 @@ public class ScheduleRepository {
   static ScheduleRow map(ResultSet rs) throws SQLException {
     return new ScheduleRow(
         rs.getLong("id"),
-        rs.getObject("company_id", Long.class),
+        rs.getLong("company_id"),
         rs.getString("job_key"),
         rs.getString("name"),
         ScheduleType.valueOf(rs.getString("schedule_type")),

@@ -74,7 +74,8 @@ public class DimensionService {
   public List<DimensionRuleView> rules(RequestContext rc, long accountId) {
     permissions.require(rc, AccountService.READ);
     visibleAccount(rc, accountId);
-    return uowFactory.executeReadOnly(uow -> listRules.execute(uow, accountId)).stream()
+    return uowFactory.executeReadOnly(uow -> listRules.execute(uow,
+        new ListDimensionRulesOperation.Input(rc.companyId(), accountId))).stream()
         .map(r -> new DimensionRuleView(r.dimensionCode(), r.rule())).toList();
   }
 
@@ -115,9 +116,10 @@ public class DimensionService {
   }
 
   /** A set's {dimension code: value code}, by dimension code. */
-  public Map<String, String> describeSet(long setId) {
+  public Map<String, String> describeSet(long companyId, long setId) {
     Map<String, String> out = new LinkedHashMap<>();
-    for (SetEntry e : uowFactory.executeReadOnly(uow -> describeSet.execute(uow, setId))) {
+    for (SetEntry e : uowFactory.executeReadOnly(uow -> describeSet.execute(uow,
+        new DescribeDimensionSetOperation.Input(companyId, setId)))) {
       out.put(e.dimensionCode(), e.valueCode());
     }
     return out;

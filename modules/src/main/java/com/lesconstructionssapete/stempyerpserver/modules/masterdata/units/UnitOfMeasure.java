@@ -8,11 +8,11 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity
 
 /**
  * A unit things are counted, sold or stocked in: UN, BOX, KG, M
- * (units_of_measure, docs/ARCHITECTURE.md §24). Install-wide: every company
- * shares the list. Plain master data: the generic entity routes read and
- * write it.
+ * (units_of_measure, docs/ARCHITECTURE.md §24). Each company's own rows
+ * (docs/FOUNDATION.md F7). Plain master data: the generic entity routes read
+ * and write it.
  *
- * The code is unique and can be corrected later (products point at the id).
+ * The code is unique in the company and can be corrected later (products point at the id).
  * Units are disabled, never deleted. No conversions between units yet.
  */
 public class UnitOfMeasure extends StandardEntity {
@@ -20,7 +20,7 @@ public class UnitOfMeasure extends StandardEntity {
   /** Upper case letters and digits, starting with a letter: UN, BOX, KG, M2. */
   public static final String CODE_PATTERN = "[A-Z][A-Z0-9]{0,9}";
 
-  public static final EntityDefinition<UnitOfMeasure> DEF = Entities.defineGlobal("unitOfMeasure",
+  public static final EntityDefinition<UnitOfMeasure> DEF = Entities.define("unitOfMeasure",
       "units_of_measure", UnitOfMeasure::new);
 
   public static final Field<UnitOfMeasure, String> CODE = DEF.string(

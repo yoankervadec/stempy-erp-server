@@ -1,5 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.platform.scheduler.internal;
 
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import java.time.Instant;
 import java.util.OptionalLong;
 
@@ -62,8 +63,8 @@ final class RunContext implements JobContext {
 
   @Override
   public OptionalLong companyId() {
-    Long id = claim.schedule().companyId();
-    return id == null ? OptionalLong.empty() : OptionalLong.of(id);
+    long id = claim.schedule().companyId();
+    return id == SystemActor.COMPANY_ID ? OptionalLong.empty() : OptionalLong.of(id);
   }
 
   @Override

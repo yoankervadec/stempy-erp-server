@@ -1,14 +1,15 @@
 package com.lesconstructionssapete.stempyerpserver.modules.system.scheduling;
 
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import java.time.Instant;
 
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.RunStatus;
 
-/** A scheduled_jobs row as the admin API sees it. {@code companyId} null: an install-wide (system) schedule. */
+/** A scheduled_jobs row as the admin API sees it. {@code companyId} SystemActor.COMPANY_ID: an install-wide (system) schedule. */
 public record StoredSchedule(
     long id,
     int version,
-    Long companyId,
+    long companyId,
     ScheduleFields fields,
     Instant nextRunAt,
     Instant lastRunAt,
@@ -22,6 +23,6 @@ public record StoredSchedule(
     Long updatedBy) {
 
   public boolean isSystem() {
-    return companyId == null;
+    return companyId == SystemActor.COMPANY_ID;
   }
 }

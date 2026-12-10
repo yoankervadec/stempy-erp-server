@@ -18,6 +18,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
  * Saves a role's fields and, when given, replaces its permissions, if nobody
@@ -62,7 +63,7 @@ public class UpdateRoleOperation implements Operation<UpdateRoleOperation.Input,
     if (roles.update(uow, in.id(), in.version(), in.fields(), in.actingUserId(), in.now()) == 0) {
       throw new IllegalStateException("role " + in.id() + " changed while locked");
     }
-    audit.record(uow, new AuditEntry(Role.DEF.name(), in.id(), null, AuditEntry.UPDATED, in.actingUserId(),
+    audit.record(uow, new AuditEntry(Role.DEF.name(), in.id(), SystemActor.COMPANY_ID, AuditEntry.UPDATED, in.actingUserId(),
         in.requestId(), in.now(), changes));
     return null;
   }

@@ -12,7 +12,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.schedule.Sc
  */
 public record ScheduleRow(
     long id,
-    Long companyId,
+    long companyId,
     String jobKey,
     String name,
     ScheduleType scheduleType,

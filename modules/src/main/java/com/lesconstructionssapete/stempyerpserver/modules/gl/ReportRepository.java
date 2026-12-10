@@ -51,7 +51,8 @@ public class ReportRepository {
     List<Object> params = new ArrayList<>(List.of(from, from, from));
     String join = "";
     if (valueId != null) {
-      join = " JOIN gl_dimension_set_entries e ON e.set_id = l.dimension_set_id AND e.value_id = ?";
+      join = " JOIN gl_dimension_set_entries e ON e.company_id = l.company_id AND e.set_id = l.dimension_set_id"
+          + " AND e.value_id = ?";
       params.add(valueId);
     }
     params.add(companyId);
@@ -73,7 +74,8 @@ public class ReportRepository {
     List<Object> params = new ArrayList<>();
     String join = "";
     if (valueId != null) {
-      join = " JOIN gl_dimension_set_entries e ON e.set_id = l.dimension_set_id AND e.value_id = ?";
+      join = " JOIN gl_dimension_set_entries e ON e.company_id = l.company_id AND e.set_id = l.dimension_set_id"
+          + " AND e.value_id = ?";
       params.add(valueId);
     }
     params.add(companyId);
@@ -90,7 +92,8 @@ public class ReportRepository {
     List<Object> params = new ArrayList<>();
     String join = "";
     if (valueId != null) {
-      join = " JOIN gl_dimension_set_entries e ON e.set_id = l.dimension_set_id AND e.value_id = ?";
+      join = " JOIN gl_dimension_set_entries e ON e.company_id = l.company_id AND e.set_id = l.dimension_set_id"
+          + " AND e.value_id = ?";
       params.add(valueId);
     }
     params.addAll(List.of(companyId, accountId, from, to, limit));

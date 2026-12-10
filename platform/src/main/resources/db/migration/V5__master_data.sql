@@ -2,6 +2,7 @@
 
 CREATE TABLE `units_of_measure` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  `company_id` BIGINT UNSIGNED NOT NULL,
   `version` INT UNSIGNED NOT NULL,
   `code` VARCHAR(50) NOT NULL,
   `description` VARCHAR(255) NOT NULL,
@@ -13,7 +14,8 @@ CREATE TABLE `units_of_measure` (
   `live_key` TINYINT NULL,
   `is_enabled` BOOLEAN NOT NULL,
 
-  UNIQUE KEY `code` (`code`, `live_key`),
+  UNIQUE KEY `code` (`company_id`, `code`, `live_key`),
+  CONSTRAINT `fk_units_of_measure_company` FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   CONSTRAINT `fk_units_of_measure_created_by` FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   CONSTRAINT `fk_units_of_measure_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -121,7 +123,9 @@ CREATE TABLE `products` (
   `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_products_company_product_no` (`company_id`, `product_no`, `live_key`),
-  CONSTRAINT `fk_products_tax_category` FOREIGN KEY (`tax_category_code`) REFERENCES `tax_categories`(`code`),
+  -- Tax categories are per company, their code unique within it: the company's own category.
+  CONSTRAINT `fk_products_tax_category` FOREIGN KEY (`company_id`, `tax_category_code`)
+    REFERENCES `tax_categories`(`company_id`, `code`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`),

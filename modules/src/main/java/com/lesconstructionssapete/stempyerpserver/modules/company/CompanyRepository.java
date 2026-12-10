@@ -92,14 +92,14 @@ public class CompanyRepository {
   /** The live currencies row of the company's base currency. */
   public Optional<Long> findBaseCurrencyId(UnitOfWork uow, long companyId) {
     return Jdbc.queryFirst(uow, """
-        SELECT cu.id FROM companies c JOIN currencies cu ON cu.code = c.base_currency_code
+        SELECT cu.id FROM companies c JOIN currencies cu ON cu.company_id = c.id AND cu.code = c.base_currency_code
         WHERE c.id = ? AND cu.deleted_at IS NULL""", rs -> rs.getLong(1), companyId);
   }
 
-  /** The code of a live currency. */
-  public Optional<String> findCurrencyCode(UnitOfWork uow, long currencyId) {
-    return Jdbc.queryFirst(uow, "SELECT code FROM currencies WHERE id = ? AND deleted_at IS NULL",
-        rs -> rs.getString(1), currencyId);
+  /** The code of a live currency of the company. */
+  public Optional<String> findCurrencyCode(UnitOfWork uow, long companyId, long currencyId) {
+    return Jdbc.queryFirst(uow, "SELECT code FROM currencies WHERE company_id = ? AND id = ? AND deleted_at IS NULL",
+        rs -> rs.getString(1), companyId, currencyId);
   }
 
   /** Whether a live rate of the currency starts on the date, other than {@code excludeId} (null: none). */
@@ -114,7 +114,7 @@ public class CompanyRepository {
   /** The live, enabled rate of the currency that applies on the date: the latest starting on or before it. */
   public Optional<BigDecimal> findRate(UnitOfWork uow, long companyId, String currencyCode, LocalDate date) {
     return Jdbc.queryFirst(uow, """
-        SELECT r.rate FROM exchange_rates r JOIN currencies c ON c.id = r.currency_id
+        SELECT r.rate FROM exchange_rates r JOIN currencies c ON c.id = r.currency_id AND c.company_id = r.company_id
         WHERE r.company_id = ? AND c.code = ? AND r.starting_date <= ? AND r.deleted_at IS NULL AND r.is_enabled
         ORDER BY r.starting_date DESC LIMIT 1""", rs -> rs.getBigDecimal(1), companyId, currencyCode, date);
   }

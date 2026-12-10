@@ -47,7 +47,7 @@ public class ProductService implements RecordRules {
   @Override
   public void validateWrite(UnitOfWork uow, RequestContext rc, Map<String, Object> record, Validation v) {
     String field = Product.TAX_CATEGORY_CODE.name();
-    if (record.get(field) instanceof String code && !taxes.isCategory(uow, code)) {
+    if (record.get(field) instanceof String code && !taxes.isCategory(uow, rc.companyId(), code)) {
       v.add(field, "UNKNOWN_TAX_CATEGORY", "no enabled tax category " + code, Validation.params("code", code));
     }
   }

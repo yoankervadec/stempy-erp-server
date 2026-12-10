@@ -114,8 +114,8 @@ class SalesCreditNoteMySqlTest {
   private static void seed(Statement st) throws SQLException {
     TestSeed seed = TestSeed.on(st);
     seed.company(ACME, "ACME");
-    seed.currency(1, "CAD", "Canadian dollar").currency(2, "USD", "US dollar");
-    seed.unit(1, "UN", "Unit");
+    seed.currency(ACME, 1, "CAD", "Canadian dollar").currency(ACME, 2, "USD", "US dollar");
+    seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Admin", ACME);
     seed.member(U1, ACME);
     seed.administrator(U1, ACME);

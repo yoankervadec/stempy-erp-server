@@ -17,8 +17,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFaile
  */
 public class CreateScheduleOperation implements Operation<CreateScheduleOperation.Input, Long> {
 
-  /** @param companyId null: an install-wide schedule */
-  public record Input(Long companyId, ScheduleFields fields, long userId, String requestId, Instant now) {
+  /** @param companyId SystemActor.COMPANY_ID: an install-wide schedule */
+  public record Input(long companyId, ScheduleFields fields, long userId, String requestId, Instant now) {
   }
 
   private final ScheduleAdminRepository repository;

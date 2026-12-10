@@ -1,5 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.users;
 
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import java.time.Instant;
 import java.util.List;
 
@@ -46,10 +47,10 @@ public class PreferenceRepository {
   /** Creates or replaces the preference. */
   public void upsert(UnitOfWork uow, long userId, String key, String valueJson, Instant now) {
     Jdbc.update(uow, """
-        INSERT INTO user_preferences (user_id, pref_key, value_json, created_at, created_by, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?) AS n
+        INSERT INTO user_preferences (company_id, user_id, pref_key, value_json, created_at, created_by, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?) AS n
         ON DUPLICATE KEY UPDATE value_json = n.value_json, updated_at = n.updated_at""",
-        userId, key, valueJson, now, userId, now);
+        SystemActor.COMPANY_ID, userId, key, valueJson, now, userId, now);
   }
 
   /** Removes the preference; nothing happens if there is none. */

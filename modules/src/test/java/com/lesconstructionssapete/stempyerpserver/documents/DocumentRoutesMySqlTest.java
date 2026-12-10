@@ -95,7 +95,7 @@ class DocumentRoutesMySqlTest {
         `amount` DECIMAL(19, 4) NOT NULL)""");
     TestSeed seed = TestSeed.on(st);
     seed.company(ACME, "ACME");
-    seed.currency(1, "CAD", "Canadian dollar").currency(2, "JPY", "Yen");
+    seed.currency(ACME, 1, "CAD", "Canadian dollar").currency(ACME, 2, "JPY", "Yen");
     seed.user(U1, "U1", "Clerk", ACME).user(U2, "U2", "Reader", ACME);
     seed.member(U1, ACME).member(U2, ACME);
     seed.role(10, "CLERK", List.of("test.order.read", "test.order.create", "test.order.update", "test.order.delete",

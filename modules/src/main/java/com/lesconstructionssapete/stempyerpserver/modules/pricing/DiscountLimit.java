@@ -20,7 +20,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity
  */
 public final class DiscountLimit extends StandardEntity {
 
-  public static final EntityDefinition<DiscountLimit> DEF = Entities.defineGlobal("discountLimit",
+  public static final EntityDefinition<DiscountLimit> DEF = Entities.defineWithoutCompany("discountLimit",
       "discount_limits", DiscountLimit::new);
 
   public static final Field<DiscountLimit, Long> ROLE_ID = DEF.integer("roleId", "role_id", d -> d.roleId,

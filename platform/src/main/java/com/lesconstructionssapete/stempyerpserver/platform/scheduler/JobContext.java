@@ -34,7 +34,7 @@ public interface JobContext {
   /**
    * Who the run acts as, for orchestrators: the requesting user (with their
    * permissions in the company) for a manual run, else the SYSTEM user with
-   * every permission. companyId() is 0 for a system job.
+   * every permission. Its companyId() is SystemActor.COMPANY_ID for a system job.
    */
   RequestContext requestContext();
 

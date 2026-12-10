@@ -107,7 +107,7 @@ class SalesStatisticsMySqlTest {
   private static void seed(Statement st) throws SQLException {
     TestSeed seed = TestSeed.on(st);
     seed.company(ACME, "ACME");
-    seed.currency(1, "CAD", "Canadian dollar").currency(2, "USD", "US dollar");
+    seed.currency(ACME, 1, "CAD", "Canadian dollar").currency(ACME, 2, "USD", "US dollar");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Viewer", ACME);
     seed.member(U1, ACME).member(U2, ACME);
     seed.role(12, "VIEWER", List.of("masterdata.customer.read"));

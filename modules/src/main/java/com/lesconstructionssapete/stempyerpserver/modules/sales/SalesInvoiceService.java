@@ -216,7 +216,7 @@ public class SalesInvoiceService implements DocumentRules {
       draft.set(LINES, i, SalesInvoiceLine.TAX_AMOUNT.name(), Money.zero(currency.get()));
       subtotal = subtotal.plus(amount);
       if (draft.get(LINES, i, SalesInvoiceLine.TAX_CATEGORY_CODE.name()) instanceof String category
-          && categories.computeIfAbsent(category, c -> taxes.isCategory(uow, c))) {
+          && categories.computeIfAbsent(category, c -> taxes.isCategory(uow, rc.companyId(), c))) {
         taxLines.add(new TaxLine(String.valueOf(i), amount, category)); // an unknown one: validate says so
       }
     }
@@ -226,7 +226,7 @@ public class SalesInvoiceService implements DocumentRules {
     // a credit note of an invoice is taxed as the invoice was: at its date
     LocalDate taxDate = credited.map(PostingInvoice::invoiceDate)
         .orElse(draft.get(SalesInvoice.INVOICE_DATE.name()) instanceof LocalDate d ? d : null);
-    Optional<TaxResult> result = taxes(uow, draft, currency.get(), taxLines, taxDate);
+    Optional<TaxResult> result = taxes(uow, rc.companyId(), draft, currency.get(), taxLines, taxDate);
     if (result.isPresent()) {
       taxTotal = result.get().taxTotal();
       for (RateTotal rate : result.get().rates()) {
@@ -342,8 +342,8 @@ public class SalesInvoiceService implements DocumentRules {
    * The taxes on {@code date}, or empty with a warning when they can't be
    * computed yet.
    */
-  private Optional<TaxResult> taxes(UnitOfWork uow, Draft draft, Currency currency, List<TaxLine> lines,
-      LocalDate date) {
+  private Optional<TaxResult> taxes(UnitOfWork uow, long companyId, Draft draft, Currency currency,
+      List<TaxLine> lines, LocalDate date) {
     String place = (String) draft.get(SalesInvoice.PLACE_OF_SUPPLY.name());
     if (date == null || lines.isEmpty()) {
       return Optional.empty();
@@ -354,7 +354,7 @@ public class SalesInvoiceService implements DocumentRules {
       return Optional.empty();
     }
     try {
-      return Optional.of(taxes.calculate(uow, new TaxRequest(date, place, currency, lines)));
+      return Optional.of(taxes.calculate(uow, companyId, new TaxRequest(date, place, currency, lines)));
     } catch (ConflictException e) {
       draft.warn(SalesInvoice.PLACE_OF_SUPPLY.name(), e.code(), e.getMessage(), e.params());
     } catch (ValidationFailedException e) {
@@ -386,7 +386,7 @@ public class SalesInvoiceService implements DocumentRules {
     Map<String, Boolean> categories = new HashMap<>();
     for (int i = 0; i < draft.size(LINES); i++) {
       if (draft.get(LINES, i, SalesInvoiceLine.TAX_CATEGORY_CODE.name()) instanceof String code
-          && !categories.computeIfAbsent(code, c -> taxes.isCategory(uow, c))) {
+          && !categories.computeIfAbsent(code, c -> taxes.isCategory(uow, rc.companyId(), c))) {
         v.add(LINES + "[" + i + "]." + SalesInvoiceLine.TAX_CATEGORY_CODE.name(), "UNKNOWN_TAX_CATEGORY",
             "no enabled tax category " + code, Validation.params("code", code));
       }

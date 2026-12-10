@@ -15,6 +15,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
  * Creates a role with its permissions (already checked against the
@@ -47,7 +48,7 @@ public class CreateRoleOperation implements Operation<CreateRoleOperation.Input,
     if (!in.permissions().isEmpty()) {
       changes.put("permissions", new FieldChange(null, new ArrayList<>(in.permissions())));
     }
-    audit.record(uow, new AuditEntry(Role.DEF.name(), id, null, AuditEntry.CREATED, in.actingUserId(),
+    audit.record(uow, new AuditEntry(Role.DEF.name(), id, SystemActor.COMPANY_ID, AuditEntry.CREATED, in.actingUserId(),
         in.requestId(), in.now(), changes));
     return id;
   }

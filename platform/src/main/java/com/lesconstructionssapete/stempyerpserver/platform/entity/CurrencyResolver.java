@@ -15,8 +15,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
  */
 public interface CurrencyResolver {
 
-  /** The currency of a live currencies row; empty when there is none. */
-  Optional<Currency> currency(UnitOfWork uow, long currencyId);
+  /** The currency of a live currencies row of the company; empty when there is none. */
+  Optional<Currency> currency(UnitOfWork uow, long companyId, long currencyId);
 
   /** The company's base currency. */
   Currency companyBase(UnitOfWork uow, long companyId);

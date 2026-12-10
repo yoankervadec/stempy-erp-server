@@ -64,9 +64,9 @@ public final class MoneyCurrencies {
       return Optional.empty();
     }
     if (!source.isParent()) {
-      return resolver().currency(uow, id);
+      return resolver().currency(uow, companyId, id);
     }
-    return parentCurrencyId(uow, source, id, companyId).flatMap(c -> resolver().currency(uow, c));
+    return parentCurrencyId(uow, source, id, companyId).flatMap(c -> resolver().currency(uow, companyId, c));
   }
 
   /** Whether {@code amount} has more decimals than {@code currency} allows. */
@@ -91,9 +91,8 @@ public final class MoneyCurrencies {
     List<Bind> binds = new ArrayList<>(List.of(new Bind(FieldType.LONG, parentId)));
     if (parent.companyColumn() != null) {
       sql.append(" AND ").append(parent.companyColumn()).append(" = ?");
-      binds.add(new Bind(FieldType.LONG, companyId));
+      binds.add(new Bind(FieldType.LONG, parent.companyFor(companyId)));
     }
-    sql.append(parent.onlyWhereNullSql(null));
     if (parent.softDeleteColumn() != null) {
       sql.append(" AND ").append(parent.softDeleteColumn()).append(" IS NULL");
     }

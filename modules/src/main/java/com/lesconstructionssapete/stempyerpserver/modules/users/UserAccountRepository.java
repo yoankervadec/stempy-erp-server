@@ -1,5 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.users;
 
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -168,8 +169,9 @@ public class UserAccountRepository {
         UPDATE user_credentials SET deleted_at = ?, live_key = NULL WHERE user_id = ? AND deleted_at IS NULL""",
         now, user.id());
     Jdbc.update(uow, """
-        INSERT INTO user_credentials (user_id, password_hash, is_enabled, created_at, created_by, live_key)
-        VALUES (?, ?, TRUE, ?, ?, 1)""", user.id(), passwordHash, now, actingUserId);
+        INSERT INTO user_credentials (company_id, user_id, password_hash, is_enabled, created_at, created_by,
+          live_key)
+        VALUES (?, ?, ?, TRUE, ?, ?, 1)""", SystemActor.COMPANY_ID, user.id(), passwordHash, now, actingUserId);
   }
 
   private static UserProfile profile(ResultSet rs) throws SQLException {
@@ -191,10 +193,10 @@ public class UserAccountRepository {
 
   public long insertUser(UnitOfWork uow, UserFields f, long actingUserId, Instant now) {
     return Jdbc.insert(uow, """
-        INSERT INTO users (version, user_no, name, is_enabled, created_at, created_by, updated_at, updated_by,
-          live_key)
-        VALUES (0, ?, ?, ?, ?, ?, ?, ?, 1)""",
-        f.userNo(), f.name(), f.isEnabled(), now, actingUserId, now, actingUserId);
+        INSERT INTO users (company_id, version, user_no, name, is_enabled, created_at, created_by, updated_at,
+          updated_by, live_key)
+        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, 1)""",
+        SystemActor.COMPANY_ID, f.userNo(), f.name(), f.isEnabled(), now, actingUserId, now, actingUserId);
   }
 
   /** Name and enabled flag, if the row is still at {@code version}; bumps it. Returns the rows changed. */

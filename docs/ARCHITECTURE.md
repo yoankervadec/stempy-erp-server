@@ -1464,7 +1464,7 @@ r.lines();                   // per line, per rate: the snapshot to store
 
 ### 19.3 Tables (V7)
 
-No migration fills them since 2026-12-09: the Canadian data below is the test stack's seed (`modules/src/test/resources/seed/tax.sql`) until setup profiles provide it (FOUNDATION.md F11). A new install has no tax data until then.
+Each company has its own rows (`company_id`, FOUNDATION.md F7a). No migration fills them since 2026-12-09: the Canadian data below is what the test stack gives every test company (`CanadianTaxSeed` in modules testsupport) until setup profiles provide it (FOUNDATION.md F11). A new company has no tax data until then.
 
 | Table | Holds |
 | --- | --- |

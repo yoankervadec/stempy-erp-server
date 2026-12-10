@@ -162,7 +162,7 @@ public class JournalService {
         .map(l -> new JournalEntryView.Line(l.lineNo(), l.accountId(), l.accountNo(), l.accountName(),
             scaled(l.debit(), digits), scaled(l.credit(), digits), l.description(),
             l.dimensionSetId() == null ? Map.of()
-                : sets.computeIfAbsent(l.dimensionSetId(), dimensions::describeSet)))
+                : sets.computeIfAbsent(l.dimensionSetId(), s -> dimensions.describeSet(rc.companyId(), s))))
         .toList();
     return view(e, views);
   }

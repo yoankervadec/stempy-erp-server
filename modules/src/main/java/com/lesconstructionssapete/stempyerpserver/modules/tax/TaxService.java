@@ -25,15 +25,16 @@ public class TaxService implements TaxApi {
   }
 
   @Override
-  public boolean isCategory(UnitOfWork uow, String code) {
+  public boolean isCategory(UnitOfWork uow, long companyId, String code) {
     Objects.requireNonNull(uow, "uow");
-    return code != null && !code.isBlank() && findCategory.execute(uow, code);
+    return code != null && !code.isBlank()
+        && findCategory.execute(uow, new FindTaxCategoryOperation.Input(companyId, code));
   }
 
   @Override
-  public TaxResult calculate(UnitOfWork uow, TaxRequest request) {
+  public TaxResult calculate(UnitOfWork uow, long companyId, TaxRequest request) {
     Objects.requireNonNull(uow, "uow");
     Objects.requireNonNull(request, "request");
-    return calculator.calculate(request, loadRules.execute(uow, null));
+    return calculator.calculate(request, loadRules.execute(uow, companyId));
   }
 }

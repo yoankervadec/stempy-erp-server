@@ -18,6 +18,7 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
  * The single place an entity is described: table, fields, relations, mappers.
@@ -35,10 +36,10 @@ public class EntityDefinition<E> {
   private final Map<String, Relation<E, ?>> relations = new LinkedHashMap<>();
 
   private String companyColumn = "company_id";
+  private Scope scope = Scope.COMPANY;
   private String softDeleteColumn;
   private String liveKeyColumn;
   private Field<E, Boolean> enabledField;
-  private final List<String> onlyWhereNull = new ArrayList<>();
   private String createdAtColumn;
   private String createdByColumn;
   private String updatedAtColumn;
@@ -64,36 +65,45 @@ public class EntityDefinition<E> {
   // ---- entity-level settings ----
 
   /**
-   * Rows are scoped to a company through this column. Pass the column name, or
-   * use globalTable().
+   * Whose rows an entity holds (docs/FOUNDATION.md F7). Every table has a
+   * company_id NOT NULL; the scope says which company a request reads and
+   * writes there.
+   */
+  public enum Scope {
+    /** The request's company: business data, a company's settings and schedules. */
+    COMPANY,
+    /**
+     * The SYSTEM company (SystemActor.COMPANY_ID), whatever the request's
+     * company: what is install-wide (users, companies, system schedules).
+     */
+    SYSTEM
+  }
+
+  /**
+   * Rows are scoped to a company through this column instead of company_id:
+   * companies uses its id, so a request sees its own company.
    */
   public EntityDefinition<E> companyColumn(String column) {
     this.companyColumn = sqlName(column);
     return this;
   }
 
-  /** A table shared by all companies (currencies, countries...). */
-  public EntityDefinition<E> globalTable() {
+  /**
+   * No company column at all: roles and discount limits, whose tables get
+   * company_id with roles per company (docs/FOUNDATION.md F7b), which removes
+   * this. Every other table has one.
+   */
+  public EntityDefinition<E> noCompanyColumn() {
     this.companyColumn = null;
     return this;
   }
 
   /**
-   * This definition sees only the rows where {@code column} IS NULL: one of
-   * two resources over a table whose rows are either a company's or
-   * install-wide (scheduled_jobs: company schedules with company_id set,
-   * system ones with NULL). Used with globalTable(); the company's rows are
-   * another definition with the default company column, which never sees a
-   * NULL. Applied wherever the company and soft delete are: lists and counts,
-   * reads by id, joins and EXISTS through relations, reference titles and
-   * checks, and the generic writes' WHERE. An insert leaves the column out,
-   * so it takes its NULL default.
+   * Install-wide rows, all owned by the SYSTEM company: reads and writes bind
+   * SystemActor.COMPANY_ID instead of the request's company.
    */
-  public EntityDefinition<E> onlyWhereNull(String column) {
-    String c = sqlName(column);
-    if (!onlyWhereNull.contains(c)) {
-      onlyWhereNull.add(c);
-    }
+  public EntityDefinition<E> systemScope() {
+    this.scope = Scope.SYSTEM;
     return this;
   }
 
@@ -155,9 +165,6 @@ public class EntityDefinition<E> {
 
   /** The tenant column, mapped but never exposed. */
   public Field<E, Long> companyId(Function<E, Long> getter, BiConsumer<E, Long> setter) {
-    if (companyColumn == null) {
-      throw new IllegalStateException("globalTable() entity " + name + " has no company column");
-    }
     return field("companyId", companyColumn, FieldType.LONG, getter, setter).internal();
   }
 
@@ -337,28 +344,24 @@ public class EntityDefinition<E> {
     return table;
   }
 
-  /** Null for global tables. */
+  /** The column holding the row's company: company_id, id for companies; null until F7b for noCompanyColumn(). */
   public String companyColumn() {
     return companyColumn;
   }
 
-  /** The columns onlyWhereNull named; empty for most entities. */
-  public List<String> onlyWhereNullColumns() {
-    return List.copyOf(onlyWhereNull);
+  public Scope scope() {
+    return scope;
   }
 
   /**
-   * " AND {alias}.{column} IS NULL" for each onlyWhereNull column, "" when
-   * none: appended next to the company predicate.
-   *
-   * @param alias the table's alias in the query, or null for none
+   * The company whose rows a request in {@code requestCompanyId} reaches:
+   * that company, or SYSTEM for a SYSTEM-scoped entity and (until F7b) for
+   * one with noCompanyColumn(), whose audit entries are install-wide. Bound
+   * wherever the company column is: lists and counts, reads by id, joins and EXISTS
+   * through relations, reference titles and checks, and the generic writes.
    */
-  public String onlyWhereNullSql(String alias) {
-    StringBuilder s = new StringBuilder();
-    for (String c : onlyWhereNull) {
-      s.append(" AND ").append(alias == null ? "" : alias + ".").append(c).append(" IS NULL");
-    }
-    return s.toString();
+  public long companyFor(long requestCompanyId) {
+    return scope == Scope.SYSTEM || companyColumn == null ? SystemActor.COMPANY_ID : requestCompanyId;
   }
 
   /** Null when the entity has no soft delete. */
@@ -494,8 +497,8 @@ public class EntityDefinition<E> {
       }
       String at = name + "." + f.name() + ": ";
       if (source.isCompany()) {
-        if (f.isRounded() && companyColumn == null) {
-          throw new IllegalStateException(at + "an amount in the company's currency needs a company column");
+        if (f.isRounded() && (scope == Scope.SYSTEM || companyColumn == null)) {
+          throw new IllegalStateException(at + "an amount in the company's currency needs a company-scoped entity");
         }
       } else if (!source.isParent()) {
         if (fields.get(source.field().name()) != source.field()) {

@@ -159,24 +159,24 @@ final class JobRunner {
    */
   private RequestContext requestContext(Claim claim) {
     String requestId = "job-run-" + claim.runId();
-    Long company = claim.schedule().companyId();
+    long company = claim.schedule().companyId();
+    boolean system = company == SystemActor.COMPANY_ID;
     JobType type = jobTypes.get(claim.schedule().jobKey());
     if (!type.allows(company)) {
       // The API refuses this; a row edited with SQL may still say it.
       throw new SetupException("Job " + type.key() + " is " + type.scope() + "-scoped and cannot run "
-          + (company == null ? "install-wide" : "for a company"));
+          + (system ? "install-wide" : "for a company"));
     }
-    long companyId = company == null ? 0 : company;
     if (claim.trigger() != TriggerType.MANUAL) {
-      return dated(new RequestContext(requestId, SystemActor.USER_ID, companyId, allPermissions), false);
+      return dated(new RequestContext(requestId, SystemActor.USER_ID, company, allPermissions), false);
     }
     long user = claim.requestedBy();
-    if (company == null) {
-      return new RequestContext(requestId, user, 0, allPermissions);
+    if (system) {
+      return new RequestContext(requestId, user, company, allPermissions);
     }
     Set<String> permissions = companyAccess.permissions(user, company)
         .orElseThrow(() -> new SetupException("Requesting user " + user + " can no longer work in company " + company));
-    return dated(new RequestContext(requestId, user, companyId, permissions), true);
+    return dated(new RequestContext(requestId, user, company, permissions), true);
   }
 
   /**
@@ -185,7 +185,7 @@ final class JobRunner {
    * work date: that belongs to a session.
    */
   private RequestContext dated(RequestContext rc, boolean asRequester) {
-    if (rc.companyId() == 0) {
+    if (rc.companyId() == SystemActor.COMPANY_ID) {
       return rc;
     }
     return companyAccess.zones(rc.userId(), rc.companyId())

@@ -54,15 +54,15 @@ public final class AuditLog {
    * another company's history of the same id out of sight, and still finds
    * the history of a deleted row.
    *
-   * @param companyId null for install-wide data
+   * @param companyId SystemActor.COMPANY_ID for install-wide data
    */
-  public List<AuditRecord> history(UnitOfWork uow, String entity, long entityId, Long companyId, int limit,
+  public List<AuditRecord> history(UnitOfWork uow, String entity, long entityId, long companyId, int limit,
       int offset) {
     return Jdbc.queryList(uow, "SELECT " + COLUMNS + " FROM audit_log WHERE entity = ? AND entity_id = ?"
-        + " AND company_id <=> ? ORDER BY id DESC LIMIT ? OFFSET ?",
+        + " AND company_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
         rs -> new AuditRecord(
             rs.getLong("id"),
-            rs.getObject("company_id", Long.class),
+            rs.getLong("company_id"),
             rs.getString("entity"),
             rs.getLong("entity_id"),
             rs.getString("action"),

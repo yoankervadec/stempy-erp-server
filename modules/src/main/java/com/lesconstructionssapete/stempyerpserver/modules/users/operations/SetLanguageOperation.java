@@ -12,6 +12,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
  * Sets the language a user chose for themselves (null: follow each company's
@@ -43,7 +44,7 @@ public class SetLanguageOperation implements Operation<SetLanguageOperation.Inpu
       return null;
     }
     accounts.setLanguage(uow, in.userId(), after, in.now());
-    audit.record(uow, new AuditEntry("user", in.userId(), null, AuditEntry.UPDATED, in.userId(), in.requestId(),
+    audit.record(uow, new AuditEntry("user", in.userId(), SystemActor.COMPANY_ID, AuditEntry.UPDATED, in.userId(), in.requestId(),
         in.now(), Map.of("language", new FieldChange(before, after))));
     return null;
   }

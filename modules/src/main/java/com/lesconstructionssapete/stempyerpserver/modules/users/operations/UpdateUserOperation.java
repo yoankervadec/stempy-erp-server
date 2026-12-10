@@ -61,7 +61,7 @@ public class UpdateUserOperation implements Operation<UpdateUserOperation.Input,
     if (current.fields().isEnabled() && !in.fields().isEnabled()) {
       sessions.revokeAllForUser(uow, in.id(), in.now());
     }
-    audit.record(uow, new AuditEntry(User.DEF.name(), in.id(), null, AuditEntry.UPDATED, in.actingUserId(),
+    audit.record(uow, new AuditEntry(User.DEF.name(), in.id(), SystemActor.COMPANY_ID, AuditEntry.UPDATED, in.actingUserId(),
         in.requestId(), in.now(), changes));
     return null;
   }

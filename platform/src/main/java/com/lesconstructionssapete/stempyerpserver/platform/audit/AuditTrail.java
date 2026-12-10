@@ -14,8 +14,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
  * before any module's handlers.
  *
  * An update whose values did not change (a PATCH repeating the current
- * values) is not recorded. An install-wide entity (no company column) is
- * recorded with no company.
+ * values) is not recorded. An install-wide entity (systemScope) is recorded
+ * in the SYSTEM company.
  */
 public final class AuditTrail implements EventHandler<EntityChanged> {
 
@@ -37,8 +37,9 @@ public final class AuditTrail implements EventHandler<EntityChanged> {
     if (event instanceof EntityChanged.Updated && event.changes().isEmpty()) {
       return;
     }
-    boolean perCompany = entities.find(event.entity()).map(EntityDefinition::companyColumn).isPresent();
-    log.record(uow, new AuditEntry(event.entity(), event.id(), perCompany ? event.companyId() : null, action,
+    long company = entities.find(event.entity()).map(d -> d.companyFor(event.companyId()))
+        .orElse(event.companyId());
+    log.record(uow, new AuditEntry(event.entity(), event.id(), company, action,
         event.userId(), event.requestId(), event.occurredAt(), event.changes()));
   }
 }
