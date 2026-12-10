@@ -15,7 +15,7 @@ module.system.scheduling:
   en: Scheduled jobs
   fr: Tâches planifiées
 
-# a company's schedules (Schedule); name, description, isEnabled and the created / updated fields use the
+# schedules (Schedule), a company's or, in the SYSTEM company, the install-wide ones; name, description, isEnabled and the created / updated fields use the
 # shared field.* texts, the enums their enum.* texts
 schedule:
   en: Scheduled jobs
@@ -120,112 +120,7 @@ schedule.action.runNow.param.parameters:
   en: Parameters for this run
   fr: Paramètres de cette exécution
 
-# install-wide schedules (SystemSchedule), the same texts; name, description, isEnabled and the created / updated fields use the
-# shared field.* texts, the enums their enum.* texts
-systemSchedule:
-  en: System scheduled jobs
-  fr: Tâches planifiées du système
-systemSchedule.one:
-  en: System scheduled job
-  fr: Tâche planifiée du système
-systemSchedule.field.jobKey:
-  en: Job
-  fr: Tâche
-systemSchedule.field.scheduleType:
-  en: Schedule type
-  fr: Type de planification
-systemSchedule.field.cronExpression:
-  en: Cron expression
-  fr: Expression cron
-systemSchedule.field.interval:
-  en: Interval
-  fr: Intervalle
-systemSchedule.field.timeZone:
-  en: Time zone
-  fr: Fuseau horaire
-systemSchedule.field.parameters:
-  en: Parameters
-  fr: Paramètres
-systemSchedule.field.startAt:
-  en: Starts
-  fr: Début
-systemSchedule.field.endAt:
-  en: Ends
-  fr: Fin
-systemSchedule.field.misfirePolicy:
-  en: When a run is missed
-  fr: Exécution manquée
-systemSchedule.field.misfireThresholdSeconds:
-  en: Missed after (seconds)
-  fr: Manquée après (secondes)
-systemSchedule.field.timeoutSeconds:
-  en: Timeout (seconds)
-  fr: Délai maximal (secondes)
-systemSchedule.field.maxRetries:
-  en: Retries
-  fr: Nouvelles tentatives
-systemSchedule.field.retryBackoffSeconds:
-  en: Wait before retrying (seconds)
-  fr: Attente avant nouvelle tentative (secondes)
-systemSchedule.field.nextRunAt:
-  en: Next run
-  fr: Prochaine exécution
-systemSchedule.field.lastRunAt:
-  en: Last run
-  fr: Dernière exécution
-systemSchedule.field.lastStatus:
-  en: Last result
-  fr: Dernier résultat
-systemSchedule.field.retryAttempt:
-  en: Retry no.
-  fr: No de tentative
-systemSchedule.field.runningOn:
-  en: Running on
-  fr: En cours sur
-systemSchedule.field.runningUntil:
-  en: Lease until
-  fr: "Bail jusqu'à"
-systemSchedule.section.timing:
-  en: Timing
-  fr: Horaire
-systemSchedule.section.parameters:
-  en: Parameters
-  fr: Paramètres
-systemSchedule.section.execution:
-  en: Execution
-  fr: Exécution
-systemSchedule.section.state:
-  en: State
-  fr: État
-systemSchedule.collection.runs:
-  en: Run history
-  fr: Historique des exécutions
-systemSchedule.tab.preview:
-  en: Preview
-  fr: Aperçu
-systemSchedule.tab.preview.nextRuns:
-  en: Next runs
-  fr: Prochaines exécutions
-systemSchedule.tab.preview.at:
-  en: At (UTC)
-  fr: À (UTC)
-systemSchedule.tab.preview.local:
-  en: Local time
-  fr: Heure locale
-systemSchedule.tab.preview.none:
-  en: No upcoming run
-  fr: Aucune exécution à venir
-systemSchedule.action.runNow:
-  en: Run now
-  fr: Exécuter maintenant
-systemSchedule.action.runNow.confirm:
-  en: "Run {name} now? It will act as you."
-  fr: "Exécuter {name} maintenant ? Elle agira en votre nom."
-systemSchedule.action.runNow.param.parameters:
-  en: Parameters for this run
-  fr: Paramètres de cette exécution
-
-# a company's runs (ScheduleRun)
+# their runs (ScheduleRun)
 scheduleRun:
   en: Scheduled job runs
   fr: Exécutions planifiées
@@ -284,65 +179,6 @@ scheduleRun.section.result:
   en: Result
   fr: Résultat
 
-# install-wide runs (SystemScheduleRun), the same texts
-systemScheduleRun:
-  en: System scheduled job runs
-  fr: Exécutions planifiées du système
-systemScheduleRun.one:
-  en: System scheduled job run
-  fr: Exécution planifiée du système
-systemScheduleRun.field.scheduleId:
-  en: Schedule
-  fr: Planification
-systemScheduleRun.field.jobKey:
-  en: Job
-  fr: Tâche
-systemScheduleRun.field.trigger:
-  en: Started by
-  fr: Déclenchement
-systemScheduleRun.field.requestedBy:
-  en: Requested by
-  fr: Demandée par
-systemScheduleRun.field.parametersOverride:
-  en: Parameters for this run
-  fr: Paramètres de cette exécution
-systemScheduleRun.field.status:
-  en: Status
-  fr: État
-systemScheduleRun.field.attempt:
-  en: Attempt
-  fr: Tentative
-systemScheduleRun.field.scheduledFor:
-  en: Scheduled for
-  fr: Prévue pour
-systemScheduleRun.field.startedAt:
-  en: Started
-  fr: Début
-systemScheduleRun.field.finishedAt:
-  en: Finished
-  fr: Fin
-systemScheduleRun.field.durationMs:
-  en: Duration (ms)
-  fr: Durée (ms)
-systemScheduleRun.field.instanceId:
-  en: Server instance
-  fr: Instance du serveur
-systemScheduleRun.field.resultSummary:
-  en: Result
-  fr: Résultat
-systemScheduleRun.field.errorMessage:
-  en: Error
-  fr: Erreur
-systemScheduleRun.field.errorDetail:
-  en: Error details
-  fr: "Détails de l'erreur"
-systemScheduleRun.section.timing:
-  en: Timing
-  fr: Horaire
-systemScheduleRun.section.result:
-  en: Result
-  fr: Résultat
-
 # the scheduler's enums, wherever they are shown
 enum.ScheduleType.CRON:
   en: At set times (cron)
@@ -387,18 +223,18 @@ enum.TriggerType.MANUAL:
   en: Run by hand
   fr: Exécution manuelle
 
-# job types: <resource>.value.jobKey.<key>, in the bundle of the module that registers the job,
-# on schedule for COMPANY and ANY jobs, on systemSchedule for SYSTEM and ANY ones. The platform's
-# own jobs (all SYSTEM) are here: the platform has no module bundle of its own for them.
-systemSchedule.value.jobKey.scheduler.prune-runs:
+# job types: schedule.value.jobKey.<key>, in the bundle of the module that registers the job,
+# whatever its scope. The platform's own jobs (all SYSTEM) are here: the platform has no module
+# bundle of its own for them.
+schedule.value.jobKey.scheduler.prune-runs:
   en: Delete old scheduler runs
   fr: Supprimer les anciennes exécutions planifiées
-systemSchedule.value.jobKey.outbox.prune:
+schedule.value.jobKey.outbox.prune:
   en: Delete old outbox messages
   fr: "Supprimer les anciens messages de la file d'envoi"
-systemSchedule.value.jobKey.audit.prune:
+schedule.value.jobKey.audit.prune:
   en: Delete old audit entries
   fr: "Supprimer les anciennes entrées du journal d'audit"
-systemSchedule.value.jobKey.idempotency.prune:
+schedule.value.jobKey.idempotency.prune:
   en: Delete old idempotency keys
   fr: "Supprimer les anciennes clés d'idempotence"

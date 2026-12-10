@@ -15,6 +15,7 @@ CREATE TABLE `units_of_measure` (
   `is_enabled` BOOLEAN NOT NULL,
 
   UNIQUE KEY `code` (`company_id`, `code`, `live_key`),
+  UNIQUE KEY `uq_units_of_measure_company_id_id` (`company_id`, `id`),
   CONSTRAINT `fk_units_of_measure_company` FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   CONSTRAINT `fk_units_of_measure_created_by` FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   CONSTRAINT `fk_units_of_measure_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
@@ -37,7 +38,7 @@ CREATE TABLE `exchange_rates` (
 
   UNIQUE KEY `uq_exchange_rates_live` (`company_id`, `currency_id`, `starting_date`, `live_key`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`currency_id`) REFERENCES `currencies`(`id`),
+  FOREIGN KEY (`company_id`, `currency_id`) REFERENCES `currencies`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -74,8 +75,9 @@ CREATE TABLE `customers` (
 
   UNIQUE KEY `uq_customers_company_no` (`company_id`, `customer_no`, `live_key`),
   KEY `ix_customers_company_name` (`company_id`, `name`),
+  UNIQUE KEY `uq_customers_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`currency_id`) REFERENCES `currencies`(`id`),
+  FOREIGN KEY (`company_id`, `currency_id`) REFERENCES `currencies`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -95,6 +97,7 @@ CREATE TABLE `product_categories` (
   `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_product_categories_company_code` (`company_id`, `code`, `live_key`),
+  UNIQUE KEY `uq_product_categories_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
@@ -126,12 +129,13 @@ CREATE TABLE `products` (
   -- Tax categories are per company, their code unique within it: the company's own category.
   CONSTRAINT `fk_products_tax_category` FOREIGN KEY (`company_id`, `tax_category_code`)
     REFERENCES `tax_categories`(`company_id`, `code`),
+  UNIQUE KEY `uq_products_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`),
-  FOREIGN KEY (`unit_of_measure_id`) REFERENCES `units_of_measure`(`id`),
-  FOREIGN KEY (`currency_id`) REFERENCES `currencies`(`id`),
-  FOREIGN KEY (`product_category_id`) REFERENCES `product_categories`(`id`)
+  FOREIGN KEY (`company_id`, `unit_of_measure_id`) REFERENCES `units_of_measure`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `currency_id`) REFERENCES `currencies`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `product_category_id`) REFERENCES `product_categories`(`company_id`, `id`)
 );
 
 CREATE TABLE `product_barcodes` (
@@ -158,7 +162,7 @@ CREATE TABLE `product_barcodes` (
   UNIQUE KEY `uq_product_barcodes_live` (`company_id`, `lookup_key`, `live_key`),
   KEY `ix_product_barcodes_product` (`product_id`, `is_primary`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`product_id`) REFERENCES `products`(`id`),
+  FOREIGN KEY (`company_id`, `product_id`) REFERENCES `products`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );

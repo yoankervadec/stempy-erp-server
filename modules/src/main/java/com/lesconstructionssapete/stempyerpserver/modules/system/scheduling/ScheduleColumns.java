@@ -11,14 +11,15 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.RunStatus;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.schedule.ScheduleType;
 
 /**
- * The fields of a schedule (scheduled_jobs), declared on one of its two
- * definitions: Schedule.FIELDS and SystemSchedule.FIELDS. What a user may set
+ * The fields of a schedule (scheduled_jobs), declared on Schedule.FIELDS.
+ * What a user may set
  * is what ScheduleForm accepts; the limits here are the same, so /meta tells
  * the client what the form checks. The runtime state (next run, last result,
  * the lease) is written by the scheduler only.
  *
- * jobKey's values are the job types the scope allows, set by SchedulingModule
- * with oneOf before the routes. scheduleType isn't required: left out on
+ * jobKey's values are every job type, set by SchedulingModule with oneOf
+ * before the routes; which ones a company may schedule is SchedulingService's
+ * rule (NOT_ALLOWED_FOR_JOB), and GET /scheduler/job-types lists only those. scheduleType isn't required: left out on
  * create, the job type's default schedule gives the timing (SchedulingService).
  */
 public final class ScheduleColumns<E extends ScheduleRecord> {

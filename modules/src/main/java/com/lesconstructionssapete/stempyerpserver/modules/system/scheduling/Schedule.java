@@ -5,11 +5,11 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefiniti
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
 
 /**
- * A company's schedule (scheduled_jobs with the caller's company_id,
+ * A schedule (scheduled_jobs with the request's company_id,
  * docs/ARCHITECTURE.md §17.5), for the generic reads: list, record, new
  * record and history. Written by SchedulingService (ScheduleForm's rules, the
- * job type's), which is also its RecordRules. Install-wide schedules are
- * SystemSchedule, over the same table.
+ * job type's), which is also its RecordRules. In the SYSTEM company these are
+ * the install-wide schedules (housekeeping, the job types' default ones).
  */
 public final class Schedule extends ScheduleRecord {
 

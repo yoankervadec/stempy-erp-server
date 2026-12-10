@@ -16,7 +16,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.schedule.Sc
 /**
  * scheduled_jobs and scheduled_job_runs, for the admin API's writes. Raw
  * SQL, no rules. Reads go through the generic routes (Schedule,
- * SystemSchedule, ScheduleRun, SystemScheduleRun); the scheduler itself has
+ * ScheduleRun); the scheduler itself has
  * its own queries (platform.scheduler). Soft-deleted schedules are invisible.
  */
 public class ScheduleAdminRepository {
@@ -34,7 +34,7 @@ public class ScheduleAdminRepository {
         ScheduleAdminRepository::schedule, id);
   }
 
-  /** Whether another live schedule in the same scope (company, or system) has this name. */
+  /** Whether another live schedule of the company (SYSTEM: install-wide) has this name. */
   public boolean nameTaken(UnitOfWork uow, long companyId, String name, long exceptId) {
     return Jdbc.queryFirst(uow, """
         SELECT 1 FROM scheduled_jobs

@@ -77,7 +77,8 @@ class DocumentRoutesMySqlTest {
         `status` VARCHAR(10) NOT NULL DEFAULT 'DRAFT',
         `currency_id` BIGINT UNSIGNED NOT NULL,
         `total` DECIMAL(19, 2) NOT NULL DEFAULT 0,
-        UNIQUE KEY (`company_id`, `order_no`))""");
+        UNIQUE KEY (`company_id`, `order_no`),
+        UNIQUE KEY (`company_id`, `id`))""");
     st.execute("CREATE TABLE test_order_lines (" + STANDARD + """
         `order_id` BIGINT UNSIGNED NOT NULL,
         `line_no` INT UNSIGNED NOT NULL DEFAULT 0,
@@ -85,11 +86,11 @@ class DocumentRoutesMySqlTest {
         `quantity` DECIMAL(19, 3) NOT NULL,
         `unit_price` DECIMAL(19, 2) NOT NULL,
         `line_amount` DECIMAL(19, 2) NOT NULL DEFAULT 0,
-        FOREIGN KEY (`order_id`) REFERENCES `test_orders` (`id`))""");
+        FOREIGN KEY (`company_id`, `order_id`) REFERENCES `test_orders` (`company_id`, `id`))""");
     st.execute("CREATE TABLE test_payments (" + STANDARD + """
         `order_id` BIGINT UNSIGNED NOT NULL,
         `amount` DECIMAL(19, 2) NOT NULL,
-        FOREIGN KEY (`order_id`) REFERENCES `test_orders` (`id`))""");
+        FOREIGN KEY (`company_id`, `order_id`) REFERENCES `test_orders` (`company_id`, `id`))""");
     st.execute("CREATE TABLE test_prices (" + STANDARD + """
         `currency_id` BIGINT UNSIGNED NOT NULL,
         `amount` DECIMAL(19, 4) NOT NULL)""");

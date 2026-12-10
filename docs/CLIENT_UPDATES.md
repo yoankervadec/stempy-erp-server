@@ -6,7 +6,23 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-08 (latest): lookups on resource fields; reason code pickers
+## 2026-12-10 (latest): the SYSTEM company; one schedule resource
+
+Not a roadmap ask: a server change the client must follow (FOUNDATION.md F7c).
+
+- **`/auth/login` marks the SYSTEM company**: each of `companies` has `isSystem`, true for id 1. Its members are
+  install administrators. Don't offer it as a working company: show it apart (an "Administration" entry), and
+  pick a working company by default. `defaultCompanyId` now prefers the user's only working company over it.
+- **In the SYSTEM company a request reaches only** `/auth/*`, `/access/*`, `/scheduler/*`, `/meta` and `/home`;
+  anything else answers `403 SYSTEM_COMPANY`. `/meta` there lists only the `users` and `system.scheduling`
+  groups, so a client driven by `/meta` needs nothing more.
+- **`systemSchedule` and `systemScheduleRun` are gone**, with `/scheduler/system-schedules`,
+  `/scheduler/system-runs` and the `scheduler.system.read` / `.manage` permissions. The install-wide schedules
+  are `schedule` and `scheduleRun` in the SYSTEM company, with `scheduler.schedule.*`.
+- **`jobKey` lists every job type** in `/meta`; offer only those `GET /scheduler/job-types` returns (the ones the
+  request's company may schedule). A run's `errorDetail` now needs `scheduler.schedule.manage`.
+
+## 2026-12-08: lookups on resource fields; reason code pickers
 
 Roadmap ask "Lookup on the reason code fields, filtered by kind".
 

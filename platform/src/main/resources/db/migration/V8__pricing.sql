@@ -19,7 +19,7 @@ CREATE TABLE `product_prices` (
   KEY `ix_product_prices_lookup` (`company_id`, `product_id`, `price_type`, `starts_on`),
   KEY `ix_product_prices_source` (`source_type`, `source_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`product_id`) REFERENCES `products`(`id`),
+  FOREIGN KEY (`company_id`, `product_id`) REFERENCES `products`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
@@ -46,6 +46,7 @@ CREATE TABLE `price_changes` (
 
   UNIQUE KEY `uq_price_changes_no` (`company_id`, `change_no`, `live_key`),
   KEY `ix_price_changes_due` (`status`, `effective_date`),
+  UNIQUE KEY `uq_price_changes_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`approved_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`cancelled_by`) REFERENCES `users`(`id`),
@@ -77,11 +78,11 @@ CREATE TABLE `price_change_lines` (
   `live_key` TINYINT NULL,
 
   KEY `ix_price_change_lines_change` (`change_id`, `line_no`),
-  KEY `ix_price_change_lines_product` (`product_id`),
+  KEY `ix_price_change_lines_product` (`company_id`, `product_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`change_id`) REFERENCES `price_changes`(`id`),
-  FOREIGN KEY (`product_id`) REFERENCES `products`(`id`),
-  FOREIGN KEY (`currency_id`) REFERENCES `currencies`(`id`),
+  FOREIGN KEY (`company_id`, `change_id`) REFERENCES `price_changes`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `product_id`) REFERENCES `products`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `currency_id`) REFERENCES `currencies`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );

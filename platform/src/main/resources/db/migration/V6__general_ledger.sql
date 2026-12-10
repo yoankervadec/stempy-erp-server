@@ -26,9 +26,10 @@ CREATE TABLE `gl_accounts` (
   `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_gl_accounts_company_no` (`company_id`, `account_no`, `live_key`),
-  KEY `ix_gl_accounts_parent` (`parent_id`),
+  KEY `ix_gl_accounts_parent` (`company_id`, `parent_id`),
+  UNIQUE KEY `uq_gl_accounts_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`parent_id`) REFERENCES `gl_accounts`(`id`),
+  FOREIGN KEY (`company_id`, `parent_id`) REFERENCES `gl_accounts`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -48,6 +49,7 @@ CREATE TABLE `gl_dimensions` (
   `live_key` TINYINT NULL,
 
   UNIQUE KEY `uq_gl_dimensions_company_code` (`company_id`, `code`, `live_key`),
+  UNIQUE KEY `uq_gl_dimensions_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
@@ -70,8 +72,9 @@ CREATE TABLE `gl_dimension_values` (
 
   UNIQUE KEY `uq_gl_dimension_values_code` (`dimension_id`, `code`, `live_key`),
   KEY `ix_gl_dimension_values_company` (`company_id`),
+  UNIQUE KEY `uq_gl_dimension_values_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`dimension_id`) REFERENCES `gl_dimensions`(`id`),
+  FOREIGN KEY (`company_id`, `dimension_id`) REFERENCES `gl_dimensions`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
@@ -91,8 +94,8 @@ CREATE TABLE `gl_account_dimension_rules` (
 
   PRIMARY KEY (`account_id`, `dimension_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`account_id`) REFERENCES `gl_accounts`(`id`),
-  FOREIGN KEY (`dimension_id`) REFERENCES `gl_dimensions`(`id`),
+  FOREIGN KEY (`company_id`, `account_id`) REFERENCES `gl_accounts`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `dimension_id`) REFERENCES `gl_dimensions`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
@@ -109,6 +112,7 @@ CREATE TABLE `gl_dimension_sets` (
   `created_by` BIGINT UNSIGNED NOT NULL,
 
   UNIQUE KEY `uq_gl_dimension_sets_hash` (`company_id`, `set_hash`),
+  UNIQUE KEY `uq_gl_dimension_sets_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
@@ -125,9 +129,9 @@ CREATE TABLE `gl_dimension_set_entries` (
   PRIMARY KEY (`set_id`, `dimension_id`),
   KEY `ix_gl_dimension_set_entries_value` (`value_id`, `set_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`set_id`) REFERENCES `gl_dimension_sets`(`id`),
-  FOREIGN KEY (`dimension_id`) REFERENCES `gl_dimensions`(`id`),
-  FOREIGN KEY (`value_id`) REFERENCES `gl_dimension_values`(`id`),
+  FOREIGN KEY (`company_id`, `set_id`) REFERENCES `gl_dimension_sets`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `dimension_id`) REFERENCES `gl_dimensions`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `value_id`) REFERENCES `gl_dimension_values`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
@@ -140,6 +144,7 @@ CREATE TABLE `gl_fiscal_years` (
   `created_by` BIGINT UNSIGNED NOT NULL,
 
   UNIQUE KEY `uq_gl_fiscal_years_start` (`company_id`, `start_date`),
+  UNIQUE KEY `uq_gl_fiscal_years_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
@@ -164,8 +169,9 @@ CREATE TABLE `gl_periods` (
   UNIQUE KEY `uq_gl_periods_start` (`company_id`, `start_date`),
   UNIQUE KEY `uq_gl_periods_year_no` (`fiscal_year_id`, `period_no`),
   KEY `ix_gl_periods_dates` (`company_id`, `end_date`),
+  UNIQUE KEY `uq_gl_periods_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`fiscal_year_id`) REFERENCES `gl_fiscal_years`(`id`),
+  FOREIGN KEY (`company_id`, `fiscal_year_id`) REFERENCES `gl_fiscal_years`(`company_id`, `id`),
   FOREIGN KEY (`status_changed_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
@@ -196,10 +202,11 @@ CREATE TABLE `gl_journal_entries` (
   UNIQUE KEY `uq_gl_journal_entries_reversed_by` (`reversed_by_id`),
   KEY `ix_gl_journal_entries_date` (`company_id`, `posting_date`),
   KEY `ix_gl_journal_entries_source` (`company_id`, `source_type`, `source_id`),
+  UNIQUE KEY `uq_gl_journal_entries_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`period_id`) REFERENCES `gl_periods`(`id`),
-  FOREIGN KEY (`reversal_of_id`) REFERENCES `gl_journal_entries`(`id`),
-  FOREIGN KEY (`reversed_by_id`) REFERENCES `gl_journal_entries`(`id`),
+  FOREIGN KEY (`company_id`, `period_id`) REFERENCES `gl_periods`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `reversal_of_id`) REFERENCES `gl_journal_entries`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `reversed_by_id`) REFERENCES `gl_journal_entries`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );
 
@@ -221,9 +228,9 @@ CREATE TABLE `gl_journal_lines` (
 
   UNIQUE KEY `uq_gl_journal_lines_no` (`entry_id`, `line_no`),
   KEY `ix_gl_journal_lines_account` (`company_id`, `account_id`, `posting_date`),
-  FOREIGN KEY (`entry_id`) REFERENCES `gl_journal_entries`(`id`),
+  FOREIGN KEY (`company_id`, `entry_id`) REFERENCES `gl_journal_entries`(`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`account_id`) REFERENCES `gl_accounts`(`id`),
-  FOREIGN KEY (`dimension_set_id`) REFERENCES `gl_dimension_sets`(`id`),
+  FOREIGN KEY (`company_id`, `account_id`) REFERENCES `gl_accounts`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `dimension_set_id`) REFERENCES `gl_dimension_sets`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
 );

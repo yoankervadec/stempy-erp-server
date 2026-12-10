@@ -112,6 +112,7 @@ CREATE TABLE `currencies` (
   `is_enabled` BOOLEAN NOT NULL,
 
   UNIQUE KEY `code` (`company_id`, `code`, `live_key`),
+  UNIQUE KEY `uq_currencies_company_id_id` (`company_id`, `id`),
   CONSTRAINT `fk_currencies_company` FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   CONSTRAINT `fk_currencies_created_by` FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   CONSTRAINT `fk_currencies_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)

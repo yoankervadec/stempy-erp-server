@@ -239,6 +239,8 @@ error.PERMISSION_DENIED:
   fr: Vous n'avez pas la permission de faire cette action.
 error.COMPANY_ACCESS_DENIED:
   fr: Vous n'avez pas accès à cette entreprise.
+error.SYSTEM_COMPANY:
+  fr: "L'entreprise SYSTEM ne donne accès qu'aux utilisateurs, aux accès et aux tâches planifiées du système ; choisissez une entreprise de travail."
 error.COMPANY_REQUIRED:
   fr: "Plusieurs entreprises sont disponibles : choisissez-en une."
 error.INVALID_COMPANY_ID:

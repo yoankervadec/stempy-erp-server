@@ -1,6 +1,5 @@
 package com.lesconstructionssapete.stempyerpserver.modules.system.scheduling;
 
-import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -21,7 +20,6 @@ import com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.oper
 import com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.operations.UpdateScheduleOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
-import com.lesconstructionssapete.stempyerpserver.platform.error.ForbiddenException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
@@ -36,19 +34,16 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 /**
  * The scheduling admin API's rules (orchestrator), docs/ARCHITECTURE.md §17.5.
  *
- * Schedules are two resources over scheduled_jobs, read through the generic
- * routes: schedule (the caller's company) and systemSchedule (install-wide,
- * company_id NULL). Each write here names its scope ({@code system}), from
- * the route it came through, never from the body.
+ * Schedules are one resource over scheduled_jobs, read through the generic
+ * routes: the request company's rows. In the SYSTEM company those are the
+ * install-wide schedules (F7c: a request there reaches only system resources),
+ * which only SYSTEM and ANY job types may fill.
  *
  * Who may do what:
  * <ul>
- * <li>company schedules: read with scheduler.schedule.read, change with
- * scheduler.schedule.manage, run with scheduler.schedule.run; another
- * company's schedule is 404;</li>
- * <li>system schedules: read with scheduler.system.read, change and run with
- * scheduler.system.manage; a company schedule's id on a system route (and the
- * reverse) is 404;</li>
+ * <li>read with scheduler.schedule.read, change with
+ * scheduler.schedule.manage, run with scheduler.schedule.run, held in the
+ * request's company; another company's schedule is 404;</li>
  * <li>creating, changing, deleting or running a schedule of a job type that
  * names a permission also needs that permission: scheduled runs act as
  * SYSTEM with every permission, so this is what stops a user from scheduling
@@ -64,8 +59,6 @@ public class SchedulingService implements RecordRules {
   public static final String READ = "scheduler.schedule.read";
   public static final String MANAGE = "scheduler.schedule.manage";
   public static final String RUN = "scheduler.schedule.run";
-  public static final String SYSTEM_READ = "scheduler.system.read";
-  public static final String SYSTEM = "scheduler.system.manage";
 
   /** The schedules' record action (ResourceAction "runNow"). */
   public static final String RUN_NOW = "runNow";
@@ -99,33 +92,33 @@ public class SchedulingService implements RecordRules {
 
   // ---- job types ----
 
+  /** The job types the request's company may schedule (SYSTEM: the install-wide ones). */
   public List<JobTypeView> jobTypes(RequestContext rc) {
-    requireAny(rc, READ, SYSTEM_READ);
+    permissions.require(rc, READ);
     return scheduler.jobTypes().stream()
+        .filter(t -> t.allows(rc.companyId()))
         .sorted(Comparator.comparing(JobType::key))
         .map(t -> new JobTypeView(t.key(), t.description(), t.scope(), t.permission(),
             t.timeout() == null ? null : t.timeout().toSeconds(), t.defaultSchedule()))
         .toList();
   }
 
-  /** The keys of the job types a schedule of this scope may run, sorted: the jobKey field's values. */
-  public List<String> jobKeys(boolean system) {
-    return scheduler.jobTypes().stream()
-        .filter(t -> system ? t.scope().allowsSystem() : t.scope().allowsCompany())
-        .map(JobType::key).sorted().toList();
+  /** Every job type's key, sorted: the jobKey field's values. */
+  public List<String> jobKeys() {
+    return scheduler.jobTypes().stream().map(JobType::key).sorted().toList();
   }
 
   // ---- schedules ----
 
   /**
-   * Creates a schedule (POST /scheduler/schedules or /system-schedules): its
-   * id. A body without scheduleType, cronExpression and interval takes the
+   * Creates a schedule in the request's company (POST /scheduler/schedules):
+   * its id. A body without scheduleType, cronExpression and interval takes the
    * job type's default schedule (type, expression, time zone) when it has
    * one; scheduleType is required otherwise.
    */
-  public long createSchedule(RequestContext rc, JsonNode body, boolean system) {
-    long companyId = system ? SystemActor.COMPANY_ID : rc.companyId();
-    permissions.require(rc, system ? SYSTEM : MANAGE);
+  public long createSchedule(RequestContext rc, JsonNode body) {
+    long companyId = rc.companyId();
+    permissions.require(rc, MANAGE);
     Instant now = clock.instant();
     ScheduleForm.Result form = ScheduleForm.apply(body, base(body), true, now);
     checkJob(rc, form.fields(), companyId);
@@ -134,9 +127,9 @@ public class SchedulingService implements RecordRules {
   }
 
   /** Changes a schedule (PATCH {path}/{id}, { version, field: value }). */
-  public void updateSchedule(RequestContext rc, long id, JsonNode body, boolean system) {
-    StoredSchedule current = visibleSchedule(rc, id, system);
-    permissions.require(rc, system ? SYSTEM : MANAGE);
+  public void updateSchedule(RequestContext rc, long id, JsonNode body) {
+    StoredSchedule current = visibleSchedule(rc, id);
+    permissions.require(rc, MANAGE);
     requireJobPermission(rc, current.fields().jobKey()); // may they touch what is there now?
     Instant now = clock.instant();
     ScheduleForm.Result form = ScheduleForm.apply(body, current.fields(), false, now);
@@ -147,12 +140,12 @@ public class SchedulingService implements RecordRules {
   }
 
   /** Soft delete if still at {@code version}; its queued runs end SKIPPED. */
-  public void deleteSchedule(RequestContext rc, long id, Integer version, boolean system) {
+  public void deleteSchedule(RequestContext rc, long id, Integer version) {
     if (version == null) {
       throw ValidationFailedException.field("version", "REQUIRED", "send ?version= with the version you last read");
     }
-    StoredSchedule current = visibleSchedule(rc, id, system);
-    permissions.require(rc, system ? SYSTEM : MANAGE);
+    StoredSchedule current = visibleSchedule(rc, id);
+    permissions.require(rc, MANAGE);
     requireJobPermission(rc, current.fields().jobKey());
     Instant now = clock.instant();
     uowFactory.run(uow -> deleteSchedule.execute(uow,
@@ -160,8 +153,8 @@ public class SchedulingService implements RecordRules {
   }
 
   /** The next fire times of a saved schedule, from now (its page's preview tab). */
-  public PreviewView previewSchedule(RequestContext rc, long id, int count, boolean system) {
-    StoredSchedule s = visibleSchedule(rc, id, system);
+  public PreviewView previewSchedule(RequestContext rc, long id, int count) {
+    StoredSchedule s = visibleSchedule(rc, id);
     ScheduleFields f = s.fields();
     ScheduleSpec spec = ScheduleSpec.of(f.scheduleType(), f.cronExpression(), f.interval(), f.timeZone(),
         f.startAt() != null ? f.startAt() : s.createdAt());
@@ -170,7 +163,7 @@ public class SchedulingService implements RecordRules {
 
   /** The next fire times of a schedule being edited, before it is saved. */
   public PreviewView previewDraft(RequestContext rc, JsonNode body) {
-    requireAny(rc, MANAGE, SYSTEM);
+    permissions.require(rc, MANAGE);
     ScheduleForm.Preview p = ScheduleForm.preview(body, clock.instant());
     return preview(p.spec(), p.timeZone(), p.startAt(), p.endAt(), p.count());
   }
@@ -185,9 +178,9 @@ public class SchedulingService implements RecordRules {
    *
    * @param body null, {} or {"parameters": {...}} to override the schedule's
    */
-  public void runNow(RequestContext rc, long scheduleId, JsonNode body, boolean system) {
-    StoredSchedule s = visibleSchedule(rc, scheduleId, system);
-    permissions.require(rc, system ? SYSTEM : RUN);
+  public void runNow(RequestContext rc, long scheduleId, JsonNode body) {
+    StoredSchedule s = visibleSchedule(rc, scheduleId);
+    permissions.require(rc, RUN);
     JobType type = registeredJob(s.fields().jobKey(), "jobKey");
     requireJobPermission(rc, type);
 
@@ -251,21 +244,15 @@ public class SchedulingService implements RecordRules {
   // ---- rules ----
 
   /**
-   * The schedule as a route of this scope may see it. System: needs
-   * scheduler.system.read (403), and a company schedule's id is 404. Company:
-   * another company's or a system schedule's id is 404 (their existence is
-   * not revealed), the caller's own without scheduler.schedule.read is 403.
+   * The schedule as the request's company sees it: another company's id is
+   * 404 (its existence is not revealed), its own without
+   * scheduler.schedule.read is 403.
    */
-  private StoredSchedule visibleSchedule(RequestContext rc, long id, boolean system) {
-    if (system) {
-      permissions.require(rc, SYSTEM_READ);
-    }
+  private StoredSchedule visibleSchedule(RequestContext rc, long id) {
     StoredSchedule s = uowFactory.executeReadOnly(uow -> findSchedule.execute(uow, id))
-        .filter(found -> system ? found.isSystem() : rc.companyId() == found.companyId())
+        .filter(found -> rc.companyId() == found.companyId())
         .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "Schedule " + id + " not found"));
-    if (!system) {
-      permissions.require(rc, READ);
-    }
+    permissions.require(rc, READ);
     return s;
   }
 
@@ -277,8 +264,8 @@ public class SchedulingService implements RecordRules {
     JobType type = registeredJob(f.jobKey(), "jobKey");
     if (!type.allows(companyId)) {
       throw ValidationFailedException.field("jobKey", "NOT_ALLOWED_FOR_JOB", "job " + type.key() + " can only be "
-          + (type.scope() == JobType.Scope.SYSTEM ? "scheduled install-wide (a system schedule)"
-              : "scheduled for a company"));
+          + (type.scope() == JobType.Scope.SYSTEM ? "scheduled install-wide (in the SYSTEM company)"
+              : "scheduled for a working company"));
     }
     requireJobPermission(rc, type);
     type.parameters().validate(f.parameters() == null ? JSON.createObjectNode() : parse(f.parameters()));
@@ -311,15 +298,6 @@ public class SchedulingService implements RecordRules {
     if (type.permission() != null) {
       permissions.require(rc, type.permission());
     }
-  }
-
-  private void requireAny(RequestContext rc, String... names) {
-    for (String name : names) {
-      if (permissions.has(rc, name)) {
-        return;
-      }
-    }
-    throw ForbiddenException.missingPermission(names[0]);
   }
 
   // ---- views ----

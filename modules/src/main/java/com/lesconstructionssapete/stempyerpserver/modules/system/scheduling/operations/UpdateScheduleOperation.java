@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.ope
 
 import java.time.Instant;
 
+import com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.Schedule;
 import com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.ScheduleAdminRepository;
 import com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.ScheduleFields;
 import com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.StoredSchedule;
@@ -14,7 +15,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFaile
 
 /**
  * Saves validated changes if nobody changed the schedule since {@code version}
- * was read. Audited as UPDATED (entity "schedule", or "systemSchedule" for an install-wide one) with the fields that
+ * was read. Audited as UPDATED (entity "schedule") with the fields that
  * changed; nothing is recorded if none did. {@code current} is the version the
  * update is guarded by, so it is exactly what the row held before.
  */
@@ -44,7 +45,7 @@ public class UpdateScheduleOperation implements Operation<UpdateScheduleOperatio
     }
     var changes = ScheduleFields.changes(s.fields(), in.fields());
     if (!changes.isEmpty()) {
-      audit.record(uow, new AuditEntry(ScheduleFields.auditEntity(s.companyId()), s.id(), s.companyId(),
+      audit.record(uow, new AuditEntry(Schedule.DEF.name(), s.id(), s.companyId(),
           AuditEntry.UPDATED, in.userId(), in.requestId(), in.now(), changes));
     }
     return null;

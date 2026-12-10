@@ -9,9 +9,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.RunStatus;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.schedule.ScheduleType;
 
 /**
- * A scheduled_jobs row, as both schedule resources read it: Schedule (a
- * company's) and SystemSchedule (install-wide, company_id NULL). Their
- * fields are declared once, by ScheduleColumns.
+ * A scheduled_jobs row, as the schedule resource (Schedule) reads it; its
+ * fields are declared by ScheduleColumns.
  */
 public abstract class ScheduleRecord extends StandardEntity {
 

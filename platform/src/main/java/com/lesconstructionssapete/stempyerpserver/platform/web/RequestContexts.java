@@ -30,6 +30,7 @@ public final class RequestContexts {
   private static final String USER_ID_KEY = "stempy.userId";
   private static final String RESOLVER_KEY = "stempy.requestContextResolver";
   private static final String REQUEST_CONTEXT_KEY = "stempy.requestContext";
+  private static final String SYSTEM_COMPANY_KEY = "stempy.systemCompany";
 
   /**
    * Shown when the request id was never set, e.g. the failure happened before
@@ -64,6 +65,16 @@ public final class RequestContexts {
   public static void set(Context ctx, RequestContext requestContext) {
     ctx.attribute(USER_ID_KEY, requestContext.userId());
     ctx.attribute(REQUEST_CONTEXT_KEY, requestContext);
+  }
+
+  /** The route serves the SYSTEM company too (Routes.alsoInSystemCompany); set before its handler runs. */
+  static void allowSystemCompany(Context ctx) {
+    ctx.attribute(SYSTEM_COMPANY_KEY, Boolean.TRUE);
+  }
+
+  /** Whether the matched route serves requests in the SYSTEM company (F7c). */
+  public static boolean allowsSystemCompany(Context ctx) {
+    return Boolean.TRUE.equals(ctx.attribute(SYSTEM_COMPANY_KEY));
   }
 
   /**

@@ -105,6 +105,12 @@ public class UsersModule implements ERPModule {
     return "users";
   }
 
+  /** Sign-in, the caller's own settings, users and access: install administrators work in the SYSTEM company. */
+  @Override
+  public boolean servesSystemCompany() {
+    return true;
+  }
+
   @Override
   public void registerPermissions(PermissionRegistry permissions) {
     permissions

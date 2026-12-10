@@ -14,8 +14,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.TriggerType
 /**
  * The fields of a run (scheduled_job_runs), all read only: written by the
  * scheduler, and by a schedule's runNow (a QUEUED manual run). Declared on
- * ScheduleRun.FIELDS and SystemScheduleRun.FIELDS. errorDetail (a stack
- * trace) is for scheduler.system.manage only.
+ * ScheduleRun.FIELDS. errorDetail (a stack trace) is for
+ * scheduler.schedule.manage only.
  */
 public final class RunColumns<E extends RunRecord> {
 
@@ -66,7 +66,7 @@ public final class RunColumns<E extends RunRecord> {
     errorMessage = def.string("errorMessage", "error_message", r -> r.errorMessage, (r, v) -> r.errorMessage = v)
         .readOnly();
     errorDetail = def.string("errorDetail", "error_detail", r -> r.errorDetail, (r, v) -> r.errorDetail = v)
-        .readOnly().readPermission(SchedulingService.SYSTEM).notFilterable().notSortable();
+        .readOnly().readPermission(SchedulingService.MANAGE).notFilterable().notSortable();
 
     def.titleField(scheduledFor)
         .listColumns(scheduleId, jobKey, trigger, status, scheduledFor, startedAt, finishedAt, durationMs,

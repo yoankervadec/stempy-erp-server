@@ -33,7 +33,13 @@
     },
     {
       "key": "companyId",
-      "value": "1"
+      "value": "2",
+      "description": "A working company (the first one the README creates is 2; 1 is the SYSTEM company)"
+    },
+    {
+      "key": "systemCompanyId",
+      "value": "1",
+      "description": "The SYSTEM company: users, access and install-wide schedules only"
     },
     {
       "key": "unitOfMeasureId",
@@ -4192,7 +4198,7 @@
     },
     {
       "name": "Scheduler",
-      "description": "Recurring jobs: job types, schedules, manual runs and history. Schedules and runs are resources (/meta, QUERY, GET, history): /scheduler/system-schedules and /scheduler/system-runs for install-wide jobs, /scheduler/schedules and /scheduler/runs for a company's. These requests use the system ones, since {{jobKey}} is a SYSTEM job. See docs/API_GUIDE.md section 7.",
+      "description": "Recurring jobs: job types, schedules, manual runs and history. Schedules and runs are resources (/meta, QUERY, GET, history) under /scheduler/schedules and /scheduler/runs, the request company's. These requests act in the SYSTEM company ({{systemCompanyId}}), where they are the install-wide ones, since {{jobKey}} is a SYSTEM job: your user must be a member of it. See docs/API_GUIDE.md section 7.",
       "item": [
         {
           "name": "List job types",
@@ -4201,9 +4207,9 @@
             "header": [
               {
                 "key": "X-Company-Id",
-                "value": "{{companyId}}",
-                "disabled": true,
-                "description": "Enable to act in another company"
+                "value": "{{systemCompanyId}}",
+                "disabled": false,
+                "description": "The SYSTEM company: its schedules are the install-wide ones"
               }
             ],
             "url": {
@@ -4231,9 +4237,9 @@
               },
               {
                 "key": "X-Company-Id",
-                "value": "{{companyId}}",
-                "disabled": true,
-                "description": "Enable to act in another company"
+                "value": "{{systemCompanyId}}",
+                "disabled": false,
+                "description": "The SYSTEM company: its schedules are the install-wide ones"
               }
             ],
             "url": {
@@ -4270,19 +4276,19 @@
               },
               {
                 "key": "X-Company-Id",
-                "value": "{{companyId}}",
-                "disabled": true,
-                "description": "Enable to act in another company"
+                "value": "{{systemCompanyId}}",
+                "disabled": false,
+                "description": "The SYSTEM company: its schedules are the install-wide ones"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/system-schedules",
+              "raw": "{{baseUrl}}/scheduler/schedules",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "system-schedules"
+                "schedules"
               ]
             },
             "body": {
@@ -4294,7 +4300,7 @@
                 }
               }
             },
-            "description": "Needs scheduler.system.manage. Leave out scheduleType, cronExpression and interval to get the job type's default timing. For a job whose scope allows companies, POST /scheduler/schedules instead (scheduler.manage)."
+            "description": "Needs scheduler.schedule.manage in the SYSTEM company. Leave out scheduleType, cronExpression and interval to get the job type's default timing. For a job whose scope allows companies, send it in a working company instead."
           },
           "event": [
             {
@@ -4324,19 +4330,19 @@
               },
               {
                 "key": "X-Company-Id",
-                "value": "{{companyId}}",
-                "disabled": true,
-                "description": "Enable to act in another company"
+                "value": "{{systemCompanyId}}",
+                "disabled": false,
+                "description": "The SYSTEM company: its schedules are the install-wide ones"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/system-schedules",
+              "raw": "{{baseUrl}}/scheduler/schedules",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "system-schedules"
+                "schedules"
               ]
             },
             "body": {
@@ -4348,7 +4354,7 @@
                 }
               }
             },
-            "description": "The install-wide schedules, by name (the generic QUERY, API_GUIDE §6). Remove the where to list every job. Needs scheduler.system.read; QUERY /scheduler/schedules lists the company's (scheduler.read)."
+            "description": "The install-wide schedules, by name (the generic QUERY, API_GUIDE §6). Remove the where to list every job. Needs scheduler.schedule.read; in a working company the same QUERY lists that company's."
           }
         },
         {
@@ -4358,19 +4364,19 @@
             "header": [
               {
                 "key": "X-Company-Id",
-                "value": "{{companyId}}",
-                "disabled": true,
-                "description": "Enable to act in another company"
+                "value": "{{systemCompanyId}}",
+                "disabled": false,
+                "description": "The SYSTEM company: its schedules are the install-wide ones"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/system-schedules/{{scheduleId}}",
+              "raw": "{{baseUrl}}/scheduler/schedules/{{scheduleId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "system-schedules",
+                "schedules",
                 "{{scheduleId}}"
               ]
             },
@@ -4398,19 +4404,19 @@
             "header": [
               {
                 "key": "X-Company-Id",
-                "value": "{{companyId}}",
-                "disabled": true,
-                "description": "Enable to act in another company"
+                "value": "{{systemCompanyId}}",
+                "disabled": false,
+                "description": "The SYSTEM company: its schedules are the install-wide ones"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/system-schedules/{{scheduleId}}/preview?count=5",
+              "raw": "{{baseUrl}}/scheduler/schedules/{{scheduleId}}/preview?count=5",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "system-schedules",
+                "schedules",
                 "{{scheduleId}}",
                 "preview"
               ],
@@ -4435,19 +4441,19 @@
               },
               {
                 "key": "X-Company-Id",
-                "value": "{{companyId}}",
-                "disabled": true,
-                "description": "Enable to act in another company"
+                "value": "{{systemCompanyId}}",
+                "disabled": false,
+                "description": "The SYSTEM company: its schedules are the install-wide ones"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/system-schedules/{{scheduleId}}",
+              "raw": "{{baseUrl}}/scheduler/schedules/{{scheduleId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "system-schedules",
+                "schedules",
                 "{{scheduleId}}"
               ]
             },
@@ -4484,19 +4490,19 @@
             "header": [
               {
                 "key": "X-Company-Id",
-                "value": "{{companyId}}",
-                "disabled": true,
-                "description": "Enable to act in another company"
+                "value": "{{systemCompanyId}}",
+                "disabled": false,
+                "description": "The SYSTEM company: its schedules are the install-wide ones"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/system-schedules/{{scheduleId}}/history",
+              "raw": "{{baseUrl}}/scheduler/schedules/{{scheduleId}}/history",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "system-schedules",
+                "schedules",
                 "{{scheduleId}}",
                 "history"
               ]
@@ -4516,19 +4522,19 @@
               },
               {
                 "key": "X-Company-Id",
-                "value": "{{companyId}}",
-                "disabled": true,
-                "description": "Enable to act in another company"
+                "value": "{{systemCompanyId}}",
+                "disabled": false,
+                "description": "The SYSTEM company: its schedules are the install-wide ones"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/system-schedules/{{scheduleId}}",
+              "raw": "{{baseUrl}}/scheduler/schedules/{{scheduleId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "system-schedules",
+                "schedules",
                 "{{scheduleId}}"
               ]
             },
@@ -4570,19 +4576,19 @@
               },
               {
                 "key": "X-Company-Id",
-                "value": "{{companyId}}",
-                "disabled": true,
-                "description": "Enable to act in another company"
+                "value": "{{systemCompanyId}}",
+                "disabled": false,
+                "description": "The SYSTEM company: its schedules are the install-wide ones"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/system-schedules/{{scheduleId}}/run-now",
+              "raw": "{{baseUrl}}/scheduler/schedules/{{scheduleId}}/run-now",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "system-schedules",
+                "schedules",
                 "{{scheduleId}}",
                 "run-now"
               ]
@@ -4625,19 +4631,19 @@
               },
               {
                 "key": "X-Company-Id",
-                "value": "{{companyId}}",
-                "disabled": true,
-                "description": "Enable to act in another company"
+                "value": "{{systemCompanyId}}",
+                "disabled": false,
+                "description": "The SYSTEM company: its schedules are the install-wide ones"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/system-runs",
+              "raw": "{{baseUrl}}/scheduler/runs",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "system-runs"
+                "runs"
               ]
             },
             "body": {
@@ -4675,23 +4681,23 @@
             "header": [
               {
                 "key": "X-Company-Id",
-                "value": "{{companyId}}",
-                "disabled": true,
-                "description": "Enable to act in another company"
+                "value": "{{systemCompanyId}}",
+                "disabled": false,
+                "description": "The SYSTEM company: its schedules are the install-wide ones"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/system-runs/{{runId}}",
+              "raw": "{{baseUrl}}/scheduler/runs/{{runId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "system-runs",
+                "runs",
                 "{{runId}}"
               ]
             },
-            "description": "Runs are read only. errorDetail is there only for holders of scheduler.system.manage."
+            "description": "Runs are read only. errorDetail is there only for holders of scheduler.schedule.manage."
           }
         },
         {
@@ -4701,19 +4707,19 @@
             "header": [
               {
                 "key": "X-Company-Id",
-                "value": "{{companyId}}",
-                "disabled": true,
-                "description": "Enable to act in another company"
+                "value": "{{systemCompanyId}}",
+                "disabled": false,
+                "description": "The SYSTEM company: its schedules are the install-wide ones"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/scheduler/system-schedules/{{scheduleId}}?version={{scheduleVersion}}",
+              "raw": "{{baseUrl}}/scheduler/schedules/{{scheduleId}}?version={{scheduleVersion}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "scheduler",
-                "system-schedules",
+                "schedules",
                 "{{scheduleId}}"
               ],
               "query": [

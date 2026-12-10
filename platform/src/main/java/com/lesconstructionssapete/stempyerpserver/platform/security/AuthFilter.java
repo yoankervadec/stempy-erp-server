@@ -6,6 +6,7 @@ import java.time.ZoneOffset;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import com.lesconstructionssapete.stempyerpserver.platform.error.BadRequestException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ForbiddenException;
@@ -35,6 +36,12 @@ import io.javalin.http.Context;
  * COMPANY_ACCESS_DENIED; not a positive number: 400 INVALID_COMPANY_ID.
  * - No header: CompanyAccess.defaultCompany (the user's default, else their
  * only company), else 400 COMPANY_REQUIRED.
+ *
+ * The SYSTEM company (SystemActor.COMPANY_ID, FOUNDATION.md F7c) reaches only
+ * system resources: a route not registered through Routes.alsoInSystemCompany
+ * answers 403 SYSTEM_COMPANY there, and the caller holds only the permissions
+ * of the modules that serve it (and the platform's), so /meta, /home and every
+ * permission check show and allow nothing else.
  */
 public final class AuthFilter {
 
@@ -45,16 +52,18 @@ public final class AuthFilter {
   private final SessionAuthenticator authenticator;
   private final CompanyAccess access;
   private final Clock clock;
+  private final Set<String> systemCompanyPermissions;
 
-  public AuthFilter(SessionAuthenticator authenticator, CompanyAccess access) {
-    this(authenticator, access, Clock.systemUTC());
-  }
-
-  /** @param clock what "today" is read from, in the company's time zone (§23.15 C13) */
-  public AuthFilter(SessionAuthenticator authenticator, CompanyAccess access, Clock clock) {
+  /**
+   * @param clock                    what "today" is read from, in the company's time zone (§23.15 C13)
+   * @param systemCompanyPermissions what a request in the SYSTEM company may hold, at most
+   */
+  public AuthFilter(SessionAuthenticator authenticator, CompanyAccess access, Clock clock,
+      Set<String> systemCompanyPermissions) {
     this.authenticator = Objects.requireNonNull(authenticator, "authenticator");
     this.access = Objects.requireNonNull(access, "access");
     this.clock = Objects.requireNonNull(clock, "clock");
+    this.systemCompanyPermissions = Set.copyOf(systemCompanyPermissions);
   }
 
   public void handle(Context ctx) {
@@ -80,6 +89,14 @@ public final class AuthFilter {
     Set<String> permissions = access.permissions(userId, companyId)
         .orElseThrow(() -> new ForbiddenException("COMPANY_ACCESS_DENIED",
             "No access to company " + companyId));
+    if (companyId == SystemActor.COMPANY_ID) {
+      if (!RequestContexts.allowsSystemCompany(ctx)) {
+        throw new ForbiddenException("SYSTEM_COMPANY",
+            "The SYSTEM company reaches only users, access and install-wide schedules; choose a working company");
+      }
+      permissions = permissions.stream().filter(systemCompanyPermissions::contains)
+          .collect(Collectors.toUnmodifiableSet());
+    }
     Language language = access.language(userId, companyId).orElse(Language.DEFAULT);
     CompanyAccess.Zones zones = access.zones(userId, companyId)
         .orElse(new CompanyAccess.Zones(ZoneOffset.UTC, ZoneOffset.UTC));

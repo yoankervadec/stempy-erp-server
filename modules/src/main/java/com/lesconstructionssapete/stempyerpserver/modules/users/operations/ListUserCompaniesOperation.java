@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.users.operations;
 
 import java.util.List;
+import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AccessRepository;
@@ -11,7 +12,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 /**
  * The companies a user may work in, and which one a request without
  * X-Company-Id uses: their default if still accessible, else their only
- * company, else none (several and no valid default: the header is required).
+ * working company, else the SYSTEM company if it is their only one, else none
+ * (several and no valid default: the header is required).
  * Input: the user id.
  */
 public class ListUserCompaniesOperation implements Operation<Long, ListUserCompaniesOperation.UserCompanies> {
@@ -29,8 +31,10 @@ public class ListUserCompaniesOperation implements Operation<Long, ListUserCompa
   @Override
   public UserCompanies execute(UnitOfWork uow, Long userId) {
     List<CompanyRow> rows = access.accessibleCompanies(uow, userId);
+    List<CompanyRow> working = rows.stream().filter(r -> !r.company().isSystem()).toList();
     Long fallback = rows.stream().filter(CompanyRow::isDefault).findFirst()
-        .or(() -> rows.size() == 1 ? rows.stream().findFirst() : java.util.Optional.empty())
+        .or(() -> working.size() == 1 ? working.stream().findFirst() : Optional.empty())
+        .or(() -> rows.size() == 1 ? rows.stream().findFirst() : Optional.empty())
         .map(r -> r.company().id())
         .orElse(null);
     return new UserCompanies(rows.stream().map(CompanyRow::company).toList(), fallback);
