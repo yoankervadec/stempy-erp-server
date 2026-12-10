@@ -1258,8 +1258,6 @@ Module `modules/system/scheduling` (`SchedulingModule`), routes under `/schedule
 | `schedule` (`Schedule`) | `/scheduler/schedules` | the request company's (`company_id = ?`); in SYSTEM, the install-wide ones | `scheduler.schedule.read` |
 | `scheduleRun` (`ScheduleRun`) | `/scheduler/runs` | the request company's runs | `scheduler.schedule.read` |
 
-The fields are declared by `ScheduleColumns` / `RunColumns` over `ScheduleRecord` / `RunRecord`, a leftover of the two definitions per table.
-
 - **Reads** are generic: `QUERY`, `/count`, `/export`, `GET /new`, `GET /{id}`, `/history`. Runs are read only (`register(READ)`), filterable by `scheduleId`, `status`, `trigger`, newest first; a run's `errorDetail` has `readPermission(scheduler.schedule.manage)`.
 - **Writes** are hand-written through `SchedulingService` (`entities.writes`, `declareWrite(DELETE)` and its own `DELETE` route), `ScheduleForm`'s rules: POST / PATCH answer with the record as `GET` shows it. The company is the request's, never the body's (`scope` is gone). `jobKey` is set on create only. A create that gives no `scheduleType`, `cronExpression` or `interval` takes the job type's `DefaultSchedule` (type, expression, time zone), as the engine does for its own default rows.
 - `jobKey` is `Field.oneOf` every job type (`SchedulingService.jobKeys`), set in `registerRoutes` once jobs are registered (phase 4). Which ones the request's company may schedule is `JobType.allows`: COMPANY and ANY in a working company, SYSTEM and ANY in SYSTEM; `GET /scheduler/job-types` lists only those, and a create of another answers `NOT_ALLOWED_FOR_JOB`. `parameters` is a `json` field (§23.4), checked by the job type's `ParameterValidator`.

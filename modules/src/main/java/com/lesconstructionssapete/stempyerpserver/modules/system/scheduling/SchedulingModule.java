@@ -80,7 +80,7 @@ public class SchedulingModule implements ERPModule {
   @Override
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
     // jobs were registered in the phase before, so jobKey can list them all
-    oneOf(Schedule.FIELDS.jobKey, service.jobKeys());
+    oneOf(Schedule.JOB_KEY, service.jobKeys());
     new SchedulingController(service, serviceRegistry.get(EntityEndpoints.class)).register(routes);
   }
 

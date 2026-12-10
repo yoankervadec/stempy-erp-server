@@ -66,8 +66,6 @@ public class SchedulingController {
   private void schedules(Routes routes) {
     String path = PATH;
     EntityDefinition<Schedule> def = Schedule.DEF;
-    ScheduleColumns<Schedule> f = Schedule.FIELDS;
-    RunColumns<ScheduleRun> r = ScheduleRun.FIELDS;
     entities.register(routes, path, def, "scheduler.schedule", EntityEndpoints.Action.READ);
     // same path and body shape as the generic writes, so the generic form serves them (§23.3)
     entities.writes(routes, path, def, SchedulingService.MANAGE, service::createSchedule, service::updateSchedule);
@@ -75,18 +73,22 @@ public class SchedulingController {
     entities.rules(def, service);
     entities.action(def, RUN_NOW);
     entities.layout(def, RecordLayout.of(def)
-        .section("general", 2, f.name, f.description, f.jobKey, f.isEnabled)
-        .section("timing", 2, f.scheduleType, f.cronExpression, f.interval, f.timeZone, f.startAt, f.endAt)
-        .section("parameters", 1, f.parameters)
-        .section("execution", 2, f.misfirePolicy, f.misfireThresholdSeconds, f.timeoutSeconds, f.maxRetries,
-            f.retryBackoffSeconds)
-        .section("state", 2, f.nextRunAt, f.lastRunAt, f.lastStatus, f.retryAttempt, f.runningOn, f.runningUntil)
-        .promoted(f.jobKey, f.scheduleType, f.nextRunAt, f.lastStatus)
-        .additional(f.misfireThresholdSeconds, f.retryBackoffSeconds, f.retryAttempt, f.runningUntil)
-        .visibleWhen(f.cronExpression, f.scheduleType, ScheduleType.CRON.name())
-        .visibleWhen(f.interval, f.scheduleType, ScheduleType.INTERVAL.name())
-        .collection(Schedule.RUNS_REL, c -> c.columns(r.trigger, r.status, r.scheduledFor, r.startedAt, r.finishedAt,
-            r.durationMs, r.resultSummary, r.errorMessage))
+        .section("general", 2, Schedule.NAME, Schedule.DESCRIPTION, Schedule.JOB_KEY, Schedule.IS_ENABLED)
+        .section("timing", 2, Schedule.SCHEDULE_TYPE, Schedule.CRON_EXPRESSION, Schedule.INTERVAL,
+            Schedule.TIME_ZONE, Schedule.START_AT, Schedule.END_AT)
+        .section("parameters", 1, Schedule.PARAMETERS)
+        .section("execution", 2, Schedule.MISFIRE_POLICY, Schedule.MISFIRE_THRESHOLD_SECONDS,
+            Schedule.TIMEOUT_SECONDS, Schedule.MAX_RETRIES, Schedule.RETRY_BACKOFF_SECONDS)
+        .section("state", 2, Schedule.NEXT_RUN_AT, Schedule.LAST_RUN_AT, Schedule.LAST_STATUS,
+            Schedule.RETRY_ATTEMPT, Schedule.RUNNING_ON, Schedule.RUNNING_UNTIL)
+        .promoted(Schedule.JOB_KEY, Schedule.SCHEDULE_TYPE, Schedule.NEXT_RUN_AT, Schedule.LAST_STATUS)
+        .additional(Schedule.MISFIRE_THRESHOLD_SECONDS, Schedule.RETRY_BACKOFF_SECONDS, Schedule.RETRY_ATTEMPT,
+            Schedule.RUNNING_UNTIL)
+        .visibleWhen(Schedule.CRON_EXPRESSION, Schedule.SCHEDULE_TYPE, ScheduleType.CRON.name())
+        .visibleWhen(Schedule.INTERVAL, Schedule.SCHEDULE_TYPE, ScheduleType.INTERVAL.name())
+        .collection(Schedule.RUNS_REL, c -> c.columns(ScheduleRun.TRIGGER, ScheduleRun.STATUS,
+            ScheduleRun.SCHEDULED_FOR, ScheduleRun.STARTED_AT, ScheduleRun.FINISHED_AT, ScheduleRun.DURATION_MS,
+            ScheduleRun.RESULT_SUMMARY, ScheduleRun.ERROR_MESSAGE))
         // GET {path}/{id}/preview; the texts the tab shows
         .customTab("preview", "nextRuns", "at", "local", "none"));
 
@@ -107,13 +109,15 @@ public class SchedulingController {
 
   private void runs(Routes routes) {
     EntityDefinition<ScheduleRun> def = ScheduleRun.DEF;
-    RunColumns<ScheduleRun> r = ScheduleRun.FIELDS;
     entities.register(routes, RUNS_PATH, def, "scheduler.schedule", EntityEndpoints.Action.READ);
     entities.layout(def, RecordLayout.of(def)
-        .section("general", 2, r.scheduleId, r.jobKey, r.trigger, r.requestedBy, r.status, r.attempt)
-        .section("timing", 2, r.scheduledFor, r.createdAt, r.startedAt, r.finishedAt, r.durationMs, r.instanceId)
-        .section("result", 1, r.resultSummary, r.errorMessage, r.errorDetail, r.parametersOverride)
-        .promoted(r.scheduleId, r.status, r.scheduledFor)
+        .section("general", 2, ScheduleRun.SCHEDULE_ID, ScheduleRun.JOB_KEY, ScheduleRun.TRIGGER,
+            ScheduleRun.REQUESTED_BY, ScheduleRun.STATUS, ScheduleRun.ATTEMPT)
+        .section("timing", 2, ScheduleRun.SCHEDULED_FOR, ScheduleRun.CREATED_AT, ScheduleRun.STARTED_AT,
+            ScheduleRun.FINISHED_AT, ScheduleRun.DURATION_MS, ScheduleRun.INSTANCE_ID)
+        .section("result", 1, ScheduleRun.RESULT_SUMMARY, ScheduleRun.ERROR_MESSAGE, ScheduleRun.ERROR_DETAIL,
+            ScheduleRun.PARAMETERS_OVERRIDE)
+        .promoted(ScheduleRun.SCHEDULE_ID, ScheduleRun.STATUS, ScheduleRun.SCHEDULED_FOR)
         .withoutHistory());
   }
 }
