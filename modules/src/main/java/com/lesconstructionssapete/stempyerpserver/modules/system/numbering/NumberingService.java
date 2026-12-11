@@ -10,8 +10,10 @@ import java.util.Optional;
 import java.util.Set;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.dto.CounterView;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.dto.DocumentTypeView;
+import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.CheckSeriesCodeTakenOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.CreateSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.DeleteSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.FindSeriesOperation;
@@ -28,6 +30,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTyp
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.NumberPattern;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupContext;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordRules;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 
@@ -64,12 +67,13 @@ public class NumberingService implements RecordRules {
   private final DeleteSeriesOperation deleteSeries;
   private final ListCountersOperation listCounters;
   private final SetNextNumberOperation setNextNumber;
+  private final CheckSeriesCodeTakenOperation codeTaken;
 
   public NumberingService(UnitOfWorkFactory uowFactory, DocumentTypes types, PermissionChecker permissions,
       Clock clock, FindSeriesOperation findSeries,
       CreateSeriesOperation createSeries, UpdateSeriesOperation updateSeries, DeleteSeriesOperation deleteSeries,
       ListCountersOperation listCounters,
-      SetNextNumberOperation setNextNumber) {
+      SetNextNumberOperation setNextNumber, CheckSeriesCodeTakenOperation codeTaken) {
     this.uowFactory = uowFactory;
     this.types = types;
     this.permissions = permissions;
@@ -80,6 +84,7 @@ public class NumberingService implements RecordRules {
     this.deleteSeries = deleteSeries;
     this.listCounters = listCounters;
     this.setNextNumber = setNextNumber;
+    this.codeTaken = codeTaken;
   }
 
   // ---- document types ----
@@ -100,6 +105,41 @@ public class NumberingService implements RecordRules {
   /** Creates a series (POST /numbering/series): its id. */
   public long createSeries(RequestContext rc, JsonNode body) {
     permissions.require(rc, MANAGE);
+    SeriesForm.Result form = newSeries(body);
+    Instant now = clock.instant();
+    return uowFactory.execute(uow -> insert(uow, rc, form, now));
+  }
+
+  /**
+   * A series from a setup profile's {@code number-series} file
+   * (docs/FOUNDATION.md F11), in the setup's transaction: the POST's body and
+   * checks, no permission (setup holds them all).
+   */
+  public void createSeriesForSetup(UnitOfWork uow, SetupContext ctx, ObjectNode row) {
+    insert(uow, ctx.rc(), newSeries(row), clock.instant());
+  }
+
+  /**
+   * "documentType/code" of {@code row} when the company has, or had, that
+   * series (codes are never reused): setup skips it.
+   */
+  public Optional<String> existingSeriesForSetup(UnitOfWork uow, SetupContext ctx, ObjectNode row) {
+    JsonNode type = row.get(NumberSeries.DOCUMENT_TYPE.name());
+    JsonNode code = row.get(NumberSeries.CODE.name());
+    if (type == null || !type.isTextual() || code == null || !code.isTextual()) {
+      return Optional.empty();
+    }
+    return codeTaken.execute(uow, new CheckSeriesCodeTakenOperation.Input(ctx.companyId(), type.textValue(),
+        code.textValue())) ? Optional.of(type.textValue() + "/" + code.textValue()) : Optional.empty();
+  }
+
+  private long insert(UnitOfWork uow, RequestContext rc, SeriesForm.Result form, Instant now) {
+    return createSeries.execute(uow, new CreateSeriesOperation.Input(rc.companyId(), form.documentType(),
+        form.fields(), form.defaultGiven(), rc.userId(), rc.requestId(), now));
+  }
+
+  /** A new series' body, checked against its document type. */
+  private SeriesForm.Result newSeries(JsonNode body) {
     SeriesForm.Result form = SeriesForm.apply(body, null);
     var v = Validation.check();
     Optional<DocumentType> type = types.find(form.documentType());
@@ -111,10 +151,7 @@ public class NumberingService implements RecordRules {
       checkAgainstType(v, type.get(), form.fields());
     }
     v.throwIfInvalid();
-
-    Instant now = clock.instant();
-    return uowFactory.execute(uow -> createSeries.execute(uow, new CreateSeriesOperation.Input(rc.companyId(),
-        form.documentType(), form.fields(), form.defaultGiven(), rc.userId(), rc.requestId(), now)));
+    return form;
   }
 
   /** Changes a series (PATCH /numbering/series/{id}, { version, field: value }). */

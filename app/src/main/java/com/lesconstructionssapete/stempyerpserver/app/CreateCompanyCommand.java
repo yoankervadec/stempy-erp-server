@@ -79,7 +79,10 @@ final class CreateCompanyCommand {
     try {
       CompanySetupApi.Result result = setup.create(args.company(), args.profiles(), SystemActor.USER_ID);
       System.out.println("Company " + args.company().path("code").asText() + " created (id " + result.companyId()
-          + ") with profiles " + String.join(", ", result.profiles()) + ".");
+          + ") with profiles " + String.join(", ", result.profiles()) + ": " + result.created() + " rows.");
+      for (String skipped : result.skipped()) {
+        System.out.println("Skipped (already there): " + skipped);
+      }
       for (String warning : result.warnings()) {
         System.out.println("Warning: " + warning);
       }

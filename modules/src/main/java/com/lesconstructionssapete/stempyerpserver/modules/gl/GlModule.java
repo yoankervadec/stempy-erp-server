@@ -143,7 +143,7 @@ public class GlModule implements ERPModule {
   /** A profile's chart of accounts, gl-accounts.json (AccountService.createForSetup). */
   @Override
   public void registerSetupSteps(CompanySetupSteps steps, ServiceRegistry serviceRegistry) {
-    steps.register(SetupStep.of(ACCOUNTS_SETUP, accounts::createForSetup));
+    steps.register(SetupStep.of(ACCOUNTS_SETUP, accounts::existingForSetup, accounts::createForSetup));
   }
 
   @Override

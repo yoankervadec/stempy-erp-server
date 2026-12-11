@@ -158,8 +158,8 @@ public class InventoryModule implements ERPModule {
   /** A profile's inventory-setup.json: the setup document, its category lines included. */
   @Override
   public void registerSetupSteps(CompanySetupSteps steps, ServiceRegistry serviceRegistry) {
-    steps.register(new EntitySetupStep("inventory-setup", InventorySetup.DEF, serviceRegistry.get(EntityEndpoints.class),
-        serviceRegistry.get(DocumentEndpoints.class)));
+    steps.register(EntitySetupStep.onePerCompany("inventory-setup", InventorySetup.DEF,
+        serviceRegistry.get(EntityEndpoints.class), serviceRegistry.get(DocumentEndpoints.class)));
   }
 
   @Override

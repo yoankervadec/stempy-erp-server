@@ -213,7 +213,7 @@ public class UsersModule implements ERPModule {
   /** A profile's roles.json: roles with their permissions (RoleService.createForSetup). */
   @Override
   public void registerSetupSteps(CompanySetupSteps steps, ServiceRegistry serviceRegistry) {
-    steps.register(SetupStep.of(ROLES_SETUP, roles::createForSetup));
+    steps.register(SetupStep.of(ROLES_SETUP, roles::existingForSetup, roles::createForSetup));
   }
 
   @Override

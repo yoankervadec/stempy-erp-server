@@ -92,7 +92,7 @@ public final class AuthFilter {
     if (companyId == SystemActor.COMPANY_ID) {
       if (!RequestContexts.allowsSystemCompany(ctx)) {
         throw new ForbiddenException("SYSTEM_COMPANY",
-            "The SYSTEM company reaches only users, access and install-wide schedules; choose a working company");
+            "The SYSTEM company reaches only users, access, companies and install-wide schedules; choose a working company");
       }
       permissions = permissions.stream().filter(systemCompanyPermissions::contains)
           .collect(Collectors.toUnmodifiableSet());

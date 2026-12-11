@@ -6,7 +6,21 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-10 (latest): the SYSTEM company; one schedule resource
+## 2026-12-11 (latest): creating companies
+
+Not a roadmap ask: a server change the client may offer (FOUNDATION.md F11b, API_GUIDE §12b).
+
+- **In the SYSTEM company**, an install administrator can create a company: `GET /system/setup-profiles` lists
+  the setup profiles to offer (name, description in the user's language, `requires`, `alwaysApplied` for `base`);
+  `POST /system/companies` takes the company's fields and the chosen `profiles`; `POST
+  /system/companies/{id}/apply-profiles` adds profiles to a company in use and lists what it skipped. Permissions
+  `system.company.create` and `system.company.setUp`, held in SYSTEM; in any other company these answer
+  `403 SYSTEM_COMPANY_REQUIRED`.
+- These are plain routes, not `/meta` resources: the "Administration" screen calls them directly. A new company
+  has no members: follow with `POST /access/users/{id}/assign-role` for its first administrator.
+- `403 SYSTEM_COMPANY`'s message now lists companies among what the SYSTEM company reaches.
+
+## 2026-12-10: the SYSTEM company; one schedule resource
 
 Not a roadmap ask: a server change the client must follow (FOUNDATION.md F7c).
 

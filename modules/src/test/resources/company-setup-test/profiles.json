@@ -1,0 +1,6 @@
+// Test profiles for CompanySetupMySqlTest: a profile with a bad row, and one with number series.
+{
+  "base": {"description": {"fr": "Base", "en": "Base"}},
+  "broken": {"description": "A good row, then a bad one"},
+  "series": {"description": "A web store's invoice series"}
+}

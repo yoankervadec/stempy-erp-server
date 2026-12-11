@@ -5,6 +5,7 @@ import java.time.Clock;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.CheckTaxRuleOverlapOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.CreateTaxRowOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.FindTaxCategoryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxSetupRepository.Table;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.FindTaxIdOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.LoadTaxRuleSetOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
@@ -51,10 +52,14 @@ public class TaxModule implements ERPModule {
     var writes = new TaxSetupRepository();
     var setup = new TaxSetupService(clock, new FindTaxIdOperation(writes), new CheckTaxRuleOverlapOperation(writes),
         new CreateTaxRowOperation(writes));
-    steps.register(SetupStep.of(TaxSetupService.JURISDICTIONS, setup::jurisdiction))
-        .register(SetupStep.of(TaxSetupService.CATEGORIES, setup::category))
-        .register(SetupStep.of(TaxSetupService.RATES, setup::rate))
-        .register(SetupStep.of(TaxSetupService.GROUPS, setup::group))
-        .register(SetupStep.of(TaxSetupService.RULES, setup::rule));
+    steps.register(SetupStep.of(TaxSetupService.JURISDICTIONS,
+            (uow, ctx, row) -> setup.existingCode(uow, ctx, row, Table.JURISDICTION), setup::jurisdiction))
+        .register(SetupStep.of(TaxSetupService.CATEGORIES,
+            (uow, ctx, row) -> setup.existingCode(uow, ctx, row, Table.CATEGORY), setup::category))
+        .register(SetupStep.of(TaxSetupService.RATES,
+            (uow, ctx, row) -> setup.existingCode(uow, ctx, row, Table.RATE), setup::rate))
+        .register(SetupStep.of(TaxSetupService.GROUPS,
+            (uow, ctx, row) -> setup.existingCode(uow, ctx, row, Table.GROUP), setup::group))
+        .register(SetupStep.of(TaxSetupService.RULES, setup::existingRule, setup::rule));
   }
 }
