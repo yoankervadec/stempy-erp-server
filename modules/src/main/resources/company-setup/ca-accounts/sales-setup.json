@@ -1,0 +1,11 @@
+// The one sales setup: where invoices post (docs/ARCHITECTURE.md §28.6), accounts by number.
+[
+  {
+    "receivablesAccountId": "1200",
+    "revenueAccountId": "4000",
+    "gstAccountId": "2310",
+    "hstAccountId": "2310",
+    "qstAccountId": "2320",
+    "pstAccountId": "2330"
+  }
+]

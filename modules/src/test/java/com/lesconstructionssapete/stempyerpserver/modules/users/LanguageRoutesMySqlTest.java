@@ -1,17 +1,15 @@
 package com.lesconstructionssapete.stempyerpserver.modules.users;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -52,10 +50,10 @@ class LanguageRoutesMySqlTest {
 
   private static final long U1 = 2, U2 = 3, U3 = 4, U4 = 5;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(ENCO, "ENCO", "default_language", "en");
-    // U1: both companies, ACME by default. U2: ENCO only. U3: chose English. U4: changes theirs.
+    // U1: both companies, ACME by default. U2: ENCO only. U3: chose English. U4:
+    // changes theirs.
     seed.user(U1, "U1", "Both", ACME).user(U2, "U2", "English", ENCO).user(U3, "U3", "Own", ACME, "language", "en")
         .user(U4, "U4", "Changer", ACME);
     seed.member(U1, ACME).member(U1, ENCO).member(U2, ENCO).member(U3, ACME).member(U4, ACME).member(U4, ENCO);
@@ -167,7 +165,8 @@ class LanguageRoutesMySqlTest {
   }
 
   private static long count(String sql) throws SQLException {
-    try (Connection c = stack.dataSource().getConnection(); PreparedStatement ps = c.prepareStatement(sql);
+    try (Connection c = stack.dataSource().getConnection();
+        PreparedStatement ps = c.prepareStatement(sql);
         ResultSet rs = ps.executeQuery()) {
       rs.next();
       return rs.getLong(1);

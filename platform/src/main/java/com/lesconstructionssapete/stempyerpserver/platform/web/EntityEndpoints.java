@@ -843,11 +843,7 @@ public final class EntityEndpoints {
       Map<String, Object> body = JsonBodies.read(ctx, BODY_TYPE.getType());
       SQLWrite<E> checked = writes.insert(entity, body, wc, access(rc)); // the body's own problems, before a connection
       Map<String, Object> created = uowFactory.execute(uow -> {
-        SQLWrite<E> insert = assignOnCreate(uow, entity, body, checked, wc, rc);
-        validateWrite(uow, entity, byName(insert.values()), rc);
-        long id = writer.insert(uow, insert, rc.companyId());
-        eventBus.publish(uow, new EntityChanged.Created(entity.name(), id, rc.companyId(), rc.userId(),
-            rc.requestId(), wc.now(), FieldChanges.created(insert.values())));
+        long id = insert(uow, entity, body, checked, wc, rc);
         return row(uow, entity, id, rc).orElseThrow(() -> notFound(entity));
       });
       ctx.status(201);
@@ -941,6 +937,28 @@ public final class EntityEndpoints {
    */
   public <E> Optional<Map<String, Object>> read(RequestContext rc, EntityDefinition<E> entity, long id) {
     return uowFactory.executeReadOnly(uow -> row(uow, entity, id, rc));
+  }
+
+  /**
+   * Creates a record exactly as POST {path} with {@code body} would (field
+   * checks, the resource's rules, references, unique keys, the event and its
+   * audit entry), in the caller's transaction: for a company's setup profiles
+   * (docs/FOUNDATION.md F11). Returns the new id. No permission is checked:
+   * the caller checked its own.
+   */
+  public <E> long create(UnitOfWork uow, RequestContext rc, EntityDefinition<E> entity, Map<String, Object> body) {
+    WriteContext wc = writeContext(rc);
+    return insert(uow, entity, body, writes.insert(entity, body, wc, access(rc)), wc, rc);
+  }
+
+  private <E> long insert(UnitOfWork uow, EntityDefinition<E> entity, Map<String, Object> body, SQLWrite<E> checked,
+      WriteContext wc, RequestContext rc) {
+    SQLWrite<E> insert = assignOnCreate(uow, entity, body, checked, wc, rc);
+    validateWrite(uow, entity, byName(insert.values()), rc);
+    long id = writer.insert(uow, insert, rc.companyId());
+    eventBus.publish(uow, new EntityChanged.Created(entity.name(), id, rc.companyId(), rc.userId(),
+        rc.requestId(), wc.now(), FieldChanges.created(insert.values())));
+    return id;
   }
 
   /**

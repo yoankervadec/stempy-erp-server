@@ -1,16 +1,14 @@
 package com.lesconstructionssapete.stempyerpserver.modules.users;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -68,8 +66,7 @@ class AccessAdminRoutesMySqlTest {
   private static final long ACME = 2, BETA = 3;
   private static final long ADMIN = 2, MANAGER = 3, CLERK = 4, BOSS = 5;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME", "description", "Acme").company(BETA, "BETA", "description", "Beta");
     seed.user(ADMIN, "ADMIN", "Admin", ACME).user(MANAGER, "MANAGER", "Manager", ACME)
         .user(CLERK, "CLERK", "Clerk", ACME).user(BOSS, "BOSS", "Boss", BETA);
@@ -183,7 +180,8 @@ class AccessAdminRoutesMySqlTest {
     assertRejected(403, "CANNOT_MANAGE_USER", send("PATCH", "/access/users/" + ADMIN,
         "{\"version\":0,\"isEnabled\":false}", manager, ACME));
     // CLERK holds less than MANAGER: fine
-    expect(204, send("POST", "/access/users/" + CLERK + "/password", "{\"password\":\"" + PASSWORD + "\"}", manager, ACME));
+    expect(204,
+        send("POST", "/access/users/" + CLERK + "/password", "{\"password\":\"" + PASSWORD + "\"}", manager, ACME));
     stack.login("CLERK", PASSWORD);
   }
 
@@ -192,8 +190,9 @@ class AccessAdminRoutesMySqlTest {
     String admin = stack.login("ADMIN", PASSWORD);
     String clerk = stack.login("CLERK", PASSWORD);
 
-    assertRejected(422, "VALIDATION_FAILED", send("POST", "/access/users/" + CLERK + "/password", "{\"password\":\"short\"}",
-        admin, ACME));
+    assertRejected(422, "VALIDATION_FAILED",
+        send("POST", "/access/users/" + CLERK + "/password", "{\"password\":\"short\"}",
+            admin, ACME));
     assertRejected(403, "PERMISSION_DENIED", send("POST", "/access/users", "{\"userNo\":\"X\",\"name\":\"X\"}",
         clerk, ACME));
     assertRejected(403, "PERMISSION_DENIED", send("GET", "/access/members", null, clerk, ACME));
@@ -245,7 +244,8 @@ class AccessAdminRoutesMySqlTest {
 
     JsonNode e = expect(422, send("PUT", "/access/members/" + CLERK, "{\"roles\":[\"NOPE\"]}", admin, ACME));
     assertEquals("ROLE_NOT_FOUND", e.get("errors").get(0).get("code").asText());
-    e = expect(422, send("PUT", "/access/members/" + CLERK, "{\"overrides\":{\"no.such.thing\":\"GRANT\"}}", admin, ACME));
+    e = expect(422,
+        send("PUT", "/access/members/" + CLERK, "{\"overrides\":{\"no.such.thing\":\"GRANT\"}}", admin, ACME));
     assertEquals("UNKNOWN_PERMISSION", e.get("errors").get(0).get("code").asText());
     e = expect(422, send("PUT", "/access/members/" + CLERK, "{\"overrides\":{\"" + PRODUCT_READ + "\":\"MAYBE\"}}",
         admin, ACME));
@@ -257,7 +257,8 @@ class AccessAdminRoutesMySqlTest {
   void theLastAccessManagerCantLockTheCompanyOut() throws Exception {
     String boss = stack.login("BOSS", PASSWORD);
 
-    assertRejected(409, "LAST_ACCESS_MANAGER", send("PUT", "/access/members/" + BOSS, "{\"isEnabled\":false}", boss, BETA));
+    assertRejected(409, "LAST_ACCESS_MANAGER",
+        send("PUT", "/access/members/" + BOSS, "{\"isEnabled\":false}", boss, BETA));
     assertRejected(409, "LAST_ACCESS_MANAGER", send("PUT", "/access/members/" + BOSS, "{\"roles\":[]}", boss, BETA));
     assertRejected(409, "LAST_ACCESS_MANAGER", send("PUT", "/access/members/" + BOSS,
         "{\"overrides\":{\"users.access.manage\":\"DENY\"}}", boss, BETA));
@@ -317,7 +318,8 @@ class AccessAdminRoutesMySqlTest {
 
     JsonNode changed = expect(200, send("PATCH", "/access/roles/" + roleId,
         "{\"version\":0,\"name\":\"Catalogue\",\"permissions\":[\"" + PRODUCT_READ + "\",\"" + CATEGORY_READ
-            + "\"]}", admin, ACME));
+            + "\"]}",
+        admin, ACME));
     assertEquals(1, changed.get("version").asInt());
     assertEquals(List.of(PRODUCT_READ, CATEGORY_READ),
         texts(expect(200, send("GET", "/auth/me", null, token, null)).get("permissions")));
@@ -340,7 +342,7 @@ class AccessAdminRoutesMySqlTest {
     long administrator = expect(200, send("QUERY", "/access/roles",
         "{\"where\":{\"field\":\"code\",\"op\":\"equals\",\"value\":\"ADMINISTRATOR\"}}", boss, BETA))
         .get("data").get(0).get("id").asLong();
-    assertEquals(TestSeed.administratorRoleId(BETA), administrator); // BETA's, not ACME's
+    assertEquals(stack.idOf("roles", BETA, "ADMINISTRATOR"), administrator); // BETA's, not ACME's
     assertRejected(409, "LAST_ACCESS_MANAGER", send("PATCH", "/access/roles/" + administrator,
         "{\"version\":0,\"isEnabled\":false}", boss, BETA));
   }

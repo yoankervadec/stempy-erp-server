@@ -1,12 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.gl;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -15,6 +10,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -87,8 +85,7 @@ class GlRoutesMySqlTest {
     });
   }
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Accountant", ACME).user(U3, "U3", "Reader", ACME)
         .user(U4, "U4", "Other accountant", OTHER);
@@ -166,7 +163,8 @@ class GlRoutesMySqlTest {
     assertTrue(a.get("isEnabled").asBoolean());
     assertEquals(0, a.get("version").asInt());
     assertEquals(U2, a.get("createdBy").asLong());
-    // The generic GET returns the same row; _meta is per caller (the reader can't update it).
+    // The generic GET returns the same row; _meta is per caller (the reader can't
+    // update it).
     JsonNode read = getAccount(id);
     ((ObjectNode) a).remove("_meta");
     ((ObjectNode) read).remove("_meta");
@@ -339,7 +337,8 @@ class GlRoutesMySqlTest {
     year("2026-04-01");
     HttpResponse<String> gap = call("POST", "/gl/fiscal-years", "{\"startDate\":\"2027-05-01\"}", accountant);
     assertEquals(List.of("startDate:NOT_CONTIGUOUS"), errors(gap));
-    // the company's language (French), the expected date in words; params keep the value as data
+    // the company's language (French), the expected date in words; params keep the
+    // value as data
     JsonNode error = MySqlTestStack.json(gap).get("errors").get(0);
     assertEquals("Le nouvel exercice doit commencer le 1 avril 2027, le lendemain de la fin du précédent",
         error.get("message").asText());
@@ -417,7 +416,8 @@ class GlRoutesMySqlTest {
     }
   }
 
-  // ---- GET /meta: the hand-written account writes count (docs/ARCHITECTURE.md §23.3) ----
+  // ---- GET /meta: the hand-written account writes count (docs/ARCHITECTURE.md
+  // §23.3) ----
 
   private static JsonNode metaAccounts(String token) throws Exception {
     for (JsonNode r : ok(200, call("GET", "/meta", null, token)).get("resources")) {
@@ -451,7 +451,8 @@ class GlRoutesMySqlTest {
     }
   }
 
-  // ---- one account's _meta, a version conflict (docs/ARCHITECTURE.md §23.9) ----
+  // ---- one account's _meta, a version conflict (docs/ARCHITECTURE.md §23.9)
+  // ----
 
   @Test
   void anAccountShowsWhatItsHistoryLocks() throws Exception {

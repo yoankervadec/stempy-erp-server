@@ -61,8 +61,7 @@ class SystemCompanyMySqlTest {
     }
   }
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME");
     seed.user(ROOT, "ROOT", "Root", SYSTEM).user(MIXED, "MIXED", "Mixed", null).user(NEWBIE, "NEWBIE", "New", null);
     seed.member(ROOT, SYSTEM).member(MIXED, SYSTEM).member(MIXED, ACME);

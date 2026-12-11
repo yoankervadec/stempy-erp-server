@@ -1,16 +1,14 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.math.BigDecimal;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -31,7 +29,7 @@ class SalesDiscountsMySqlTest {
   private static final String PASSWORD = "test-password";
   private static final String INVOICES = SalesModule.INVOICES_PATH;
   private static final String DATE = "2026-11-15"; // within the seeded tax rates
-  private static final long CAD = 1;
+  private static long cad, unit;
   private static final long MANAGER_ID = 4; // U3
 
   private static MySqlTestStack stack;
@@ -57,9 +55,11 @@ class SalesDiscountsMySqlTest {
     reader = stack.login("U4", PASSWORD);
     other = stack.login("U5", PASSWORD);
 
+    cad = stack.idOf("currencies", ACME, "CAD");
+    unit = stack.idOf("units_of_measure", ACME, "UN");
     quebec = id(ok(201, send("POST", "/masterdata/customers", """
-        {"name": "Quebec client", "currencyId": 1, "countryCode": "CA", "provinceCode": "QC",
-         "postalCode": "H2X 1Y4"}""", admin)));
+        {"name": "Quebec client", "currencyId": %d, "countryCode": "CA", "provinceCode": "QC",
+         "postalCode": "H2X 1Y4"}""".formatted(cad), admin)));
     long category = id(ok(201, send("POST", "/masterdata/product-categories",
         "{\"code\":\"HW\",\"description\":\"Hardware\"}", admin)));
     bolts = product("BOLT", "Bolts", "100.0000", "40", category);
@@ -96,11 +96,8 @@ class SalesDiscountsMySqlTest {
   private static final long ACME = 2;
   private static final long U1 = 2, U2 = 3, U3 = 4, U4 = 5, U5 = 6;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME");
-    seed.currency(ACME, 1, "CAD", "Canadian dollar");
-    seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME).user(U3, "U3", "Manager", ACME)
         .user(U4, "U4", "Reader", ACME).user(U5, "U5", "Other manager", ACME);
     seed.member(U1, ACME).member(U2, ACME).member(U3, ACME).member(U4, ACME).member(U5, ACME);
@@ -176,7 +173,8 @@ class SalesDiscountsMySqlTest {
   void discountsNeedAReasonAndSomethingToComeOff() throws Exception {
     assertEquals(List.of("lines[0].discountAmount:DISCOUNT_PERCENT_AND_AMOUNT"), errors(send("POST", INVOICES,
         invoice(line(bolts, "1", "\"discountPercent\": \"5\", \"discountAmount\": \"5\", "
-            + "\"discountReasonCode\": \"LOYAL\"")), admin)));
+            + "\"discountReasonCode\": \"LOYAL\"")),
+        admin)));
     assertEquals(List.of("lines[0].discountReasonCode:REQUIRED"), errors(send("POST", INVOICES,
         invoice(line(bolts, "1", "\"discountPercent\": \"5\"")), admin)));
     assertEquals(List.of("lines[0].discountReasonCode:UNKNOWN_REASON_CODE"), errors(send("POST", INVOICES,
@@ -223,7 +221,7 @@ class SalesDiscountsMySqlTest {
         errors(send("POST", INVOICES, withApproval(body, "U4", "1111"), clerk)));
     assertEquals(List.of("approval:INVALID_VALUE", "lines[0].discountPercent:APPROVAL_REQUIRED"),
         errors(send("POST", INVOICES,
-        body.replaceFirst("\\{", "{\"approval\": \"U3:4321\", "), clerk)));
+            body.replaceFirst("\\{", "{\"approval\": \"U3:4321\", "), clerk)));
 
     // the manager's PIN: saved, and the line says who approved it
     JsonNode approved = ok(201, send("POST", INVOICES, withApproval(body, "U3", "4321"), clerk));
@@ -232,7 +230,8 @@ class SalesDiscountsMySqlTest {
     long id = id(approved);
     long lineId = id(line);
 
-    // the approval stays while the discount doesn't grow: another field, more of the product, a smaller discount
+    // the approval stays while the discount doesn't grow: another field, more of
+    // the product, a smaller discount
     JsonNode later = ok(200, send("PATCH", INVOICES + "/" + id, """
         {"version": %d, "customerReference": "PO-1"}""".formatted(version(approved)), clerk));
     later = ok(200, send("PATCH", INVOICES + "/" + id, """
@@ -246,7 +245,8 @@ class SalesDiscountsMySqlTest {
         """
             {"version": %d, "lines": [{"id": %d, "discountPercent": "16"}]}""".formatted(version(later), lineId),
         clerk)));
-    // the manager saving it themselves needs no PIN, and is not recorded as an approver
+    // the manager saving it themselves needs no PIN, and is not recorded as an
+    // approver
     JsonNode own = ok(200, send("PATCH", INVOICES + "/" + id, """
         {"version": %d, "lines": [{"id": %d, "discountPercent": "16"}]}""".formatted(version(later), lineId),
         manager));
@@ -267,7 +267,8 @@ class SalesDiscountsMySqlTest {
     JsonNode approved = ok(201, send("POST", INVOICES, withApproval(discounted, "U3", "4321"), clerk));
     assertEquals(MANAGER_ID, approved.get("discountApprovedByUserId").asLong());
 
-    // a price 3% below the list: within; 10% below: not; above the list: any holder of mayOverridePrice
+    // a price 3% below the list: within; 10% below: not; above the list: any holder
+    // of mayOverridePrice
     ok(201, send("POST", INVOICES, invoice(line(bolts, "1",
         "\"unitPrice\": \"97\", \"priceOverrideReasonCode\": \"MATCH\"")), clerk));
     assertEquals(List.of("lines[0].unitPrice:APPROVAL_REQUIRED"), errors(send("POST", INVOICES, invoice(line(bolts,
@@ -363,8 +364,8 @@ class SalesDiscountsMySqlTest {
   private static long product(String no, String name, String price, String cost, long category) throws Exception {
     return id(ok(201, send("POST", "/masterdata/products", """
         {"productNo": "%s", "name": "%s", "unitAmount": "%s", "unitCost": "%s", "currencyId": %d,
-         "unitOfMeasureId": 1, "productCategoryId": %d, "taxCategoryCode": "STANDARD"}"""
-        .formatted(no, name, price, cost, CAD, category), admin)));
+         "unitOfMeasureId": %d, "productCategoryId": %d, "taxCategoryCode": "STANDARD"}"""
+        .formatted(no, name, price, cost, cad, unit, category), admin)));
   }
 
   private static HttpResponse<String> send(String method, String path, String body, String token) throws Exception {

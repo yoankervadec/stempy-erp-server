@@ -1,19 +1,17 @@
 package com.lesconstructionssapete.stempyerpserver.modules.masterdata.items;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.math.BigDecimal;
-import java.net.http.HttpResponse;
 import java.net.URLEncoder;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -67,11 +65,8 @@ class ProductBarcodesMySqlTest {
   private static final long ACME = 2;
   private static final long U1 = 2, U2 = 3;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
-    seed.currency(ACME, 1, "CAD", "Canadian dollar");
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME");
-    seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Reader", ACME);
     seed.member(U1, ACME).member(U2, ACME);
     seed.role(ACME, 11, "READER", List.of("masterdata.product.read"));
@@ -99,8 +94,9 @@ class ProductBarcodesMySqlTest {
   private static long product() throws Exception {
     products++;
     return ok(201, send("POST", "/masterdata/products", """
-        {"productNo": "P-%d", "name": "Product %d", "unitAmount": "10", "currencyId": 1, "unitOfMeasureId": 1,
-         "productCategoryId": %d}""".formatted(products, products, category), admin)).get("id").asLong();
+        {"productNo": "P-%d", "name": "Product %d", "unitAmount": "10", "currencyId": %d, "unitOfMeasureId": %d,
+         "productCategoryId": %d}""".formatted(products, products, stack.idOf("currencies", ACME, "CAD"),
+        stack.idOf("units_of_measure", ACME, "UN"), category), admin)).get("id").asLong();
   }
 
   private static HttpResponse<String> addBarcode(long productId, String barcode, String extra) throws Exception {
@@ -119,7 +115,10 @@ class ProductBarcodesMySqlTest {
 
   private static int gtins;
 
-  /** A GTIN no other test uses: 12 digits (UPC-A) from a running number, its check digit computed. */
+  /**
+   * A GTIN no other test uses: 12 digits (UPC-A) from a running number, its check
+   * digit computed.
+   */
   private static String gtin() {
     gtins++;
     String body = "0" + String.format("%010d", 4_200_000_000L + gtins);

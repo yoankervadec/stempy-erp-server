@@ -8,7 +8,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.List;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -56,10 +55,10 @@ class TimeZoneRoutesMySqlTest {
 
   private static final long U1 = 2, U2 = 3, U3 = 4, U4 = 5;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(WEST, "WEST", "time_zone", "America/Vancouver");
-    // U1: both companies. U2: chose Paris. U3: changes their zone. U4: changes their work date.
+    // U1: both companies. U2: chose Paris. U3: changes their zone. U4: changes
+    // their work date.
     seed.user(U1, "U1", "Both", ACME).user(U2, "U2", "Paris", ACME, "time_zone", "Europe/Paris")
         .user(U3, "U3", "Changer", ACME).user(U4, "U4", "Dater", ACME);
     seed.member(U1, ACME).member(U1, WEST).member(U2, ACME).member(U2, WEST).member(U3, ACME).member(U4, ACME);
@@ -87,7 +86,10 @@ class TimeZoneRoutesMySqlTest {
     return stack.send("PATCH", "/auth/me", body, token, ACME);
   }
 
-  /** The company's today, read around the call so a test never straddles midnight unnoticed. */
+  /**
+   * The company's today, read around the call so a test never straddles midnight
+   * unnoticed.
+   */
   private static LocalDate today(String zone) {
     return LocalDate.now(ZoneId.of(zone));
   }
@@ -181,7 +183,8 @@ class TimeZoneRoutesMySqlTest {
   }
 
   private static long count(String sql) throws SQLException {
-    try (Connection c = stack.dataSource().getConnection(); PreparedStatement ps = c.prepareStatement(sql);
+    try (Connection c = stack.dataSource().getConnection();
+        PreparedStatement ps = c.prepareStatement(sql);
         ResultSet rs = ps.executeQuery()) {
       rs.next();
       return rs.getLong(1);

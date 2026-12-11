@@ -44,6 +44,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTyp
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.security.UserDirectory;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.CompanySetupSteps;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.EntitySetupStep;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Cue;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
@@ -123,6 +125,13 @@ public class SalesModule implements ERPModule {
     entityRegistry.registerAll(SalesSetup.class, SalesCategoryAccount.class, SalesInvoice.class,
         SalesInvoiceLine.class, SalesStaff.class, CommissionPlan.class, CommissionPlanRate.class,
         CommissionEntry.class);
+  }
+
+  /** A profile's sales-setup.json: the setup document, its category lines included. */
+  @Override
+  public void registerSetupSteps(CompanySetupSteps steps, ServiceRegistry serviceRegistry) {
+    steps.register(new EntitySetupStep("sales-setup", SalesSetup.DEF, serviceRegistry.get(EntityEndpoints.class),
+        serviceRegistry.get(DocumentEndpoints.class)));
   }
 
   @Override

@@ -1,0 +1,74 @@
+// A small Canadian chart of accounts, enough to sell, keep stock and post journals. Control accounts
+// (receivables, payables, inventory, sales taxes) take no manual entries, so their sub-ledgers reconcile.
+// GST and HST share one account, as on the CRA return.
+[
+  {
+    "accountNo": "1010",
+    "name": { "fr": "Encaisse", "en": "Bank" },
+    "accountType": "ASSET"
+  },
+  {
+    "accountNo": "1200",
+    "name": { "fr": "Comptes clients", "en": "Accounts receivable" },
+    "accountType": "ASSET",
+    "manualPosting": false
+  },
+  {
+    "accountNo": "1300",
+    "name": { "fr": "Stocks", "en": "Inventory" },
+    "accountType": "ASSET",
+    "manualPosting": false
+  },
+  {
+    "accountNo": "2100",
+    "name": { "fr": "Comptes fournisseurs", "en": "Accounts payable" },
+    "accountType": "LIABILITY",
+    "manualPosting": false
+  },
+  {
+    "accountNo": "2310",
+    "name": { "fr": "TPS/TVH à payer", "en": "GST/HST payable" },
+    "accountType": "LIABILITY",
+    "manualPosting": false
+  },
+  {
+    "accountNo": "2320",
+    "name": { "fr": "TVQ à payer", "en": "QST payable" },
+    "accountType": "LIABILITY",
+    "manualPosting": false
+  },
+  {
+    "accountNo": "2330",
+    "name": { "fr": "TVP à payer", "en": "PST payable" },
+    "accountType": "LIABILITY",
+    "manualPosting": false
+  },
+  {
+    "accountNo": "3100",
+    "name": { "fr": "Capital", "en": "Owner's equity" },
+    "accountType": "EQUITY"
+  },
+  {
+    "accountNo": "3900",
+    "name": { "fr": "Soldes d'ouverture", "en": "Opening balances" },
+    "accountType": "EQUITY"
+  },
+  {
+    "accountNo": "4000",
+    "name": { "fr": "Ventes", "en": "Sales" },
+    "accountType": "REVENUE"
+  },
+  {
+    "accountNo": "5000",
+    "name": {
+      "fr": "Coût des marchandises vendues",
+      "en": "Cost of goods sold"
+    },
+    "accountType": "EXPENSE"
+  },
+  {
+    "accountNo": "5100",
+    "name": { "fr": "Ajustements de stocks", "en": "Inventory adjustments" },
+    "accountType": "EXPENSE"
+  }
+]

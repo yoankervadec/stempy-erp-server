@@ -81,8 +81,7 @@ class RolesPerCompanyMySqlTest {
   private static final long ACME = 2, BETA = 3, GAMMA = 4;
   private static final long ROOT = 2, BOTH = 3, ONLY = 4, TARGET = 5, NEWBIE = 6, WIPE = 7, GRANTED = 8;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(BETA, "BETA").company(GAMMA, "GAMMA");
     seed.user(ROOT, "ROOT", "Root", SystemActor.COMPANY_ID).user(BOTH, "BOTH", "Both", ACME)
         .user(ONLY, "ONLY", "Only", ACME).user(TARGET, "TARGET", "Target", ACME).user(NEWBIE, "NEWBIE", "New", null)
@@ -167,8 +166,8 @@ class RolesPerCompanyMySqlTest {
     List<Long> ids = new ArrayList<>();
     acme.forEach(r -> ids.add(r.get("id").asLong()));
     // ACME's seeded roles (other tests may add some), and none of SYSTEM's, BETA's or GAMMA's
-    assertTrue(ids.containsAll(List.of(TestSeed.administratorRoleId(ACME), 10L, 11L, 12L)), ids.toString());
-    for (long other : List.of(1L, 20L, 21L, 22L, 23L, 31L, TestSeed.administratorRoleId(BETA))) {
+    assertTrue(ids.containsAll(List.of(stack.idOf("roles", ACME, "ADMINISTRATOR"), 10L, 11L, 12L)), ids.toString());
+    for (long other : List.of(1L, 20L, 21L, 22L, 23L, 31L, stack.idOf("roles", BETA, "ADMINISTRATOR"))) {
       assertTrue(!ids.contains(other), ids.toString());
     }
     // BETA's READER, by id, from ACME

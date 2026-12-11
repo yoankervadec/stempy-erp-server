@@ -2,9 +2,12 @@ package com.lesconstructionssapete.stempyerpserver.modules.company;
 
 import java.time.Clock;
 
+import com.lesconstructionssapete.stempyerpserver.modules.company.operations.CheckCompanyCodeTakenOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.CheckRateDateTakenOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.company.operations.CreateCompanyOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindBaseCurrencyIdOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindBaseCurrencyOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindCompanySetupOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindCurrencyCodeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindExchangeRateOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindLogoOperation;
@@ -23,9 +26,12 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.CachedCompan
 import com.lesconstructionssapete.stempyerpserver.platform.security.CompanyAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.CompanySetupSteps;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupProfiles;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints.Action;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordLayout;
+import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceCatalog;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
 
@@ -40,7 +46,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
  * </pre>
  *
  * The companies list holds one row, the request's company. Publishes
- * CompanyApi (base currency, rates, conversion) for the modules after it.
+ * CompanyApi (base currency, rates, conversion) for the modules after it, and
+ * CompanySetupApi, which creates a company from setup profiles (F11).
  *
  * Depends on users (created_by / updated_by relations, the permission cache)
  * and masterdata.currencies (rates point at currencies).
@@ -88,6 +95,13 @@ public class CompanyModule implements ERPModule {
     // what printed pages say about the company: name, logo, address, tax numbers (docs/ARCHITECTURE.md §29)
     serviceRegistry.register(CompanyHeaders.class, new CompanyHeaderService(
         new FindPrintSettingsOperation(repository), findLogo));
+    // a new company from the setup profiles it chooses (docs/FOUNDATION.md F11)
+    serviceRegistry.register(CompanySetupApi.class, new CompanySetupService(
+        serviceRegistry.get(UnitOfWorkFactory.class), clock, SetupProfiles.fromClasspath(),
+        serviceRegistry.get(CompanySetupSteps.class), serviceRegistry.get(ResourceCatalog.class),
+        serviceRegistry.get(PermissionRegistry.class), new CheckCompanyCodeTakenOperation(repository),
+        new CreateCompanyOperation(repository, serviceRegistry.get(AuditLog.class)),
+        new FindCompanySetupOperation(repository)));
   }
 
   @Override

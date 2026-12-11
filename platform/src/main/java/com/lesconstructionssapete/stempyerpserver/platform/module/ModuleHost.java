@@ -44,6 +44,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.AuthFilter;
 import com.lesconstructionssapete.stempyerpserver.platform.security.CompanyAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.CompanySetupSteps;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SessionAuthenticator;
 import com.lesconstructionssapete.stempyerpserver.platform.security.UserDirectory;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
@@ -55,6 +56,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.HealthRoutes;
 import com.lesconstructionssapete.stempyerpserver.platform.web.HomeRoutes;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.web.MetaRoutes;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceCatalog;
 import com.lesconstructionssapete.stempyerpserver.platform.web.WebServer;
 import com.lesconstructionssapete.stempyerpserver.platform.web.WebServerConfig;
@@ -144,8 +146,8 @@ public final class ModuleHost {
    * Publishes the platform services every module may use (UnitOfWorkFactory,
    * EventBus, EntityRegistry, PermissionRegistry, PermissionChecker,
    * Messages, EntityEndpoints, DocumentEndpoints, ResourceCatalog, Scheduler, Outbox, AuditLog, DocumentTypes, DocumentNumbers, Idempotency,
-   * PdfRenderer, PdfPages), then each module's
-   * own, then
+   * PdfRenderer, PdfPages, CompanySetupSteps), then each module's
+   * own, then their setup steps, then
    * wires event handlers (synchronous and async), then job types. The
    * registries are frozen afterwards. Nothing runs yet: see startScheduler()
    * and startOutbox().
@@ -187,11 +189,15 @@ public final class ModuleHost {
     registry.register(Idempotency.class, idempotency);
     registry.register(DocumentNumbers.class, new JdbcDocumentNumbers(documentTypes, uowFactory,
         new SeriesRepository(), new CounterRepository(), clock));
+    var setupSteps = new CompanySetupSteps();
+    registry.register(CompanySetupSteps.class, setupSteps);
     modules.forEach(m -> m.registerServices(registry));
     registry.freeze();
     requireCurrencyResolver(registry);
+    modules.forEach(m -> m.registerSetupSteps(setupSteps, registry));
+    setupSteps.freeze();
 
-    // The audit trail first: every generic write is recorded in its own transaction.
+    // The audit trail first: every generic write is recorded in the writing transaction.
     eventBus.subscribe(EntityChanged.class, new AuditTrail(auditLog, entities));
     modules.forEach(m -> m.registerEventHandlers(eventBus, registry));
     eventBus.freeze();
@@ -287,25 +293,42 @@ public final class ModuleHost {
     var server = new WebServer(config, new ExceptionMapper(new ErrorTranslator(), messages), authFilter::handle);
     server.start(routes -> {
       HealthRoutes.register(routes, health);
-      ResourceCatalog catalog = s.get(ResourceCatalog.class);
-      modules.forEach(m -> {
-        catalog.enterModule(m.name());
-        m.registerRoutes(m.servesSystemCompany() ? routes.alsoInSystemCompany() : routes, s);
-      });
-      catalog.freeze();
-      List<String> missing = catalog.missingLabels(messages);
-      if (!missing.isEmpty()) {
-        throw new IllegalStateException("Action or layout texts missing from the i18n files:\n" + String.join("\n", missing));
-      }
-      List<String> badLinks = catalog.checkLinks();
-      if (!badLinks.isEmpty()) {
-        throw new IllegalStateException("Drill-downs or cues that lead nowhere (§23.15 C10, D15):\n" + String.join("\n", badLinks));
-      }
+      ResourceCatalog catalog = registerModuleRoutes(routes);
       // in the SYSTEM company they show what its permissions reach
       new MetaRoutes(catalog, s.get(PermissionChecker.class), messages).register(routes.alsoInSystemCompany());
       new HomeRoutes(catalog, s.get(PermissionChecker.class), messages, s.get(EntityEndpoints.class))
           .register(routes.alsoInSystemCompany());
     });
     return server;
+  }
+
+  /**
+   * Has every module register its routes into routes that serve nothing, so
+   * the ResourceCatalog holds what the server's would (each resource's rules,
+   * documents...), which the generic writes apply: for a CLI command that
+   * writes through them without a web server (create-company, F11). Instead
+   * of startWebServer, never with it.
+   */
+  public void registerResources() {
+    registerModuleRoutes(Routes.unserved());
+  }
+
+  private ResourceCatalog registerModuleRoutes(Routes routes) {
+    ServiceRegistry s = services();
+    ResourceCatalog catalog = s.get(ResourceCatalog.class);
+    modules.forEach(m -> {
+      catalog.enterModule(m.name());
+      m.registerRoutes(m.servesSystemCompany() ? routes.alsoInSystemCompany() : routes, s);
+    });
+    catalog.freeze();
+    List<String> missing = catalog.missingLabels(messages);
+    if (!missing.isEmpty()) {
+      throw new IllegalStateException("Action or layout texts missing from the i18n files:\n" + String.join("\n", missing));
+    }
+    List<String> badLinks = catalog.checkLinks();
+    if (!badLinks.isEmpty()) {
+      throw new IllegalStateException("Drill-downs or cues that lead nowhere (§23.15 C10, D15):\n" + String.join("\n", badLinks));
+    }
+    return catalog;
   }
 }

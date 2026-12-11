@@ -1,0 +1,89 @@
+// A group holds every version of its rates; the document date picks one.
+[
+  {
+    "code": "CA_GST",
+    "description": {
+      "fr": "TPS seulement (AB, NT, NU, YT)",
+      "en": "GST only (AB, NT, NU, YT)"
+    },
+    "lines": [{ "taxRateId": "GST_5", "sortOrder": 0 }]
+  },
+  {
+    "code": "QC_GST_QST",
+    "description": { "fr": "Québec : TPS + TVQ", "en": "Quebec: GST + QST" },
+    "lines": [
+      { "taxRateId": "GST_5", "sortOrder": 0 },
+      { "taxRateId": "QST_9_975", "sortOrder": 1 }
+    ]
+  },
+  {
+    "code": "ON_HST",
+    "description": { "fr": "Ontario : TVH", "en": "Ontario: HST" },
+    "lines": [{ "taxRateId": "ON_HST_13", "sortOrder": 0 }]
+  },
+  {
+    "code": "NB_HST",
+    "description": {
+      "fr": "Nouveau-Brunswick : TVH",
+      "en": "New Brunswick: HST"
+    },
+    "lines": [{ "taxRateId": "NB_HST_15", "sortOrder": 0 }]
+  },
+  {
+    "code": "NL_HST",
+    "description": {
+      "fr": "Terre-Neuve-et-Labrador : TVH",
+      "en": "Newfoundland and Labrador: HST"
+    },
+    "lines": [{ "taxRateId": "NL_HST_15", "sortOrder": 0 }]
+  },
+  {
+    "code": "NS_HST",
+    "description": { "fr": "Nouvelle-Écosse : TVH", "en": "Nova Scotia: HST" },
+    "lines": [
+      { "taxRateId": "NS_HST_15", "sortOrder": 0 },
+      { "taxRateId": "NS_HST_14", "sortOrder": 0 }
+    ]
+  },
+  {
+    "code": "PE_HST",
+    "description": {
+      "fr": "Île-du-Prince-Édouard : TVH",
+      "en": "Prince Edward Island: HST"
+    },
+    "lines": [{ "taxRateId": "PE_HST_15", "sortOrder": 0 }]
+  },
+  {
+    "code": "BC_GST_PST",
+    "description": {
+      "fr": "Colombie-Britannique : TPS + TVP",
+      "en": "British Columbia: GST + PST"
+    },
+    "lines": [
+      { "taxRateId": "GST_5", "sortOrder": 0 },
+      { "taxRateId": "BC_PST_7", "sortOrder": 1 }
+    ]
+  },
+  {
+    "code": "MB_GST_RST",
+    "description": {
+      "fr": "Manitoba : TPS + TVD",
+      "en": "Manitoba: GST + RST"
+    },
+    "lines": [
+      { "taxRateId": "GST_5", "sortOrder": 0 },
+      { "taxRateId": "MB_RST_7", "sortOrder": 1 }
+    ]
+  },
+  {
+    "code": "SK_GST_PST",
+    "description": {
+      "fr": "Saskatchewan : TPS + TVP",
+      "en": "Saskatchewan: GST + PST"
+    },
+    "lines": [
+      { "taxRateId": "GST_5", "sortOrder": 0 },
+      { "taxRateId": "SK_PST_6", "sortOrder": 1 }
+    ]
+  }
+]

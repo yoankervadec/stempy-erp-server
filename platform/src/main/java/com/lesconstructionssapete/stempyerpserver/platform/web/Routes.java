@@ -27,39 +27,61 @@ public final class Routes {
     this.systemCompany = systemCompany;
   }
 
+  /**
+   * Routes that serve nothing: for a CLI command that needs what modules
+   * declare while registering their routes (the ResourceCatalog's rules and
+   * documents, which the generic writes apply) without an HTTP server
+   * (ModuleHost.registerResources).
+   */
+  public static Routes unserved() {
+    return new Routes(null, false);
+  }
+
   /** The same routes, whose handlers also serve requests in the SYSTEM company. */
   public Routes alsoInSystemCompany() {
-    return systemCompany ? this : new Routes(config, true);
+    return systemCompany || config == null ? this : new Routes(config, true);
   }
 
   public Routes get(String path, Handler handler) {
-    config.routes.get(path, wrap(handler));
+    if (config != null) {
+      config.routes.get(path, wrap(handler));
+    }
     return this;
   }
 
   // Javalin 7+
   public Routes query(String path, Handler handler) {
-    config.routes.query(path, wrap(handler));
+    if (config != null) {
+      config.routes.query(path, wrap(handler));
+    }
     return this;
   }
 
   public Routes post(String path, Handler handler) {
-    config.routes.post(path, wrap(handler));
+    if (config != null) {
+      config.routes.post(path, wrap(handler));
+    }
     return this;
   }
 
   public Routes put(String path, Handler handler) {
-    config.routes.put(path, wrap(handler));
+    if (config != null) {
+      config.routes.put(path, wrap(handler));
+    }
     return this;
   }
 
   public Routes patch(String path, Handler handler) {
-    config.routes.patch(path, wrap(handler));
+    if (config != null) {
+      config.routes.patch(path, wrap(handler));
+    }
     return this;
   }
 
   public Routes delete(String path, Handler handler) {
-    config.routes.delete(path, wrap(handler));
+    if (config != null) {
+      config.routes.delete(path, wrap(handler));
+    }
     return this;
   }
 

@@ -152,30 +152,24 @@ The server logs to the console and to `logs/` (set `LOG_DIR` to move it):
 
 Each line carries the request id (`[...]` after the thread name), so `./dev req <id>` pulls up one whole request. Configuration: [app/src/main/resources/logback.xml](app/src/main/resources/logback.xml).
 
-### Create a first user
+### Create a first company and user
 
-On a fresh database nobody can call the API yet, and companies can't be created through it, so insert the first company and user by hand (after the server has started once, so the tables exist). The first migration already holds the SYSTEM user and company, both id 1: rows made by hand name SYSTEM as their creator. Companies and users belong to the SYSTEM company (`company_id = 1`); currencies and roles are the new company's own.
+On a fresh database nobody can call the API yet, and companies can't be created through it, so create the first company with the CLI. It runs the migrations itself, then fills the company from setup profiles (docs/FOUNDATION.md F11): `base` always (the `ADMINISTRATOR` role, the base currency, units of measure), plus the ones you name. Today they are `ca-tax` (Canadian sales taxes: GST/HST, QST, PST) and `ca-accounts` (a small chart of accounts and the sales and inventory posting setup that uses it). Either all of it is created or none; a bad argument is reported with the field it concerns.
+
+```bash
+java -jar app/target/stempy-erp-server.jar create-company code=MYCO "description=My company" baseCurrencyCode=CAD \
+    defaultLanguage=fr timeZone=America/Toronto countryCode=CA profiles=ca-tax,ca-accounts
+```
+
+Texts the profiles give in both languages (descriptions, tax names) are written in the company's `defaultLanguage`.
+
+The first user is still inserted by hand. The first migration already holds the SYSTEM user and company, both id 1: a row made by hand names SYSTEM as its creator, and users belong to the SYSTEM company (`company_id = 1`).
 
 ```sql
-INSERT INTO companies (company_id, version, code, description, base_currency_code, default_language, time_zone,
-                       country_code, is_enabled, created_at, created_by, updated_at, updated_by)
-VALUES (1, 0, 'MYCO', 'My company', 'CAD', 'fr', 'America/Toronto', 'CA', TRUE, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1);
-SET @company = LAST_INSERT_ID();
--- The currency the company keeps its books in (base_currency_code is an ISO code, checked by the server).
-INSERT INTO currencies (company_id, version, code, name, is_enabled, created_at, created_by, updated_at, updated_by,
-                        live_key)
-VALUES (@company, 0, 'CAD', 'Canadian dollar', TRUE, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, 1);
--- Roles are each company's own: this one gives every permission, including those of later releases.
-INSERT INTO roles (company_id, version, code, name, description, all_permissions, is_enabled, created_at, created_by,
-                   updated_at, updated_by, live_key)
-VALUES (@company, 0, 'ADMINISTRATOR', 'Administrator', 'Every permission, including those added by future releases',
-        TRUE, TRUE, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, 1);
 INSERT INTO users (company_id, version, user_no, name, is_enabled, created_at, created_by, updated_at, updated_by,
                    live_key)
 VALUES (1, 0, 'ADMIN', 'Administrator', TRUE, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, 1);
 ```
-
-The company has no units of measure or tax data yet: setup profiles will provide them (docs/FOUNDATION.md F11).
 
 Then give it a password and the company's `ADMINISTRATOR` role:
 

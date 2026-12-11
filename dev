@@ -50,6 +50,7 @@ Run
   status                   Is the server running, and is it healthy?
   cli <args>               Run a CLI command from the built jar, e.g.
                              ./dev cli set-password ADMIN
+                             ./dev cli create-company code=MYCO baseCurrencyCode=CAD ... profiles=ca-tax
                              ./dev cli assign-role ADMIN MYCO ADMINISTRATOR
 
 Test
@@ -264,7 +265,7 @@ case "$cmd" in
   restart) build; stop; start ;;
   status)  status ;;
   cli)
-    (( $# )) || die "usage: ./dev cli <set-password USER_NO | assign-role USER_NO COMPANY ROLE>"
+    (( $# )) || die "usage: ./dev cli <set-password USER_NO | assign-role USER_NO COMPANY ROLE | create-company key=value... profiles=...>"
     [[ -f "$JAR" ]] || build
     # shellcheck disable=SC2086
     exec java $JAVA_OPTS -jar "$JAR" "$@"

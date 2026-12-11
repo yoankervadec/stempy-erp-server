@@ -1,14 +1,8 @@
 package com.lesconstructionssapete.stempyerpserver.modules.gl;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.math.BigDecimal;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +15,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -124,8 +122,9 @@ class GlJournalMySqlTest {
         .get("id").asLong();
     long project = ok(201, call("POST", "/gl/dimensions", "{\"code\":\"PROJECT\",\"name\":\"Projects\"}", admin))
         .get("id").asLong();
-    ok(201, call("POST", "/gl/dimension-values", "{\"dimensionId\":" + store + ",\"code\":\"012\",\"name\":\"Downtown\"}",
-        admin));
+    ok(201,
+        call("POST", "/gl/dimension-values", "{\"dimensionId\":" + store + ",\"code\":\"012\",\"name\":\"Downtown\"}",
+            admin));
     ok(201, call("POST", "/gl/dimension-values", "{\"dimensionId\":" + project + ",\"code\":\"P1\",\"name\":\"Smith\"}",
         admin));
     ok(200, call("PUT", "/gl/accounts/" + expenses + "/dimension-rules",
@@ -155,8 +154,7 @@ class GlJournalMySqlTest {
     EVENTS.clear();
   }
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Accountant", ACME).user(U3, "U3", "Reader", ACME)
         .user(U4, "U4", "Other accountant", OTHER);
@@ -256,7 +254,8 @@ class GlJournalMySqlTest {
     assertEquals("{\"PROJECT\":\"P1\"}", lines.get(0).get("dimensions").toString());
     assertEquals("123.45", lines.get(1).get("credit").asText());
     assertEquals("{}", lines.get(1).get("dimensions").toString());
-    // the same entry for the reader; _refs and _meta are per caller (the poster may reverse it, the reader not)
+    // the same entry for the reader; _refs and _meta are per caller (the poster may
+    // reverse it, the reader not)
     JsonNode read = ok(200, call("GET", PATH + "/" + e.get("id").asLong(), null, reader));
     assertEquals(withoutCallerParts(e), withoutCallerParts(read));
     assertEquals("reverse", e.get("_meta").get("actions").get(0).get("name").asText());
@@ -299,8 +298,9 @@ class GlJournalMySqlTest {
 
   @Test
   void accountsAmountsAndBalanceAreChecked() throws Exception {
-    assertEquals(List.of("lines:UNBALANCED", "lines[0].accountNo:HEADING_ACCOUNT", "lines[1].accountNo:ACCOUNT_DISABLED",
-        "lines[2].accountNo:UNKNOWN_ACCOUNT", "lines[3].debit:NOT_ROUNDED"),
+    assertEquals(
+        List.of("lines:UNBALANCED", "lines[0].accountNo:HEADING_ACCOUNT", "lines[1].accountNo:ACCOUNT_DISABLED",
+            "lines[2].accountNo:UNKNOWN_ACCOUNT", "lines[3].debit:NOT_ROUNDED"),
         errors(call("POST", PATH, """
             {"postingDate":"2026-01-10","description":"x","lines":[
               {"accountNo":"1000","debit":"10"},
@@ -313,7 +313,8 @@ class GlJournalMySqlTest {
 
   @Test
   void dimensionsAndRules() throws Exception {
-    assertEquals(List.of("lines[0].dimensions.PROJECT:DIMENSION_REQUIRED", "lines[0].dimensions.STORE:DIMENSION_NOT_ALLOWED"),
+    assertEquals(
+        List.of("lines[0].dimensions.PROJECT:DIMENSION_REQUIRED", "lines[0].dimensions.STORE:DIMENSION_NOT_ALLOWED"),
         errors(call("POST", PATH, entry("2026-01-10", "5000", "10", "{\"STORE\":\"012\"}"), accountant)));
     assertEquals(List.of("lines[0].dimensions.PROJECT:UNKNOWN_VALUE"),
         errors(call("POST", PATH, entry("2026-01-10", "5000", "10", "{\"PROJECT\":\"P9\"}"), accountant)));
@@ -587,7 +588,8 @@ class GlJournalMySqlTest {
         () -> new LineRequest("1200", 1L, new BigDecimal("1.00"), null, null, Map.of()));
   }
 
-  // ---- the GL pilot of the server-driven UI (docs/ARCHITECTURE.md §23.13 step 9) ----
+  // ---- the GL pilot of the server-driven UI (docs/ARCHITECTURE.md §23.13 step
+  // 9) ----
 
   private static JsonNode metaResource(String token, String key) throws Exception {
     for (JsonNode r : ok(200, call("GET", "/meta", null, token)).get("resources")) {
@@ -696,8 +698,9 @@ class GlJournalMySqlTest {
     assertEquals("opening", meta.get("reports").get(1).get("figures").get(0).get("path").asText());
     assertEquals("currency", meta.get("reports").get(1).get("figures").get(0).get("currencyField").asText());
     assertEquals("currency", trial.get("columns").get(3).get("currencyField").asText());
-    assertEquals("{\"resource\":\"glAccount\",\"field\":\"accountNo\",\"where\":[{\"field\":\"isHeading\",\"value\":false},"
-        + "{\"field\":\"isEnabled\",\"value\":true}]}",
+    assertEquals(
+        "{\"resource\":\"glAccount\",\"field\":\"accountNo\",\"where\":[{\"field\":\"isHeading\",\"value\":false},"
+            + "{\"field\":\"isEnabled\",\"value\":true}]}",
         meta.get("reports").get(1).get("params").get(0).get("lookup").toString());
     for (JsonNode group : meta.get("menu")) {
       if (group.get("module").asText().equals("gl")) {

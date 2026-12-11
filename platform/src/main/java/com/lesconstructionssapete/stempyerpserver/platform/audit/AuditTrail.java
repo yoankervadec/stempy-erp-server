@@ -3,7 +3,6 @@ package com.lesconstructionssapete.stempyerpserver.platform.audit;
 import java.util.Objects;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
-import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventHandler;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;

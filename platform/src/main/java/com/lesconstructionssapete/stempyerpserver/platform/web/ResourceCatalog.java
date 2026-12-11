@@ -622,6 +622,11 @@ public final class ResourceCatalog {
     frozen = true;
   }
 
+  /** Whether every module has registered its routes (ModuleHost), so each resource's rules are known. */
+  public boolean isFrozen() {
+    return frozen;
+  }
+
   /** In registration order (module order, then each module's own order). */
   public Collection<Resource> all() {
     return Collections.unmodifiableCollection(byKey.values());

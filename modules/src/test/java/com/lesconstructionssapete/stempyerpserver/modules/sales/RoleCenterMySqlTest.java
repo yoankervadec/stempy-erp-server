@@ -1,12 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -15,6 +10,9 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -57,23 +55,18 @@ class RoleCenterMySqlTest {
     LocalDate day = LocalDate.now(ZoneId.of("America/Toronto"));
     today = day.toString();
 
-    // the books for this year: receivables, revenue, GST and QST payable
+    long cad = stack.idOf("currencies", ACME, "CAD");
+    // the books: this year, and the ca-accounts chart and sales setup
     ok(201, send("POST", "/gl/fiscal-years", "{\"startDate\":\"" + day.withDayOfYear(1) + "\"}", admin));
-    long receivables = account("1200", "ASSET", ",\"manualPosting\":false");
-    long revenue = account("4000", "REVENUE", "");
-    long gst = account("2310", "LIABILITY", ",\"manualPosting\":false");
-    long qst = account("2320", "LIABILITY", ",\"manualPosting\":false");
-    ok(201, send("POST", SalesModule.SETUP_PATH, """
-        {"receivablesAccountId": %d, "revenueAccountId": %d, "gstAccountId": %d, "qstAccountId": %d}"""
-        .formatted(receivables, revenue, gst, qst), admin));
     long hardware = ok(201, send("POST", "/masterdata/product-categories",
         "{\"code\":\"HW\",\"description\":\"Hardware\"}", admin)).get("id").asLong();
     quebec = ok(201, send("POST", "/masterdata/customers", """
-        {"name": "Quebec client", "currencyId": 1, "countryCode": "CA", "provinceCode": "QC",
-         "postalCode": "H2X 1Y4"}""", admin)).get("id").asLong();
+        {"name": "Quebec client", "currencyId": %d, "countryCode": "CA", "provinceCode": "QC",
+         "postalCode": "H2X 1Y4"}""".formatted(cad), admin)).get("id").asLong();
     bolts = ok(201, send("POST", "/masterdata/products", """
-        {"productNo": "BOLT", "name": "Bolts", "unitAmount": "100.0000", "currencyId": 1, "unitOfMeasureId": 1,
-         "productCategoryId": %d}""".formatted(hardware), admin)).get("id").asLong();
+        {"productNo": "BOLT", "name": "Bolts", "unitAmount": "100.0000", "currencyId": %d, "unitOfMeasureId": %d,
+         "productCategoryId": %d}""".formatted(cad, stack.idOf("units_of_measure", ACME, "UN"), hardware), admin))
+        .get("id").asLong();
   }
 
   @AfterAll
@@ -88,11 +81,8 @@ class RoleCenterMySqlTest {
   private static final long ACME = 2;
   private static final long U1 = 2, U2 = 3, U3 = 4;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
-    seed.company(ACME, "ACME");
-    seed.currency(ACME, 1, "CAD", "Canadian dollar");
-    seed.unit(ACME, 1, "UN", "Unit");
+  private static void seed(TestSeed seed) throws SQLException {
+    seed.companyWith(ACME, "ACME", TestSeed.WITH_ACCOUNTS);
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME).user(U3, "U3", "Reader", ACME);
     seed.member(U1, ACME).member(U2, ACME).member(U3, ACME);
     // each user is sales staff: their new invoices go to them (§33.11)
@@ -115,14 +105,13 @@ class RoleCenterMySqlTest {
     return MySqlTestStack.json(r);
   }
 
-  private static long account(String no, String type, String more) throws Exception {
-    return ok(201, send("POST", "/gl/accounts", "{\"accountNo\":\"%s\",\"name\":\"Account %s\",\"accountType\":\"%s\"%s}"
-        .formatted(no, no, type, more), admin)).get("id").asLong();
-  }
-
   private static long draft() throws Exception {
-    return ok(201, send("POST", INVOICES, "{\"customerId\": %d, \"invoiceDate\": \"%s\", \"lines\": [{\"productId\": %d, \"quantity\": \"1\"}]}"
-        .formatted(quebec, today, bolts), admin)).get("id").asLong();
+    return ok(201,
+        send("POST", INVOICES,
+            "{\"customerId\": %d, \"invoiceDate\": \"%s\", \"lines\": [{\"productId\": %d, \"quantity\": \"1\"}]}"
+                .formatted(quebec, today, bolts),
+            admin))
+        .get("id").asLong();
   }
 
   /** The cues of each group, by key. */
@@ -142,7 +131,10 @@ class RoleCenterMySqlTest {
     return out;
   }
 
-  /** A cue's link as the list body the client sends: its values are already filled in. */
+  /**
+   * A cue's link as the list body the client sends: its values are already filled
+   * in.
+   */
   private static String listBody(JsonNode link) throws Exception {
     List<Map<String, Object>> conditions = new ArrayList<>();
     for (JsonNode c : link.get("where").get("and")) {
@@ -182,7 +174,8 @@ class RoleCenterMySqlTest {
     assertEquals(Map.of("glEntriesThisMonth", 1L, "glOpenPeriods", 12L, "salesDraftInvoices", 2L,
         "salesDraftCreditNotes", 0L, "salesInvoicesThisMonth", 1L), counts);
 
-    // the month's start is filled in, so the link opens exactly the rows counted, and /count agrees
+    // the month's start is filled in, so the link opens exactly the rows counted,
+    // and /count agrees
     JsonNode thisMonth = cues.get("salesInvoicesThisMonth").get("link");
     assertTrue(thisMonth.toString().contains("\"value\":{\"value\":\"" + today.substring(0, 8) + "01\"}"),
         thisMonth.toString());

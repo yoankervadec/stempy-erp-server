@@ -41,6 +41,7 @@ Operate
   db                       mysql shell on the host's database (stdin works: ./deploy.sh db < file.sql)
   cli <args>               Run a CLI command in the app container, e.g.
                              ./deploy.sh cli set-password ADMIN
+                             ./deploy.sh cli create-company code=MYCO baseCurrencyCode=CAD ... profiles=ca-tax
                              ./deploy.sh cli assign-role ADMIN MYCO ADMINISTRATOR
   backup                   mysqldump of the host's database into backups/ (gzipped, git-ignored)
 
@@ -177,7 +178,7 @@ db_shell() {
 }
 
 cli() {
-  (( $# )) || die "usage: ./deploy.sh cli <set-password USER_NO | assign-role USER_NO COMPANY ROLE>"
+  (( $# )) || die "usage: ./deploy.sh cli <set-password USER_NO | assign-role USER_NO COMPANY ROLE | create-company key=value... profiles=...>"
   local args
   args="$(printf '%q ' "$@")"
   remote "docker compose exec $(exec_tty_flag) app java -jar /app/app.jar $args"

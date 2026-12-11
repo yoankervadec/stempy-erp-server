@@ -8,7 +8,6 @@ import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -55,8 +54,7 @@ class PreferenceRoutesMySqlTest {
   private static final long ACME = 2, BETA = 3;
   private static final long U1 = 2, U2 = 3, U3 = 4, U4 = 5, U5 = 6;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(BETA, "BETA");
     // U1: two companies and no default, so company-scoped routes need X-Company-Id.
     seed.user(U1, "U1", "Two companies", null).user(U2, "U2", "Other user", ACME).user(U3, "U3", "Validation", ACME)
@@ -194,7 +192,8 @@ class PreferenceRoutesMySqlTest {
     // 65536 bytes exactly: two quotes and 65534 characters.
     ok(put(token, "big", "{\"value\": \"" + "a".repeat(65_534) + "\"}"));
     assertEquals("value:VALUE_TOO_LARGE", fieldError(put(token, "big", "{\"value\": \"" + "a".repeat(65_535) + "\"}")));
-    // Bytes, not characters: an accented 'e' is two in UTF-8 (32,768 of them and the quotes: 65,538).
+    // Bytes, not characters: an accented 'e' is two in UTF-8 (32,768 of them and
+    // the quotes: 65,538).
     assertEquals("value:VALUE_TOO_LARGE",
         fieldError(put(token, "big", "{\"value\": \"" + "é".repeat(32_768) + "\"}")));
   }

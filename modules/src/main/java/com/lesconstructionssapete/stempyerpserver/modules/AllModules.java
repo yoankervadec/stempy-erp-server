@@ -41,7 +41,7 @@ public final class AllModules {
   public static List<ERPModule> create(Settings settings, PasswordHasher hasher) {
     return List.of(
         new UsersModule(AuthSettings.from(settings), hasher, Clock.systemUTC()),
-        new TaxModule(),
+        new TaxModule(Clock.systemUTC()),
         new CurrenciesModule(),
         new UnitsModule(),
         new CompanyModule(Clock.systemUTC()),

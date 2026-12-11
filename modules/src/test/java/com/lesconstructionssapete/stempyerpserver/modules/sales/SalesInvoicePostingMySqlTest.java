@@ -1,13 +1,8 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.math.BigDecimal;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,12 +15,15 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.events.SalesInvoicePosted;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.events.SalesInvoicePosted;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
@@ -33,9 +31,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
-import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
+import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.pdf.CompanyHeaders;
 import com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfFormats;
@@ -56,7 +54,7 @@ class SalesInvoicePostingMySqlTest {
   private static final String PASSWORD = "test-password";
   private static final String INVOICES = SalesModule.INVOICES_PATH;
   private static final String DATE = "2026-11-15";
-  private static final long CAD = 1, USD = 2, EUR = 3;
+  private static long cad, usd, eur, unit;
   private static final long ACME = 2;
   private static final long U1 = 2;
   private static final long U2 = 3;
@@ -101,30 +99,34 @@ class SalesInvoicePostingMySqlTest {
     clerk = stack.login("U2", PASSWORD);
     uow = new UnitOfWorkFactory(stack.dataSource());
 
-    // the books: 2026, receivables, two revenue accounts, GST and QST payable (no HST account)
+    cad = stack.idOf("currencies", ACME, "CAD");
+    usd = stack.idOf("currencies", ACME, "USD");
+    eur = stack.idOf("currencies", ACME, "EUR");
+    unit = stack.idOf("units_of_measure", ACME, "UN");
+
+    // the books: 2026 and the ca-accounts chart and sales setup, with labour
+    // revenue on an account of its
+    // own and no HST account
     november = ok(201, send("POST", "/gl/fiscal-years", "{\"startDate\":\"2026-01-01\"}", admin)).get("periods")
         .get(10).get("id").asLong();
-    long receivables = account("1200", "ASSET", ",\"manualPosting\":false");
-    long sales = account("4000", "REVENUE", "");
     long labourRevenue = account("4100", "REVENUE", "");
-    long gst = account("2310", "LIABILITY", ",\"manualPosting\":false");
-    long qst = account("2320", "LIABILITY", ",\"manualPosting\":false");
     long hardware = id(ok(201, send("POST", "/masterdata/product-categories",
         "{\"code\":\"HW\",\"description\":\"Hardware\"}", admin)));
     long labourCategory = id(ok(201, send("POST", "/masterdata/product-categories",
         "{\"code\":\"LAB\",\"description\":\"Labour\"}", admin)));
-    ok(201, send("POST", SalesModule.SETUP_PATH, """
-        {"receivablesAccountId": %d, "revenueAccountId": %d, "gstAccountId": %d, "qstAccountId": %d,
+    JsonNode setup = ok(200, send("QUERY", SalesModule.SETUP_PATH, "{}", admin)).get("data").get(0);
+    ok(200, send("PATCH", SalesModule.SETUP_PATH + "/" + id(setup), """
+        {"version": %d, "hstAccountId": null,
          "categoryAccounts": [{"productCategoryId": %d, "revenueAccountId": %d}]}"""
-        .formatted(receivables, sales, gst, qst, labourCategory, labourRevenue), admin));
+        .formatted(setup.get("version").asLong(), labourCategory, labourRevenue), admin));
     ok(201, send("POST", "/company/exchange-rates",
-        "{\"currencyId\": %d, \"startingDate\": \"2026-01-01\", \"rate\": \"1.37\"}".formatted(USD), admin));
+        "{\"currencyId\": %d, \"startingDate\": \"2026-01-01\", \"rate\": \"1.37\"}".formatted(usd), admin));
 
-    quebec = customer("Quebec client", CAD, "CA", ",\"provinceCode\":\"QC\",\"postalCode\":\"H2X 1Y4\""
+    quebec = customer("Quebec client", cad, "CA", ",\"provinceCode\":\"QC\",\"postalCode\":\"H2X 1Y4\""
         + ",\"addressLine1\":\"1 rue Principale\",\"city\":\"Montreal\"");
-    ontario = customer("Ontario client", CAD, "CA", ",\"provinceCode\":\"ON\",\"postalCode\":\"M5V 2T6\"");
-    american = customer("US client", USD, "US", "");
-    european = customer("EU client", EUR, "FR", "");
+    ontario = customer("Ontario client", cad, "CA", ",\"provinceCode\":\"ON\",\"postalCode\":\"M5V 2T6\"");
+    american = customer("US client", usd, "US", "");
+    european = customer("EU client", eur, "FR", "");
     bolts = product("BOLT", "Bolts", "100.0000", hardware);
     labour = product("LAB-H", "Labour hour", "50.0000", labourCategory);
   }
@@ -137,18 +139,17 @@ class SalesInvoicePostingMySqlTest {
     }
   }
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
-    seed.company(ACME, "ACME");
-    seed.currency(ACME, CAD, "CAD", "Canadian dollar").currency(ACME, USD, "USD", "US dollar").currency(ACME, EUR, "EUR", "Euro");
-    seed.unit(ACME, 1, "UN", "Unit");
+  private static void seed(TestSeed seed) throws SQLException {
+    seed.companyWith(ACME, "ACME", TestSeed.WITH_ACCOUNTS);
+    seed.currency(ACME, "USD", "US dollar").currency(ACME, "EUR", "Euro");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME);
     seed.member(U1, ACME).member(U2, ACME);
     seed.role(ACME, 11, "SALES_CLERK", List.of("sales.invoice.read", "sales.invoice.create", "sales.invoice.update"));
     seed.administrator(U1, ACME).assign(U2, ACME, 11);
     // each user is sales staff: their new invoices go to them (§33.11)
-    st.execute("INSERT INTO sales_staff (company_id, code, name, user_id, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES "
-        + "(2, 'S1', 'Staff 1', 2, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 'S2', 'Staff 2', 3, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
+    seed.st().execute(
+        "INSERT INTO sales_staff (company_id, code, name, user_id, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES "
+            + "(2, 'S1', 'Staff 1', 2, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 'S2', 'Staff 2', 3, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
   }
 
   // ---- helpers ----
@@ -172,28 +173,36 @@ class SalesInvoicePostingMySqlTest {
   }
 
   private static long account(String no, String type, String more) throws Exception {
-    return id(ok(201, send("POST", "/gl/accounts", "{\"accountNo\":\"%s\",\"name\":\"Account %s\",\"accountType\":\"%s\"%s}"
-        .formatted(no, no, type, more), admin)));
+    return id(
+        ok(201, send("POST", "/gl/accounts", "{\"accountNo\":\"%s\",\"name\":\"Account %s\",\"accountType\":\"%s\"%s}"
+            .formatted(no, no, type, more), admin)));
   }
 
   private static long customer(String name, long currency, String country, String more) throws Exception {
-    return id(ok(201, send("POST", "/masterdata/customers", "{\"name\":\"%s\",\"currencyId\":%d,\"countryCode\":\"%s\"%s}"
-        .formatted(name, currency, country, more), admin)));
+    return id(
+        ok(201, send("POST", "/masterdata/customers", "{\"name\":\"%s\",\"currencyId\":%d,\"countryCode\":\"%s\"%s}"
+            .formatted(name, currency, country, more), admin)));
   }
 
   private static long product(String no, String name, String price, long category) throws Exception {
     return id(ok(201, send("POST", "/masterdata/products", """
-        {"productNo": "%s", "name": "%s", "unitAmount": "%s", "currencyId": 1, "unitOfMeasureId": 1,
-         "productCategoryId": %d}""".formatted(no, name, price, category), admin)));
+        {"productNo": "%s", "name": "%s", "unitAmount": "%s", "currencyId": %d, "unitOfMeasureId": %d,
+         "productCategoryId": %d}""".formatted(no, name, price, cad, unit, category), admin)));
   }
 
-  /** A draft for {@code customer}; {@code header} adds fields (with a leading comma). */
+  /**
+   * A draft for {@code customer}; {@code header} adds fields (with a leading
+   * comma).
+   */
   private static long draft(long customer, String date, String header, String lines) throws Exception {
     return id(ok(201, send("POST", INVOICES, "{\"customerId\": %d, \"invoiceDate\": \"%s\"%s, \"lines\": [%s]}"
         .formatted(customer, date, header, lines), admin)));
   }
 
-  /** The Quebec draft of these tests: 2 bolts (100.00) and 3 labour hours (50.00), 402.41 with taxes. */
+  /**
+   * The Quebec draft of these tests: 2 bolts (100.00) and 3 labour hours (50.00),
+   * 402.41 with taxes.
+   */
   private static long quebecDraft() throws Exception {
     return draft(quebec, DATE, "", "{\"productId\": %d, \"quantity\": \"2\"}, {\"productId\": %d, \"quantity\": \"3\"}"
         .formatted(bolts, labour));
@@ -208,8 +217,9 @@ class SalesInvoicePostingMySqlTest {
     List<String> out = new ArrayList<>();
     for (JsonNode l : ok(200, send("GET", "/gl/journal-entries/" + entryId, null, admin)).get("lines")) {
       boolean debit = !l.get("debit").isNull() && new BigDecimal(l.get("debit").asText()).signum() != 0;
-      out.add(l.get("accountNo").asText() + (debit ? " D " + l.get("debit").asText() : " C " + l.get("credit")
-          .asText()));
+      out.add(l.get("accountNo").asText() + (debit ? " D " + l.get("debit").asText()
+          : " C " + l.get("credit")
+              .asText()));
     }
     return out.stream().sorted().toList();
   }
@@ -242,11 +252,13 @@ class SalesInvoicePostingMySqlTest {
     assertEquals(U1, inv.get("postedBy").asLong());
     assertFalse(inv.get("postedAt").isNull());
     assertEquals("[\"*\"]", inv.get("_meta").get("locked").toString());
-    // what a posted invoice still offers: moving its lines to other sales staff (§33.11)
+    // what a posted invoice still offers: moving its lines to other sales staff
+    // (§33.11)
     assertEquals("[{\"name\":\"reassignSalesStaff\",\"confirm\":null}]", inv.get("_meta").get("actions").toString());
     assertEquals(U1, inv.get("staffId").asLong()); // who posted it
 
-    // the entry: receivables against sales, labour (its category's account), GST and QST payable
+    // the entry: receivables against sales, labour (its category's account), GST
+    // and QST payable
     long entry = inv.get("journalEntryId").asLong();
     assertEquals(List.of("1200 D 402.41", "2310 C 17.50", "2320 C 34.91", "4000 C 200.00", "4100 C 150.00"),
         entryLines(entry));
@@ -255,7 +267,8 @@ class SalesInvoicePostingMySqlTest {
     assertEquals(inv.get("invoiceNo").asText(), je.get("sourceNo").asText());
     assertEquals(id, je.get("sourceId").asLong());
 
-    // each line's taxes per rate, frozen; the history says POSTED; the event went out
+    // each line's taxes per rate, frozen; the history says POSTED; the event went
+    // out
     assertEquals(4, count("SELECT COUNT(*) FROM sales_invoice_line_taxes t JOIN sales_invoice_lines l"
         + " ON l.id = t.line_id WHERE l.invoice_id = " + id));
     assertEquals("POSTED", ok(200, send("GET", INVOICES + "/" + id + "/history", null, admin)).get("data").get(0)
@@ -273,7 +286,8 @@ class SalesInvoicePostingMySqlTest {
 
     JsonNode inv = ok(200, post(id, null, admin));
 
-    // 100.00 USD + GST 5.00 + QST 9.98 = 114.98 USD; at 1.37: 137.00 + 6.85 + 13.6726 -> 157.52 CAD
+    // 100.00 USD + GST 5.00 + QST 9.98 = 114.98 USD; at 1.37: 137.00 + 6.85 +
+    // 13.6726 -> 157.52 CAD
     assertAmount("114.98", inv.get("total"));
     assertAmount("1.37", inv.get("exchangeRate"));
     assertEquals(List.of("1200 D 157.52", "2310 C 6.85", "2320 C 13.67", "4000 C 137.00"),
@@ -311,7 +325,8 @@ class SalesInvoicePostingMySqlTest {
           + " AND source_id = " + id));
     }
 
-    // gapless: every number from INV-000001 up, none skipped, whatever the other tests posted
+    // gapless: every number from INV-000001 up, none skipped, whatever the other
+    // tests posted
     ok(200, post(closedDraft, null, admin));
     List<String> numbers = uow.executeReadOnly(u -> Jdbc.queryList(u,
         "SELECT invoice_no FROM sales_invoices WHERE invoice_no IS NOT NULL ORDER BY invoice_no",
@@ -411,7 +426,8 @@ class SalesInvoicePostingMySqlTest {
     assertEquals(2, body.get("summary").get("ok").asInt());
     assertEquals(3, body.get("summary").get("failed").asInt());
 
-    // posted in the order sent: "second" took the lower number; the refused one is still a draft
+    // posted in the order sent: "second" took the lower number; the refused one is
+    // still a draft
     String secondNo = ok(200, send("GET", INVOICES + "/" + second, null, admin)).get("invoiceNo").asText();
     String firstNo = ok(200, send("GET", INVOICES + "/" + first, null, admin)).get("invoiceNo").asText();
     assertTrue(secondNo.compareTo(firstNo) < 0, secondNo + " / " + firstNo);
@@ -439,10 +455,12 @@ class SalesInvoicePostingMySqlTest {
 
   // ---- drill-downs and Navigate (docs/ARCHITECTURE.md §23.15 C10 to C12) ----
 
-  private static final com.fasterxml.jackson.databind.ObjectMapper LINK_JSON =
-      com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory.newObjectMapper();
+  private static final com.fasterxml.jackson.databind.ObjectMapper LINK_JSON = com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory
+      .newObjectMapper();
 
-  /** A link value filled in as the client does: from the row, else the constant. */
+  /**
+   * A link value filled in as the client does: from the row, else the constant.
+   */
   private static Object filled(JsonNode value, java.util.Map<String, Object> row) {
     if (value.has("row")) {
       return row.get(value.get("row").asText());
@@ -466,7 +484,8 @@ class SalesInvoicePostingMySqlTest {
     JsonNode inv = ok(200, post(id, null, admin));
     long entry = inv.get("journalEntryId").asLong();
 
-    // the link /meta gives, filled in from the invoice as the client does, then run as a list query
+    // the link /meta gives, filled in from the invoice as the client does, then run
+    // as a list query
     JsonNode navigate = resourceMeta("salesInvoice").get("navigate");
     assertEquals(1, navigate.size());
     assertEquals("Écritures de journal", navigate.get(0).get("label").asText());
@@ -519,7 +538,10 @@ class SalesInvoicePostingMySqlTest {
 
   // ---- printing (docs/ARCHITECTURE.md §29.4) ----
 
-  /** The page an invoice prints, built directly (Chromium compresses a PDF's text, so a test reads the HTML). */
+  /**
+   * The page an invoice prints, built directly (Chromium compresses a PDF's text,
+   * so a test reads the HTML).
+   */
   private static DocumentPrint.Printed printPage(long invoice, Language language) {
     var print = new SalesInvoicePrintService(stack.services().get(DocumentEndpoints.class),
         Document.of(SalesInvoice.DEF).collection(SalesInvoice.LINES_REL), stack.services().get(CustomersApi.class),
@@ -548,7 +570,8 @@ class SalesInvoicePostingMySqlTest {
     String details = page.details().toString();
     assertTrue(details.contains("Date de facture, value=15 novembre 2026") && details.contains("value=CAD"), details);
     String body = page.bodyHtml();
-    // the bill-to copied at posting, the lines, each tax, the total in the invoice's currency
+    // the bill-to copied at posting, the lines, each tax, the total in the
+    // invoice's currency
     for (String s : List.of("Quebec client", "1 rue Principale", "Montreal QC H2X 1Y4", "Bolts", "Labour hour",
         "100,00", "TPS", "TVQ", "402,41\u00a0$")) {
       assertTrue(body.contains(s), s + " in " + body);
@@ -634,7 +657,8 @@ class SalesInvoicePostingMySqlTest {
     assertEquals("999999:NOT_FOUND", pdf.headers().firstValue("X-Skipped-Ids").orElseThrow());
     String disposition = pdf.headers().firstValue("Content-Disposition").orElseThrow();
     assertTrue(disposition.startsWith("inline; filename=\"Factures de vente "), disposition);
-    // the posted invoice then the draft, each a page of its own (a short invoice is one page)
+    // the posted invoice then the draft, each a page of its own (a short invoice is
+    // one page)
     try (var doc = org.apache.pdfbox.Loader.loadPDF(pdf.body())) {
       assertEquals(2, doc.getNumberOfPages());
       var text = new org.apache.pdfbox.text.PDFTextStripper();
@@ -645,7 +669,10 @@ class SalesInvoicePostingMySqlTest {
     assertEquals(404, send("POST", INVOICES + "/pdf/bulk", "{\"ids\": [999999]}", admin).statusCode());
   }
 
-  /** The PDF tests need the dev Gotenberg (./dev deps up); skipped without it unless -Dtests.requirePdf=true. */
+  /**
+   * The PDF tests need the dev Gotenberg (./dev deps up); skipped without it
+   * unless -Dtests.requirePdf=true.
+   */
   private static void assumeGotenberg() {
     String url = System.getenv().getOrDefault("PDF_URL", "http://127.0.0.1:3000");
     boolean up;

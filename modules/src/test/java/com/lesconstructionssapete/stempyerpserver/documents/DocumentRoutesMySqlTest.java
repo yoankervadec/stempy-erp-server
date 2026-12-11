@@ -38,6 +38,8 @@ class DocumentRoutesMySqlTest {
   private static MySqlTestStack stack;
   private static String clerk; // every test.order permission + histories
   private static String reader; // test.order.read
+  /** ACME's currencies, looked up by code: CAD (2 decimals) and JPY (none). */
+  private static long cad, jpy;
 
   @BeforeAll
   @SuppressWarnings("unused")
@@ -49,6 +51,8 @@ class DocumentRoutesMySqlTest {
     }
     clerk = stack.login("U1", PASSWORD);
     reader = stack.login("U2", PASSWORD);
+    cad = stack.idOf("currencies", ACME, "CAD");
+    jpy = stack.idOf("currencies", ACME, "JPY");
   }
 
   @AfterAll
@@ -70,7 +74,8 @@ class DocumentRoutesMySqlTest {
       `deleted_at` DATETIME NULL,
       `live_key` TINYINT NULL,""";
 
-  private static void seed(Statement st) throws SQLException {
+  private static void seed(TestSeed seed) throws SQLException {
+    Statement st = seed.st();
     st.execute("CREATE TABLE test_orders (" + STANDARD + """
         `order_no` VARCHAR(20) NOT NULL,
         `customer` VARCHAR(100) NULL,
@@ -94,9 +99,8 @@ class DocumentRoutesMySqlTest {
     st.execute("CREATE TABLE test_prices (" + STANDARD + """
         `currency_id` BIGINT UNSIGNED NOT NULL,
         `amount` DECIMAL(19, 4) NOT NULL)""");
-    TestSeed seed = TestSeed.on(st);
     seed.company(ACME, "ACME");
-    seed.currency(ACME, 1, "CAD", "Canadian dollar").currency(ACME, 2, "JPY", "Yen");
+    seed.currency(ACME, "JPY", "Yen");
     seed.user(U1, "U1", "Clerk", ACME).user(U2, "U2", "Reader", ACME);
     seed.member(U1, ACME).member(U2, ACME);
     seed.role(ACME, 10, "CLERK", List.of("test.order.read", "test.order.create", "test.order.update", "test.order.delete",
@@ -119,10 +123,10 @@ class DocumentRoutesMySqlTest {
   /** A new order: two lines (2 x 1.25, 3.5 x 0.10) and one payment of 1.00. */
   private static JsonNode order(String orderNo) throws Exception {
     return ok(201, send("POST", PATH, """
-        {"orderNo": "%s", "customer": "ACME", "currencyId": 1,
+        {"orderNo": "%s", "customer": "ACME", "currencyId": %d,
          "lines": [{"description": "Bolt", "quantity": "2", "unitPrice": "1.25"},
                    {"description": "Nut", "quantity": "3.5", "unitPrice": "0.10"}],
-         "payments": [{"amount": "1.00"}]}""".formatted(orderNo), clerk));
+         "payments": [{"amount": "1.00"}]}""".formatted(orderNo, cad), clerk));
   }
 
   private static List<String> errors(HttpResponse<String> r) throws Exception {
@@ -146,10 +150,10 @@ class DocumentRoutesMySqlTest {
   @Test
   void aDocumentIsSavedWholeAndComputedByItsRules() throws Exception {
     HttpResponse<String> r = send("POST", PATH, """
-        {"orderNo": "O-1", "customer": "ACME", "currencyId": 1,
+        {"orderNo": "O-1", "customer": "ACME", "currencyId": %d,
          "lines": [{"description": "Bolt", "quantity": "2", "unitPrice": "1.25"},
                    {"description": "Nut", "quantity": "3.5", "unitPrice": "0.10"}],
-         "payments": [{"amount": "1.00"}]}""", clerk);
+         "payments": [{"amount": "1.00"}]}""".formatted(cad), clerk);
     JsonNode doc = ok(201, r);
     long id = doc.get("id").asLong();
 
@@ -234,18 +238,18 @@ class DocumentRoutesMySqlTest {
     assertEquals(List.of("lines[0].lineAmount:READ_ONLY", "lines[0].orderId:READ_ONLY", "lines[0].quantity:TOO_SMALL",
         "lines[0].unitPrice:INVALID_VALUE", "lines[1].quantity:REQUIRED", "orderNo:REQUIRED", "total:READ_ONLY"),
         errors(send("POST", PATH, """
-            {"total": "9.99", "currencyId": 1,
+            {"total": "9.99", "currencyId": %d,
              "lines": [{"quantity": "-1", "unitPrice": "abc", "lineAmount": "1", "orderId": 5},
-                       {"unitPrice": "1"}]}""", clerk)));
+                       {"unitPrice": "1"}]}""".formatted(cad), clerk)));
   }
 
   @Test
   void theDocumentsRulesAreCheckedToo() throws Exception {
     assertEquals(List.of("lines:TOO_FEW_LINES"),
-        errors(send("POST", PATH, "{\"orderNo\": \"O-5\", \"currencyId\": 1, \"lines\": []}", clerk)));
+        errors(send("POST", PATH, "{\"orderNo\": \"O-5\", \"currencyId\": %d, \"lines\": []}".formatted(cad), clerk)));
     assertEquals(List.of("payments:PAYMENTS_EXCEED_TOTAL"), errors(send("POST", PATH, """
-        {"orderNo": "O-5", "currencyId": 1, "lines": [{"quantity": "1", "unitPrice": "1"}],
-         "payments": [{"amount": "5"}]}""",
+        {"orderNo": "O-5", "currencyId": %d, "lines": [{"quantity": "1", "unitPrice": "1"}],
+         "payments": [{"amount": "5"}]}""".formatted(cad),
         clerk)));
     assertEquals(0, count("SELECT COUNT(*) FROM test_orders WHERE order_no = 'O-5'"));
   }
@@ -279,7 +283,7 @@ class DocumentRoutesMySqlTest {
   @Test
   void calculateRecomputesAndReportsWithoutSaving() throws Exception {
     JsonNode r = ok(200, send("POST", PATH + "/calculate",
-        "{\"currencyId\": 1, \"lines\": [{\"quantity\": \"200\", \"unitPrice\": \"1.5\"}]}", clerk));
+        "{\"currencyId\": %d, \"lines\": [{\"quantity\": \"200\", \"unitPrice\": \"1.5\"}]}".formatted(cad), clerk));
 
     assertEquals("300.00", r.get("document").get("total").asText());
     assertEquals("DRAFT", r.get("document").get("status").asText()); // the declared default, as GET /new shows it
@@ -357,7 +361,6 @@ class DocumentRoutesMySqlTest {
 
   // ---- money (docs/ARCHITECTURE.md §5.4) ----
 
-  private static final long CAD = 1, JPY = 2;
 
   @Test
   void amountsAreInTheDocumentsCurrency() throws Exception {
@@ -366,8 +369,8 @@ class DocumentRoutesMySqlTest {
         {"orderNo": "%s", "currencyId": %d, "lines": [{"quantity": "3", "unitPrice": "33.3"}],
          "payments": [{"amount": "%s"}]}""";
 
-    HttpResponse<String> cents = send("POST", PATH, body.formatted("O-20", JPY, "1.50"), clerk);
-    JsonNode doc = ok(201, send("POST", PATH, body.formatted("O-20", JPY, "100"), clerk));
+    HttpResponse<String> cents = send("POST", PATH, body.formatted("O-20", jpy, "1.50"), clerk);
+    JsonNode doc = ok(201, send("POST", PATH, body.formatted("O-20", jpy, "100"), clerk));
 
     assertEquals(List.of("payments[0].amount:TOO_MANY_DECIMALS"), errors(cents));
     JsonNode error = MySqlTestStack.json(cents).get("errors").get(0);
@@ -381,12 +384,12 @@ class DocumentRoutesMySqlTest {
   void aNewCurrencyOnTheHeaderRechecksTheLinesItDidNotResend() throws Exception {
     long id = ok(201, send("POST", PATH, """
         {"orderNo": "O-21", "currencyId": %d, "lines": [{"quantity": "2", "unitPrice": "1.25"}],
-         "payments": [{"amount": "0.50"}]}""".formatted(CAD), clerk)).get("id").asLong();
+         "payments": [{"amount": "0.50"}]}""".formatted(cad), clerk)).get("id").asLong();
 
     JsonNode calculated = ok(200, send("POST", PATH + "/" + id + "/calculate",
-        "{\"currencyId\": %d}".formatted(JPY), clerk));
+        "{\"currencyId\": %d}".formatted(jpy), clerk));
     HttpResponse<String> saved = send("PATCH", PATH + "/" + id,
-        "{\"version\": 0, \"currencyId\": %d}".formatted(JPY), clerk);
+        "{\"version\": 0, \"currencyId\": %d}".formatted(jpy), clerk);
 
     // the line is recomputed in yen (2.50 -> 3); the stored payment of 0.50 can't be
     assertEquals("3", calculated.get("document").get("lines").get(0).get("lineAmount").asText());
@@ -399,20 +402,20 @@ class DocumentRoutesMySqlTest {
   void aPlainRecordsAmountIsCheckedAgainstItsCurrencyWrittenOrStored() throws Exception {
     String prices = TestDocumentsModule.PRICES;
     assertEquals(List.of("amount:TOO_MANY_DECIMALS"),
-        errors(send("POST", prices, "{\"currencyId\": %d, \"amount\": \"10.5\"}".formatted(JPY), clerk)));
+        errors(send("POST", prices, "{\"currencyId\": %d, \"amount\": \"10.5\"}".formatted(jpy), clerk)));
     assertEquals(List.of("amount:TOO_MANY_DECIMALS"),
-        errors(send("POST", prices, "{\"currencyId\": %d, \"amount\": \"10.505\"}".formatted(CAD), clerk)));
-    long id = ok(201, send("POST", prices, "{\"currencyId\": %d, \"amount\": \"10.50\"}".formatted(CAD),
+        errors(send("POST", prices, "{\"currencyId\": %d, \"amount\": \"10.505\"}".formatted(cad), clerk)));
+    long id = ok(201, send("POST", prices, "{\"currencyId\": %d, \"amount\": \"10.50\"}".formatted(cad),
         clerk)).get("id").asLong();
 
     // only the currency changes: the stored 10.50 is checked against it
     assertEquals(List.of("amount:TOO_MANY_DECIMALS"), errors(send("PATCH", prices + "/" + id,
-        "{\"version\": 0, \"currencyId\": %d}".formatted(JPY), clerk)));
+        "{\"version\": 0, \"currencyId\": %d}".formatted(jpy), clerk)));
     JsonNode yen = ok(200, send("PATCH", prices + "/" + id,
-        "{\"version\": 0, \"currencyId\": %d, \"amount\": \"11\"}".formatted(JPY), clerk));
+        "{\"version\": 0, \"currencyId\": %d, \"amount\": \"11\"}".formatted(jpy), clerk));
     assertEquals(0, new java.math.BigDecimal("11").compareTo(new java.math.BigDecimal(yen.get("amount").asText())));
     // a whole amount stays valid whatever the currency
-    ok(200, send("PATCH", prices + "/" + id, "{\"version\": 1, \"currencyId\": %d}".formatted(CAD), clerk));
+    ok(200, send("PATCH", prices + "/" + id, "{\"version\": 1, \"currencyId\": %d}".formatted(cad), clerk));
   }
 
   @Test

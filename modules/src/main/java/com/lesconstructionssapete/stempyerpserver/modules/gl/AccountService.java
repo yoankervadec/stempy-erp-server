@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.CreateAccountOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.DescribeAccountLocksOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.FindAccountOperation;
@@ -15,6 +16,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupContext;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupReferences;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordRules;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 
@@ -77,6 +80,20 @@ public class AccountService implements RecordRules {
     Instant now = clock.instant();
     return uowFactory.execute(uow -> createAccount.execute(uow, new CreateAccountOperation.Input(rc.companyId(),
         form.fields(), rc.userId(), rc.requestId(), now)));
+  }
+
+  /**
+   * An account of a setup profile (docs/FOUNDATION.md F11), in the setup's
+   * transaction: POST's body, the parent named by its number
+   * ({"parentId": "1000"}), which must come earlier in the file.
+   */
+  public void createForSetup(UnitOfWork uow, SetupContext ctx, ObjectNode row) {
+    ObjectNode body = row.deepCopy();
+    SetupReferences.resolve(uow, Account.DEF, body, ctx.companyId());
+    AccountForm.Result form = AccountForm.apply(body, null);
+    RequestContext rc = ctx.rc();
+    createAccount.execute(uow, new CreateAccountOperation.Input(rc.companyId(), form.fields(), rc.userId(),
+        rc.requestId(), clock.instant()));
   }
 
   public void updateAccount(RequestContext rc, long id, JsonNode body) {

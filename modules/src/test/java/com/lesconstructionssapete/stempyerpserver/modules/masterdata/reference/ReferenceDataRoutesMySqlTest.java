@@ -1,17 +1,15 @@
 package com.lesconstructionssapete.stempyerpserver.modules.masterdata.reference;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -65,12 +63,9 @@ class ReferenceDataRoutesMySqlTest {
   private static final long ACME = 2, OTHER = 3;
   private static final long U1 = 2, U2 = 3, U3 = 4;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
     // created by SYSTEM, as rows the server seeds
-    seed.currency(ACME, 1, "CAD", "CAD");
-    seed.unit(ACME, 1, "UN", "UN");
     seed.user(U1, "U1", "Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other editor", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
     seed.role(ACME, 10, "EDITOR", List.of("masterdata.currency.read", "masterdata.currency.create",
@@ -158,11 +153,13 @@ class ReferenceDataRoutesMySqlTest {
 
   @Test
   void aCurrencySeededBySystemCanBeRenamed() throws Exception {
-    HttpResponse<String> r = send("GET", CURRENCIES + "/1", null, reader);
+    // the base currency row company setup created, acting as SYSTEM
+    String path = CURRENCIES + "/" + stack.idOf("currencies", ACME, "CAD");
+    HttpResponse<String> r = send("GET", path, null, reader);
     assertEquals(200, r.statusCode(), r.body());
     assertEquals(SystemActor.USER_ID, MySqlTestStack.json(r).get("createdBy").asLong());
 
-    r = send("PATCH", CURRENCIES + "/1", Map.of("version", 0, "name", "Canadian dollar"), editor);
+    r = send("PATCH", path, Map.of("version", 0, "name", "Canadian dollar"), editor);
     assertEquals(200, r.statusCode(), r.body());
     assertEquals(U1, MySqlTestStack.json(r).get("updatedBy").asLong());
   }
@@ -188,7 +185,7 @@ class ReferenceDataRoutesMySqlTest {
         fieldErrors(send("POST", UNITS, Map.of("code", "kg", "description", "Kilogram"), editor)));
     assertEquals(Map.of("code", "INVALID_FORMAT"),
         fieldErrors(send("POST", UNITS, Map.of("code", "1KG", "description", "Kilogram"), editor)));
-    assertEquals(Map.of("description", "REQUIRED"), fieldErrors(send("POST", UNITS, Map.of("code", "KG"), editor)));
+    assertEquals(Map.of("description", "REQUIRED"), fieldErrors(send("POST", UNITS, Map.of("code", "BX"), editor)));
     assertEquals(Map.of("code", "ALREADY_EXISTS"),
         fieldErrors(send("POST", UNITS, Map.of("code", "UN", "description", "Unit"), editor)));
   }
@@ -197,8 +194,10 @@ class ReferenceDataRoutesMySqlTest {
 
   @Test
   void neitherCanBeDeleted() throws Exception {
-    assertEquals(404, send("DELETE", CURRENCIES + "/1?version=0", null, editor).statusCode());
-    assertEquals(404, send("DELETE", UNITS + "/1?version=0", null, editor).statusCode());
+    assertEquals(404, send("DELETE", CURRENCIES + "/" + stack.idOf("currencies", ACME, "CAD") + "?version=0", null,
+        editor).statusCode());
+    assertEquals(404, send("DELETE", UNITS + "/" + stack.idOf("units_of_measure", ACME, "UN") + "?version=0", null,
+        editor).statusCode());
   }
 
   @Test

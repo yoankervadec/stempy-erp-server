@@ -1,0 +1,237 @@
+// STANDARD: the group of the place of supply, from the date its current rates start. ZERO_RATED and EXEMPT: no tax (taxGroupId null), everywhere.
+[
+  {
+    "jurisdictionId": "CA-AB",
+    "taxCategoryId": "STANDARD",
+    "taxGroupId": "CA_GST",
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-NT",
+    "taxCategoryId": "STANDARD",
+    "taxGroupId": "CA_GST",
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-NU",
+    "taxCategoryId": "STANDARD",
+    "taxGroupId": "CA_GST",
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-YT",
+    "taxCategoryId": "STANDARD",
+    "taxGroupId": "CA_GST",
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-QC",
+    "taxCategoryId": "STANDARD",
+    "taxGroupId": "QC_GST_QST",
+    "validFromDate": "2013-01-01"
+  },
+  {
+    "jurisdictionId": "CA-ON",
+    "taxCategoryId": "STANDARD",
+    "taxGroupId": "ON_HST",
+    "validFromDate": "2010-07-01"
+  },
+  {
+    "jurisdictionId": "CA-NB",
+    "taxCategoryId": "STANDARD",
+    "taxGroupId": "NB_HST",
+    "validFromDate": "2016-07-01"
+  },
+  {
+    "jurisdictionId": "CA-NL",
+    "taxCategoryId": "STANDARD",
+    "taxGroupId": "NL_HST",
+    "validFromDate": "2016-07-01"
+  },
+  {
+    "jurisdictionId": "CA-NS",
+    "taxCategoryId": "STANDARD",
+    "taxGroupId": "NS_HST",
+    "validFromDate": "2010-07-01"
+  },
+  {
+    "jurisdictionId": "CA-PE",
+    "taxCategoryId": "STANDARD",
+    "taxGroupId": "PE_HST",
+    "validFromDate": "2016-10-01"
+  },
+  {
+    "jurisdictionId": "CA-BC",
+    "taxCategoryId": "STANDARD",
+    "taxGroupId": "BC_GST_PST",
+    "validFromDate": "2013-04-01"
+  },
+  {
+    "jurisdictionId": "CA-MB",
+    "taxCategoryId": "STANDARD",
+    "taxGroupId": "MB_GST_RST",
+    "validFromDate": "2019-07-01"
+  },
+  {
+    "jurisdictionId": "CA-SK",
+    "taxCategoryId": "STANDARD",
+    "taxGroupId": "SK_GST_PST",
+    "validFromDate": "2017-03-23"
+  },
+  {
+    "jurisdictionId": "CA-AB",
+    "taxCategoryId": "ZERO_RATED",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-BC",
+    "taxCategoryId": "ZERO_RATED",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-MB",
+    "taxCategoryId": "ZERO_RATED",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-NB",
+    "taxCategoryId": "ZERO_RATED",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-NL",
+    "taxCategoryId": "ZERO_RATED",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-NS",
+    "taxCategoryId": "ZERO_RATED",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-NT",
+    "taxCategoryId": "ZERO_RATED",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-NU",
+    "taxCategoryId": "ZERO_RATED",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-ON",
+    "taxCategoryId": "ZERO_RATED",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-PE",
+    "taxCategoryId": "ZERO_RATED",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-QC",
+    "taxCategoryId": "ZERO_RATED",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-SK",
+    "taxCategoryId": "ZERO_RATED",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-YT",
+    "taxCategoryId": "ZERO_RATED",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-AB",
+    "taxCategoryId": "EXEMPT",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-BC",
+    "taxCategoryId": "EXEMPT",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-MB",
+    "taxCategoryId": "EXEMPT",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-NB",
+    "taxCategoryId": "EXEMPT",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-NL",
+    "taxCategoryId": "EXEMPT",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-NS",
+    "taxCategoryId": "EXEMPT",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-NT",
+    "taxCategoryId": "EXEMPT",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-NU",
+    "taxCategoryId": "EXEMPT",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-ON",
+    "taxCategoryId": "EXEMPT",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-PE",
+    "taxCategoryId": "EXEMPT",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-QC",
+    "taxCategoryId": "EXEMPT",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-SK",
+    "taxCategoryId": "EXEMPT",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "jurisdictionId": "CA-YT",
+    "taxCategoryId": "EXEMPT",
+    "taxGroupId": null,
+    "validFromDate": "2008-01-01"
+  }
+]

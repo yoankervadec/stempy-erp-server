@@ -188,10 +188,12 @@ On your machine, in the repository:
 4. **Create the first company and administrator.** This is the same as in the README, with the commands running on the server:
 
    ```bash
+   ./deploy.sh cli create-company code=MYCO "description=My company" baseCurrencyCode=CAD \
+       defaultLanguage=fr timeZone=America/Toronto countryCode=CA profiles=ca-tax,ca-accounts
    ./deploy.sh db
    ```
 
-   Then run the SQL of the README's "Create a first user": the company, its currency, its `ADMINISTRATOR` role and the first user (one copy, so the two can't drift apart).
+   In the database, run the SQL of the README's "Create a first company and user", which inserts the first user (one copy, so the two can't drift apart). Then:
 
    ```bash
    ./deploy.sh cli set-password ADMIN                    # prompts, no echo

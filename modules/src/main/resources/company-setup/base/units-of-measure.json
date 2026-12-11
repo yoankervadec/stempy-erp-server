@@ -1,0 +1,12 @@
+[
+  { "code": "UN", "description": { "fr": "Unité", "en": "Unit" } },
+  { "code": "H", "description": { "fr": "Heure", "en": "Hour" } },
+  { "code": "KG", "description": { "fr": "Kilogramme", "en": "Kilogram" } },
+  { "code": "M", "description": { "fr": "Mètre", "en": "Metre" } },
+  {
+    "code": "M2",
+    "description": { "fr": "Mètre carré", "en": "Square metre" }
+  },
+  { "code": "M3", "description": { "fr": "Mètre cube", "en": "Cubic metre" } },
+  { "code": "L", "description": { "fr": "Litre", "en": "Litre" } }
+]

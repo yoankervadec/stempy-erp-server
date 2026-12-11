@@ -1,13 +1,8 @@
 package com.lesconstructionssapete.stempyerpserver.modules.pricing;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.math.BigDecimal;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -18,6 +13,9 @@ import java.util.OptionalLong;
 import java.util.Set;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -51,7 +49,7 @@ class PricingMySqlTest {
 
   private static final String PASSWORD = "test-password";
   private static final String CHANGES = "/pricing/price-changes";
-  private static final long CAD = 1;
+  private static long cad, unit; // ACME's CAD and UN (the base profile's)
   private static final long ACME = 2;
   private static final long OTHER = 3;
   private static final long U1 = 2;
@@ -75,6 +73,8 @@ class PricingMySqlTest {
     admin = stack.login("U1", PASSWORD);
     clerk = stack.login("U2", PASSWORD);
     uow = new UnitOfWorkFactory(stack.dataSource());
+    cad = stack.idOf("currencies", ACME, "CAD");
+    unit = stack.idOf("units_of_measure", ACME, "UN");
     today = LocalDate.now(ZoneId.of("America/Toronto"));
     category = id(ok(201, send("POST", "/masterdata/product-categories",
         "{\"code\":\"HW\",\"description\":\"Hardware\"}", admin)));
@@ -88,11 +88,8 @@ class PricingMySqlTest {
     }
   }
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
-    seed.currency(ACME, CAD, "CAD", "Canadian dollar");
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
-    seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME);
     seed.member(U1, ACME).member(U1, OTHER).member(U2, ACME);
     seed.role(ACME, 11, "PRICING_CLERK", List.of("pricing.priceChange.read", "pricing.priceChange.create",
@@ -120,7 +117,10 @@ class PricingMySqlTest {
         "expected " + expected + ", got " + actual);
   }
 
-  /** A new product of ACME at {@code price}, cost {@code cost} (null: none), in HW. */
+  /**
+   * A new product of ACME at {@code price}, cost {@code cost} (null: none), in
+   * HW.
+   */
   private static long product(String price, String cost) throws Exception {
     return product(price, cost, category);
   }
@@ -129,8 +129,8 @@ class PricingMySqlTest {
     products++;
     String costField = cost == null ? "" : ", \"unitCost\": \"" + cost + "\"";
     return id(ok(201, send("POST", "/masterdata/products", """
-        {"productNo": "P-%d", "name": "Product %d", "unitAmount": "%s", "currencyId": %d, "unitOfMeasureId": 1,
-         "productCategoryId": %d%s}""".formatted(products, products, price, CAD, categoryId, costField), admin)));
+        {"productNo": "P-%d", "name": "Product %d", "unitAmount": "%s", "currencyId": %d, "unitOfMeasureId": %d,
+         "productCategoryId": %d%s}""".formatted(products, products, price, cad, unit, categoryId, costField), admin)));
   }
 
   private static long newCategory(String code) throws Exception {
@@ -201,20 +201,73 @@ class PricingMySqlTest {
   private static void runJob() throws Exception {
     Scheduler scheduler = stack.services().get(Scheduler.class);
     scheduler.jobType(PriceChangeApplyService.JOB_KEY).orElseThrow().job().execute(new JobContext() {
-      @Override public long runId() { return 0; }
-      @Override public long scheduleId() { return 0; }
-      @Override public String scheduleName() { return "test"; }
-      @Override public String jobKey() { return PriceChangeApplyService.JOB_KEY; }
-      @Override public TriggerType trigger() { return TriggerType.MANUAL; }
-      @Override public int attempt() { return 1; }
-      @Override public Instant scheduledFor() { return Instant.now(); }
-      @Override public OptionalLong companyId() { return OptionalLong.empty(); }
-      @Override public OptionalLong requestedBy() { return OptionalLong.empty(); }
-      @Override public RequestContext requestContext() { return new RequestContext("job-test", 1, 0, Set.of()); }
-      @Override public JsonNode parameters() { return JsonNodeFactory.instance.objectNode(); }
-      @Override public boolean isCancelled() { return false; }
-      @Override public void throwIfCancelled() { }
-      @Override public void setResultSummary(String summary) { }
+      @Override
+      public long runId() {
+        return 0;
+      }
+
+      @Override
+      public long scheduleId() {
+        return 0;
+      }
+
+      @Override
+      public String scheduleName() {
+        return "test";
+      }
+
+      @Override
+      public String jobKey() {
+        return PriceChangeApplyService.JOB_KEY;
+      }
+
+      @Override
+      public TriggerType trigger() {
+        return TriggerType.MANUAL;
+      }
+
+      @Override
+      public int attempt() {
+        return 1;
+      }
+
+      @Override
+      public Instant scheduledFor() {
+        return Instant.now();
+      }
+
+      @Override
+      public OptionalLong companyId() {
+        return OptionalLong.empty();
+      }
+
+      @Override
+      public OptionalLong requestedBy() {
+        return OptionalLong.empty();
+      }
+
+      @Override
+      public RequestContext requestContext() {
+        return new RequestContext("job-test", 1, 0, Set.of());
+      }
+
+      @Override
+      public JsonNode parameters() {
+        return JsonNodeFactory.instance.objectNode();
+      }
+
+      @Override
+      public boolean isCancelled() {
+        return false;
+      }
+
+      @Override
+      public void throwIfCancelled() {
+      }
+
+      @Override
+      public void setResultSummary(String summary) {
+      }
     });
   }
 
@@ -233,7 +286,7 @@ class PricingMySqlTest {
     assertTrue(first.get("endsOn").isNull());
 
     assertEquals(Map.of("unitAmount", "READ_ONLY", "currencyId", "READ_ONLY"), fieldErrors(send("PATCH",
-        "/masterdata/products/" + p, "{\"version\": 0, \"unitAmount\": \"25\", \"currencyId\": 1}", admin)));
+        "/masterdata/products/" + p, "{\"version\": 0, \"unitAmount\": \"25\", \"currencyId\": " + cad + "}", admin)));
     assertEquals(200, send("PATCH", "/masterdata/products/" + p, "{\"version\": 0, \"name\": \"Renamed\"}", admin)
         .statusCode());
   }
@@ -249,7 +302,7 @@ class PricingMySqlTest {
     assertTrue(change.get("changeNo").isNull());
     JsonNode l0 = change.get("lines").get(0);
     assertEquals(1, l0.get("lineNo").asLong());
-    assertEquals(CAD, l0.get("currencyId").asLong());
+    assertEquals(cad, l0.get("currencyId").asLong());
     assertAmount("10", l0.get("currentPrice"));
     assertAmount("-25", l0.get("changePercent"));
     assertAmount("8", l0.get("unitCost"));
@@ -411,7 +464,7 @@ class PricingMySqlTest {
     createdLongAgo(p);
     ok(200, action(id(draft(today, line(p, "12"), admin)), "approve", admin));
     long customer = id(ok(201, send("POST", "/masterdata/customers",
-        "{\"name\":\"Buyer\",\"currencyId\":1,\"countryCode\":\"CA\",\"provinceCode\":\"QC\",\"postalCode\":\"H2X 1Y4\"}",
+        "{\"name\":\"Buyer\",\"currencyId\":" + cad + ",\"countryCode\":\"CA\",\"provinceCode\":\"QC\",\"postalCode\":\"H2X 1Y4\"}",
         admin)));
     JsonNode before = ok(200, send("POST", "/sales/invoices/calculate", """
         {"customerId": %d, "invoiceDate": "%s", "lines": [{"productId": %d, "quantity": "1"}]}"""
@@ -448,7 +501,8 @@ class PricingMySqlTest {
     assertAmount("20", lines.get(1).get("newPrice")); // starts at the current price
     assertEquals(change.get("version").asLong() + 1, filled.get("version").asLong());
 
-    // nothing left to add; a missing category; a stale version carries the change as it is now
+    // nothing left to add; a missing category; a stale version carries the change
+    // as it is now
     assertEquals(Map.of("productCategoryId", "NO_PRODUCTS"),
         fieldErrors(fill(id, "add-category", "{\"productCategoryId\": %d}".formatted(tools), clerk)));
     assertEquals(Map.of("productCategoryId", "REQUIRED"), fieldErrors(fill(id, "add-category", "{}", clerk)));
@@ -517,7 +571,8 @@ class PricingMySqlTest {
             .collection(PriceChange.LINES_REL),
         stack.services().get(com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.class), uow);
     var language = com.lesconstructionssapete.stempyerpserver.platform.i18n.Language.FR;
-    // only the change's read permission: the labels don't need the products' or currencies'
+    // only the change's read permission: the labels don't need the products' or
+    // currencies'
     var rc = new RequestContext("print-test", U1, ACME, Set.of("pricing.priceChange.read"), language);
     var printed = print.print(rc, id, new com.lesconstructionssapete.stempyerpserver.platform.web.DocumentPrint.Context(
         language, new com.lesconstructionssapete.stempyerpserver.platform.pdf.PdfFormats(language),
@@ -541,7 +596,10 @@ class PricingMySqlTest {
     }
   }
 
-  /** The PDF tests need the dev Gotenberg (./dev deps up); skipped without it unless -Dtests.requirePdf=true. */
+  /**
+   * The PDF tests need the dev Gotenberg (./dev deps up); skipped without it
+   * unless -Dtests.requirePdf=true.
+   */
   private static void assumeGotenberg() {
     String url = System.getenv().getOrDefault("PDF_URL", "http://127.0.0.1:3000");
     boolean up;

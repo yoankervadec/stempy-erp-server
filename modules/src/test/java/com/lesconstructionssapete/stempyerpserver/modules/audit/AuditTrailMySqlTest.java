@@ -1,12 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.audit;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -15,6 +10,9 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -71,11 +69,8 @@ class AuditTrailMySqlTest {
   private static final long ACME = 2, OTHER = 3;
   private static final long U1 = 2, U2 = 3, U3 = 4;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
-    seed.currency(ACME, 1, "CAD", "Canadian dollar");
-    seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Jane Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other auditor", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
     seed.role(ACME, 10, "EDITOR", List.of("masterdata.product.read", "masterdata.product.create",
@@ -99,8 +94,9 @@ class AuditTrailMySqlTest {
   }
 
   private static long create(String productNo) throws Exception {
-    Map<String, Object> body = new HashMap<>(Map.of("productNo", productNo, "name", "Washer", "unitOfMeasureId", 1,
-        "unitAmount", "0.0500", "currencyId", 1, "productCategoryId", 1, "unitCost", "0.030000"));
+    Map<String, Object> body = new HashMap<>(Map.of("productNo", productNo, "name", "Washer", "unitOfMeasureId",
+        stack.idOf("units_of_measure", ACME, "UN"), "unitAmount", "0.0500", "currencyId",
+        stack.idOf("currencies", ACME, "CAD"), "productCategoryId", 1, "unitCost", "0.030000"));
     HttpResponse<String> r = send("POST", PRODUCTS, body, editor);
     assertEquals(201, r.statusCode(), r.body());
     return MySqlTestStack.json(r).get("id").asLong();
@@ -131,7 +127,8 @@ class AuditTrailMySqlTest {
     assertEquals("P-AUD", productNo.get("new").asText());
     assertEquals("0.0500", created.changes().get("unitAmount").get("new").asText()); // decimals as strings
 
-    // Only what really changed: unitCost is resent with another scale (the price is no longer patched, §32.1).
+    // Only what really changed: unitCost is resent with another scale (the price is
+    // no longer patched, §32.1).
     assertEquals(200, send("PATCH", PRODUCTS + "/" + id,
         Map.of("version", 0, "name", "Steel washer", "unitCost", "0.03"), editor).statusCode());
     AuditRecord updated = history(id).getFirst();
@@ -217,7 +214,8 @@ class AuditTrailMySqlTest {
   @Test
   void theHistoryNeedsTheReadPermissionAndAuditRead() throws Exception {
     long id = create("P-PERM");
-    assertEquals(403, send("GET", PRODUCTS + "/" + id + "/history", null, reader).statusCode()); // no audit.history.read
+    assertEquals(403, send("GET", PRODUCTS + "/" + id + "/history", null, reader).statusCode()); // no
+                                                                                                 // audit.history.read
     assertEquals(401, send("GET", PRODUCTS + "/" + id + "/history", null, null).statusCode());
   }
 

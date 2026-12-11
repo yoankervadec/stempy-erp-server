@@ -1,9 +1,5 @@
 package com.lesconstructionssapete.stempyerpserver.modules.numbering;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -16,12 +12,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
-import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.db.DataAccessException;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
@@ -40,7 +38,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.NumberReque
 import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
- * DocumentNumbers as modules get it, on the number_series tables, with test-only document
+ * DocumentNumbers as modules get it, on the number_series tables, with
+ * test-only document
  * types: both modes, rollbacks, scopes, companies, default series, explicit
  * series, bad data, and concurrency.
  */
@@ -95,7 +94,7 @@ class DocumentNumbersMySqlTest {
   @SuppressWarnings("unused")
   static void startStack() throws Exception {
     stack = MySqlTestStack.start(DocumentNumbersMySqlTest.class, AuthSettings.defaults(),
-        st -> TestSeed.on(st).company(ACME, "ACME").company(OTHER, "OTHER"),
+        seed -> seed.company(ACME, "ACME").company(OTHER, "OTHER"),
         List.of(new TestNumberingModule()));
     uow = new UnitOfWorkFactory(stack.dataSource());
     numbers = stack.services().get(DocumentNumbers.class);
@@ -147,7 +146,8 @@ class DocumentNumbersMySqlTest {
     uow.run(u -> Jdbc.update(u, """
         INSERT INTO number_series (company_id, document_type, code, pattern, mode, is_default, is_enabled,
           start_value, version, created_at, created_by, updated_at, updated_by, default_key, live_key)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, ?, 1)""", company, type, code, pattern, mode,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, ?, 1)""", company, type, code,
+        pattern, mode,
         isDefault, enabled, startValue, isDefault ? type : null));
   }
 
@@ -256,7 +256,8 @@ class DocumentNumbersMySqlTest {
 
   @Test
   void aDisabledDefaultIsNotReplaced() {
-    // The company turned its default off: numbering stops, it doesn't come back as INV.
+    // The company turned its default off: numbering stops, it doesn't come back as
+    // INV.
     insertSeries(OTHER, INVOICE, "OLD", "OLD{SEQ:4}", Mode.GAPLESS, true, false, 1);
     assertEquals("NUMBER_SERIES_NOT_FOUND", conflictCode(NumberRequest.of(OTHER, INVOICE)));
   }
@@ -269,7 +270,8 @@ class DocumentNumbersMySqlTest {
 
   @Test
   void noDefaultWhenItsCodeIsTaken() {
-    // CO exists but is not the default: it is never promoted behind the company's back.
+    // CO exists but is not the default: it is never promoted behind the company's
+    // back.
     insertSeries(ACME, ORDER, "CO", "CO{SEQ:5}", Mode.GAPS_ALLOWED, false, true, 1);
     assertEquals("NUMBER_SERIES_NOT_FOUND", conflictCode(order(ACME, "1", "1")));
   }
@@ -403,7 +405,8 @@ class DocumentNumbersMySqlTest {
     try (UnitOfWork first = uow.begin(); UnitOfWork second = uow.begin()) {
       shortLockWait(second);
       assertEquals("R0101-00002", numbers.next(first, receipt("1", "1")));
-      // first holds terminal 1's counter; terminal 2's (existing) and terminal 3's (new) are free.
+      // first holds terminal 1's counter; terminal 2's (existing) and terminal 3's
+      // (new) are free.
       assertEquals("R0102-00002", numbers.next(second, receipt("1", "2")));
       assertEquals("R0103-00001", numbers.next(second, receipt("1", "3")));
       first.commit();

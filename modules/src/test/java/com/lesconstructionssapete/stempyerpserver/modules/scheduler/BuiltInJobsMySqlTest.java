@@ -1,16 +1,14 @@
 package com.lesconstructionssapete.stempyerpserver.modules.scheduler;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
-
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -62,8 +60,7 @@ class BuiltInJobsMySqlTest {
   private static final long ACME = 2;
   private static final long U1 = 2;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME", "description", "Acme Inc.");
     seed.user(U1, "U1", "Admin", ACME);
     seed.member(U1, ACME);
@@ -126,21 +123,24 @@ class BuiltInJobsMySqlTest {
 
   @Test
   void pruneDeletesOnlyFinishedRunsOlderThanTheRetention() {
-    long target = uow.execute(u -> Jdbc.insert(u, """
-        INSERT INTO scheduled_jobs (company_id, job_key, name, schedule_type, cron_expression, time_zone, is_enabled, version, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, created_by, updated_at, updated_by, live_key)
-        VALUES (1, 'some.job', 'History', 'CRON', '0 0 * * *', 'UTC', FALSE, 0, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), ?, UTC_TIMESTAMP(), ?, 1)""",
+    long target = uow.execute(u -> Jdbc.insert(u,
+        """
+            INSERT INTO scheduled_jobs (company_id, job_key, name, schedule_type, cron_expression, time_zone, is_enabled, version, misfire_policy, misfire_threshold_seconds, max_retries, retry_backoff_seconds, retry_attempt, created_at, created_by, updated_at, updated_by, live_key)
+            VALUES (1, 'some.job', 'History', 'CRON', '0 0 * * *', 'UTC', FALSE, 0, 'FIRE_ONCE', 300, 0, 60, 0, UTC_TIMESTAMP(), ?, UTC_TIMESTAMP(), ?, 1)""",
         SystemActor.USER_ID, SystemActor.USER_ID));
     uow.run(u -> {
       Instant now = schedules.now(u);
       for (int days : new int[] { 200, 100, 31, 5 }) {
         Instant at = now.minus(Duration.ofDays(days));
-        long id = runs.insert(u, new NewRun(target, "some.job", SystemActor.COMPANY_ID, TriggerType.SCHEDULE, null, null,
-            RunStatus.RUNNING, 1, at, at, at, "x"));
+        long id = runs.insert(u,
+            new NewRun(target, "some.job", SystemActor.COMPANY_ID, TriggerType.SCHEDULE, null, null,
+                RunStatus.RUNNING, 1, at, at, at, "x"));
         runs.finish(u, id, RunStatus.SUCCEEDED, at, 1L, null, null, null);
       }
       Instant old = now.minus(Duration.ofDays(300)); // still RUNNING: never pruned
-      runs.insert(u, new NewRun(target, "some.job", SystemActor.COMPANY_ID, TriggerType.SCHEDULE, null, null, RunStatus.RUNNING, 1,
-          old, old, old, "x"));
+      runs.insert(u,
+          new NewRun(target, "some.job", SystemActor.COMPANY_ID, TriggerType.SCHEDULE, null, null, RunStatus.RUNNING, 1,
+              old, old, old, "x"));
     });
     String remaining = "SELECT COUNT(*) FROM scheduled_job_runs WHERE schedule_id = " + target;
 

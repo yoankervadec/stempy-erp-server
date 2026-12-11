@@ -2,11 +2,10 @@ package com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.ope
 
 import java.time.Instant;
 
+import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.Schedule;
 import com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.ScheduleAdminRepository;
-import com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.ScheduleFields;
 import com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.StoredSchedule;
-import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;

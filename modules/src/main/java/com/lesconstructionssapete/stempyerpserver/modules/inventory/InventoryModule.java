@@ -36,6 +36,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTyp
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTypes;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.CompanySetupSteps;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.EntitySetupStep;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
@@ -151,6 +153,13 @@ public class InventoryModule implements ERPModule {
   public void registerEntities(EntityRegistry entityRegistry) {
     entityRegistry.registerAll(Site.class, Location.class, ProductSite.class, InventorySetup.class,
         InventoryCategoryAccount.class, InventoryJournal.class, InventoryJournalLine.class);
+  }
+
+  /** A profile's inventory-setup.json: the setup document, its category lines included. */
+  @Override
+  public void registerSetupSteps(CompanySetupSteps steps, ServiceRegistry serviceRegistry) {
+    steps.register(new EntitySetupStep("inventory-setup", InventorySetup.DEF, serviceRegistry.get(EntityEndpoints.class),
+        serviceRegistry.get(DocumentEndpoints.class)));
   }
 
   @Override

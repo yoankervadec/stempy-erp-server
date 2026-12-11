@@ -1,18 +1,16 @@
 package com.lesconstructionssapete.stempyerpserver.modules.inventory;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.math.BigDecimal;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -52,6 +50,7 @@ class InventoryJournalMySqlTest {
   private static String clerk;
   private static long inventory, hardwareInventory, cogs, adjustments, opening;
   private static long hardware, tools;
+  private static long cad, unit;
   private static long setup;
   private static int products;
 
@@ -68,19 +67,27 @@ class InventoryJournalMySqlTest {
     uow = new UnitOfWorkFactory(stack.dataSource());
 
     ok(201, send("POST", "/gl/fiscal-years", "{\"startDate\":\"2026-01-01\"}", admin));
-    inventory = account("1300", "ASSET", ",\"manualPosting\":false");
-    hardwareInventory = account("1310", "ASSET", ",\"manualPosting\":false");
-    cogs = account("5000", "EXPENSE", "");
-    adjustments = account("5100", "EXPENSE", "");
-    opening = account("3900", "EQUITY", "");
+    // the books: 2026, the ca-accounts chart and inventory setup, which this test makes stricter (BLOCK) and
+    // gives hardware an inventory account of its own
+    inventory = account("1300");
+    cogs = account("5000");
+    adjustments = account("5100");
+    opening = account("3900");
+    hardwareInventory = id(ok(201, send("POST", "/gl/accounts",
+        "{\"accountNo\":\"1310\",\"name\":\"Hardware stock\",\"accountType\":\"ASSET\",\"manualPosting\":false}",
+        admin)));
     hardware = id(ok(201, send("POST", "/masterdata/product-categories",
         "{\"code\":\"HW\",\"description\":\"Hardware\"}", admin)));
     tools = id(ok(201, send("POST", "/masterdata/product-categories",
         "{\"code\":\"TOOLS\",\"description\":\"Tools\"}", admin)));
-    setup = id(ok(201, send("POST", "/inventory/setup", """
-        {"inventoryAccountId": %d, "cogsAccountId": %d, "adjustmentAccountId": %d, "openingAccountId": %d,
-         "negativePolicy": "BLOCK", "categoryAccounts": [{"productCategoryId": %d, "inventoryAccountId": %d}]}"""
-        .formatted(inventory, cogs, adjustments, opening, hardware, hardwareInventory), admin)));
+    JsonNode stored = ok(200, send("QUERY", "/inventory/setup", "{}", admin)).get("data").get(0);
+    setup = id(stored);
+    ok(200, send("PATCH", "/inventory/setup/" + setup, """
+        {"version": %d, "negativePolicy": "BLOCK",
+         "categoryAccounts": [{"productCategoryId": %d, "inventoryAccountId": %d}]}"""
+        .formatted(stored.get("version").asLong(), hardware, hardwareInventory), admin));
+    cad = stack.idOf("currencies", ACME, "CAD");
+    unit = stack.idOf("units_of_measure", ACME, "UN");
   }
 
   @AfterAll
@@ -95,33 +102,34 @@ class InventoryJournalMySqlTest {
   private static final long ACME = 2;
   private static final long U1 = 2, U2 = 3;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
-    seed.currency(ACME, 1, "CAD", "Canadian dollar");
-    seed.company(ACME, "ACME").company(OTHER_COMPANY, "OTHER");
-    seed.unit(ACME, 1, "UN", "Unit");
+  private static void seed(TestSeed seed) throws SQLException {
+    seed.companyWith(ACME, "ACME", TestSeed.WITH_ACCOUNTS).company(OTHER_COMPANY, "OTHER");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME);
     seed.member(U1, ACME).member(U1, OTHER_COMPANY).member(U2, ACME);
     seed.role(ACME, 11, "STOCK_CLERK", List.of("inventory.journal.read", "inventory.journal.create",
         "inventory.journal.update"));
     seed.administrator(U1, ACME).administrator(U1, OTHER_COMPANY).assign(U2, ACME, 11);
-    st.execute("""
-        INSERT INTO sites (id, company_id, code, name, kind, created_by, updated_by, version, country_code, is_enabled, created_at, updated_at) VALUES
-          (1, 2, 'WH', 'Warehouse', 'WAREHOUSE', 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 2, 'MTL', 'Montreal', 'STORE', 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 3, 'O-WH', 'Their warehouse', 'WAREHOUSE', 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("""
+    seed.st().execute(
+        """
+            INSERT INTO sites (id, company_id, code, name, kind, created_by, updated_by, version, country_code, is_enabled, created_at, updated_at) VALUES
+              (1, 2, 'WH', 'Warehouse', 'WAREHOUSE', 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 2, 'MTL', 'Montreal', 'STORE', 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (3, 3, 'O-WH', 'Their warehouse', 'WAREHOUSE', 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    seed.st().execute("""
         INSERT INTO locations (id, company_id, site_id, code, name, purpose, is_sellable, negative_policy,
                                created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
           (1, 2, 1, 'WH-STOCK', 'Stock', 'STOCK', TRUE, NULL, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
           (2, 2, 2, 'MTL-FLOOR', 'Floor', 'DISPLAY', TRUE, 'WARN', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
           (3, 3, 3, 'O-STOCK', 'Their stock', 'STOCK', TRUE, NULL, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("""
-        INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (90, 3, 'X', 'Theirs', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("""
-        INSERT INTO products (id, company_id, product_no, name, type, unit_of_measure_id, unit_amount, currency_id,
-                              product_category_id, created_by, updated_by, version, tax_category_code, costing_method, is_enabled, created_at, updated_at) VALUES
-          (90, 3, 'O-1', 'Their product', 'INVENTORY', 1, 1, 1, 90, 2, 2, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    seed.st().execute(
+        """
+            INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
+              (90, 3, 'X', 'Theirs', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    seed.st().execute(
+        """
+            INSERT INTO products (id, company_id, product_no, name, type, unit_of_measure_id, unit_amount, currency_id,
+                                  product_category_id, created_by, updated_by, version, tax_category_code, costing_method, is_enabled, created_at, updated_at) VALUES
+              (90, 3, 'O-1', 'Their product', 'INVENTORY', 1, 1, 1, 90, 2, 2, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    seed.productsInBaseUnitAndCurrency(); // the 1s above are placeholders
   }
 
   // ---- helpers ----
@@ -144,18 +152,20 @@ class InventoryJournalMySqlTest {
     return row.get("id").asLong();
   }
 
-  private static long account(String no, String type, String more) throws Exception {
-    return id(ok(201, send("POST", "/gl/accounts",
-        "{\"accountNo\":\"%s\",\"name\":\"Account %s\",\"accountType\":\"%s\"%s}".formatted(no, no, type, more),
-        admin)));
+  /** The id of ACME's account with this number (the ca-accounts profile's). */
+  private static long account(String no) {
+    return stack.idOf("gl_accounts", "account_no", ACME, no);
   }
 
-  /** A new inventory product of the category; {@code more} adds fields (with a leading comma). */
+  /**
+   * A new inventory product of the category; {@code more} adds fields (with a
+   * leading comma).
+   */
   private static long product(long category, String more) throws Exception {
     products++;
     return id(ok(201, send("POST", "/masterdata/products", """
-        {"productNo": "J-%d", "name": "Product %d", "unitAmount": "10", "currencyId": 1, "unitOfMeasureId": 1,
-         "productCategoryId": %d%s}""".formatted(products, products, category, more), admin)));
+        {"productNo": "J-%d", "name": "Product %d", "unitAmount": "10", "currencyId": %d, "unitOfMeasureId": %d,
+         "productCategoryId": %d%s}""".formatted(products, products, cad, unit, category, more), admin)));
   }
 
   private static String line(String type, long product, long location, String quantity, String unitCost) {
@@ -176,7 +186,9 @@ class InventoryJournalMySqlTest {
     return ok(200, send("POST", PATH + "/" + journal + "/post", null, admin));
   }
 
-  /** The GL entry's lines: account number -> debit (above zero) or credit (below). */
+  /**
+   * The GL entry's lines: account number -> debit (above zero) or credit (below).
+   */
   private static Map<String, BigDecimal> glLines(long entryId) {
     Map<String, BigDecimal> out = new TreeMap<>();
     uow.executeReadOnly(u -> Jdbc.queryList(u, """
@@ -229,7 +241,8 @@ class InventoryJournalMySqlTest {
     assertEquals(0, new BigDecimal("10").compareTo(onHand(bolts, WH)));
     assertEquals(0, new BigDecimal("5").compareTo(onHand(saw, FLOOR)));
 
-    // hardware to its own inventory account, the rest to the setup's, against opening equity
+    // hardware to its own inventory account, the rest to the setup's, against
+    // opening equity
     long entry = posted.get("journalEntryId").asLong();
     assertEquals(amounts("1300", "12.50", "1310", "40.00", "3900", "-52.50"), glLines(entry));
     // the ledger knows the entry that carries it, and the entry its source
@@ -261,7 +274,8 @@ class InventoryJournalMySqlTest {
     JsonNode out = post(draft(line("ADJUSTMENT", glue, FLOOR, "-3", null))); // the floor warns, at the fallback
     assertAmount("-15.00", out.get("totalValue"));
     JsonNode in = post(draft(line("ADJUSTMENT", glue, FLOOR, "5", "6")));
-    // 30.00 in, of which 18.00 fills what went out at 15.00: 3.00 more cost of goods sold
+    // 30.00 in, of which 18.00 fills what went out at 15.00: 3.00 more cost of
+    // goods sold
     assertAmount("27.00", in.get("lines").get(0).get("amount"));
     assertEquals(amounts("1300", "27.00", "5000", "3.00", "5100", "-30.00"),
         glLines(in.get("journalEntryId").asLong()));
@@ -308,8 +322,9 @@ class InventoryJournalMySqlTest {
         line("ADJUSTMENT", service, WH, "1", "1")), admin);
     assertEquals(422, r.statusCode(), r.body());
     assertEquals(List.of("lines[0].quantity:MUST_BE_POSITIVE", "lines[1].unitCost:NOT_INCOMING",
-        "lines[2].quantity:ZERO", "lines[3].productId:NOT_AN_INVENTORY_PRODUCT"), problems(MySqlTestStack.json(r).get("errors")).stream().sorted()
-        .toList());
+        "lines[2].quantity:ZERO", "lines[3].productId:NOT_AN_INVENTORY_PRODUCT"),
+        problems(MySqlTestStack.json(r).get("errors")).stream().sorted()
+            .toList());
     refused(422, "VALIDATION_FAILED", send("POST", PATH, body(), admin));
     // another company's location, as if it didn't exist
     HttpResponse<String> theirs = send("POST", PATH, body(line("ADJUSTMENT", rope, OTHER_LOCATION, "1", "1")), admin);

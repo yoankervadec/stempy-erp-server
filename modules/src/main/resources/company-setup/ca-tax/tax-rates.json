@@ -1,0 +1,147 @@
+// Verify before production use. calculationOrder only matters for compound rates (none today); recoverablePercent: the share a registered buyer claims back (ITC / ITR).
+[
+  {
+    "code": "GST_5",
+    "description": {
+      "fr": "Taxe sur les produits et services 5 %",
+      "en": "Goods and Services Tax 5 %"
+    },
+    "jurisdictionId": "CA",
+    "taxKind": "GST",
+    "rate": "5",
+    "recoverablePercent": "100",
+    "calculationOrder": 0,
+    "validFromDate": "2008-01-01"
+  },
+  {
+    "code": "QST_9_975",
+    "description": {
+      "fr": "Taxe de vente du Québec 9,975 %",
+      "en": "Quebec Sales Tax 9.975 %"
+    },
+    "jurisdictionId": "CA-QC",
+    "taxKind": "QST",
+    "rate": "9.975",
+    "recoverablePercent": "100",
+    "calculationOrder": 1,
+    "validFromDate": "2013-01-01"
+  },
+  {
+    "code": "ON_HST_13",
+    "description": {
+      "fr": "Taxe de vente harmonisée de l'Ontario 13 %",
+      "en": "Ontario Harmonized Sales Tax 13 %"
+    },
+    "jurisdictionId": "CA-ON",
+    "taxKind": "HST",
+    "rate": "13",
+    "recoverablePercent": "100",
+    "calculationOrder": 0,
+    "validFromDate": "2010-07-01"
+  },
+  {
+    "code": "NB_HST_15",
+    "description": {
+      "fr": "Taxe de vente harmonisée du Nouveau-Brunswick 15 %",
+      "en": "New Brunswick Harmonized Sales Tax 15 %"
+    },
+    "jurisdictionId": "CA-NB",
+    "taxKind": "HST",
+    "rate": "15",
+    "recoverablePercent": "100",
+    "calculationOrder": 0,
+    "validFromDate": "2016-07-01"
+  },
+  {
+    "code": "NL_HST_15",
+    "description": {
+      "fr": "Taxe de vente harmonisée de Terre-Neuve-et-Labrador 15 %",
+      "en": "Newfoundland and Labrador Harmonized Sales Tax 15 %"
+    },
+    "jurisdictionId": "CA-NL",
+    "taxKind": "HST",
+    "rate": "15",
+    "recoverablePercent": "100",
+    "calculationOrder": 0,
+    "validFromDate": "2016-07-01"
+  },
+  {
+    "code": "NS_HST_15",
+    "description": {
+      "fr": "Taxe de vente harmonisée de la Nouvelle-Écosse 15 %",
+      "en": "Nova Scotia Harmonized Sales Tax 15 %"
+    },
+    "jurisdictionId": "CA-NS",
+    "taxKind": "HST",
+    "rate": "15",
+    "recoverablePercent": "100",
+    "calculationOrder": 0,
+    "validFromDate": "2010-07-01",
+    "validToDate": "2025-03-31"
+  },
+  {
+    "code": "NS_HST_14",
+    "description": {
+      "fr": "Taxe de vente harmonisée de la Nouvelle-Écosse 14 %",
+      "en": "Nova Scotia Harmonized Sales Tax 14 %"
+    },
+    "jurisdictionId": "CA-NS",
+    "taxKind": "HST",
+    "rate": "14",
+    "recoverablePercent": "100",
+    "calculationOrder": 0,
+    "validFromDate": "2025-04-01"
+  },
+  {
+    "code": "PE_HST_15",
+    "description": {
+      "fr": "Taxe de vente harmonisée de l'Île-du-Prince-Édouard 15 %",
+      "en": "Prince Edward Island Harmonized Sales Tax 15 %"
+    },
+    "jurisdictionId": "CA-PE",
+    "taxKind": "HST",
+    "rate": "15",
+    "recoverablePercent": "100",
+    "calculationOrder": 0,
+    "validFromDate": "2016-10-01"
+  },
+  {
+    "code": "BC_PST_7",
+    "description": {
+      "fr": "Taxe de vente provinciale de la Colombie-Britannique 7 %",
+      "en": "British Columbia Provincial Sales Tax 7 %"
+    },
+    "jurisdictionId": "CA-BC",
+    "taxKind": "PST",
+    "rate": "7",
+    "recoverablePercent": "0",
+    "calculationOrder": 1,
+    "validFromDate": "2013-04-01"
+  },
+  {
+    "code": "MB_RST_7",
+    "description": {
+      "fr": "Taxe de vente au détail du Manitoba 7 %",
+      "en": "Manitoba Retail Sales Tax 7 %"
+    },
+    "jurisdictionId": "CA-MB",
+    "taxKind": "PST",
+    "rate": "7",
+    "recoverablePercent": "0",
+    "calculationOrder": 1,
+    "validFromDate": "2019-07-01"
+  },
+  {
+    "code": "SK_PST_6",
+    "description": {
+      "fr": "Taxe de vente provinciale de la Saskatchewan 6 %",
+      "en": "Saskatchewan Provincial Sales Tax 6 %"
+    },
+    "jurisdictionId": "CA-SK",
+    "taxKind": "PST",
+    "rate": "6",
+    "recoverablePercent": "0",
+    "calculationOrder": 1,
+    "validFromDate": "2017-03-23"
+  }
+]
