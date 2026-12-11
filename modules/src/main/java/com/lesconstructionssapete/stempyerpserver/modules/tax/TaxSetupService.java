@@ -28,10 +28,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.platform.write.References;
 
 /**
- * A company's tax data from its setup profiles (docs/FOUNDATION.md F11), the
+ * A company's tax data from its setup profiles (docs/ARCHITECTURE.md §34), the
  * only way it is written until tax has an admin API: one method per file,
  * one row per call. Every row is checked here, the old CHECK constraints
- * included (F3): rates and recoverable shares between 0 and 100, a validity
+ * included (§35.1): rates and recoverable shares between 0 and 100, a validity
  * that doesn't end before it starts. Codes are unique per company
  * (ALREADY_EXISTS); references name a row of the company by its code
  * (INVALID_REFERENCE); a rule may not overlap another rule of its

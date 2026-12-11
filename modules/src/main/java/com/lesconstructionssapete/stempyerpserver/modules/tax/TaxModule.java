@@ -18,7 +18,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupStep;
 /**
  * Sales taxes (docs/ARCHITECTURE.md §19): publishes TaxApi. No routes and no
  * entities yet: a company's tax data comes from its setup profiles
- * (docs/FOUNDATION.md F11, TaxSetupService).
+ * (docs/ARCHITECTURE.md §34, TaxSetupService).
  */
 public class TaxModule implements ERPModule {
 

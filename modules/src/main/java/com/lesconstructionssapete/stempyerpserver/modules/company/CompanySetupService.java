@@ -35,7 +35,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceCatalog;
 
 /**
- * CompanySetupApi (docs/FOUNDATION.md F11). Resource by resource in the
+ * CompanySetupApi (docs/ARCHITECTURE.md §34). Resource by resource in the
  * steps' order (module order, which is dependency order), each resource's
  * rows from every profile in the profiles' order, so a row may refer to any
  * row of an earlier resource whatever profile it came from.

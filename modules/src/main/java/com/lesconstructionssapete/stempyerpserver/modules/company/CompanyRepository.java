@@ -38,7 +38,7 @@ public class CompanyRepository {
         SystemActor.COMPANY_ID, code).isPresent();
   }
 
-  /** A new company, enabled, owned by the SYSTEM company like every company (F7a). Returns its id. */
+  /** A new company, enabled, owned by the SYSTEM company like every company (§35.3). Returns its id. */
   public long insertCompany(UnitOfWork uow, String code, String description, String baseCurrencyCode,
       String defaultLanguage, String timeZone, String countryCode, long createdBy, Instant now) {
     return Jdbc.insert(uow, """

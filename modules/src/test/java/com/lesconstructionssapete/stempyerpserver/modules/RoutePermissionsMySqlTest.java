@@ -22,7 +22,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
 /**
- * Every route checks a permission (docs/FOUNDATION.md F8): each one the server
+ * Every route checks a permission (docs/ARCHITECTURE.md §16.4): each one the server
  * registers is called by a member who holds none, in a working company, and
  * must answer 403 before it looks anything up or reads the body. A route that
  * also serves the SYSTEM company is called there too, by a SYSTEM member who

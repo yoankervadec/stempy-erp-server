@@ -32,7 +32,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.query.Bind;
  * - references: a value written to a many-to-one relation's foreign key points
  * at a live row of the SAME company (422 INVALID_REFERENCE), so a client can't
  * link to another company's data, and at an enabled one unless the row
- * already pointed at it (422 DISABLED; References, docs/FOUNDATION.md F5);
+ * already pointed at it (422 DISABLED; References, docs/ARCHITECTURE.md §35.5);
  * - rounded money: an amount has at most its currency's decimals (422
  * TOO_MANY_DECIMALS), the currency taken from the written values, the stored
  * row or its parent (docs/ARCHITECTURE.md §5.4).

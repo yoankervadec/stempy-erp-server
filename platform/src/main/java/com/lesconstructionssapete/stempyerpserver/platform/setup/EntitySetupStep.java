@@ -19,7 +19,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory
 
 /**
  * A resource on the generic routes, written as its POST would write it
- * (docs/FOUNDATION.md F11): EntityEndpoints.create, or DocumentEndpoints.create
+ * (docs/ARCHITECTURE.md §34): EntityEndpoints.create, or DocumentEndpoints.create
  * with its lines when the entity heads a registered document. References by
  * code are resolved first (SetupReferences), the lines' too.
  *

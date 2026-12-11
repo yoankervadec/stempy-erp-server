@@ -267,7 +267,7 @@ public final class Field<E, V> {
   /**
    * The value a new record starts with, e.g. isEnabled true: shown by GET
    * {path}/new, and written by a create that leaves the field out. The
-   * schema has no column defaults (docs/FOUNDATION.md F3), so a NOT NULL
+   * schema has no column defaults (docs/ARCHITECTURE.md §35.1), so a NOT NULL
    * column that a create may leave out needs one here.
    */
   public Field<E, V> defaultValue(V value) {

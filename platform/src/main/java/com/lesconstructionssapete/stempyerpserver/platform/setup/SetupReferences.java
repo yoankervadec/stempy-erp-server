@@ -17,7 +17,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.References;
 
 /**
  * A profile names the rows it refers to by their code, never by an id it
- * can't know (docs/FOUNDATION.md F11): {"parentId": "1000"} is the live
+ * can't know (docs/ARCHITECTURE.md §34): {"parentId": "1000"} is the live
  * account 1000 of the company. The code is the target's title field (its
  * first unique text field: code, account number...).
  */

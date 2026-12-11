@@ -1,6 +1,6 @@
 -- Sales tax (docs/ARCHITECTURE.md §19): jurisdictions, categories, rates, groups and the rules that
--- pick a group for a place of supply. Each company's own rows (docs/FOUNDATION.md F7): no data here,
--- setup profiles fill it when a company is created (F11).
+-- pick a group for a place of supply. Each company's own rows (docs/ARCHITECTURE.md §35.3): no data here,
+-- setup profiles fill it when a company is created (§34).
 
 -- ISO 3166 codes: CA for federal taxes, CA-QC ... for provinces and territories.
 CREATE TABLE `tax_jurisdictions` (

@@ -306,7 +306,7 @@ public final class ModuleHost {
    * Has every module register its routes into routes that serve nothing, so
    * the ResourceCatalog holds what the server's would (each resource's rules,
    * documents...), which the generic writes apply: for a CLI command that
-   * writes through them without a web server (create-company, F11). Instead
+   * writes through them without a web server (create-company, §34). Instead
    * of startWebServer, never with it.
    */
   public void registerResources() {

@@ -15,7 +15,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /**
- * roles and role_permissions, each company's own (docs/FOUNDATION.md F7b):
+ * roles and role_permissions, each company's own (docs/ARCHITECTURE.md §16.2):
  * every query takes the company. Raw JDBC, no rules. Deleted roles (none are
  * made today) are never found.
  */

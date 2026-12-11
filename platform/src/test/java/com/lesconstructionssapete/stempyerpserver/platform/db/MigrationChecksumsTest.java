@@ -1,0 +1,90 @@
+package com.lesconstructionssapete.stempyerpserver.platform.db;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.net.URISyntaxException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.Test;
+
+/**
+ * Never edit an applied migration (docs/ARCHITECTURE.md §35.7). The baseline
+ * froze at V9 on 2026-12-11: each migration's SHA-256 is written here, and an
+ * edited file fails this test before Flyway refuses it on a database already
+ * past it. A new migration adds its line (its checksum is in the failure
+ * message); a line is never changed or removed. Line endings are ignored, as
+ * Flyway ignores them.
+ */
+class MigrationChecksumsTest {
+
+  private static final Map<String, String> APPLIED = new LinkedHashMap<>();
+
+  static {
+    APPLIED.put("V1__users_and_companies.sql", "3750f31f8d086aefde0a96f41ef9990e9f5ff1f29878587b59e7676d40d79434");
+    APPLIED.put("V2__access.sql", "6d564cf3d2981b73919ae7216c8cabeb11394f48d9e333584644ea1d805dcbbe");
+    APPLIED.put("V3__platform.sql", "1f58872b4493d58b9dfd2e4118dc7ff919eff14ffe66739fb1a783be2f7aaedd");
+    APPLIED.put("V4__tax.sql", "5662db164800a127c23c10efba32759dc5d41889094737b4d158ee7dcff823af");
+    APPLIED.put("V5__master_data.sql", "c08d0e5a100c7988723ada09a651d30e55019b1616a3305c60d1488c2c811441");
+    APPLIED.put("V6__general_ledger.sql", "7128e7a7d6d8ab54f85cee7366b206b57e434f314fa6b9c2b99269f115a636ae");
+    APPLIED.put("V7__inventory.sql", "f8778736b987f28fc2a4a2b8361bd96b4a9a70ba05d6344e8189a589c43c1ee0");
+    APPLIED.put("V8__pricing.sql", "46dec104c3609d5851d61f0a0c7ee7fb195bc0225265593d742f8ff9af4c22b7");
+    APPLIED.put("V9__sales.sql", "e5c1d41c9fdccac767049bb04f78b0853ad4ded685a1b40eedcb4404ae091b3e");
+  }
+
+  @Test
+  void everyMigrationIsListedAndUnchanged() throws Exception {
+    Map<String, String> found = migrations();
+    List<String> problems = new ArrayList<>();
+    APPLIED.forEach((name, sum) -> {
+      if (!found.containsKey(name)) {
+        problems.add(name + ": missing; an applied migration is never removed or renamed");
+      } else if (!found.get(name).equals(sum)) {
+        problems.add(name + ": changed; an applied migration is never edited, add a new one instead");
+      }
+    });
+    found.forEach((name, sum) -> {
+      if (!APPLIED.containsKey(name)) {
+        problems.add(name + ": new; add APPLIED.put(\"" + name + "\", \"" + sum + "\");");
+      }
+    });
+    assertEquals(List.of(), problems);
+  }
+
+  @Test
+  void theListIsInVersionOrder() {
+    List<Integer> versions = APPLIED.keySet().stream()
+        .map(name -> Integer.parseInt(name.substring(1, name.indexOf("__")))).toList();
+    for (int i = 1; i < versions.size(); i++) {
+      assertTrue(versions.get(i) > versions.get(i - 1), "out of order: " + APPLIED.keySet());
+    }
+  }
+
+  /** File name -> SHA-256 of its text with line endings made "\n". */
+  private static Map<String, String> migrations() throws IOException, URISyntaxException, NoSuchAlgorithmException {
+    URL dir = MigrationChecksumsTest.class.getClassLoader().getResource("db/migration");
+    assertTrue(dir != null && "file".equals(dir.getProtocol()), "db/migration not found as a folder: " + dir);
+    Map<String, String> out = new TreeMap<>();
+    try (Stream<Path> files = Files.list(Path.of(dir.toURI()))) {
+      for (Path file : files.filter(f -> f.getFileName().toString().endsWith(".sql")).toList()) {
+        String text = Files.readString(file, StandardCharsets.UTF_8).replace("\r\n", "\n");
+        byte[] hash = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+        out.put(file.getFileName().toString(), HexFormat.of().formatHex(hash));
+      }
+    }
+    return out;
+  }
+}

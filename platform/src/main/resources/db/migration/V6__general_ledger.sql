@@ -83,7 +83,7 @@ CREATE TABLE `gl_dimension_values` (
 -- (NOT_ALLOWED). No row: optional. Replaced as a whole with the account
 -- (PUT /gl/accounts/{id}/dimension-rules), checked at posting.
 CREATE TABLE `gl_account_dimension_rules` (
-  -- The account's company, repeated (docs/FOUNDATION.md F7).
+  -- The account's company, repeated (docs/ARCHITECTURE.md §35.3).
   `company_id` BIGINT UNSIGNED NOT NULL,
   `account_id` BIGINT UNSIGNED NOT NULL,
   `dimension_id` BIGINT UNSIGNED NOT NULL,
@@ -118,7 +118,7 @@ CREATE TABLE `gl_dimension_sets` (
 );
 
 CREATE TABLE `gl_dimension_set_entries` (
-  -- The set's company, repeated (docs/FOUNDATION.md F7).
+  -- The set's company, repeated (docs/ARCHITECTURE.md §35.3).
   `company_id` BIGINT UNSIGNED NOT NULL,
   `set_id` BIGINT UNSIGNED NOT NULL,
   `dimension_id` BIGINT UNSIGNED NOT NULL,

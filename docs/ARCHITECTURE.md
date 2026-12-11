@@ -4,11 +4,11 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-06 (V34; staff, sales staff and commissions on sales invoices, §33.11)._
+_Last synced with the code: 2026-12-11 (the foundation work: a new schema baseline frozen at V9, §35; roles per company and the SYSTEM company, §16; field permissions, §16.3; events, §9; company setup profiles, §34)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.23, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
-**Contents:** [Status and to-dos](#status-and-to-dos) · 1 Principles · 2 Layout · 3 Platform · 4 Modules · 5 Entities and queries · 6 `shared` · 7 Layer rules · 8 Code skeletons · 9 Events · 10 Testing · 11 ArchUnit · 12 Checklist · 13 GL essentials · 16 Users and permissions · 17 Scheduler · 18 Outbox · 19 Tax · 20 Audit · 21 Numbering · 22 General ledger · 23 Server-driven UI · 24 Currencies and units · 25 Company · 26 Customers · 27 Preferences · 28 Sales invoices · 29 PDFs · 30 Inventory · 31 Charges · 32 Prices and discounts · 33 Point of sale · 34 Company setup
+**Contents:** [Status and to-dos](#status-and-to-dos) · 1 Principles · 2 Layout · 3 Platform · 4 Modules · 5 Entities and queries · 6 `shared` · 7 Layer rules · 8 Code skeletons · 9 Events · 10 Testing · 11 ArchUnit · 12 Checklist · 13 GL essentials · 16 Users and permissions · 17 Scheduler · 18 Outbox · 19 Tax · 20 Audit · 21 Numbering · 22 General ledger · 23 Server-driven UI · 24 Currencies and units · 25 Company · 26 Customers · 27 Preferences · 28 Sales invoices · 29 PDFs · 30 Inventory · 31 Charges · 32 Prices and discounts · 33 Point of sale · 34 Company setup · 35 Schema conventions
 
 ---
 
@@ -16,14 +16,14 @@ _Last synced with the code: 2026-12-06 (V34; staff, sales staff and commissions 
 
 Update this block with every merge. Each line points at its design.
 
-### Where we left off (2026-12-06)
+### Where we left off (2026-12-11)
 
-Everything in "Progress" marked done is merged into `main` and pushed.
+Everything in "Progress" marked done is merged into `main`; the foundation work (2026-12-09 to 12-11) is not pushed yet.
 
-**Feature work is paused (2026-12-09)** for the foundation work in [FOUNDATION.md](FOUNDATION.md): a new schema baseline, no logic in the database, the SYSTEM user and company, `company_id` on every table, permissions, events. Its decisions are folded back into the sections below as each item is done.
+**The foundation work is done (2026-12-09 to 2026-12-11)**: feature work paused to rebuild the schema and the framework under it before the POS. Its decisions are in the sections they concern: the schema conventions and the frozen baseline (§35), the SYSTEM company, roles per company and cross-company assignment (§16.2, §16.7, §16.15), field permissions and the route test (§16.3, §16.4), events (§9), setup profiles (§34). Feature work resumes with the POS (§33.15).
 
 **Operations (no code)**
-- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). Its database is dropped before the next deploy: the 2026-12-09 baseline (FOUNDATION.md F1) won't validate against the old history.
+- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). Its database is dropped before the next deploy: the 2026-12-09 baseline won't validate against the old history (§35.7). Then create the first company with `create-company` (README).
 - **Turn PDFs on in staging:** move the VM to t4g.medium, set `COMPOSE_PROFILES=pdf` in the server's `.env`, push (DEPLOYMENT.md section 9). Until then every PDF is `503 PDF_UNAVAILABLE`.
 - **Desktop client:** `docs/CLIENT_UPDATES.md` lists what it has to pick up (screen fields and per-row `_meta`, the scheduler's and number series' screens, the `like` operator, report `currencyField` and `lookup`, removing `presentation`, list and report exports, PDF previews, `can.print`, the company's print fields and logo tab).
 
@@ -74,7 +74,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | Client asks: field importance, counts, Role Center cues | done 2026-12-05 | §23.15 D14, D15 |
 | Client asks: FactBoxes, sales statistics, KPIs | done 2026-12-05 | §23.15 D16 |
 | Scheduler screen in `/meta` | done 2026-12-05, replaced 2026-12-08 | §17.5, §23.12 |
-| Schedules and runs as resources (`visibleWhen` on layouts, `json` fields, `onlyWhereNull`) | done 2026-12-08 | §17.5, §23.4, §23.7 |
+| Schedules and runs as resources (`visibleWhen` on layouts, `json` fields) | done 2026-12-08 | §17.5, §23.4, §23.7 |
 | Number series screen in `/meta` | done 2026-12-05 | §21.7, §23.12 |
 | Screen fields, per-row `_meta` (scheduler, numbering, members) | done 2026-12-05 | §23.12 |
 | Client asks: attachments, POS | open | §23.15 |
@@ -88,6 +88,8 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | Product barcodes and the code lookup | done 2026-12-06 | §32.8 |
 | Pricing step 3: discounts, reason codes, limits per role, approvals by PIN | done 2026-12-06 | §32.9 |
 | Point of sale: design | designed 2026-12-06 | §33 |
+| Foundation: schema baseline and conventions, SYSTEM company, `company_id` everywhere, roles per company | done 2026-12-09 / 12-10 | §35, §16 |
+| Foundation: route and field permissions, events, decimal types, setup profiles; baseline frozen at V9 | done 2026-12-11 | §16.3, §16.4, §9, §35.6, §34, §35.7 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -96,19 +98,19 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 Each section also ends with its own "Known gaps and limits": §5.4, §16.15, §17.9, §18.8, §19.5, §20.8, §21.11, §22.11, §23.14, §24.4, §25.6, §26.4, §27.4, §28.11.
 
 - **Login throttling** keys failures on user + client IP. Behind Caddy the IP is now the real one (`server.behindProxy=true`, taken from `X-Forwarded-For`). Still missing: a per-user cap independent of IP, and recording the failure before the hash check so parallel attempts can't exceed the limit.
-- **Only with several instances** (listed in FOUNDATION F10, 2026-12-11; nothing needed while there is one). The scheduler and the outbox already share the database safely (leases, `SKIP LOCKED`, tested with two instances), and so do sessions and idempotency keys (MySQL). Two things are per instance:
-  - **The login throttle** (`LoginThrottle`, in memory): each instance counts its own failures, so N instances allow N times the attempts. Its keys (user and IP for a login, `password-change|<user>`, `pin|<userNo>`) name a user, never a company: users are install-wide (the SYSTEM company's rows, F7a), so a shared store keys them install-wide too.
-  - **The permission cache** (`CachedCompanyAccess`): a change made on one instance reaches the others after `auth.permissions.cacheTtl`. The SYSTEM company widens what one change touches: a cross-company `assign-role` or `copy-access` (F7b) changes one user in several companies, and an install administrator's grants in SYSTEM decide what they may do in every company. `invalidateUser` already drops all of a user's companies, so a shared invalidation needs only per-user and "all" signals, no per-company one. The command line is already "another instance": `assign-role` (the first install administrator's `assign-role ADMIN SYSTEM ADMINISTRATOR` included) and `set-password` reach a running server only after the TTL; `create-company` needs nothing, since a new company has no members.
+- **Only with several instances** (listed 2026-12-11; nothing needed while there is one). The scheduler and the outbox already share the database safely (leases, `SKIP LOCKED`, tested with two instances), and so do sessions and idempotency keys (MySQL). Two things are per instance:
+  - **The login throttle** (`LoginThrottle`, in memory): each instance counts its own failures, so N instances allow N times the attempts. Its keys (user and IP for a login, `password-change|<user>`, `pin|<userNo>`) name a user, never a company: users are install-wide (the SYSTEM company's rows, §35.3), so a shared store keys them install-wide too.
+  - **The permission cache** (`CachedCompanyAccess`): a change made on one instance reaches the others after `auth.permissions.cacheTtl`. The SYSTEM company widens what one change touches: a cross-company `assign-role` or `copy-access` (§16.15) changes one user in several companies, and an install administrator's grants in SYSTEM decide what they may do in every company. `invalidateUser` already drops all of a user's companies, so a shared invalidation needs only per-user and "all" signals, no per-company one. The command line is already "another instance": `assign-role` (the first install administrator's `assign-role ADMIN SYSTEM ADMINISTRATOR` included) and `set-password` reach a running server only after the TTL; `create-company` needs nothing, since a new company has no members.
 - **Hand-written GL lookups by id** filter on `company_id` in SQL, so another company's row is never returned or changed. A locking read can still wait on another company's locked row with that id (InnoDB locks the row before checking the condition); harmless, and short.
-- **Smaller ones:** one query per dimension set in the account ledger and the journal entry view; no upper bound on `offset`; no security headers (`X-Content-Type-Options`, `Cache-Control`); a CORS preflight skips `RequestIdFilter.after` (the request id stays in that thread's MDC); `/health/ready` hits the database on every call; period close/reopen take no `version` (the same-status check stops a double close).
+- **Smaller ones:** a query body's unknown top-level keys are ignored (`QuerySpecParser`: `orderBy` instead of `sort` gives an unsorted list, no error); one query per dimension set in the account ledger and the journal entry view; no upper bound on `offset`; no security headers (`X-Content-Type-Options`, `Cache-Control`); a CORS preflight skips `RequestIdFilter.after` (the request id stays in that thread's MDC); `/health/ready` hits the database on every call; period close/reopen take no `version` (the same-status check stops a double close).
 
-**Rules to remember** (not gaps, but easy to break):
-- **Standard columns** (schema audit, 2026-12-05, V27): a table people edit has all of `id`, `company_id` (unless install-wide), `version`, `created_at/by`, `updated_at/by`, `deleted_at`. Tables that are left out on purpose: the posted ledger (`gl_journal_*`, reversed instead), immutable or status-only rows (`gl_fiscal_years`, `gl_periods`, `gl_dimension_set*`, `sales_invoice_line_taxes`), logs and queues (`audit_log`, `outbox`, `scheduled_job_runs`, `idempotency_keys`, `user_sessions`), link tables replaced whole and audited on their parent, one-row-per-parent tables (`company_logos`, `user_preferences`, `number_series_counters`), and the seeded `tax_*` tables (no write API yet). `companies` has no `deleted_at`: a company with books is disabled, never deleted. **Every table has `created_at` and `created_by NOT NULL`** (F6), logs, link tables and the seeded `tax_*` tables included: the SYSTEM user (id 1, seeded by V1) when nobody asked in person. The tables left out above lack only `updated_*`, `version` or `deleted_at`.
+**Rules to remember** (not gaps, but easy to break; the schema's in §35):
+- **Never edit an applied migration** (§35.7): the baseline froze at V9 on 2026-12-11, and `MigrationChecksumsTest` fails on an edited file. A schema change is a new `V10__...` and up.
+- **The database keeps keys, `NOT NULL` and indexes** (§35.1): no `CHECK`, column `DEFAULT`, `ON UPDATE`, cascade, `ENUM` or generated column. Values, ranges and cross-column rules live in field validation and the `*Rules` / services, each with a test.
+- **Every table has `company_id` and `created_by` `NOT NULL`** (§35.2, §35.3), and references between company-scoped tables are composite (`(company_id, x_id)`). Install-wide rows are the SYSTEM company's (id 1).
+- **Soft-deleted tables have `live_key`, ending every unique key, and `is_enabled`** (§35.5).
+- **Four decimal types** by `DecimalKind`, **`DATETIME` holding UTC**, times bound from Java (§35.6).
 - **No unique `(invoice_id, line_no)` on document lines.** Line numbers follow the array's order on every save, and MySQL checks a unique key row by row (no deferred constraints), so reordering two lines would collide. `gl_journal_lines` has one because entries are written once.
-- **Every migration has a description** (`V5__master_data.sql`). Flyway validates them, so never rename an applied one.
-- **No `CHECK` constraints** (FOUNDATION.md F3, 2026-12-09): allowed values, ranges and cross-column rules live in field validation and the `*Rules` / services, each with a test. Keep the database to keys, `NOT NULL` and indexes. `SchemaConventionsMySqlTest` checks this and the other schema conventions (FOUNDATION.md F2).
-- **Four decimal types** (FOUNDATION F10, 2026-12-11), one per `DecimalKind`: `DECIMAL(19, 4)` for amounts, unit prices and quantities, `DECIMAL(19, 6)` for unit costs, `DECIMAL(9, 6)` for every percentage and rate (discounts, margins, tax and commission rates), `DECIMAL(20, 10)` for exchange rates. An entity declares a decimal field by its kind (`DEF.amount`, `unitPrice`, `quantity`, `unitCost`, `percent`, `exchangeRate`; `DEF.field(..., DECIMAL, ...)` is refused), and `SchemaConventionsMySqlTest` checks every decimal column and each field's column against its kind.
-- **Date-times are `DATETIME` holding UTC** (since V15), never `TIMESTAMP` (it ends in 2038). Correct only because every connection forces its session time zone to UTC (`db.properties`); don't remove those URL parameters. Bind times from Java, never `NOW()` in SQL (§8.4).
 - **Before merging to main:** `./mvnw verify -Dtests.requireDb=true -Dtests.requirePdf=true` (no CI).
 
 ---
@@ -333,15 +335,15 @@ platform/src/main/resources/
 ├── db.properties                 Pool + JDBC URL params (see §2.3).
 ├── i18n/platform.yaml            The platform's labels and error texts (§23.5).
 ├── pdf/                          The shared page frame, table template, fonts and their OFL licence (§29).
-└── db/migration/                 Flyway, versioned; never edit an applied migration.
+└── db/migration/                 Flyway, versioned; never edit an applied migration (§35.7).
 ```
 
-The baseline (2026-12-09, FOUNDATION.md F1) replaced the history V1 to V36 with one file per area. Edited in place until FOUNDATION.md F12 freezes it. Where a section below names one of the old migrations (V2 to V36), it means that history, not these files.
+The baseline (2026-12-09) replaced the history V1 to V36 with one file per area, and froze at V9 on 2026-12-11 (§35.7): the next change is `V10`. Where a section below names one of the old migrations (V2 to V36), it means that history, not these files.
 
 | Migration | Tables | Section |
 | --- | --- | --- |
 | V1 | users, currencies, companies, company_logos, user_credentials, user_sessions, user_preferences | §3.4, §24.2, §25.2 |
-| V2 | roles, role_permissions, user_companies, user_company_roles, user_permission_overrides (roles per company, FOUNDATION.md F7b); the SYSTEM company's `ADMINISTRATOR` role | §16.6 |
+| V2 | roles, role_permissions, user_companies, user_company_roles, user_permission_overrides (roles per company, §16.2); the SYSTEM company's `ADMINISTRATOR` role | §16.6 |
 | V3 | audit_log, idempotency_keys, outbox, scheduled_jobs, scheduled_job_runs, number_series, number_series_counters | §17.3, §18.3, §20.3, §21.6 |
 | V4 | tax_jurisdictions, tax_categories, tax_rates, tax_groups, tax_group_lines, tax_rules (empty) | §19.3 |
 | V5 | units_of_measure, exchange_rates, customers, product_categories, products, product_barcodes | §24.2, §25.3, §26.2, §32.8 |
@@ -378,7 +380,7 @@ Opaque, server-side sessions (not JWT), chosen so sessions can be revoked instan
 - Every request: `AuthFilter` -> `SessionAuthenticator.authenticate(token)` (an indexed lookup; `last_seen_at` touched at most once a minute).
 - A session ends after `auth.session.idleTimeout` of inactivity or `auth.session.maxLifetime` after login, on logout, or when the password is changed.
 - Failed logins are throttled per user + client IP (`auth.login.maxFailures` within `auth.login.lockout`).
-- A password hash made with a weaker setting than today's (`PasswordHasher.needsRehash`: fewer iterations) is replaced at the next successful login, in the transaction that creates the session (FOUNDATION F10). The new hash is computed before it, like the check. It goes into the same `user_credentials` row (same password, same creator; not audited), and only if that row still holds the old hash, so a password changed meanwhile wins. Raising the iteration count therefore upgrades each account as it logs in.
+- A password hash made with a weaker setting than today's (`PasswordHasher.needsRehash`: fewer iterations) is replaced at the next successful login, in the transaction that creates the session (2026-12-11). The new hash is computed before it, like the check. It goes into the same `user_credentials` row (same password, same creator; not audited), and only if that row still holds the old hash, so a password changed meanwhile wins. Raising the iteration count therefore upgrades each account as it logs in.
 
 ---
 
@@ -443,8 +445,8 @@ modules/
 │                     memberships and the access admin API (§16), preferences (§27),
 │                     job users.purge-expired-sessions
 ├── masterdata/
-│   ├── currencies/   currencies: install-wide, ISO 4217 codes (§24)
-│   ├── units/        units of measure: install-wide (§24)
+│   ├── currencies/   currencies: each company's, ISO 4217 codes (§24)
+│   ├── units/        units of measure: each company's (§24)
 │   ├── items/        products + product categories (§4.5)
 │   └── customers/    customers: per company, billing address, currency, language (§26)
 ├── company/          the company's own settings, print settings and logo, exchange rates; CompanyApi (§25).
@@ -584,13 +586,14 @@ Three ways to build a DEF, from most to least common:
 | --- | --- | --- |
 | `modules.common.Entities.define` | the 8 standard fields, soft delete on `deleted_at`, `updated_at` on patch, relations `createdByUser` / `updatedByUser` -> `User` | every business entity |
 | `platform.entity.StandardEntity.define` | the same minus the two relations | `User` itself |
-| `EntityDefinition.of` | nothing; declare everything by hand | tables not shaped like a business table (global tables, link tables) |
+| `EntityDefinition.of` | nothing; declare everything by hand | tables not shaped like a business table (link tables) |
 
 Conventions:
 
 - The constant **must** be `public static final EntityDefinition<...> DEF`; `EntityRegistry.registerAll(Product.class, ...)` reads it.
 - API names are camelCase, columns are snake_case; both are validated.
-- Standard columns on business tables: `id`, `company_id`, `version`, `created_at`, `created_by`, `updated_at`, `updated_by`, `deleted_at`. They come from `StandardEntity`; don't redeclare them.
+- Standard columns on business tables: `id`, `company_id`, `version`, `created_at`, `created_by`, `updated_at`, `updated_by`, `deleted_at` (§35.2). They come from `StandardEntity`; don't redeclare them. `is_enabled` is declared with `DEF.enabled(...)` and `live_key` with `softDelete(column, liveKeyColumn)` (§35.5).
+- **Scope**: an entity is the request company's unless it says `systemScope()` (`User`: the SYSTEM company's rows, whatever the request's company; §35.3).
 - **Every field is filterable and sortable** unless it opts out with `notFilterable()` / `notSortable()` (since 2026-12-05; before, each had to opt in). `internal()` fields never are, and of the standard fields only `deletedAt` opts out (a query only sees live rows). The id and version are filterable and sortable too.
 - Field options: `required`, `notFilterable`, `notSortable`, `readOnly`, `internal`, `maxLength`, `min/max`, `pattern`, read/write permissions; `money(...)` and `rounded()` for amounts (§5.4). `Field.validate` reports through `platform.error.Validation`, so entity checks and hand-written checks use the same codes.
 
@@ -622,8 +625,8 @@ Permissions are `{prefix}.read/.create/.update/.delete`, declared with `Permissi
 
 How a write runs (`platform.write`):
 
-1. `WriteBuilder` (pure, before any connection): accepts only declared, non-internal fields the caller may read and write, and that the operation allows; coerces and validates each (`Field` options); reports every problem at once (422). Adds `company_id`, `created_at/by`, `updated_at/by` from the request and the server clock (`WriteContext`), never from the body. Updates and deletes are `... WHERE id = ? AND company_id = ? AND deleted_at IS NULL AND version = ?` with `version = version + 1`.
-2. `WriteExecutor` (in the transaction): `unique()` fields are free in the company (soft-deleted rows count, like the database index) -> 422 `ALREADY_EXISTS`; a value written to a many-to-one relation's foreign key points at a live row of the SAME company -> 422 `INVALID_REFERENCE` (a client can't link to another company's data). A `rounded()` money amount has at most its currency's decimals -> 422 `TOO_MANY_DECIMALS` (§5.4). 0 rows updated -> 404 `NOT_FOUND` or 409 `VERSION_CONFLICT`.
+1. `WriteBuilder` (pure, before any connection): accepts only declared, non-internal fields the caller may read and write, and that the operation allows; coerces and validates each (`Field` options); reports every problem at once (422). Adds `company_id`, `created_at/by`, `updated_at/by`, `version = 0` and `live_key` from the request and the server clock (`WriteContext`), never from the body, and each left-out field's `defaultValue` (the schema has no defaults, §35.1). Updates and deletes are `... WHERE id = ? AND company_id = ? AND deleted_at IS NULL AND version = ?` with `version = version + 1`.
+2. `WriteExecutor` (in the transaction): `unique()` fields are free among the company's live rows (a deleted row's code is free again, `live_key`, §35.5) -> 422 `ALREADY_EXISTS`; a value written to a many-to-one relation's foreign key points at a live row of the SAME company -> 422 `INVALID_REFERENCE` (a client can't link to another company's data; the composite foreign keys refuse it too, §35.3), and newly at an enabled one -> 422 `DISABLED`. A `rounded()` money amount has at most its currency's decimals -> 422 `TOO_MANY_DECIMALS` (§5.4). 0 rows updated -> 404 `NOT_FOUND` or 409 `VERSION_CONFLICT`.
 3. `EntityChanged.Created/Updated/Deleted` is published in the same transaction (entity, id, company, user, time, and `changes`: field -> old and new value). An update first locks the row and reads the current values of the fields it changes (`SELECT ... FOR UPDATE`, one extra query); only fields whose value really changed are listed (`19.9900` equals `19.99`), and a PATCH that changes nothing carries no changes. Subscribe to `EntityChanged` for all of them (the audit trail, §20). Every route set registered with READ also gets `GET {path}/{id}/history`, the record's audit entries (§20.4).
 4. The response is the row re-read as the caller sees it.
 
@@ -832,7 +835,7 @@ DocumentEndpoints.posting (POST /sales/invoices/{id}/post)
 
 The first sketch had the GL listen to every module's events and build their entries. Sales posts directly instead (§28.1): the GL would otherwise have to know each module's accounts and rules. Events are for what comes after (AR open items, notifications).
 
-**Call or publish (the rule, FOUNDATION F9).** Call another module directly (its `*Api`) when the caller needs the result, or must control the order and what a failure does: posting calls the GL, inventory and commissions. Publish an event when the publisher shouldn't know who reacts: the audit trail, the first price of a new product, a receivable, an email. A listener that must not fail the publisher subscribes async (§18). A module that owns a write and its consequences does them in its own service, without an event: the users module empties the permission cache itself after each change to access.
+**Call or publish (the rule, 2026-12-11).** Call another module directly (its `*Api`) when the caller needs the result, or must control the order and what a failure does: posting calls the GL, inventory and commissions. Publish an event when the publisher shouldn't know who reacts: the audit trail, the first price of a new product, a receivable, an email. A listener that must not fail the publisher subscribes async (§18). A module that owns a write and its consequences does them in its own service, without an event: the users module empties the permission cache itself after each change to access.
 
 **Listening to generic writes.** `EntityChanged` is published for every write of every entity. A module listens to one entity and names its fields through their definitions, never as strings, so a renamed entity or field breaks the compile rather than the listener (ArchitectureTest, §11):
 
@@ -846,7 +849,7 @@ eventBus.subscribe(EntityChanged.class, EntityChanged.on(Company.DEF, (uow, e) -
 
 **After the commit.** A synchronous listener runs inside the transaction, before it commits. What must wait until the change is visible to others, such as emptying an in-memory cache, goes through `uow.afterCommit(action)`: run once the commit succeeds, in order; never for a rollback or a savepoint that rolled back; an action that throws is logged (the change stays committed). Emptied before the commit, another request could reload the old value and keep it until the cache's TTL. Work that may fail or take time is an async subscription instead.
 
-**Published today.** `EntityChanged` (every generic write), listened to by the audit trail (all entities), primary barcodes (products, barcodes), initial prices (products) and the company cache (companies). `JournalEntryPosted` and `SalesInvoicePosted`, with no listener yet: kept (F9), tested, for their first listeners (receivables, emailing an invoice, the POS's after-sale effects). No async subscriber yet.
+**Published today.** `EntityChanged` (every generic write), listened to by the audit trail (all entities), primary barcodes (products, barcodes), initial prices (products) and the company cache (companies). `JournalEntryPosted` and `SalesInvoicePosted`, with no listener yet: kept (2026-12-11), tested, for their first listeners (receivables, emailing an invoice, the POS's after-sale effects). No async subscriber yet.
 
 ---
 
@@ -913,7 +916,7 @@ Decide these early; they are painful to retrofit.
 - [x] **Optimistic locking** (`version` column) on mutable entities; enforced by `WriteBuilder` / `WriteExecutor` (version in the PATCH body, `?version=` on DELETE).
 - [x] **Error format:** RFC 7807 everywhere (`ApiError` via `ExceptionMapper`).
 - [ ] **Observability:** request id in MDC and printed on every log line (logback); basic metrics (Micrometer) still to do.
-- [x] **Migrations:** Flyway, versioned, run at startup. Never edit an applied migration.
+- [x] **Migrations:** Flyway, versioned, run at startup. Never edit an applied migration (§35.7).
 - [x] **Tests:** unit + real-MySQL end-to-end + ArchUnit module/layer rules. (Testcontainers not needed: the MySQL tests use a local `_test` database.)
 
 ---
@@ -957,14 +960,16 @@ _Status: built 2026-11-22 (migration V4); the access admin API 2026-11-28 (§16.
 
 | Concept             | Scope           | Meaning                                                                                       |
 | ------------------- | --------------- | --------------------------------------------------------------------------------------------- |
-| **User**            | Install-wide    | One identity: `user_no`, name, password. No longer belongs to a single company.               |
+| **User**            | Install-wide    | One identity: `user_no`, name, password; a row of the SYSTEM company (§35.3).                 |
 | **Membership**      | User × company  | The user may work in this company. Can be disabled without touching the user or other companies. |
 | **Permission**      | Install-wide    | A name declared in code, e.g. `masterdata.product.read`.                                      |
-| **Role**            | Install-wide    | A named set of permissions (`ACCOUNTANT`, `CLERK`), defined once and reused in every company. |
+| **Role**            | Company         | A named set of permissions (`ACCOUNTANT`, `CLERK`), each company's own; code unique in it.     |
 | **Role assignment** | User × company  | "Marie is ACCOUNTANT in company 1 and CLERK in company 2."                                    |
 | **Override**        | User × company  | One permission explicitly GRANTed or DENIed to one user in one company.                       |
 
-Roles are install-wide on purpose: in a holding company the same "Accountant" job means the same thing in every subsidiary, and admins define it once. If company-specific roles are ever needed, add a nullable `company_id` to `roles` later; nothing below changes.
+**Roles are per company** (decided 2026-12-09, reversing the first design's install-wide roles): each company owns its roles and changes them without affecting the others. An accountant of several companies still works: companies made from the same setup profiles (§34) have the same role codes, and "accountant in companies 2, 3 and 4" is one cross-company action (`assign-role`, `copy-access`, §16.15) that writes ordinary per-company rows, audited in each. Keeping definitions alike is not automatic: a change to `ACCOUNTANT` in one company stays there. Composite foreign keys (§35.3) stop a membership holding another company's role.
+
+**The SYSTEM company** (id 1) is where install administration happens: users, companies, the install-wide schedules (§16.7). Its members with `users.access.manage` there are the **install administrators**, who may act in every company.
 
 ### 16.3 Permission names
 
@@ -989,7 +994,7 @@ Rules:
 
 - **Fields are open by default.** A field with no declared permission is visible/writable to anyone who holds the entity-level permission. Field permissions are the exception, for sensitive data (cost, salary, margins).
 - Field read ≠ field write: `write` does not imply `read`; declare both when a field is restricted. A field the caller may not read can't be written either: it is unknown to them (`UNKNOWN_FIELD`).
-- **Field groups** (FOUNDATION.md F8b): when several fields are hidden for the same reason, one permission covers them all, on any number of entities, and its `<field>` segment names the group. One exists: `masterdata.product.field.cost.read` (`ItemsApi.COST_READ`), on `product.unitCost`, `priceChangeLine.unitCost` and `.marginPercent`, `inventoryJournalLine.unitCost`. Without it, a price change's lines still get their cost (the server computes them) and its `BELOW_COST` warning still shows, without the value; an inventory journal line can't be given a unit cost, so it is posted at the average or product cost.
+- **Field groups** (2026-12-11): when several fields are hidden for the same reason, one permission covers them all, on any number of entities, and its `<field>` segment names the group. One exists: `masterdata.product.field.cost.read` (`ItemsApi.COST_READ`), on `product.unitCost`, `priceChangeLine.unitCost` and `.marginPercent`, `inventoryJournalLine.unitCost`. Without it, a price change's lines still get their cost (the server computes them) and its `BELOW_COST` warning still shows, without the value; an inventory journal line can't be given a unit cost, so it is posted at the average or product cost.
 - **Never reuse or rename a permission name casually.** Grants are stored by name; a rename silently revokes it everywhere. Renames go through a Flyway data migration that rewrites stored grants.
 
 ### 16.4 How a module declares permissions
@@ -1020,7 +1025,7 @@ permissionChecker.require(rc, "sales.invoice.post");
 - `PermissionRegistry` follows the other registries' lifecycle: register at startup, `freeze()`, then immutable. Each permission has a name and a description (English only, §16.15).
 - `PermissionChecker.require` fails on an **undeclared** permission (a typo would otherwise deny everyone); `EntityEndpoints` checks that at route registration.
 - **Adding a field permission** (or a field to a group) is the declaration and `.readPermission(...)` / `.writePermission(...)` on each field. The generic paths then apply it with nothing more: reads, lists, `GET {path}/new`, exports and their PDFs, filters, sorts and search (`UNKNOWN_FIELD`), writes, document lines and drafts, history (masked, document lines included), `/meta` (forms, layouts, collections, FactBox columns, lookups) and reference titles. What isn't generic must be checked by hand, with `rc.hasPermission(...)`: values a module puts in a message or its params (the price change `BELOW_COST` warning), hand-written reports, prints and FactBox reports, and hand-written repositories' answers. `FieldPermissionsMySqlTest` fails on a unit-cost or margin field without a read permission, so a new entity can't forget the cost group.
-- **Every route checks a permission, first** (FOUNDATION.md F8a): before it looks a record up or reads the body, so a caller without it gets 403 and learns nothing (not whether an id exists, not what the body should hold). A route whose permission depends on the body (the cross-company actions, §16.15) reads the body only to know where to check. The open routes are few and listed in `RoutePermissionsMySqlTest`, which calls every registered route as a member who holds nothing.
+- **Every route checks a permission, first** (2026-12-11): before it looks a record up or reads the body, so a caller without it gets 403 and learns nothing (not whether an id exists, not what the body should hold). A route whose permission depends on the body (the cross-company actions, §16.15) reads the body only to know where to check. The open routes are few and listed in `RoutePermissionsMySqlTest`, which calls every registered route as a member who holds nothing.
 
 ### 16.5 Effective permissions
 
@@ -1041,6 +1046,8 @@ effective = effective ∩ registered permissions        (stale names from old re
 - Stored grants referencing a permission that no longer exists are ignored at runtime and **logged once at startup** (warn), so leftovers from a removed feature are visible but harmless.
 
 ### 16.6 Schema (migration V4)
+
+As first built (V4 of the old history); today's tables are V1 and V2 of the baseline, each with `company_id` (users and credentials in the SYSTEM company, roles, grants and assignments in their own, with composite foreign keys, §35.3) and the standard columns of §35.2.
 
 ```sql
 -- Users become install-wide.
@@ -1084,7 +1091,7 @@ V4 also moved each existing user into a `user_companies` row for their old compa
 
 Permission names are stored as strings, not as foreign keys to a `permissions` table: the code is the source of truth, and a table synced from it would just be a second copy to keep consistent.
 
-**Rule for every company-scoped table:** business codes are unique **per company** (`UNIQUE (company_id, code)`; V4 fixed products and categories, which were unique install-wide). `users.user_no` stays install-wide unique: it is the login name. `User.DEF` is a global table, so the `createdByUser` join never filters on the company.
+**Rule for every company-scoped table:** business codes are unique **per company** (`UNIQUE (company_id, code, live_key)`, §35.3). `users.user_no` stays install-wide unique: it is the login name. `User.DEF` is SYSTEM-scoped, so the `createdByUser` join never filters on the request's company.
 
 ### 16.7 Choosing the company: per request, not per session
 
@@ -1093,7 +1100,7 @@ The session identifies only the _user_. The client says which company each reque
 - Header present: must be a company the user is an enabled member of, else 403 `COMPANY_ACCESS_DENIED`.
 - Header absent: the user's `default_company_id` (if still a valid membership), else their only working membership, else the SYSTEM company if it is their only one; if they have several and no valid default, 400 `COMPANY_REQUIRED`.
 - Single-company users never need to send the header; the client for multi-company users always sends it.
-- **The SYSTEM company** (id 1, FOUNDATION F7c) has no books. A request there reaches only the routes of the modules that serve it (`ERPModule.servesSystemCompany`: `users`, `system.scheduling`, `system.companies`), plus `/meta` and `/home`: `ModuleHost` hands those modules `Routes.alsoInSystemCompany()`, whose handlers mark the request, and `AuthFilter` answers any other route 403 `SYSTEM_COMPANY` when it resolves the company. There the caller holds only the permissions those modules and the platform declare, so `/meta`, `/home` and every check show and allow nothing else; the access rules (`AccessChecks`, §16.6) still read the stored grants, so an install administrator gives from what SYSTEM's roles hold. Its members are the install administrators: they manage users, access in every company (cross-company actions, §16.6), the companies themselves (§34.5) and the install-wide schedules (§17.5). `/auth/login` marks it `isSystem`, for the client to keep it apart. User accounts stay reachable from every company (decided 2026-12-10): a company's access admin still creates the users it adds.
+- **The SYSTEM company** (id 1, §35.2) has no books. A request there reaches only the routes of the modules that serve it (`ERPModule.servesSystemCompany`: `users`, `system.scheduling`, `system.companies`), plus `/meta` and `/home`: `ModuleHost` hands those modules `Routes.alsoInSystemCompany()`, whose handlers mark the request, and `AuthFilter` answers any other route 403 `SYSTEM_COMPANY` when it resolves the company. There the caller holds only the permissions those modules and the platform declare, so `/meta`, `/home` and every check show and allow nothing else; the access rules (`AccessChecks`, §16.6) still read the stored grants, so an install administrator gives from what SYSTEM's roles hold. Its members are the install administrators: they manage users, access in every company (cross-company actions, §16.6), the companies themselves (§34.5) and the install-wide schedules (§17.5). `/auth/login` marks it `isSystem`, for the client to keep it apart. User accounts stay reachable from every company (decided 2026-12-10): a company's access admin still creates the users it adds.
 
 Why not a "switch company" endpoint that changes the session: two windows share one session token, so switching in one would silently change the company the other writes to. Per-request selection makes "compare company 1 and company 2 side by side" safe.
 
@@ -1175,7 +1182,7 @@ All six steps built 2026-11-22 to 2026-11-28: the registry and phase, V4, effect
 
 ### 16.14 Out of scope
 
-Record-level rules, company-specific roles, role inheritance/hierarchies, time-limited grants, Redis. Each can be added later without changing the model above.
+Record-level rules, role inheritance/hierarchies, time-limited grants, Redis. Each can be added later without changing the model above. Record-level access is the next one needed: the POS (§33.12) needs a cashier to see only their store's sessions and a salesperson only their own sales; it is its own design. Roles became per company on 2026-12-09 (§16.2).
 
 ### 16.15 Access administration (built 2026-11-28)
 
@@ -1183,9 +1190,9 @@ How to call it: docs/API_GUIDE.md §12. Under `/access`, in `modules/users`:
 
 | What | Routes | Permissions | Orchestrator |
 | --- | --- | --- | --- |
-| Permission catalogue | `GET /access/permissions`: each with its `group` (the resource, `PermissionRegistry.group`), `field`, and for a field permission the `fields` it covers (`EntityRegistry.fieldsWithPermission`), so the role editor lists field permissions under their resource (FOUNDATION.md F8b) | `users.role.read` or `users.access.read` | `RoleService` |
+| Permission catalogue | `GET /access/permissions`: each with its `group` (the resource, `PermissionRegistry.group`), `field`, and for a field permission the `fields` it covers (`EntityRegistry.fieldsWithPermission`), so the role editor lists field permissions under their resource | `users.role.read` or `users.access.read` | `RoleService` |
 | User accounts (install-wide) | generic QUERY / GET / history on `User.DEF`; hand-written POST, PATCH, `POST {id}/password` (a `setPassword` record action) | `users.user.read` / `.manage` | `UserAccountService` |
-| Roles (install-wide) | generic QUERY / GET / history on `Role.DEF`; hand-written POST, PATCH (`permissions` in the body), `GET {id}/permissions` | `users.role.read` / `.manage` | `RoleService` |
+| Roles (the request company's) | generic QUERY / GET / history on `Role.DEF`; hand-written POST, PATCH (`permissions` in the body), `GET {id}/permissions` | `users.role.read` / `.manage` | `RoleService` |
 | Members of the request's company | `GET /access/members`, `GET` / `PUT /access/members/{userId}` | `users.access.read` / `.manage` | `MembershipService` |
 
 Decisions:
@@ -1229,7 +1236,7 @@ Runs recurring jobs ("every 15 minutes", "daily at 07:00", "every Tuesday", "the
 - **Missed fires are not replayed.** After downtime a schedule runs once (`FIRE_ONCE`) or records a `SKIPPED` run (`SKIP`), then continues from now.
 - **A job is an entry point like a controller.** It calls an orchestrator with the `RequestContext` its `JobContext` provides. The scheduler opens no transaction around it, because a long job may want to commit in batches (`Job.transactional` covers the one-transaction case).
 - **Who a run acts as.** A scheduled run acts as the **SYSTEM** user with every declared permission. A manual run ("run now") acts as **the user who asked**: in a company with their own permissions there (checked again when the run starts), so `created_by` and later the audit log name them.
-- **SYSTEM is seeded by the first migration** (F6): the SYSTEM user (disabled, no credentials) and the SYSTEM company, both id 1, each created by the SYSTEM user. `SystemActor` holds the ids. The CLI commands (`set-password`, `assign-role`) act as SYSTEM too. Test seeds (`TestSeed`) start their own companies and users at id 2. `set-password SYSTEM` is refused.
+- **SYSTEM is seeded by the first migration** (§35.2): the SYSTEM user (disabled, no credentials) and the SYSTEM company, both id 1, each created by the SYSTEM user. `SystemActor` holds the ids. The CLI commands (`set-password`, `assign-role`) act as SYSTEM too. Test seeds (`TestSeed`) start their own companies and users at id 2. `set-password SYSTEM` is refused.
 - **Job types guard who may schedule them.** Because scheduled runs have every permission, a job type can name a `permission` that is required to create, change, delete or run its schedules. Its `scope` (SYSTEM, COMPANY or ANY) also limits where schedules may live: housekeeping that spans companies is SYSTEM-only. A permission no module declares fails startup.
 
 ### 17.2 Concepts
@@ -1254,7 +1261,7 @@ Runs recurring jobs ("every 15 minutes", "daily at 07:00", "every Tuesday", "the
 | `locked_by`, `locked_until` | The lease: which instance runs it, until when unless renewed. |
 | `last_run_at`, `last_status` | Denormalized for lists. |
 
-Names are unique per company and among system rows, among live rows: `company_key` (`company_id`, or 0 for a system row, written by the code until F7 makes `company_id` never NULL) with `name` and `live_key` under one unique key. `ScheduleForm` requires the expression for its type and `end_at > start_at`. The scheduler's own writes leave `updated_at` alone, so they do not look like edits.
+Names are unique per company among live rows (`company_id`, `name`, `live_key`); the install-wide schedules are the SYSTEM company's rows. `ScheduleForm` requires the expression for its type and `end_at > start_at`. The scheduler's own writes leave `updated_at` alone, so they do not look like edits.
 
 `scheduled_job_runs` copies `job_key` and `company_id` so history survives edits. `fire_key = "<scheduled_for epoch>:<attempt>"`, unique per schedule, makes **the database itself refuse to run the same fire twice**, a backstop under the lease. Manual runs have no fire key. Finished runs older than `scheduler.runRetention` are pruned by `scheduler.prune-runs`.
 
@@ -1282,7 +1289,7 @@ While a job runs, the watchdog **renews the lease** every lease/3 and **enforces
 
 ### 17.5 Admin API and permissions
 
-Module `modules/system/scheduling` (`SchedulingModule`), routes under `/scheduler`. Schedules and runs are generic resources (§23), over the request company's rows; the module serves the SYSTEM company (§16.7), where they are the install-wide ones (F7c, 2026-12-10: the `systemSchedule` / `systemScheduleRun` resources of 2026-12-08, their `/scheduler/system-*` routes and the `scheduler.system.*` permissions are gone):
+Module `modules/system/scheduling` (`SchedulingModule`), routes under `/scheduler`. Schedules and runs are generic resources (§23), over the request company's rows; the module serves the SYSTEM company (§16.7), where they are the install-wide ones (2026-12-10: the `systemSchedule` / `systemScheduleRun` resources of 2026-12-08, their `/scheduler/system-*` routes and the `scheduler.system.*` permissions are gone):
 
 | Resource | Path | Rows | Read with |
 | --- | --- | --- | --- |
@@ -1490,7 +1497,7 @@ r.lines();                   // per line, per rate: the snapshot to store
 
 ### 19.3 Tables (V7)
 
-Each company has its own rows (`company_id`, FOUNDATION.md F7a). No migration fills them: the Canadian data below is the `ca-tax` setup profile (§34, `company-setup/ca-tax/`), which the test stack applies to every test company. A company created without it has no tax data.
+Each company has its own rows (`company_id`, §35.3). No migration fills them: the Canadian data below is the `ca-tax` setup profile (§34, `company-setup/ca-tax/`), which the test stack applies to every test company. A company created without it has no tax data.
 
 | Table | Holds |
 | --- | --- |
@@ -1564,7 +1571,7 @@ Not recorded: logins, logouts and sessions (activity, not data), manual runs (al
 
 ### 20.3 Table (V8)
 
-`audit_log`: `company_id` (NULL for install-wide data), `entity`, `entity_id`, `action`, `created_by` (who acted: SYSTEM for a CLI command or a scheduled run), `request_id` (ties the entry to the request's log lines, `job-run-N` or `outbox-N-M`), `changes` JSON (`{"field": {"old": ..., "new": ...}}`, NULL when none), `created_at`. Indexed for a record's history (`entity`, `entity_id`, `id`) and for pruning (`created_at`). Rows are never updated.
+`audit_log`: `company_id` (the SYSTEM company, 1, for install-wide data), `entity`, `entity_id`, `action`, `created_by` (who acted: SYSTEM for a CLI command or a scheduled run), `request_id` (ties the entry to the request's log lines, `job-run-N` or `outbox-N-M`), `changes` JSON (`{"field": {"old": ..., "new": ...}}`, NULL when none), `created_at`. Indexed for a record's history (`entity`, `entity_id`, `id`) and for pruning (`created_at`). Rows are never updated.
 
 ### 20.4 Reading it
 
@@ -1741,7 +1748,7 @@ CREATE TABLE `number_series_counters` (
 );
 ```
 
-A series that has issued numbers is never deleted (only disabled): its counters and the numbers it issued must stay explainable. An unused series that isn't the default can be soft-deleted (since 2026-12-05, V27); its code is then free again (`uq_number_series` ends with `live_key`, like every unique key, FOUNDATION F5). "One default per document type" is `uq_number_series_default` on `default_key`, the document type while `is_default`, else NULL, written by the code (`SeriesRepository`, `NumberSeriesAdminRepository`).
+A series that has issued numbers is never deleted (only disabled): its counters and the numbers it issued must stay explainable. An unused series that isn't the default can be soft-deleted (since 2026-12-05, V27); its code is then free again (`uq_number_series` ends with `live_key`, like every unique key, §35.5). "One default per document type" is `uq_number_series_default` on `default_key`, the document type while `is_default`, else NULL, written by the code (`SeriesRepository`, `NumberSeriesAdminRepository`).
 
 ### 21.7 Admin API and permissions
 
@@ -2067,14 +2074,14 @@ All optional, all with a default:
 - Enum values come from the enum class itself (`FieldType.javaType().getEnumConstants()`); nothing is declared.
 - Values known only at startup (the declared document types) are a string field with `Field.oneOf(values)` (2026-12-08), set before the routes are registered: `/meta` shows it as `enum` with labelled `values` (`<resource>.value.<field>.<value>`, `LabelKeys.fieldValue`, part of the startup check), a write of another value is `INVALID_VALUE`, and a row holding a value no longer declared reads as it is. First use: `numberSeries.documentType` (§21.7).
 - **JSON values** (2026-12-08): `DEF.json(name, column, ...)` declares a `FieldType.JSON` field, a JSON object in a JSON (or text) column, read as a `JsonNode` so the API shows it nested. `/meta` type `json`; written from a JSON object only (anything else is `INVALID_VALUE`); filterable with `isNull` only, never sortable; stored text that no longer parses reads as a string. What the object may hold is the module's rule (`validateWrite` or its own write). An action parameter can be one too (`ActionParam.json`). First use: a schedule's `parameters` (§17.5).
-- **Scope** (FOUNDATION F7a): an entity is COMPANY-scoped (every generic read and write binds the request's company) or SYSTEM-scoped (`systemScope()`, bound to the SYSTEM company whatever the request's: `User`). The 2026-12-08 `onlyWhereNull` / `globalTable()` pair is gone; the install-wide schedules are the SYSTEM company's rows of `schedule` (F7c, §17.5).
+- **Scope** (§35.3): an entity is COMPANY-scoped (every generic read and write binds the request's company) or SYSTEM-scoped (`systemScope()`, bound to the SYSTEM company whatever the request's: `User`). The 2026-12-08 `onlyWhereNull` / `globalTable()` pair is gone; the install-wide schedules are the SYSTEM company's rows of `schedule` (§17.5).
 - A reference is only shown as a picker if the caller can read the target resource; otherwise it is a read-only id.
-- **Disabled rows** (FOUNDATION F5): an entity declares its flag with `DEF.enabled(...)` (`isEnabled` on `is_enabled`, true on create). Lists show disabled rows; `/meta` gives each resource's `enabledField`, so pickers offer enabled rows only, and adds `isEnabled = true` to every lookup's `where`; `_refs` marks a disabled target `"disabled": true`; the generic writes refuse a reference newly pointing at one (`422 DISABLED`) and keep one the row already held. Hand-written writes use the same rule through `platform/write/References`; a module may refuse more under its own code (`ACCOUNT_DISABLED` at posting).
+- **Disabled rows** (§35.5): an entity declares its flag with `DEF.enabled(...)` (`isEnabled` on `is_enabled`, true on create). Lists show disabled rows; `/meta` gives each resource's `enabledField`, so pickers offer enabled rows only, and adds `isEnabled = true` to every lookup's `where`; `_refs` marks a disabled target `"disabled": true`; the generic writes refuse a reference newly pointing at one (`422 DISABLED`) and keep one the row already held. Hand-written writes use the same rule through `platform/write/References`; a module may refuse more under its own code (`ACCOUNT_DISABLED` at posting).
 
 **As built (step 3):**
 - Types in `platform/entity`: `Format` (`MONEY`, `PERCENT`, `MULTILINE`), `SortKey` (`asc(f)`, `desc(f)`). Entities declare their hints in a `static { ... }` block after their fields, since a hint names fields declared after it (`UNIT_AMOUNT.scale(4).money(CURRENCY_ID)`).
 - Mistakes fail at startup: a hint naming another entity's field or an internal one, a sort key that is `notSortable()`, a format or scale on the wrong type (`scale`, `money`, `percent` need decimals; `multiline` a string; `references` an integer), a currency field of another entity, a `references(...)` target that isn't registered.
-- **A decimal never has more decimals than its column**: a value with more is refused (`TOO_MANY_DECIMALS`, trailing zeros don't count) instead of being rounded by the database. The limit is the declared `scale(n)`, else the kind's (FOUNDATION F10: `products.unit_amount` is a `unitPrice`, `DECIMAL(19, 4)`, so 4). A declared scale may be smaller than the kind's, never larger (checked at startup): a discount percent is a `DECIMAL(9, 6)` column with `scale(2)`. Without a declaration, clients show 2 decimals. A `percent` field gets the `PERCENT` format without saying so.
+- **A decimal never has more decimals than its column**: a value with more is refused (`TOO_MANY_DECIMALS`, trailing zeros don't count) instead of being rounded by the database. The limit is the declared `scale(n)`, else the kind's (§35.6: `products.unit_amount` is a `unitPrice`, `DECIMAL(19, 4)`, so 4). A declared scale may be smaller than the kind's, never larger (checked at startup): a discount percent is a `DECIMAL(9, 6)` column with `scale(2)`. Without a declaration, clients show 2 decimals. A `percent` field gets the `PERCENT` format without saying so.
 - `GET /meta` adds per resource `title`, `subtitle` (or `null`), `listColumns`, `defaultSort` (`[{field, dir}]`), and per field `scale` (decimals), `format`, `currencyField` (a path, §5.4), `rounded`. A hint naming a field the caller can't read is dropped: the title falls back to the id, an empty order to id descending, empty declared columns to the defaults.
 - The client opens every record in a modal (`presentation` was removed 2026-12-03, §23.15 A5).
 - Declared so far: products (title `productNo`, subtitle `name`, five columns, by number, `unitAmount` money in the row's `currencyId` with 4 decimals), product categories, GL accounts (by number, `description` multiline), dimensions, dimension values (title `code`, since it is unique per dimension only), currencies and units of measure (by code).
@@ -2286,7 +2293,7 @@ A module with a hand-written orchestrator (`JournalPostingService`) keeps its ow
 - **Quick search**: `QUERY` accepts `"search": "text"`, meaning `startsWith` on the title field or `contains` on the subtitle, so every list has one search box without the client building a filter.
 - **CORS** for the client's origins (`server.cors.origins` in `application.properties`: `app://stempy` for the packaged renderer, `http://localhost:5173` for the Vite dev server, since 2026-11-26), allowing the `QUERY` method and the `Authorization`, `Content-Type`, `X-Company-Id`, `Idempotency-Key`, `Accept-Language`, `If-None-Match` and `X-Request-Id` headers, and exposing `ETag`, `Location`, `X-Request-Id` and `Idempotent-Replayed`.
 - **As built (step 5):**
-  - `_refs` by `platform/web/ReferenceTitles`, for `QUERY`, `GET` and the generic writes' answers (`EntityEndpoints.row`, so hand-written controllers answering through `EntityEndpoints.read` get it too). A reference is what `/meta` calls one (`ResourceCatalog.referenceOf`: `Field.references(...)` or a many-to-one foreign key) and only when the caller can read the target resource. One `SELECT id, title[, subtitle] ... WHERE company = ? AND id IN (...)` per target entity per page (500 ids per statement), soft-deleted targets included and marked `"deleted": true`, disabled ones marked `"disabled": true` (FOUNDATION F5). The target's title and subtitle follow its hints and the caller's field permissions (an unreadable title is the id). Rows with no nameable reference have no `_refs` key.
+  - `_refs` by `platform/web/ReferenceTitles`, for `QUERY`, `GET` and the generic writes' answers (`EntityEndpoints.row`, so hand-written controllers answering through `EntityEndpoints.read` get it too). A reference is what `/meta` calls one (`ResourceCatalog.referenceOf`: `Field.references(...)` or a many-to-one foreign key) and only when the caller can read the target resource. One `SELECT id, title[, subtitle] ... WHERE company = ? AND id IN (...)` per target entity per page (500 ids per statement), soft-deleted targets included and marked `"deleted": true`, disabled ones marked `"disabled": true` (§35.5). The target's title and subtitle follow its hints and the caller's field permissions (an unreadable title is the id). Rows with no nameable reference have no `_refs` key.
   - `hasMore` through `QueryTranslator.translate(..., lookAhead = true)`: `LIMIT n + 1`, the extra row dropped. The generic history pages the same way. Hand-written list routes (scheduler, numbering, journal entries) don't have it yet.
   - `search`: in `QuerySpec`, applied by `QueryTranslator` as `(title LIKE 'text%' OR subtitle LIKE '%text%')` after `where`, on the fields `QueryTranslator.searchFields` allows: a string title / subtitle the caller can read and that isn't `notFilterable()`. None: `422 NOT_SEARCHABLE`. `/meta` says `searchable` per resource with the same rule.
   - CORS by `platform/web/CorsFilter` (before authentication), origins from `server.cors.origins` (`WebServerConfig.corsOrigins`; `*` and trailing slashes refused at startup). No `Allow-Credentials`: the token travels in `Authorization`. The recommended desktop setup needs none of it: serve the renderer from a custom protocol (`app://stempy`) and list that origin, or call from the main process.
@@ -2421,9 +2428,9 @@ The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on; `
 
 ## 24. Currencies and units of measure
 
-_Status: built 2026-11-27 (migration V16)._
+_Status: built 2026-11-27 (migration V16 of the old history); each company's own rows since 2026-12-10 (§35.3)._
 
-Two plain master-data modules on the install-wide tables V1 created, served entirely by the generic entity routes (§5.3):
+Two plain master-data modules, served entirely by the generic entity routes (§5.3):
 
 ```
 modules/masterdata/currencies/   CurrenciesModule ("masterdata.currencies"), Currency    /masterdata/currencies
@@ -2432,29 +2439,24 @@ modules/masterdata/units/        UnitsModule ("masterdata.units"), UnitOfMeasure
 
 ### 24.1 Decisions this design rests on
 
-- **Install-wide, not per company.** The tables have no `company_id` (V1) and products of every company point at them. The entities use `Entities.defineGlobal` (standard columns minus the company, plus the `createdByUser` / `updatedByUser` relations). Reads, uniqueness and reference checks skip the company filter; audit entries have no company (§20).
-- **QUERY, GET, POST, PATCH; no DELETE.** A currency or unit is disabled (`isEnabled: false`), never deleted, so products, companies and journal entries never point at a removed row. Permissions are `masterdata.currency.{read,create,update}` and `masterdata.unitOfMeasure.{read,create,update}`; no `.delete` is declared.
+- **Each company's own rows** (decided 2026-12-09, reversing the first design's install-wide tables): shared rows would let any company's admin change the dollar's rounding for all, and would break the company-consistency keys (§35.3). Codes are unique within the company. A company gets its base currency when it is created (named in its language) and its units from the `base` setup profile (§34); a company whose base currency is USD gets its USD row from setup.
+- **QUERY, GET, POST, PATCH; no DELETE.** A currency or unit is disabled (`isEnabled: false`), never deleted, so products, companies and journal entries never point at a removed row. A new or changed reference to a disabled one is refused (`DISABLED`, §35.5); one already held stays. Permissions are `masterdata.currency.{read,create,update}` and `masterdata.unitOfMeasure.{read,create,update}`; no `.delete` is declared.
 - **A currency's code is ISO 4217 and fixed.** `Currency.CODE` is `immutable()` and its pattern is the alternation of every JDK currency with a minor unit, so anything `shared.Money` would refuse (`ZZZ`, `XAU`, `usd`) is `INVALID_FORMAT` at the door. Fixed because `companies.base_currency_code` and `gl_journal_entries.currency_code` hold the code by value.
+- **`companies.base_currency_code` is an ISO code checked by the code**, like `country_code`, with no foreign key (decided 2026-12-10): it is set before the company has any currency row.
 - **A unit's code can be corrected** (`[A-Z][A-Z0-9]{0,9}`): products point at the id.
-- **Modules before `masterdata.items`** in `AllModules`: `Product` now declares `unitOfMeasure` and `currency` many-to-one relations, so an unknown id is a field error (`INVALID_REFERENCE`) before the insert, and lists can filter and sort on `currency.code`.
+- **Modules before `masterdata.items`** in `AllModules`: `Product` declares `unitOfMeasure` and `currency` many-to-one relations, so an unknown id is a field error (`INVALID_REFERENCE`) before the insert, and lists can filter and sort on `currency.code`.
 
-### 24.2 Tables (V16)
+### 24.2 Tables
 
-| Table | Added | Notes |
-| --- | --- | --- |
-| `currencies` | `version`, `name` (backfilled with the code), `created_by`, `updated_at`, `updated_by`, `deleted_at`; `code` becomes `CHAR(3)` | |
-| `units_of_measure` | `version`, `created_by`, `updated_at`, `updated_by`, `deleted_at`; `description` becomes required (backfilled with the code) | |
-
-`created_by` / `updated_by` are `NOT NULL` like everywhere else (F6): rows nobody created in person name the SYSTEM user.
+`currencies` (V1) and `units_of_measure` (V5), with the standard columns, `is_enabled` and `live_key` (§35.2, §35.5); `UNIQUE (company_id, code, live_key)`.
 
 ### 24.3 Tests
 
-`ReferenceDataRoutesMySqlTest`: one list for every company, uniqueness across companies, ISO and unit code formats, a currency's code fixed and its name and state changeable, a pre-V16 row (no author) updatable, no DELETE, read-only callers.
+`ReferenceDataRoutesMySqlTest`: each company sees and edits only its own rows, ISO and unit code formats, a currency's code fixed and its name and state changeable, a currency created by SYSTEM renamed by a user, no DELETE, read-only callers.
 
 ### 24.4 Known gaps and limits
 
-- **Shared means shared.** Any company's `masterdata.currency.update` changes the list for every company. An install-level permission (outside any company) would fit better once one exists.
-- **Nothing checks that a company's `base_currency_code` is a row of `currencies`** (V7 keeps it as a code), nor stops disabling a currency still used as one. A product keeps a currency or unit disabled since; a new or changed reference to a disabled one is refused (`DISABLED`, FOUNDATION F5).
+- **Nothing stops disabling a currency still used as the company's base currency.**
 - **No unit conversions** (box of 12 -> units): they come with `inventory/`. Exchange rates: §25.
 
 ---
@@ -2513,7 +2515,7 @@ No POST or DELETE: making or closing a company is install-level work, and no ins
 | `startingDate` | required; one live rate per currency and date (`RATE_EXISTS`) |
 | `rate` | required, above zero, at most 10 decimals (`DECIMAL(20, 10)`) |
 
-Table (V17): `exchange_rates` with the standard columns, `rate` above zero (field validation), and a unique key on `(company_id, currency_id, starting_date, live_key)`, where `live_key` is 1 while the row is live and NULL once deleted, written by the code (FOUNDATION F5). A concurrent duplicate that passes `RATE_EXISTS` hits the key (409 `DUPLICATE_VALUE`); a deleted rate can be entered again. `companies` has the `version`, `created_by`, `updated_at` and `updated_by` columns the generic update needs.
+Table (V17): `exchange_rates` with the standard columns, `rate` above zero (field validation), and a unique key on `(company_id, currency_id, starting_date, live_key)`, where `live_key` is 1 while the row is live and NULL once deleted, written by the code (§35.5). A concurrent duplicate that passes `RATE_EXISTS` hits the key (409 `DUPLICATE_VALUE`); a deleted rate can be entered again. `companies` has the `version`, `created_by`, `updated_at` and `updated_by` columns the generic update needs.
 
 ### 25.4 Using it from another module
 
@@ -2564,7 +2566,7 @@ After `company` in `AllModules` (it uses `CompanyApi`), which comes after `maste
 - **Addresses use codes, not names.** `countryCode` is ISO 3166-1 alpha-2 (the JDK's list, as a pattern), `provinceCode` the ISO 3166-2 subdivision without its country, so `countryCode + "-" + provinceCode` is a tax place of supply (`CA-QC`, §19). A Canadian address must have one of the 13 provinces and territories (`UNKNOWN_PROVINCE`) and a postal code written `A1A 1A1` (`INVALID_FORMAT`); other countries are taken as typed. `validateWrite` sees the whole address, so a PATCH of the province alone is checked against the stored country.
 - **Numbers come from a series, gaps allowed.** Document type `masterdata.customer`, default series `CA` with pattern `CA{SEQ:6}` and mode `GAPS_ALLOWED` (§21), so `CA000123`; each company can change its series under `/numbering`. A create that leaves `customerNo` out (or null) gets the next number through `RecordRules.assignOnCreate`, a hook of the generic create: after the body's own checks (an invalid body takes no number), in the create's transaction, as a server value. A rule that then refuses the record (`validateWrite`) loses that number, as the mode allows.
 - **A typed-in number is kept** (customers imported from the old system), and the series skips numbers already taken instead of failing, up to 1,000 in a row (then the counter should be moved past the imports, `set-next`).
-- **Numbers are fixed.** `customerNo` is immutable, and unique among the company's live customers (the platform's rule for every unique field since FOUNDATION F5): a deleted customer's number may be typed in again. Numbers from the series never come back on their own.
+- **Numbers are fixed.** `customerNo` is immutable, and unique among the company's live customers (the platform's rule for every unique field, §35.5): a deleted customer's number may be typed in again. Numbers from the series never come back on their own.
 - **Billed in a currency** (`currencyId`, the company's base currency by default, `GET /new`), **written to in a language** (`language`, null for the company's default), with an optional **credit limit** in the base currency (2 decimals; nothing enforces it yet).
 
 ### 26.2 Table (V18)
@@ -3104,7 +3106,7 @@ All of them are documents on the platform as built (`DocumentEndpoints`, §23.8)
 
    **As built (step 1):**
    - Products (items module): `type` (`INVENTORY` default, also for every existing product), `costingMethod` (`AVERAGE`), `unitCost` (`DECIMAL(19, 6)`, base currency, `money()` hint, scale 6). A page section `inventory`; `ItemsApi.ProductInfo` gained `type` (a code, with `isInventory()`). `type` in the list columns. Lead time and restock date were first put on the product, then moved per site before merging (decided with the user 2026-12-05: strictly per site, no product-level fallback). Step 2 keeps `type` once the product has stock (`422 type: LOCKED`).
-   - Sites and locations on the generic routes, `/inventory/sites` and `/inventory/locations`, permissions `inventory.site.*` and `inventory.location.*` (`declareEntity`). Codes required, unique among the company's live rows (FOUNDATION F5), immutable. The site's page lists its locations; the location's page has sections `general` and `stock`.
+   - Sites and locations on the generic routes, `/inventory/sites` and `/inventory/locations`, permissions `inventory.site.*` and `inventory.location.*` (`declareEntity`). Codes required, unique among the company's live rows (§35.5), immutable. The site's page lists its locations; the location's page has sections `general` and `stock`.
    - **Default location** (`SiteService.validateWrite`): an enabled live location of the site itself (`LOCATION_OF_ANOTHER_SITE`, `LOCATION_DISABLED`; another company's is the generic `INVALID_REFERENCE`). So a new site can't name one: create the site, then its locations, then set it. The location can then be neither disabled (`DEFAULT_LOCATION` on `isEnabled`) nor deleted (`409 RECORD_LOCKED`). Nothing requires a site to have a default yet: sales and the POS will refuse a site without one when they need it.
    - **Purposes** (`LocationService`): a create that leaves `isSellable` out gets `true` for `STOCK` and `DISPLAY`, `false` otherwise (`assignOnCreate`); one that leaves `negativePolicy` out (or null) on a `DEFECTIVE` location gets `BLOCK`. `DEFECTIVE` and `RECEIVING` are never sellable (`PURPOSE_NOT_SELLABLE`, checked on the merged row, so a PATCH of `purpose` alone is checked too); `chk_locations_sellable_purpose` is the backstop. `GET /new` gives `STOCK` and sellable, so a form that switches to `DEFECTIVE` must clear the box.
    - `siteId` is immutable: stock held at a location stays in its site. A site with live locations, or a live product site at it or from it, can't be deleted.
@@ -3334,7 +3336,7 @@ Built in layers. The first is enough for most retail; each later kind is a new `
 
 ### 32.7 Limits and approvals
 
-`discount_limits`, one row per role (roles are install-wide, §16): `maxLineDiscountPercent`, `maxDocumentDiscountPercent`, `mayOverridePrice`, `maxPriceOverridePercent` (below the list price), `maySellBelowCost`, `mayUseHistoricalPrice`, `mayAdjustPrice`. A user's limit is the highest of their roles in the company. No row: no discount at all.
+`discount_limits`, one row per role (each company's, like its roles, §16.2): `maxLineDiscountPercent`, `maxDocumentDiscountPercent`, `mayOverridePrice`, `maxPriceOverridePercent` (below the list price), `maySellBelowCost`, `mayUseHistoricalPrice`, `mayAdjustPrice`. A user's limit is the highest of their roles in the company. No row: no discount at all.
 
 - A change within the user's limit is accepted. One above it is refused with `422 APPROVAL_REQUIRED` (params: what, the limit, the value asked).
 - **Approval**: the same request again with `approval: {userNo, pin}` of a user whose limit covers it in this company. The server checks that user's PIN (throttled as logins, §3.4) and limit, records them in `approvedByUserId`, and audits the action with both users. This is the client's planned "manager override" (§23.15 E): one mechanism for every limited action, discounts and POS actions alike (§33.12).
@@ -3348,7 +3350,7 @@ Built in layers. The first is enough for most retail; each later kind is a new `
 | `price_changes`, `price_change_lines` | §32.4 |
 | `promotions`, `promotion_lines` | §32.6 |
 | `reason_codes` | §32.5 |
-| `discount_limits` | §32.7 (install-wide, one row per role) |
+| `discount_limits` | §32.7 (one row per role, in the role's company) |
 | `product_barcodes` | `product_id`, `barcode` (unique in the company), `quantity` (a case of 6 scans as 6), `is_primary`. Needed by the POS (§33.4); kept with items, not pricing. Built 2026-12-06 (V32), below |
 | User PINs | `users.pin_hash` (PBKDF2, as passwords), set by the user; 4 to 8 digits; used only to approve and to switch cashiers at a register |
 
@@ -3387,8 +3389,8 @@ Built in layers. The first is enough for most retail; each later kind is a new `
 
    **As built (step 3):**
    - **Reason codes** (`ReasonCode`, `/pricing/reason-codes`, generic entity routes, `pricing.reasonCode.*`): `code` (`[A-Z0-9][A-Z0-9_]{0,19}`, create-only, unique among live ones: `422 code: ALREADY_EXISTS`), `name`, `kind` (`ReasonKind`: `DISCOUNT`, `PRICE_OVERRIDE`, `RETURN`, `PAID_OUT`, `NO_SALE`, `VOID`, `PRICE_ADJUSTMENT`), `isEnabled`. Documents keep the code, as they keep a tax category's; a disabled code is refused on a save, so a draft saved with it must change it.
-   - **Limits** (`DiscountLimit`, `/pricing/discount-limits`, `pricing.discountLimit.*`, install-wide like roles): `roleId` (create-only, one live row per role), `maxLineDiscountPercent`, `maxDocumentDiscountPercent`, `mayOverridePrice`, `maxPriceOverridePercent` (below the list; above it needs only `mayOverridePrice`), `maySellBelowCost`, and for the POS `mayUseHistoricalPrice`, `mayAdjustPrice` (stored, not used yet). `PricingApi.limits(uow, companyId, userId)`: the highest of the user's **enabled** roles in the company through an enabled membership (each percentage's maximum, each permission if any role gives it), `Limits.NONE` without a row. **A role with `allPermissions` gives every limit** (decided here: the administrator is never refused). The types are `PricingApi.Limits` and `PricingApi.ReasonKind`, nested in the API so other modules may use them (ArchUnit).
-   - **PINs** (`users.pin_hash`, `pin_set_at`; `PinService` in users): `PUT /auth/me/pin {"currentPassword", "pin"}` (4 to 8 digits, or `null` to remove it; `422 currentPassword: WRONG_PASSWORD`, throttled with the password change; `pin: INVALID_FORMAT`), audited `PIN_SET` / `PIN_CLEARED`. Hashed as passwords are, and upgraded the same way: a PIN hash with a weaker setting is replaced when it next approves, in that save's transaction (one more hash, once; F10). Not a change of the account: no version bump. No administrator reset yet: a disabled user can't approve anyway.
+   - **Limits** (`DiscountLimit`, `/pricing/discount-limits`, `pricing.discountLimit.*`, each company's like its roles): `roleId` (create-only, one live row per role), `maxLineDiscountPercent`, `maxDocumentDiscountPercent`, `mayOverridePrice`, `maxPriceOverridePercent` (below the list; above it needs only `mayOverridePrice`), `maySellBelowCost`, and for the POS `mayUseHistoricalPrice`, `mayAdjustPrice` (stored, not used yet). `PricingApi.limits(uow, companyId, userId)`: the highest of the user's **enabled** roles in the company through an enabled membership (each percentage's maximum, each permission if any role gives it), `Limits.NONE` without a row. **A role with `allPermissions` gives every limit** (decided here: the administrator is never refused). The types are `PricingApi.Limits` and `PricingApi.ReasonKind`, nested in the API so other modules may use them (ArchUnit).
+   - **PINs** (`users.pin_hash`, `pin_set_at`; `PinService` in users): `PUT /auth/me/pin {"currentPassword", "pin"}` (4 to 8 digits, or `null` to remove it; `422 currentPassword: WRONG_PASSWORD`, throttled with the password change; `pin: INVALID_FORMAT`), audited `PIN_SET` / `PIN_CLEARED`. Hashed as passwords are, and upgraded the same way: a PIN hash with a weaker setting is replaced when it next approves, in that save's transaction (one more hash, once). Not a change of the account: no version bump. No administrator reset yet: a disabled user can't approve anyway.
    - **Approvals in the platform**: a document's body may carry `"approval": {"userNo", "pin"}` (`Approval`, a reserved key like `version`; anything else there is `422 approval: INVALID_VALUE`). `DocumentEndpoints` passes it to the rules as `Draft.approval()`; the platform never checks it. `Draft.stored(field)` and `Draft.stored(collection, index, field)` give the values as stored before the request, so rules can compare. A PATCH with only an approval is still `EMPTY_PATCH`: the client resends the request that was refused, plus the approval.
    - **Checking an approver** (`PricingApi.approver` -> `UsersApi.approver`): user number and PIN, the user enabled and an enabled member of the company, in the save's transaction (one PBKDF2 hash while holding the connection: approvals are rare). Every failure looks the same and counts like a failed login for that user number (`LoginThrottle`, key `pin|userNo`, 5 per 15 minutes by default): then `429 LOGIN_RATE_LIMITED`, even with the right PIN. An unknown user number still costs a hash.
    - **Sales invoices** (V33): lines gain `listPrice` (read-only: `PricingApi`'s price on the invoice date, else `unitAmount`, when the product is priced in the invoice's currency; null on free-text lines and **on credit notes**, which give back what was charged), `priceOverrideReasonCode`, `discountPercent` (0 to 100, 2 decimals) or `discountAmount` (rounded money, for the line), `discountReasonCode`, `orderDiscountAmount` (read-only), `approvedByUserId` (read-only); the header `discountPercent` or `discountAmount`, `discountReasonCode`, `discountApprovedByUserId` (read-only), `lineDiscountTotal` and `orderDiscountTotal` (read-only; `subtotal` is after both). `priceDate` waits for the POS's historical price action.
@@ -3653,7 +3655,7 @@ Each step is usable on its own. Prices come first because back office sales need
 
 ## 34. Company setup profiles
 
-_Status: built 2026-12-11 (FOUNDATION.md F11a, F11b): the file format and loader, `CompanySetupApi`, the profiles `base`, `ca-tax` and `ca-accounts`, the `create-company` CLI, the test stack's companies; then the install administration API (`/system/companies`, `/system/setup-profiles`), profiles added to a company in use, and number series in profiles._
+_Status: built 2026-12-11 in two steps: the file format and loader, `CompanySetupApi`, the profiles `base`, `ca-tax` and `ca-accounts`, the `create-company` CLI, the test stack's companies; then the install administration API (`/system/companies`, `/system/setup-profiles`), profiles added to a company in use, and number series in profiles._
 
 A new company is filled from the setup profiles it chooses, instead of fixed seeds. Nothing in the migrations fills a company.
 
@@ -3706,7 +3708,7 @@ CLI: `create-company code=MYCO description=... baseCurrencyCode=CAD defaultLangu
 
 ### 34.5 Install administration: `/system`
 
-The module `system.companies` (`CompaniesAdminModule`, listed last) serves the SYSTEM company (§16, F7c) and works only there: in any other company its routes answer `403 SYSTEM_COMPANY_REQUIRED`, whatever the roles hold (a working company's `ADMINISTRATOR` holds every permission, these included, and that gives nothing). Its permissions, held in the SYSTEM company:
+The module `system.companies` (`CompaniesAdminModule`, listed last) serves the SYSTEM company (§16.7) and works only there: in any other company its routes answer `403 SYSTEM_COMPANY_REQUIRED`, whatever the roles hold (a working company's `ADMINISTRATOR` holds every permission, these included, and that gives nothing). Its permissions, held in the SYSTEM company:
 
 | Permission | Allows |
 | --- | --- |
@@ -3718,3 +3720,81 @@ The module `system.companies` (`CompaniesAdminModule`, listed last) serves the S
 - `POST /system/companies/{id}/apply-profiles` `{profiles}`: `200` with the `Result`.
 
 A new company has no members. The install administrator gives its roles with `POST /access/users/{id}/assign-role {role, companies}` (§16, API_GUIDE §12), to someone else: nobody gives themselves permissions, install administrators included. The first company of an install still comes from the CLI: there is no user yet to call the API.
+
+### 34.6 Known gaps and limits
+
+- **Not written yet:** `retail-pos` (waits for the POS) and `demo-data`.
+- **No action copies a role's definition** to the same code in other companies; if keeping roles alike becomes tedious, one run on purpose, never a silent sync (§16.2).
+- No `apply-profiles` CLI command: the API covers it (§34.5).
+
+---
+
+## 35. Schema conventions
+
+_Status: decided and built 2026-12-09 to 2026-12-11, in the foundation work that paused features (F1 to F12); the baseline froze at V9 on 2026-12-11 (§35.7)._
+
+One set of rules for every table, checked on every build by `SchemaConventionsMySqlTest` (§35.8). The general rule: validation and logic live in Java; the database keeps as little as possible besides keys.
+
+### 35.1 What stays in the database
+
+| Kept | Why |
+| --- | --- |
+| Primary keys, foreign keys | References hold whatever code writes them. |
+| `NOT NULL` | Part of the column's type, not a rule. Cheap, and it catches a forgotten column in a hand-written insert. |
+| `UNIQUE` keys | Uniqueness can't be enforced in code alone: two transactions both check "no product with code X", both see none, both insert. The code checks first for a friendly message (`ALREADY_EXISTS`); the key is the safety net (1062 becomes `DUPLICATE_VALUE`, §5.3). |
+| Indexes | Performance only. |
+
+| Not used | Instead |
+| --- | --- |
+| `CHECK` constraints | Field validation and each module's `*Rules` / services, each with a test asserting its error code. |
+| `ENUM` columns | A Java enum's `name()` in a `VARCHAR(32)` (§35.4). |
+| Column `DEFAULT`s, `DEFAULT CURRENT_TIMESTAMP` | `Field.defaultValue` is what a create writes for a field it leaves out (`WriteBuilder`, which also writes `version = 0`); hand-written inserts list every `NOT NULL` column and bind times from Java. |
+| `ON UPDATE CURRENT_TIMESTAMP` | `updated_at` bound from Java (§8.4). |
+| `ON DELETE CASCADE` / `SET NULL` | An explicit delete in the code that deletes the parent. |
+| Generated columns | Plain columns written by the code (`live_key`, `product_barcodes.lookup_key`, `number_series.default_key`). |
+
+`INSERT IGNORE` turns a missing value into a silent zero: every use is checked by hand to write every column.
+
+### 35.2 Standard columns and the SYSTEM rows
+
+- A table people edit has `id`, `company_id`, `version`, `created_at/by`, `updated_at/by`, `deleted_at` (and `is_enabled`, `live_key`: §35.5). **Every table**, logs and link tables included, has `created_at` and `created_by NOT NULL` with a foreign key to `users`.
+- Left without `updated_*`, `version` or `deleted_at` on purpose: the posted ledger (`gl_journal_*`, reversed instead), immutable or status-only rows (`gl_fiscal_years`, `gl_periods`, `gl_dimension_set*`, `sales_invoice_line_taxes`), logs and queues (`audit_log`, `outbox`, `scheduled_job_runs`, `idempotency_keys`, `user_sessions`), link tables replaced whole and audited on their parent, one-row-per-parent tables (`company_logos`, `user_preferences`, `number_series_counters`), and the `tax_*` tables. `companies` has no `deleted_at`: a company with books is disabled, never deleted.
+- **The SYSTEM user and the SYSTEM company**, both id 1 and created by user 1, are seeded by V1 (inserted before the foreign key between them is added). `SystemActor.USER_ID` / `COMPANY_ID` name them. Work nobody asked for in person is SYSTEM's: the CLI (`set-password`, `assign-role`, `create-company`), scheduled runs, outbox deliveries. Test seeds (`TestSeed`) start their companies and users at id 2.
+- Who caused an event is part of it (`DomainEvent.userId()`), written as the outbox row's `created_by`.
+- Renamed columns keep their API names: `audit_log.created_by` / `created_at` (who acted, when), `gl_journal_entries.created_at` / `created_by` (`postedAt` / `postedBy` in the API).
+
+### 35.3 Company scope
+
+- **Every table has `company_id BIGINT UNSIGNED NOT NULL`** with a foreign key to `companies`; child tables repeat their parent's company (document lines, `role_permissions`, `gl_dimension_set_entries`, `tax_group_lines`).
+- **Owned by the SYSTEM company (1):** `users`, `user_credentials`, `user_sessions`, `user_preferences`, `companies` (every row, its own included), the install-wide schedules and runs and what they write to `audit_log`. Install-wide means "the SYSTEM company's rows"; nothing is `NULL`.
+- **Each company's own rows:** everything else, the reference data included: currencies and units (§24), tax data (§19), roles and their grants (§16), discount limits. A company starts with them from its setup profiles (§34); no migration fills a company.
+- **Company-consistency foreign keys.** Every company-scoped table something references has `UNIQUE (company_id, id)` (`uq_<table>_company_id_id`), and every reference between company-scoped tables is composite, `FOREIGN KEY (company_id, x_id) REFERENCES t (company_id, id)`, its index `(company_id, x_id)`: the database refuses a row pointing into another company, whatever the code does. References to `users` and `companies` stay single-column. `WriteExecutor` keeps its own check for a readable error (`INVALID_REFERENCE`).
+- **Business codes are unique per company** (`UNIQUE (company_id, code, live_key)`). `users.user_no` is the login name, unique install-wide (the SYSTEM company's rows).
+- **In Java**, an entity is COMPANY-scoped (every generic read and write binds the request's company) or SYSTEM-scoped (`EntityDefinition.systemScope()`, bound to company 1 whatever the request's: `User`). `companyFor(requestCompany)` gives the company to bind. Hand-written queries always take the company; reads of SYSTEM-owned tables need no `company_id = 1` filter.
+
+### 35.4 Enums
+
+A fixed set of values is a Java enum, stored as its `name()` in a `VARCHAR(32)`, never its ordinal, with no `ENUM` and no `CHECK ... IN`: the enum is the only list of allowed values. Renaming a constant needs a data migration that rewrites stored values, like renaming a permission (§16.3). Hand-written repositories read every such column into its enum (`valueOf`; `RunStatus.orNull` for a nullable one). Not enums: language codes (ISO, mapped by `Language.code()`), country and currency codes, MIME types, audit actions, event types, and document and source types (declared at runtime, `Field.oneOf`).
+
+### 35.5 Soft delete, `is_enabled` and `live_key`
+
+- **Soft delete stays**: `deleted_at`, and a deleted row is gone for every read. **`live_key TINYINT NULL`** is 1 while the row is live and NULL once deleted, and every unique key ends with it, so a deleted row's code or number is free again (a key containing `id` needn't). The generic writes set it (`EntityDefinition.softDelete(column, liveKeyColumn)`, `WriteBuilder`), so do the hand-written inserts and deletes, and `MySqlTestStack` checks every row when a test class closes. `unique()` fields are checked among live rows.
+- **`is_enabled` on every soft-deleted table**, except nine for good: documents and their lines, `commission_entries`, `sales_setup`, `inventory_setup`. Disabled is not deleted: lists show disabled rows; `DEF.enabled(...)` declares the flag; `/meta` gives `enabledField` per resource and adds it to every lookup's `where`; `_refs` marks `"disabled": true`; the generic writes refuse a reference newly pointing at a disabled row (`422 DISABLED`) and keep one already held (`platform/write/References`, which hand-written writes call too). Lookups by code (barcodes, exchange rates, commission rates, category accounts, discount limits, availability) ignore disabled rows. Modules may refuse more under their own codes (`ACCOUNT_DISABLED` at posting, `CUSTOMER_DISABLED`...).
+- `number_series.default_key` (one default series per document type) is a plain column written by the code, not a lock.
+
+### 35.6 Types
+
+- **Four decimal types**, one per `DecimalKind`: `DECIMAL(19, 4)` for amounts, unit prices and quantities, `DECIMAL(19, 6)` for unit costs, `DECIMAL(9, 6)` for every percentage and rate (discounts, margins, tax and commission rates), `DECIMAL(20, 10)` for exchange rates. An entity declares a decimal field by its kind (`DEF.amount`, `unitPrice`, `quantity`, `unitCost`, `percent`, `exchangeRate`; `DEF.field(..., DECIMAL, ...)` is refused); the kind's scale is always a rule (`TOO_MANY_DECIMALS`), so the database never rounds a value it is sent. `Field.scale(n)` is the display hint and may narrow the rule, never widen it.
+- **Date-times are `DATETIME` holding UTC**, never `TIMESTAMP` (it ends in 2038). Correct only because every connection forces its session time zone to UTC (`db.properties`). Bind times from Java, never `NOW()` in SQL (§8.4).
+- Language codes are `CHAR(2)`; a time zone is an IANA region name.
+
+### 35.7 Migrations
+
+- **The baseline** (2026-12-09) replaced the history V1 to V36 with one file per area, `V1__users_and_companies` to `V9__sales` (table in §3.1). Sections written before it may name an old migration (V2 to V36): that means the old history.
+- **Frozen at V9 on 2026-12-11.** Never edit an applied migration, V1 to V9 included: a change to the schema is a new file, `V10__...` and up. `MigrationChecksumsTest` (platform, no database) holds each file's SHA-256 and fails when one changes; a new migration adds its line there. Flyway also validates checksums at startup, so an edited file would stop every database already past it.
+- **Every migration has a description** (`V5__master_data.sql`), and an applied one is never renamed.
+- The staging database (deployed at the old V23, never used for real) is dropped before the first deploy of the baseline, which can't validate against the old history.
+
+### 35.8 The check
+
+`SchemaConventionsMySqlTest` (modules) reads `information_schema` on the migrated test database, one rule per convention: `COMPANY_ID`, `COMPANY_FK`, `CREATED_BY`, `UPDATED_BY`, `CHECK`, `DEFAULT`, `ON_UPDATE`, `FK_ACTION`, `ENUM`, `GENERATED`, `TIMESTAMP`, `IS_ENABLED`, `LIVE_KEY`, `UNIQUE` (each entity's `unique()` fields against the table's unique keys), `DECIMAL` (each column against the four types, each decimal field's column against its kind). `ALLOWED` lists accepted violations, one entry per rule and table; it is empty, and an entry that stops being a violation fails the test, so the list only shrinks.

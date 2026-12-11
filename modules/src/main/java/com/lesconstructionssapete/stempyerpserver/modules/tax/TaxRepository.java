@@ -12,7 +12,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /**
  * Reads a company's tax data (the tax_* tables), enabled rows only. Each
- * company has its own rows (docs/FOUNDATION.md F7): a change to one company's
+ * company has its own rows (docs/ARCHITECTURE.md §35.3): a change to one company's
  * rates never reaches another's.
  *
  * A row that refers to a disabled row drops out with it: a group line whose

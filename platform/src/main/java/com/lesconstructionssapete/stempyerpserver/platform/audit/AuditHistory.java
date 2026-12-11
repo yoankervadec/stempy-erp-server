@@ -26,7 +26,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.UserDirector
  * A document's history also holds its lines' changes, under each
  * collection's name ({"added": [line...], "changed": {lineId: {field: {old,
  * new}}}, "removed": [ids]}, DocumentEndpoints): given the collections, the
- * lines' fields are masked the same way (FOUNDATION.md F8b).
+ * lines' fields are masked the same way (docs/ARCHITECTURE.md §16.3).
  */
 public final class AuditHistory {
 

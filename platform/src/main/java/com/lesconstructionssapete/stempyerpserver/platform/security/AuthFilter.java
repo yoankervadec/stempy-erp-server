@@ -37,7 +37,7 @@ import io.javalin.http.Context;
  * - No header: CompanyAccess.defaultCompany (the user's default, else their
  * only company), else 400 COMPANY_REQUIRED.
  *
- * The SYSTEM company (SystemActor.COMPANY_ID, FOUNDATION.md F7c) reaches only
+ * The SYSTEM company (SystemActor.COMPANY_ID, docs/ARCHITECTURE.md §16.7) reaches only
  * system resources: a route not registered through Routes.alsoInSystemCompany
  * answers 403 SYSTEM_COMPANY there, and the caller holds only the permissions
  * of the modules that serve it (and the platform's), so /meta, /home and every

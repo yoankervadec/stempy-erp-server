@@ -953,7 +953,7 @@ public final class EntityEndpoints {
    * Creates a record exactly as POST {path} with {@code body} would (field
    * checks, the resource's rules, references, unique keys, the event and its
    * audit entry), in the caller's transaction: for a company's setup profiles
-   * (docs/FOUNDATION.md F11). Returns the new id. No permission is checked:
+   * (docs/ARCHITECTURE.md §34). Returns the new id. No permission is checked:
    * the caller checked its own.
    */
   public <E> long create(UnitOfWork uow, RequestContext rc, EntityDefinition<E> entity, Map<String, Object> body) {

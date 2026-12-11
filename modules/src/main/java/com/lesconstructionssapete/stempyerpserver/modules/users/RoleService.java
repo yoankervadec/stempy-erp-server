@@ -32,7 +32,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupReferences
 
 /**
  * ORCHESTRATOR for the request's company's roles (docs/ARCHITECTURE.md
- * §16.15, docs/FOUNDATION.md F7b): create and change them, with their
+ * §16.15, docs/ARCHITECTURE.md §16.2): create and change them, with their
  * permissions. Reads go through the generic entity routes, except a role's
  * permissions (rows, not fields). Another company's roles are out of reach,
  * even one with the same code.
@@ -122,7 +122,7 @@ public class RoleService {
   }
 
   /**
-   * A role of a setup profile (docs/FOUNDATION.md F11), in the setup's
+   * A role of a setup profile (docs/ARCHITECTURE.md §34), in the setup's
    * transaction: the body is POST's. No one holds anything in a new company
    * yet, so nothing is checked against the creator's own access; a
    * permission no loaded module declares is left out with a warning, as

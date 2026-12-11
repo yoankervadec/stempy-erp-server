@@ -20,7 +20,7 @@ public interface ERPModule {
 
   /**
    * Whether the module's routes also serve requests in the SYSTEM company
-   * (FOUNDATION.md F7c): users and access, the install-wide schedules. A
+   * (docs/ARCHITECTURE.md §16.7): users and access, the install-wide schedules. A
    * request there reaches only these modules' routes, and holds only the
    * permissions they and the platform declare. The others keep a company's
    * books, which the SYSTEM company never has.
@@ -50,7 +50,7 @@ public interface ERPModule {
 
   /**
    * Declares how a setup profile writes each resource the module owns
-   * (docs/FOUNDATION.md F11): one SetupStep per file name a profile may hold.
+   * (docs/ARCHITECTURE.md §34): one SetupStep per file name a profile may hold.
    * Runs after every module's services, in module order, which is the order
    * the steps run in.
    */

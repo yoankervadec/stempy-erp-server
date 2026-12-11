@@ -23,7 +23,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
- * The SYSTEM company in requests (FOUNDATION.md F7c): it reaches only the
+ * The SYSTEM company in requests (docs/ARCHITECTURE.md §16.7): it reaches only the
  * modules that serve it (users and access, the install-wide schedules), holds
  * only their permissions there, and is never a working company by default.
  *

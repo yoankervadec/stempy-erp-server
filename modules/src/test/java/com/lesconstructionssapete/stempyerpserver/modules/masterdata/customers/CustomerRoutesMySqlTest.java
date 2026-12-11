@@ -161,7 +161,7 @@ class CustomerRoutesMySqlTest {
         Map.of("version", 0, "isEnabled", false), editor).statusCode());
     assertEquals(Map.of("customerNo", "ALREADY_EXISTS"),
         fieldErrors(send("POST", CUSTOMERS, customer("C-DUP"), editor)));
-    // deleted: free again (FOUNDATION F5)
+    // deleted: free again (docs/ARCHITECTURE.md §35.5)
     assertEquals(204, send("DELETE", CUSTOMERS + "/" + first.get("id").asLong() + "?version=1", null, editor)
         .statusCode());
     assertEquals(404, send("GET", CUSTOMERS + "/" + first.get("id").asLong(), null, editor).statusCode());

@@ -186,7 +186,7 @@ class AuthFilterTest {
     assertEquals("COMPANY_ACCESS_DENIED", code(r));
   }
 
-  // ---- the SYSTEM company (F7c) ----
+  // ---- the SYSTEM company (§16.7) ----
 
   @Test
   void theSystemCompanyReachesOnlyTheRoutesThatServeIt() throws Exception {

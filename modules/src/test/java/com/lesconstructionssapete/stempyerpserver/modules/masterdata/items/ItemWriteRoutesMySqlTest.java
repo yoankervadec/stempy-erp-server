@@ -219,7 +219,7 @@ class ItemWriteRoutesMySqlTest {
   @Test
   void codesAreUniqueAmongTheCompanysLiveRows() throws Exception {
     assertEquals(Map.of("productNo", "ALREADY_EXISTS"), fieldErrors(send("POST", PRODUCTS, product("P-001"), editor)));
-    // a soft-deleted product's number is free again (FOUNDATION F5)
+    // a soft-deleted product's number is free again (docs/ARCHITECTURE.md §35.5)
     HttpResponse<String> again = send("POST", PRODUCTS, product("P-DEL"), editor);
     assertEquals(201, again.statusCode(), again.body());
 
@@ -326,8 +326,8 @@ class ItemWriteRoutesMySqlTest {
     assertRejected(404, "NOT_FOUND", send("GET", one, null, editor));
     assertRejected(404, "NOT_FOUND", send("DELETE", one + "?version=1", null, editor));
     assertTrue(eventsFor(id).getLast() instanceof EntityChanged.Deleted);
-    // the row still exists, soft-deleted, and its number is free again (FOUNDATION
-    // F5)
+    // the row still exists, soft-deleted, and its number is free again (docs/ARCHITECTURE.md
+    // §35.5)
     assertEquals(201, send("POST", PRODUCTS, product("P-DELME"), editor).statusCode());
   }
 

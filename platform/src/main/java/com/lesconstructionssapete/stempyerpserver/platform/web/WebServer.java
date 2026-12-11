@@ -103,7 +103,7 @@ public final class WebServer {
     return app.port();
   }
 
-  /** Every route the server serves, in registration order (FOUNDATION.md F8's route test). */
+  /** Every route the server serves, in registration order (the route test, docs/ARCHITECTURE.md §16.4). */
   public synchronized List<Routes.Route> routes() {
     return List.copyOf(routes);
   }

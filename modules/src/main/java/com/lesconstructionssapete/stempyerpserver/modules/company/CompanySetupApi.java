@@ -6,8 +6,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupProfiles;
 
 /**
- * Creates a company from the setup profiles it chooses (docs/FOUNDATION.md
- * F11). Published by the company module; the steps that write each resource
+ * Creates a company from the setup profiles it chooses (docs/ARCHITECTURE.md
+ * §34). Published by the company module; the steps that write each resource
  * are every module's (ERPModule.registerSetupSteps). The generic writes take
  * their rules from route registration: the web server's, or
  * ModuleHost.registerResources for a CLI command. Checks no permission: the

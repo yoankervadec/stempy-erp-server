@@ -36,7 +36,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  *
  * Schedules are one resource over scheduled_jobs, read through the generic
  * routes: the request company's rows. In the SYSTEM company those are the
- * install-wide schedules (F7c: a request there reaches only system resources),
+ * install-wide schedules (§16.7: a request there reaches only system resources),
  * which only SYSTEM and ANY job types may fill.
  *
  * Who may do what:
@@ -247,7 +247,7 @@ public class SchedulingService implements RecordRules {
    * The schedule as the request's company sees it: another company's id is
    * 404 (its existence is not revealed), its own without
    * scheduler.schedule.read is 403, checked first so a caller without it
-   * learns nothing (FOUNDATION.md F8).
+   * learns nothing (docs/ARCHITECTURE.md §16.4).
    */
   private StoredSchedule visibleSchedule(RequestContext rc, long id) {
     permissions.require(rc, READ);

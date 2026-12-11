@@ -14,11 +14,11 @@ import io.javalin.http.Handler;
  * A request in the SYSTEM company (SystemActor.COMPANY_ID) reaches only the
  * routes registered through {@link #alsoInSystemCompany()}; AuthFilter refuses
  * the others with 403 SYSTEM_COMPANY when the company is resolved
- * (FOUNDATION.md F7c). ModuleHost hands that view to the modules that serve
+ * (docs/ARCHITECTURE.md §16.7). ModuleHost hands that view to the modules that serve
  * the SYSTEM company (ERPModule.servesSystemCompany) and to /meta and /home.
  *
  * Every route registered is recorded ({@link #registered()}), so a test can
- * call each one and check that it asks for a permission (FOUNDATION.md F8).
+ * call each one and check that it asks for a permission (docs/ARCHITECTURE.md §16.4).
  */
 public final class Routes {
 

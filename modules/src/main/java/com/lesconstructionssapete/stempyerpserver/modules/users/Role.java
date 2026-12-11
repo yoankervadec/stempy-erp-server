@@ -8,7 +8,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity
 
 /**
  * A named set of permissions (roles, docs/ARCHITECTURE.md §16.2), each
- * company's own (docs/FOUNDATION.md F7b) and given to that company's members.
+ * company's own (docs/ARCHITECTURE.md §16.2) and given to that company's members.
  * Companies set up alike share codes (ACCOUNTANT), not rows: a change to a
  * role stays in its company. The permissions themselves are rows of
  * role_permissions, read and written by RoleService, not fields of this

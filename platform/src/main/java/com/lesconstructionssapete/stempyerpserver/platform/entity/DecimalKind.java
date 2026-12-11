@@ -1,7 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.platform.entity;
 
 /**
- * What a decimal field holds, which fixes its column type (F10, decided
+ * What a decimal field holds, which fixes its column type (docs/ARCHITECTURE.md §35.6, decided
  * 2026-12-11): four column types for six kinds. Every decimal field of an
  * entity is declared with one (EntityDefinition.amount(...), unitPrice(...)...),
  * the schema convention test checks its column against it, and a value with

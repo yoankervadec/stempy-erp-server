@@ -72,7 +72,7 @@ public final class RequestContexts {
     ctx.attribute(SYSTEM_COMPANY_KEY, Boolean.TRUE);
   }
 
-  /** Whether the matched route serves requests in the SYSTEM company (F7c). */
+  /** Whether the matched route serves requests in the SYSTEM company (§16.7). */
   public static boolean allowsSystemCompany(Context ctx) {
     return Boolean.TRUE.equals(ctx.attribute(SYSTEM_COMPANY_KEY));
   }

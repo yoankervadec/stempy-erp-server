@@ -1,4 +1,4 @@
-// The setup profiles a new company chooses from (docs/FOUNDATION.md F11).
+// The setup profiles a new company chooses from (docs/ARCHITECTURE.md §34).
 // base is always applied first; each other profile after the ones it requires.
 // A profile's folder holds one file per resource (the SetupStep names), each an
 // array of rows in the API's field names; a reference names its row by code.

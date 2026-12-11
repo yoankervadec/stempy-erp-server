@@ -47,7 +47,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
  *
  * The companies list holds one row, the request's company. Publishes
  * CompanyApi (base currency, rates, conversion) for the modules after it, and
- * CompanySetupApi, which creates a company from setup profiles (F11).
+ * CompanySetupApi, which creates a company from setup profiles (§34).
  *
  * Depends on users (created_by / updated_by relations, the permission cache)
  * and masterdata.currencies (rates point at currencies).
@@ -95,7 +95,7 @@ public class CompanyModule implements ERPModule {
     // what printed pages say about the company: name, logo, address, tax numbers (docs/ARCHITECTURE.md §29)
     serviceRegistry.register(CompanyHeaders.class, new CompanyHeaderService(
         new FindPrintSettingsOperation(repository), findLogo));
-    // a new company from the setup profiles it chooses (docs/FOUNDATION.md F11)
+    // a new company from the setup profiles it chooses (docs/ARCHITECTURE.md §34)
     serviceRegistry.register(CompanySetupApi.class, new CompanySetupService(
         serviceRegistry.get(UnitOfWorkFactory.class), clock, SetupProfiles.fromClasspath(),
         serviceRegistry.get(CompanySetupSteps.class), serviceRegistry.get(ResourceCatalog.class),
