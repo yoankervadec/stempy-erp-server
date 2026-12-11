@@ -13,8 +13,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 /**
  * Inserts one row of a company's tax data, checked by TaxSetupService
  * (references are ids of the same company). Returns its id. Rows hold who
- * made them and when; tax data has no audit history yet (no entity, no
- * routes).
+ * made them and when; this writes no audit entry. Rows changed through the
+ * admin routes (docs/ARCHITECTURE.md §19.6) get one, as every generic write.
  */
 public class CreateTaxRowOperation implements Operation<CreateTaxRowOperation.Input, Long> {
 

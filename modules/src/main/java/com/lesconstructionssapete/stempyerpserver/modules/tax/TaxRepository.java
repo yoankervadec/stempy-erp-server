@@ -11,14 +11,16 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /**
- * Reads a company's tax data (the tax_* tables), enabled rows only. Each
+ * Reads a company's tax data (the tax_* tables), live enabled rows only. Each
  * company has its own rows (docs/ARCHITECTURE.md §35.3): a change to one company's
  * rates never reaches another's.
  *
  * A row that refers to a disabled row drops out with it: a group line whose
  * group or rate is disabled, a rule whose jurisdiction, category or group is.
  * Disabling a group therefore makes its rules disappear (TAX_RULE_NOT_FOUND),
- * rather than leaving rules that point nowhere.
+ * rather than leaving rules that point nowhere. A deleted row (rates, groups,
+ * their lines and rules are soft-deleted, docs/ARCHITECTURE.md §19.6) is gone
+ * like a disabled one; jurisdictions and categories are never deleted.
  */
 public class TaxRepository {
 
@@ -39,7 +41,7 @@ public class TaxRepository {
   }
 
   public List<String> groupCodes(UnitOfWork uow, long companyId) {
-    return Jdbc.queryList(uow, "SELECT code FROM tax_groups WHERE company_id = ? AND is_enabled",
+    return Jdbc.queryList(uow, "SELECT code FROM tax_groups WHERE company_id = ? AND is_enabled AND deleted_at IS NULL",
         rs -> rs.getString(1), companyId);
   }
 
@@ -47,7 +49,7 @@ public class TaxRepository {
     return Jdbc.queryList(uow, """
         SELECT code, description, tax_kind, rate, is_compound, recoverable_percent, calculation_order,
                valid_from_date, valid_to_date
-        FROM tax_rates WHERE company_id = ? AND is_enabled""",
+        FROM tax_rates WHERE company_id = ? AND is_enabled AND deleted_at IS NULL""",
         rs -> new Rate(
             rs.getString("code"),
             rs.getString("description"),
@@ -65,9 +67,9 @@ public class TaxRepository {
     return Jdbc.queryList(uow, """
         SELECT g.code AS group_code, r.code AS rate_code, l.sort_order
         FROM tax_group_lines l
-        JOIN tax_groups g ON g.id = l.tax_group_id AND g.is_enabled
-        JOIN tax_rates r ON r.id = l.tax_rate_id AND r.is_enabled
-        WHERE l.company_id = ?""",
+        JOIN tax_groups g ON g.id = l.tax_group_id AND g.is_enabled AND g.deleted_at IS NULL
+        JOIN tax_rates r ON r.id = l.tax_rate_id AND r.is_enabled AND r.deleted_at IS NULL
+        WHERE l.company_id = ? AND l.is_enabled AND l.deleted_at IS NULL""",
         rs -> new GroupLine(rs.getString("group_code"), rs.getString("rate_code"), rs.getInt("sort_order")),
         companyId);
   }
@@ -79,7 +81,8 @@ public class TaxRepository {
         JOIN tax_jurisdictions j ON j.id = u.jurisdiction_id AND j.is_enabled
         JOIN tax_categories c ON c.id = u.tax_category_id AND c.is_enabled
         LEFT JOIN tax_groups g ON g.id = u.tax_group_id
-        WHERE u.company_id = ? AND u.is_enabled AND (u.tax_group_id IS NULL OR g.is_enabled)""",
+        WHERE u.company_id = ? AND u.is_enabled AND u.deleted_at IS NULL
+          AND (u.tax_group_id IS NULL OR (g.is_enabled AND g.deleted_at IS NULL))""",
         rs -> new Rule(
             rs.getString("jurisdiction"),
             rs.getString("category"),

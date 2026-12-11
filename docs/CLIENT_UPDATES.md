@@ -6,7 +6,20 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-11 (latest): who may see what products cost
+## 2026-12-11 (latest): tax admin
+
+Not a roadmap ask: new resources the generic screens show with no client code (ARCHITECTURE §19.6, API_GUIDE
+§13g).
+
+- **Five resources in a new `tax` menu group**: `taxJurisdiction`, `taxCategory`, `taxRate`, `taxRule` (entity
+  routes) and `taxGroup` (a document with its `lines`). `/meta` gives their fields, layouts and permissions as for
+  any resource; `ADMINISTRATOR` roles hold the new `tax.*` permissions.
+- **Jurisdictions and categories have no delete** (`can.delete` is false, no `DELETE` route): they are disabled.
+- A rate in a group, or a group a rule names, answers a delete with `409 RECORD_LOCKED`, and its `_meta.can.delete`
+  is false.
+- Most of a rate's fields are create-only (`writable.update` false in `/meta`): a rate change is a new rate.
+
+## 2026-12-11: who may see what products cost
 
 Not a roadmap ask: a server change the client must follow (ARCHITECTURE §16.3, API_GUIDE §12).
 

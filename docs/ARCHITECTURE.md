@@ -90,6 +90,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | Point of sale: design | designed 2026-12-06 | §33 |
 | Foundation: schema baseline and conventions, SYSTEM company, `company_id` everywhere, roles per company | done 2026-12-09 / 12-10 | §35, §16 |
 | Foundation: route and field permissions, events, decimal types, setup profiles; baseline frozen at V9 | done 2026-12-11 | §16.3, §16.4, §9, §35.6, §34, §35.7 |
+| Tax admin routes: jurisdictions, categories, rates, groups, rules (V10) | done 2026-12-11 | §19.6 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -1465,14 +1466,14 @@ UPDATE outbox SET status = 'PENDING', attempt = 0, available_at = UTC_TIMESTAMP(
 
 ## 19. Tax
 
-_Status: built 2026-11-24 (migration V7). Calculation only, no admin API. Sales calls it (§28.4) and posts the taxes through its own setup's accounts (§28.6); products check their tax category with it._
+_Status: built 2026-11-24 (migration V7), calculation only; admin routes built 2026-12-11 (V10, §19.6). Sales calls it (§28.4) and posts the taxes through its own setup's accounts (§28.6); products check their tax category with it._
 
 Sales taxes for every Canadian province and territory (GST, HST, QST, PST/RST), data-driven: rates and rules are rows, not code. Module `modules/tax` publishes `TaxApi`.
 
 ### 19.1 Decisions this design rests on
 
 - **Rules, not hard-coding.** Place of supply (`CA-QC`) + tax category of the line (`STANDARD`, `ZERO_RATED`, `EXEMPT`) + document date -> `tax_rules` -> a tax group, or "no tax". The group's rates valid on that date apply. A new province or category is data.
-- **Install-wide data.** Government rates are the same for every company.
+- **Each company's own data** (§35.3). Government rates are the same everywhere, but a company starts from the `ca-tax` profile (§34) and edits its own copy (§19.6), so one company's change never reaches another.
 - **Rates are percent** (`9.975000`), with validity dates. A rate change is a new row in the same group (`NS_HST_15` until 2025-03-31, `NS_HST_14` from 2025-04-01); the date picks one.
 - **Rounded once per rate, on the document, then spread over the lines** with `Money.roundKeepingTotal` (§6): the document's tax is the tax on its subtotal, and the line taxes add up to it exactly, credit notes mirroring invoices line by line. A line may show a cent more or less than it would alone (e.g. three lines of 10.00 in Quebec: QST 0.99 / 1.00 / 1.00 = 2.99, not 3.00).
 - **Snapshots, never recomputed.** The result carries, per line and per rate, the rate as applied (code, description, kind, percent), its base, tax and recoverable part. Documents store it; a later rate change never alters an issued document.
@@ -1519,21 +1520,57 @@ modules/tax/
 ├── TaxService.java          TaxApi: LoadTaxRuleSetOperation, then TaxCalculator
 ├── TaxCalculator.java       Pure: rules -> rates -> per-rate document rounding -> line snapshots
 ├── TaxRuleSet.java          The tax data in memory; groupFor(place, category, date), ratesOf(group, date)
-├── TaxRepository.java       Enabled rows of the V7 tables
-├── operations/LoadTaxRuleSetOperation.java
-└── TaxModule.java           Publishes TaxApi; no entities, no routes yet
+├── TaxRepository.java       Live, enabled rows of the tax tables
+├── TaxJurisdiction, TaxCategory, TaxRate, TaxGroup + TaxGroupLine, TaxRule
+│                            The entities of the admin routes (§19.6)
+├── Tax{Jurisdiction,Rate,Group,Rule}Service.java
+│                            Their RecordRules / DocumentRules (§19.6)
+├── TaxSetupService.java     The ca-tax profile's rows (§34), through TaxSetupRepository
+├── TaxAdminRepository.java  What the rules ask: a rate or group in use, a jurisdiction's parent
+├── operations/              LoadTaxRuleSet, CheckTaxRuleOverlap, CheckTaxRowInUse, FindJurisdictionParent...
+└── TaxModule.java           Publishes TaxApi; the admin routes and permissions (§19.6)
 ```
 
-Tests: `TaxCalculatorTest` (pure: provinces, rate change, rounding, discounts, credit notes, categories, group override, compound, errors, 1,000 random documents), `TaxApiMySqlTest` (V7's data: every province and territory, snapshots, disabled rows).
+Tests: `TaxCalculatorTest` (pure: provinces, rate change, rounding, discounts, credit notes, categories, group override, compound, errors, 1,000 random documents), `TaxApiMySqlTest` (V7's data: every province and territory, snapshots, disabled rows), `TaxAdminMySqlTest` (§19.6).
 
 ### 19.5 Known gaps and limits
 
-- **Seeded rates must be verified** against CRA and the provinces before production; future rate changes need a migration or SQL until an admin API exists.
+- **Seeded rates must be verified** against CRA and the provinces before production. A future rate change is entered through the admin routes (§19.6), in each company.
 - **Construction in BC, MB, SK:** contractors on real-property contracts usually pay PST on materials instead of charging it. Needs its own category (e.g. `REAL_PROPERTY_CONTRACT` -> GST only), not yet seeded.
-- **No admin API** for rates, groups and rules; **no exemption certificates** (use a line's `taxGroup`); **no ITC / ITR claim reports**. Tax payable accounts live in the sales setup (§28.6); tax receivable (input tax credits) comes with purchasing.
+- **No exemption certificates** (use a line's `taxGroup`); **no ITC / ITR claim reports**. Tax payable accounts live in the sales setup (§28.6); tax receivable (input tax credits) comes with purchasing.
 - **No place-of-supply logic**: the caller says where the supply is made.
 - **The data is read on every call** (a few small queries); cache it if it ever shows up in profiles.
 - **One currency per request**: the caller converts afterwards (sales does, at posting, §28.5).
+- **Gaps show at calculation only.** The admin routes refuse overlapping rules but not a gap between two rules (a day no rule covers); the first document dated in it gets `TAX_RULE_NOT_FOUND`. A rules screen showing each jurisdiction and category as a timeline would make gaps visible: a first candidate for a custom client screen (§23.12).
+
+### 19.6 Admin routes
+
+_Status: built 2026-12-11 (migration V10)._ Each company edits its own tax data through the generic routes (§5, §23): lists, records, history and `/meta`, so the client's generic screens show them with no code of their own. V10 gave the tables the standard columns of a table people edit (§35.2); setup (§34) still fills a new company, writing those columns itself.
+
+| Resource | Route | Permissions | Delete |
+| --- | --- | --- | --- |
+| `taxJurisdiction` | `/tax/jurisdictions` | `tax.jurisdiction.read`, `.create`, `.update` | never: disabled instead |
+| `taxCategory` | `/tax/categories` | `tax.category.read`, `.create`, `.update` | never: disabled instead |
+| `taxRate` | `/tax/rates` | `tax.rate.*` | while no group holds it |
+| `taxGroup` (document, `lines` of `taxGroupLine`) | `/tax/groups` | `tax.group.*` | while no rule names it |
+| `taxRule` | `/tax/rules` | `tax.rule.*` | always |
+
+Decisions:
+
+- **Jurisdictions and categories are disabled, never deleted.** A place of supply and a product or line name them by code (`products` and `sales_invoice_lines` reference `tax_categories (company_id, code)`), so they have no `deleted_at`: their code keys stay whole, which those foreign keys need (MySQL 8.4 refuses a foreign key to a non-unique key). `StandardEntity.defineWithoutDelete` declares such an entity: the standard columns but `deleted_at` and `live_key`, and no DELETE route.
+- **A rate change is a new rate** (§19.1). A rate's jurisdiction, kind, percent, compounding, recoverable share, calculation order and start date are create-only; its description, end date and `isEnabled` stay editable. To change a rate: close the old one (`validToDate`), create the new one from the next day, add it to the group. Issued documents keep their snapshots (§19.1), so they never depend on a rate's row.
+- **Codes are create-only** everywhere (documents keep them), upper case, digits, `_` and `-` (`TaxSetupService.CODE_PATTERN`, as setup reads them).
+- **A rule is for one jurisdiction and category**, both create-only; its group, dates and `isEnabled` can change.
+
+Rules beyond the field declarations (each with its test in `TaxAdminMySqlTest`):
+
+- `TaxRuleService`: `OVERLAPPING_RULE` on `validFromDate` when another live rule of the jurisdiction and category, enabled or not, covers some of the days (the engine refuses to choose; a disabled one counts so that enabling it again can't create an overlap); `BEFORE_START` on `validToDate`. Setup uses the same check (`CheckTaxRuleOverlapOperation`).
+- `TaxRateService`: `BEFORE_START`; a delete is `409 RECORD_LOCKED` while a live line of a live group holds the rate (`_meta.can.delete` false).
+- `TaxGroupService`: `DUPLICATE_RATE` on `lines[i].taxRateId`; a delete is `409 RECORD_LOCKED` while a live rule names the group.
+- `TaxJurisdictionService`: `PARENT_CYCLE` on `parentId` when the parent is the jurisdiction itself or one under it.
+- References: the generic checks (`INVALID_REFERENCE`, `422 DISABLED` for a new reference to a disabled row, §35.5).
+
+Deleted rows drop out of the calculation like disabled ones (`TaxRepository`), and so do disabled group lines. A deleted rate's or group's code is free again (`live_key`).
 
 ---
 
@@ -3758,7 +3795,7 @@ One set of rules for every table, checked on every build by `SchemaConventionsMy
 ### 35.2 Standard columns and the SYSTEM rows
 
 - A table people edit has `id`, `company_id`, `version`, `created_at/by`, `updated_at/by`, `deleted_at` (and `is_enabled`, `live_key`: §35.5). **Every table**, logs and link tables included, has `created_at` and `created_by NOT NULL` with a foreign key to `users`.
-- Left without `updated_*`, `version` or `deleted_at` on purpose: the posted ledger (`gl_journal_*`, reversed instead), immutable or status-only rows (`gl_fiscal_years`, `gl_periods`, `gl_dimension_set*`, `sales_invoice_line_taxes`), logs and queues (`audit_log`, `outbox`, `scheduled_job_runs`, `idempotency_keys`, `user_sessions`), link tables replaced whole and audited on their parent, one-row-per-parent tables (`company_logos`, `user_preferences`, `number_series_counters`), and the `tax_*` tables. `companies` has no `deleted_at`: a company with books is disabled, never deleted.
+- Left without `updated_*`, `version` or `deleted_at` on purpose: the posted ledger (`gl_journal_*`, reversed instead), immutable or status-only rows (`gl_fiscal_years`, `gl_periods`, `gl_dimension_set*`, `sales_invoice_line_taxes`), logs and queues (`audit_log`, `outbox`, `scheduled_job_runs`, `idempotency_keys`, `user_sessions`), link tables replaced whole and audited on their parent, one-row-per-parent tables (`company_logos`, `user_preferences`, `number_series_counters`). `companies`, `tax_jurisdictions` and `tax_categories` have no `deleted_at`: they are disabled, never deleted (a company with books; codes other rows name, §19.6). The `tax_*` tables were on this list until V10 (2026-12-11).
 - **The SYSTEM user and the SYSTEM company**, both id 1 and created by user 1, are seeded by V1 (inserted before the foreign key between them is added). `SystemActor.USER_ID` / `COMPANY_ID` name them. Work nobody asked for in person is SYSTEM's: the CLI (`set-password`, `assign-role`, `create-company`), scheduled runs, outbox deliveries. Test seeds (`TestSeed`) start their companies and users at id 2.
 - Who caused an event is part of it (`DomainEvent.userId()`), written as the outbox row's `created_by`.
 - Renamed columns keep their API names: `audit_log.created_by` / `created_at` (who acted, when), `gl_journal_entries.created_at` / `created_by` (`postedAt` / `postedBy` in the API).

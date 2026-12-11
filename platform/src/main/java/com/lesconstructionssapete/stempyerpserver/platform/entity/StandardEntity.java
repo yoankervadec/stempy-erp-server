@@ -21,8 +21,10 @@ import java.util.function.Supplier;
  * </pre>
  *
  * Install-wide tables (users) use {@link #defineSystem}: the same columns,
- * the rows owned by the SYSTEM company. Tables shaped differently (link
- * tables) use EntityDefinition.of directly.
+ * the rows owned by the SYSTEM company. Tables whose rows are disabled but
+ * never deleted (tax jurisdictions and categories) use
+ * {@link #defineWithoutDelete}: the same columns but deleted_at and live_key.
+ * Tables shaped differently (link tables) use EntityDefinition.of directly.
  */
 public abstract class StandardEntity {
 
@@ -49,8 +51,27 @@ public abstract class StandardEntity {
     return standard(EntityDefinition.of(name, table, factory).systemScope());
   }
 
+  /**
+   * For a table whose rows are disabled, never deleted: the standard columns
+   * without deleted_at and live_key, so its unique keys need no live_key
+   * (docs/ARCHITECTURE.md §35.5) and other tables may reference them, codes
+   * included. The generic routes offer no DELETE for it.
+   */
+  public static <E extends StandardEntity> EntityDefinition<E> defineWithoutDelete(String name, String table,
+      Supplier<E> factory) {
+    return standard(EntityDefinition.of(name, table, factory), false);
+  }
+
   private static <E extends StandardEntity> EntityDefinition<E> standard(EntityDefinition<E> def) {
-    def.softDelete("deleted_at", "live_key").audit("created_at", "created_by", "updated_at", "updated_by");
+    return standard(def, true);
+  }
+
+  private static <E extends StandardEntity> EntityDefinition<E> standard(EntityDefinition<E> def,
+      boolean softDelete) {
+    if (softDelete) {
+      def.softDelete("deleted_at", "live_key");
+    }
+    def.audit("created_at", "created_by", "updated_at", "updated_by");
     def.id("id", StandardEntity::id, StandardEntity::setId);
     def.companyId(StandardEntity::companyId, StandardEntity::setCompanyId);
     def.version("version", StandardEntity::version, StandardEntity::setVersion);
@@ -61,8 +82,10 @@ public abstract class StandardEntity {
     def.integer("createdBy", "created_by", StandardEntity::createdBy, StandardEntity::setCreatedBy).readOnly();
     def.instant("updatedAt", "updated_at", StandardEntity::updatedAt, StandardEntity::setUpdatedAt).readOnly();
     def.integer("updatedBy", "updated_by", StandardEntity::updatedBy, StandardEntity::setUpdatedBy).readOnly();
-    def.instant("deletedAt", "deleted_at", StandardEntity::deletedAt, StandardEntity::setDeletedAt).readOnly()
-        .notFilterable().notSortable();
+    if (softDelete) {
+      def.instant("deletedAt", "deleted_at", StandardEntity::deletedAt, StandardEntity::setDeletedAt).readOnly()
+          .notFilterable().notSortable();
+    }
     return def;
   }
 

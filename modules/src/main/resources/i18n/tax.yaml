@@ -1,6 +1,144 @@
 # Taxes (docs/ARCHITECTURE.md §23.5). UTF-8.
 # Each key lists its texts by language. error.* and status.* are French only: English is the code's own message.
 
+module.tax:
+  en: Taxes
+  fr: Taxes
+
+enum.TaxKind.GST:
+  en: GST
+  fr: TPS
+enum.TaxKind.HST:
+  en: HST
+  fr: TVH
+enum.TaxKind.QST:
+  en: QST
+  fr: TVQ
+enum.TaxKind.PST:
+  en: PST
+  fr: TVP
+
+# ---- jurisdictions (§19.6) ----
+
+taxJurisdiction:
+  en: Tax jurisdictions
+  fr: Territoires de taxation
+taxJurisdiction.one:
+  en: Tax jurisdiction
+  fr: Territoire de taxation
+taxJurisdiction.field.parentId:
+  en: Part of
+  fr: Fait partie de
+
+# ---- categories (§19.6) ----
+
+taxCategory:
+  en: Tax categories
+  fr: Catégories de taxe
+taxCategory.one:
+  en: Tax category
+  fr: Catégorie de taxe
+
+# ---- rates (§19.6) ----
+
+taxRate:
+  en: Tax rates
+  fr: Taux de taxe
+taxRate.one:
+  en: Tax rate
+  fr: Taux de taxe
+taxRate.section.general:
+  en: General
+  fr: Général
+taxRate.section.calculation:
+  en: Calculation
+  fr: Calcul
+taxRate.section.validity:
+  en: Validity
+  fr: Validité
+taxRate.field.jurisdictionId:
+  en: Jurisdiction
+  fr: Territoire
+taxRate.field.taxKind:
+  en: Tax
+  fr: Taxe
+taxRate.field.rate:
+  en: Rate
+  fr: Taux
+taxRate.field.isCompound:
+  en: Compound (taxed by the taxes before it)
+  fr: Composée (taxée par les taxes précédentes)
+taxRate.field.recoverablePercent:
+  en: Recoverable share
+  fr: Part récupérable
+taxRate.field.calculationOrder:
+  en: Calculation order
+  fr: Ordre de calcul
+taxRate.field.validFromDate:
+  en: Valid from
+  fr: En vigueur du
+taxRate.field.validToDate:
+  en: Valid to
+  fr: En vigueur au
+
+# ---- groups and their lines (§19.6) ----
+
+taxGroup:
+  en: Tax groups
+  fr: Groupes de taxes
+taxGroup.one:
+  en: Tax group
+  fr: Groupe de taxes
+taxGroup.section.general:
+  en: General
+  fr: Général
+taxGroup.collection.lines:
+  en: Rates
+  fr: Taux
+taxGroupLine:
+  en: Tax group rates
+  fr: Taux du groupe de taxes
+taxGroupLine.one:
+  en: Tax group rate
+  fr: Taux du groupe de taxes
+taxGroupLine.field.taxGroupId:
+  en: Tax group
+  fr: Groupe de taxes
+taxGroupLine.field.taxRateId:
+  en: Rate
+  fr: Taux
+taxGroupLine.field.sortOrder:
+  en: Order
+  fr: Ordre
+
+# ---- rules (§19.6) ----
+
+taxRule:
+  en: Tax rules
+  fr: Règles de taxe
+taxRule.one:
+  en: Tax rule
+  fr: Règle de taxe
+taxRule.field.jurisdictionId:
+  en: Place of supply
+  fr: Lieu de fourniture
+taxRule.field.taxCategoryId:
+  en: Tax category
+  fr: Catégorie de taxe
+taxRule.field.taxGroupId:
+  en: Tax group (none, no tax)
+  fr: Groupe de taxes (aucun, sans taxe)
+taxRule.field.validFromDate:
+  en: Valid from
+  fr: En vigueur du
+taxRule.field.validToDate:
+  en: Valid to
+  fr: En vigueur au
+
+# ---- errors ----
+
+error.PARENT_CYCLE:
+  fr: Est ce territoire ou un territoire qui en fait partie
 error.OVERLAPPING_RULE:
   fr: Une autre règle de ce territoire et de cette catégorie s'applique certains de ces jours
 error.TAX_RULE_NOT_FOUND:
