@@ -156,8 +156,8 @@ public class NumberingService implements RecordRules {
 
   /** Changes a series (PATCH /numbering/series/{id}, { version, field: value }). */
   public void updateSeries(RequestContext rc, long id, JsonNode body) {
-    StoredSeries current = visibleSeries(rc, id);
     permissions.require(rc, MANAGE);
+    StoredSeries current = visibleSeries(rc, id);
     SeriesForm.Result form = SeriesForm.apply(body, current.fields());
     var v = Validation.check();
     if (current.fields().isDefault() && !form.fields().isDefault()) {
@@ -186,11 +186,11 @@ public class NumberingService implements RecordRules {
    * @param version the version last read ({@code ?version=}), required
    */
   public void deleteSeries(RequestContext rc, long id, Integer version) {
+    permissions.require(rc, MANAGE);
     if (version == null) {
       throw ValidationFailedException.field("version", "REQUIRED", "send ?version= with the version you last read");
     }
     visibleSeries(rc, id);
-    permissions.require(rc, MANAGE);
     Instant now = clock.instant();
     uowFactory.run(uow -> deleteSeries.execute(uow,
         new DeleteSeriesOperation.Input(id, version, rc.userId(), rc.requestId(), now)));
@@ -211,8 +211,8 @@ public class NumberingService implements RecordRules {
    * old system's numbering), creating it if needed: the setNext action.
    */
   public void setNextNumber(RequestContext rc, long id, JsonNode body) {
-    StoredSeries s = visibleSeries(rc, id);
     permissions.require(rc, MANAGE);
+    StoredSeries s = visibleSeries(rc, id);
     SeriesForm.SetNext form = SeriesForm.setNext(body);
     NumberPattern pattern = pattern(s).orElseThrow(() -> new IllegalStateException("Number series " + id
         + " has a pattern its document type " + s.documentType() + " doesn't accept (or the type is gone)"));
@@ -254,12 +254,16 @@ public class NumberingService implements RecordRules {
 
   // ---- rules ----
 
-  /** Another company's series is 404: its existence is not revealed. */
+  /**
+   * Another company's series is 404: its existence is not revealed. The
+   * permission comes first, so a caller without it learns nothing either
+   * (FOUNDATION.md F8).
+   */
   private StoredSeries visibleSeries(RequestContext rc, long id) {
+    permissions.require(rc, READ);
     StoredSeries s = uowFactory.executeReadOnly(uow -> findSeries.execute(uow, id))
         .filter(found -> found.companyId() == rc.companyId())
         .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "Number series " + id + " not found"));
-    permissions.require(rc, READ);
     return s;
   }
 

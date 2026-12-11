@@ -41,6 +41,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.Scheduler;
 import com.lesconstructionssapete.stempyerpserver.platform.security.AuthFilter;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PasswordHasher;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 import com.lesconstructionssapete.stempyerpserver.platform.web.WebServer;
 import com.lesconstructionssapete.stempyerpserver.platform.web.WebServerConfig;
 import com.zaxxer.hikari.HikariDataSource;
@@ -147,6 +148,11 @@ public final class MySqlTestStack implements AutoCloseable {
       }
       throw e;
     }
+  }
+
+  /** Every route the server serves. */
+  public List<Routes.Route> routes() {
+    return server.routes();
   }
 
   public UsersApi users() {

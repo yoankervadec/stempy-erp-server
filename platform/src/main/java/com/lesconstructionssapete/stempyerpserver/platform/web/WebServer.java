@@ -1,5 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.platform.web;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -37,6 +38,7 @@ public final class WebServer {
   private final RequestIdFilter requestIdFilter = new RequestIdFilter();
 
   private Javalin app;
+  private List<Routes.Route> routes = List.of();
 
   /** No authentication filter: every RequestContexts.require(ctx) yields 401. */
   public WebServer(WebServerConfig settings, ExceptionMapper exceptionMapper) {
@@ -79,7 +81,9 @@ public final class WebServer {
       }
       config.routes.exception(Exception.class, exceptionMapper::handle);
 
-      routeRegistrar.accept(new Routes(config));
+      Routes registrar = new Routes(config);
+      routeRegistrar.accept(registrar);
+      routes = registrar.registered();
     });
 
     created.start();
@@ -97,6 +101,11 @@ public final class WebServer {
       throw new IllegalStateException("WebServer is not started");
     }
     return app.port();
+  }
+
+  /** Every route the server serves, in registration order (FOUNDATION.md F8's route test). */
+  public synchronized List<Routes.Route> routes() {
+    return List.copyOf(routes);
   }
 
   public synchronized void stop() {
