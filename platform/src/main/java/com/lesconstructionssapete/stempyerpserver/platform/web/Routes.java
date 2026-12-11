@@ -1,5 +1,9 @@
 package com.lesconstructionssapete.stempyerpserver.platform.web;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 import io.javalin.config.JavalinConfig;
 import io.javalin.http.Handler;
 
@@ -12,19 +16,28 @@ import io.javalin.http.Handler;
  * the others with 403 SYSTEM_COMPANY when the company is resolved
  * (FOUNDATION.md F7c). ModuleHost hands that view to the modules that serve
  * the SYSTEM company (ERPModule.servesSystemCompany) and to /meta and /home.
+ *
+ * Every route registered is recorded ({@link #registered()}), so a test can
+ * call each one and check that it asks for a permission (FOUNDATION.md F8).
  */
 public final class Routes {
 
-  private final JavalinConfig config;
-  private final boolean systemCompany;
-
-  Routes(JavalinConfig config) {
-    this(config, false);
+  /** One registered route: its HTTP method and Javalin path, and whether it also serves the SYSTEM company. */
+  public record Route(String method, String path, boolean systemCompany) {
   }
 
-  private Routes(JavalinConfig config, boolean systemCompany) {
+  private final JavalinConfig config;
+  private final boolean systemCompany;
+  private final List<Route> registered; // shared by every view of the same server
+
+  Routes(JavalinConfig config) {
+    this(config, false, new ArrayList<>());
+  }
+
+  private Routes(JavalinConfig config, boolean systemCompany, List<Route> registered) {
     this.config = config;
     this.systemCompany = systemCompany;
+    this.registered = registered;
   }
 
   /**
@@ -34,17 +47,18 @@ public final class Routes {
    * (ModuleHost.registerResources).
    */
   public static Routes unserved() {
-    return new Routes(null, false);
+    return new Routes(null, false, new ArrayList<>());
   }
 
   /** The same routes, whose handlers also serve requests in the SYSTEM company. */
   public Routes alsoInSystemCompany() {
-    return systemCompany || config == null ? this : new Routes(config, true);
+    return systemCompany || config == null ? this : new Routes(config, true, registered);
   }
 
   public Routes get(String path, Handler handler) {
     if (config != null) {
       config.routes.get(path, wrap(handler));
+      record("GET", path);
     }
     return this;
   }
@@ -53,6 +67,7 @@ public final class Routes {
   public Routes query(String path, Handler handler) {
     if (config != null) {
       config.routes.query(path, wrap(handler));
+      record("QUERY", path);
     }
     return this;
   }
@@ -60,6 +75,7 @@ public final class Routes {
   public Routes post(String path, Handler handler) {
     if (config != null) {
       config.routes.post(path, wrap(handler));
+      record("POST", path);
     }
     return this;
   }
@@ -67,6 +83,7 @@ public final class Routes {
   public Routes put(String path, Handler handler) {
     if (config != null) {
       config.routes.put(path, wrap(handler));
+      record("PUT", path);
     }
     return this;
   }
@@ -74,6 +91,7 @@ public final class Routes {
   public Routes patch(String path, Handler handler) {
     if (config != null) {
       config.routes.patch(path, wrap(handler));
+      record("PATCH", path);
     }
     return this;
   }
@@ -81,8 +99,18 @@ public final class Routes {
   public Routes delete(String path, Handler handler) {
     if (config != null) {
       config.routes.delete(path, wrap(handler));
+      record("DELETE", path);
     }
     return this;
+  }
+
+  /** Every route registered so far, through this view or any other of the same server, in order. */
+  public List<Route> registered() {
+    return Collections.unmodifiableList(registered);
+  }
+
+  private void record(String method, String path) {
+    registered.add(new Route(method, path, systemCompany));
   }
 
   private Handler wrap(Handler handler) {

@@ -128,8 +128,8 @@ public class SchedulingService implements RecordRules {
 
   /** Changes a schedule (PATCH {path}/{id}, { version, field: value }). */
   public void updateSchedule(RequestContext rc, long id, JsonNode body) {
-    StoredSchedule current = visibleSchedule(rc, id);
     permissions.require(rc, MANAGE);
+    StoredSchedule current = visibleSchedule(rc, id);
     requireJobPermission(rc, current.fields().jobKey()); // may they touch what is there now?
     Instant now = clock.instant();
     ScheduleForm.Result form = ScheduleForm.apply(body, current.fields(), false, now);
@@ -141,11 +141,11 @@ public class SchedulingService implements RecordRules {
 
   /** Soft delete if still at {@code version}; its queued runs end SKIPPED. */
   public void deleteSchedule(RequestContext rc, long id, Integer version) {
+    permissions.require(rc, MANAGE);
     if (version == null) {
       throw ValidationFailedException.field("version", "REQUIRED", "send ?version= with the version you last read");
     }
     StoredSchedule current = visibleSchedule(rc, id);
-    permissions.require(rc, MANAGE);
     requireJobPermission(rc, current.fields().jobKey());
     Instant now = clock.instant();
     uowFactory.run(uow -> deleteSchedule.execute(uow,
@@ -179,8 +179,8 @@ public class SchedulingService implements RecordRules {
    * @param body null, {} or {"parameters": {...}} to override the schedule's
    */
   public void runNow(RequestContext rc, long scheduleId, JsonNode body) {
-    StoredSchedule s = visibleSchedule(rc, scheduleId);
     permissions.require(rc, RUN);
+    StoredSchedule s = visibleSchedule(rc, scheduleId);
     JobType type = registeredJob(s.fields().jobKey(), "jobKey");
     requireJobPermission(rc, type);
 
@@ -246,13 +246,14 @@ public class SchedulingService implements RecordRules {
   /**
    * The schedule as the request's company sees it: another company's id is
    * 404 (its existence is not revealed), its own without
-   * scheduler.schedule.read is 403.
+   * scheduler.schedule.read is 403, checked first so a caller without it
+   * learns nothing (FOUNDATION.md F8).
    */
   private StoredSchedule visibleSchedule(RequestContext rc, long id) {
+    permissions.require(rc, READ);
     StoredSchedule s = uowFactory.executeReadOnly(uow -> findSchedule.execute(uow, id))
         .filter(found -> rc.companyId() == found.companyId())
         .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "Schedule " + id + " not found"));
-    permissions.require(rc, READ);
     return s;
   }
 

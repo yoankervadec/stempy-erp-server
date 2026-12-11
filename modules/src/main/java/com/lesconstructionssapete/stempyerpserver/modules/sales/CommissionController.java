@@ -5,7 +5,6 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldType;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Format;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
-import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ActionParam;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
@@ -55,8 +54,7 @@ final class CommissionController {
       long id = RequestParams.id(ctx, "Sales invoice");
       JsonNode body = ctx.body().isBlank() ? null : JsonBodies.read(ctx, JsonNode.class);
       try {
-        service.reassign(rc, id, required(body, "salesStaffId"), optional(body, "lineNo"),
-            optional(body, "version"));
+        service.reassign(rc, id, body);
       } catch (ConflictException e) {
         if (e.current() == null && "VERSION_CONFLICT".equals(e.code())) {
           throw e.withCurrent(documents.read(rc, invoices, id));
@@ -67,25 +65,6 @@ final class CommissionController {
     });
     entities.report(routes, commissions());
     entities.report(routes, salesByStaff());
-  }
-
-  private static long required(JsonNode body, String field) {
-    Long value = optional(body, field);
-    if (value == null) {
-      throw ValidationFailedException.field(field, "REQUIRED", "is required");
-    }
-    return value;
-  }
-
-  private static Long optional(JsonNode body, String field) {
-    JsonNode node = body == null ? null : body.get(field);
-    if (node == null || node.isNull()) {
-      return null;
-    }
-    if (!node.isIntegralNumber() || !node.canConvertToLong()) {
-      throw ValidationFailedException.field(field, "INVALID_VALUE", "must be an integer");
-    }
-    return node.asLong();
   }
 
   /** Each sales staff member's net sales and commission over a period; a row opens its entries. */

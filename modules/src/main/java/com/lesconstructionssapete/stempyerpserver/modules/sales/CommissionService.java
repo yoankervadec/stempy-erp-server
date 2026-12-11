@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
@@ -111,16 +112,39 @@ public class CommissionService {
 
   /**
    * Moves a posted invoice's lines to {@code salesStaffId}: the one numbered
-   * {@code lineNo}, or every line and the header when null.
-   *
-   * @param expectedVersion the version the caller last read; null: as it stands
+   * {@code lineNo}, or every line and the header when null. The body is
+   * {@code {"salesStaffId": id, "lineNo": n, "version": v}}; lineNo and
+   * version may be left out, version being the one the caller last read
+   * (left out: as it stands).
    */
-  public void reassign(RequestContext rc, long invoiceId, long salesStaffId, Long lineNo, Long expectedVersion) {
-    permissions.require(rc, REASSIGN);
+  public void reassign(RequestContext rc, long invoiceId, JsonNode body) {
+    permissions.require(rc, REASSIGN); // before the body is read (FOUNDATION.md F8)
+    long salesStaffId = required(body, "salesStaffId");
+    Long lineNo = optional(body, "lineNo");
+    Long expectedVersion = optional(body, "version");
     uowFactory.execute(uow -> {
       reassign(uow, rc, invoiceId, salesStaffId, lineNo, expectedVersion);
       return null;
     });
+  }
+
+  private static long required(JsonNode body, String field) {
+    Long value = optional(body, field);
+    if (value == null) {
+      throw ValidationFailedException.field(field, "REQUIRED", "is required");
+    }
+    return value;
+  }
+
+  private static Long optional(JsonNode body, String field) {
+    JsonNode node = body == null ? null : body.get(field);
+    if (node == null || node.isNull()) {
+      return null;
+    }
+    if (!node.isIntegralNumber() || !node.canConvertToLong()) {
+      throw ValidationFailedException.field(field, "INVALID_VALUE", "must be an integer");
+    }
+    return node.asLong();
   }
 
   private void reassign(UnitOfWork uow, RequestContext rc, long invoiceId, long salesStaffId, Long lineNo,

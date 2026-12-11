@@ -6,7 +6,16 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-11 (latest): four decimal types
+## 2026-12-11 (latest): permission before anything else
+
+Not a roadmap ask: a server change the client may notice (FOUNDATION.md F8a).
+
+- A caller without the permission now gets `403 PERMISSION_DENIED` from the schedule routes (`PATCH`, `DELETE`,
+  `run-now`, `preview`), the number series routes (`PATCH`, `DELETE`, `counters`, `set-next`) and
+  `POST /sales/invoices/{id}/reassign-sales-staff`, where it got `404` for an unknown id or `422` for a missing
+  `?version=` or body field. Callers who hold the permission see no change.
+
+## 2026-12-11: four decimal types
 
 Not a roadmap ask: a server change the client may notice (FOUNDATION.md F10).
 

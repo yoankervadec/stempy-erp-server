@@ -997,6 +997,7 @@ permissionChecker.require(rc, "sales.invoice.post");
 
 - `PermissionRegistry` follows the other registries' lifecycle: register at startup, `freeze()`, then immutable. Each permission has a name and a description (English only, §16.15).
 - `PermissionChecker.require` fails on an **undeclared** permission (a typo would otherwise deny everyone); `EntityEndpoints` checks that at route registration.
+- **Every route checks a permission, first** (FOUNDATION.md F8a): before it looks a record up or reads the body, so a caller without it gets 403 and learns nothing (not whether an id exists, not what the body should hold). A route whose permission depends on the body (the cross-company actions, §16.15) reads the body only to know where to check. The open routes are few and listed in `RoutePermissionsMySqlTest`, which calls every registered route as a member who holds nothing.
 
 ### 16.5 Effective permissions
 
@@ -1143,7 +1144,7 @@ At login, a user with **no** enabled membership gets the usual invalid-credentia
 
 ### 16.12 Tests
 
-Unit: `PermissionRegistry` (name validation, duplicates, freeze), the 16.5 formula (role union, `all_permissions`, DENY wins, stale names dropped), the cache (TTL with a manual clock, invalidation), company resolution (16.7). `EntityRegistry.freeze()` rejects an undeclared field permission. MySQL end-to-end: a user in two companies with different roles sees different fields from the same query; a DENY override; `X-Company-Id` for a non-member is 403; a role change applies on the next request; `createdByUser` resolves across companies. The admin API: `AccessAdminRoutesMySqlTest` (§16.15).
+Unit: `PermissionRegistry` (name validation, duplicates, freeze), the 16.5 formula (role union, `all_permissions`, DENY wins, stale names dropped), the cache (TTL with a manual clock, invalidation), company resolution (16.7). `EntityRegistry.freeze()` rejects an undeclared field permission. MySQL end-to-end: a user in two companies with different roles sees different fields from the same query; a DENY override; `X-Company-Id` for a non-member is 403; a role change applies on the next request; `createdByUser` resolves across companies. The admin API: `AccessAdminRoutesMySqlTest` (§16.15). Every route: `RoutePermissionsMySqlTest` (§16.4).
 
 ### 16.13 Implementation order
 
