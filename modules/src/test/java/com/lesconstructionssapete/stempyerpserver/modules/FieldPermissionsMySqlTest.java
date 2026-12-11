@@ -31,7 +31,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefiniti
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 
 /**
- * Field permissions in use (docs/FOUNDATION.md F8b): what products cost is
+ * Field permissions in use (docs/ARCHITECTURE.md §16.3): what products cost is
  * one read permission, ItemsApi.COST_READ, on every cost and margin field.
  * A clerk without it works with products and price changes but never sees a
  * cost: not in reads, filters, sorts, writes, a draft's lines, its warnings

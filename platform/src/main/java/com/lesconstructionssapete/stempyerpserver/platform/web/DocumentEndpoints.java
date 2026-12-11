@@ -190,7 +190,7 @@ public final class DocumentEndpoints {
   /**
    * Creates a document exactly as POST {path} with {@code body} would
    * (header and lines, calculate, rules, validation, audit), in the caller's
-   * transaction: for a company's setup profiles (docs/FOUNDATION.md F11).
+   * transaction: for a company's setup profiles (docs/ARCHITECTURE.md §34).
    * Returns the new id. No permission is checked: the caller checked its own.
    */
   public long create(UnitOfWork uow, RequestContext rc, Document document, Map<String, Object> body) {

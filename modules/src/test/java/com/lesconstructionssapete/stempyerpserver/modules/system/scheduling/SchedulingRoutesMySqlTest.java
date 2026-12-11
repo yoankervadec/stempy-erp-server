@@ -34,7 +34,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.Scheduler;
 /**
  * The scheduler admin API over HTTP: the schedule and scheduleRun resources
  * (generic reads, /meta), permissions, the request company (the SYSTEM
- * company's schedules are the install-wide ones, F7c), validation, versions,
+ * company's schedules are the install-wide ones, §16.7), validation, versions,
  * previews, runNow and history. The scheduler is not started: these tests are about what the API
  * stores (the engine has its own tests).
  *
@@ -334,7 +334,7 @@ class SchedulingRoutesMySqlTest {
     assertEquals("Delete expired sessions", label(field(system, "jobKey"), "users.purge-expired-sessions"));
     assertEquals("scheduleRun", system.get("layout").get("collections").get(0).get("source")
         .get("resource").asText());
-    assertNull(resource("systemSchedule", root)); // gone (F7c)
+    assertNull(resource("systemSchedule", root)); // gone since 2026-12-10
 
     // a run: read only; its stack trace only with scheduler.schedule.manage
     JsonNode run = resource("scheduleRun", reader);

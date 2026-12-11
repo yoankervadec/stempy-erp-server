@@ -23,7 +23,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
 
 /**
  * A change to the company's time zone or language empties the permission
- * cache once it is committed (docs/ARCHITECTURE.md §9, FOUNDATION F9).
+ * cache once it is committed (docs/ARCHITECTURE.md §9).
  * Emptied inside the transaction, a request arriving before the commit reloads
  * the old value and the cache keeps it until its TTL. The listener below plays
  * that request: it reads the company's zones through the cache in the writing

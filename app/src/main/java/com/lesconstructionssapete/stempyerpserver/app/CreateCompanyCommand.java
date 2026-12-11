@@ -16,7 +16,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupProfiles;
 
 /**
  * {@code create-company key=value... [profiles=p1,p2]}: creates a company and
- * fills it from the setup profiles (docs/FOUNDATION.md F11), base always
+ * fills it from the setup profiles (docs/ARCHITECTURE.md §34), base always
  * included, as SYSTEM. The keys are the company's fields as the API names
  * them (code, description, baseCurrencyCode, defaultLanguage, timeZone,
  * countryCode); an unknown one is refused with the others. For example:

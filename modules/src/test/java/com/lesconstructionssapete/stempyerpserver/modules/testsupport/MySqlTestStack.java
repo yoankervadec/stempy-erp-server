@@ -133,7 +133,7 @@ public final class MySqlTestStack implements AutoCloseable {
     HikariDataSource autonomousDataSource = DataSources.createAutonomous(db);
     try {
       host.start(new UnitOfWorkFactory(dataSource, autonomousDataSource));
-      // routes first: the setup profiles write through the resources' rules (docs/FOUNDATION.md F11)
+      // routes first: the setup profiles write through the resources' rules (docs/ARCHITECTURE.md §34)
       WebServer server = host.startWebServer(new WebServerConfig("127.0.0.1", 0));
       try {
         seed(dataSource, seeder, host.services());
@@ -396,7 +396,7 @@ public final class MySqlTestStack implements AutoCloseable {
     }
   }
 
-  /** live_key's rule (docs/FOUNDATION.md F5): 1 while deleted_at is NULL, NULL once it is set. */
+  /** live_key's rule (docs/ARCHITECTURE.md §35.5): 1 while deleted_at is NULL, NULL once it is set. */
   private static final String LIVE_KEY_WRONG = "NOT (live_key <=> CASE WHEN deleted_at IS NULL THEN 1 END)";
 
   /**

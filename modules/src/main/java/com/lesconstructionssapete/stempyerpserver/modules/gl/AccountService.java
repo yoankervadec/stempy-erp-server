@@ -84,7 +84,7 @@ public class AccountService implements RecordRules {
   }
 
   /**
-   * An account of a setup profile (docs/FOUNDATION.md F11), in the setup's
+   * An account of a setup profile (docs/ARCHITECTURE.md §34), in the setup's
    * transaction: POST's body, the parent named by its number
    * ({"parentId": "1000"}), which must come earlier in the file.
    */

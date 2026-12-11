@@ -13,7 +13,7 @@ import com.lesconstructionssapete.stempyerpserver.shared.TimeZones;
 
 /**
  * Reads a new company from a body in the API's field names, reporting every
- * problem at once (docs/FOUNDATION.md F11): code (upper-case letters, digits,
+ * problem at once (docs/ARCHITECTURE.md §34): code (upper-case letters, digits,
  * '_' and '-'), description, baseCurrencyCode (ISO 4217), defaultLanguage
  * (fr, en), timeZone (a region, America/Toronto), countryCode (ISO 3166-1).
  * The code's uniqueness is the service's. The other settings (legal name,

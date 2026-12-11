@@ -83,7 +83,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  */
 public class UsersModule implements ERPModule {
 
-  /** The roles of a setup profile: company-setup/<profile>/roles.json (docs/FOUNDATION.md F11). */
+  /** The roles of a setup profile: company-setup/<profile>/roles.json (docs/ARCHITECTURE.md §34). */
   public static final String ROLES_SETUP = "roles";
 
   private final AuthSettings settings;

@@ -9,7 +9,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity
 /**
  * A unit things are counted, sold or stocked in: UN, BOX, KG, M
  * (units_of_measure, docs/ARCHITECTURE.md §24). Each company's own rows
- * (docs/FOUNDATION.md F7). Plain master data: the generic entity routes read
+ * (docs/ARCHITECTURE.md §35.3). Plain master data: the generic entity routes read
  * and write it.
  *
  * The code is unique in the company and can be corrected later (products point at the id).

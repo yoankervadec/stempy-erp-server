@@ -27,7 +27,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
- * Roles are each company's own (docs/FOUNDATION.md F7b): a company sees and
+ * Roles are each company's own (docs/ARCHITECTURE.md §16.2): a company sees and
  * gives only its own, the database refuses a role of another company, and
  * the cross-company actions give one user the same role code in several
  * companies at once.

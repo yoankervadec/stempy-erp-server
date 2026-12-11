@@ -209,7 +209,7 @@ class SiteLocationRoutesMySqlTest {
     assertEquals(204, send("DELETE", LOCATIONS + "/" + loc.get("id").asLong() + "?version=0", null, editor)
         .statusCode());
     assertEquals(204, send("DELETE", SITES + "/" + site + "?version=0", null, editor).statusCode());
-    // the code is free again (FOUNDATION F5)
+    // the code is free again (docs/ARCHITECTURE.md §35.5)
     assertEquals(201, send("POST", SITES, site("S-DEL"), editor).statusCode());
   }
 

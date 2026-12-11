@@ -24,7 +24,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
 
 /**
- * The setup profiles a new company chooses from (docs/FOUNDATION.md F11):
+ * The setup profiles a new company chooses from (docs/ARCHITECTURE.md §34):
  * data in the code base, on the classpath under {@code company-setup/}.
  *
  * <pre>

@@ -34,7 +34,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceCatalog.R
  * target the caller can read: one SELECT ... WHERE id IN (...) per target
  * entity and page, in the caller's company. Deleted targets are named too (a
  * row may still point at them) and marked "deleted": true; disabled ones are
- * marked "disabled": true (docs/FOUNDATION.md F5). The title and
+ * marked "disabled": true (docs/ARCHITECTURE.md §35.5). The title and
  * subtitle follow the target's hints and the caller's field permissions: an
  * unreadable title is the id, an unreadable subtitle is left out.
  *

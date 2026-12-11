@@ -8,7 +8,7 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ## 2026-12-11 (latest): who may see what products cost
 
-Not a roadmap ask: a server change the client must follow (FOUNDATION.md F8b, API_GUIDE §12).
+Not a roadmap ask: a server change the client must follow (ARCHITECTURE §16.3, API_GUIDE §12).
 
 - **A new permission, `masterdata.product.field.cost.read`**, hides every cost and margin: a product's `unitCost`,
   a price change line's `unitCost` and `marginPercent`, an inventory journal line's `unitCost`. Without it they
@@ -23,7 +23,7 @@ Not a roadmap ask: a server change the client must follow (FOUNDATION.md F8b, AP
 
 ## 2026-12-11: permission before anything else
 
-Not a roadmap ask: a server change the client may notice (FOUNDATION.md F8a).
+Not a roadmap ask: a server change the client may notice (ARCHITECTURE §16.4).
 
 - A caller without the permission now gets `403 PERMISSION_DENIED` from the schedule routes (`PATCH`, `DELETE`,
   `run-now`, `preview`), the number series routes (`PATCH`, `DELETE`, `counters`, `set-next`) and
@@ -32,7 +32,7 @@ Not a roadmap ask: a server change the client may notice (FOUNDATION.md F8a).
 
 ## 2026-12-11: four decimal types
 
-Not a roadmap ask: a server change the client may notice (FOUNDATION.md F10).
+Not a roadmap ask: a server change the client may notice (ARCHITECTURE §35.6).
 
 - **Percentages are stored with 6 decimals**: invoice and line `discountPercent`, a price change line's
   `changePercent` and `marginPercent`, the discount limits' three percents, and the commission rates. Their values
@@ -46,7 +46,7 @@ Not a roadmap ask: a server change the client may notice (FOUNDATION.md F10).
 
 ## 2026-12-11: creating companies
 
-Not a roadmap ask: a server change the client may offer (FOUNDATION.md F11b, API_GUIDE §12b).
+Not a roadmap ask: a server change the client may offer (ARCHITECTURE §34.5, API_GUIDE §12b).
 
 - **In the SYSTEM company**, an install administrator can create a company: `GET /system/setup-profiles` lists
   the setup profiles to offer (name, description in the user's language, `requires`, `alwaysApplied` for `base`);
@@ -60,7 +60,7 @@ Not a roadmap ask: a server change the client may offer (FOUNDATION.md F11b, API
 
 ## 2026-12-10: the SYSTEM company; one schedule resource
 
-Not a roadmap ask: a server change the client must follow (FOUNDATION.md F7c).
+Not a roadmap ask: a server change the client must follow (ARCHITECTURE §16.7).
 
 - **`/auth/login` marks the SYSTEM company**: each of `companies` has `isSystem`, true for id 1. Its members are
   install administrators. Don't offer it as a working company: show it apart (an "Administration" entry), and

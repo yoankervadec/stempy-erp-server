@@ -118,7 +118,7 @@ public class EntityRegistry {
   /**
    * The fields whose read or write permission is {@code permission}, as
    * "entity.field" in registration order: what a field permission covers,
-   * for an administrator (FOUNDATION.md F8b). Empty for any other permission.
+   * for an administrator (docs/ARCHITECTURE.md §16.3). Empty for any other permission.
    */
   public List<String> fieldsWithPermission(String permission) {
     List<String> out = new ArrayList<>();

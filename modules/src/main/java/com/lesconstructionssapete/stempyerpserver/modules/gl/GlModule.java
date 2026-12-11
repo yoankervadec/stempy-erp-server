@@ -52,7 +52,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  */
 public class GlModule implements ERPModule {
 
-  /** The chart of accounts of a setup profile: company-setup/<profile>/gl-accounts.json (docs/FOUNDATION.md F11). */
+  /** The chart of accounts of a setup profile: company-setup/<profile>/gl-accounts.json (docs/ARCHITECTURE.md §34). */
   public static final String ACCOUNTS_SETUP = "gl-accounts";
 
   private final Clock clock;

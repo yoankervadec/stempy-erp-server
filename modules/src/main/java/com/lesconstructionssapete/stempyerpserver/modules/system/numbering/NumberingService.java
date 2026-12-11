@@ -112,7 +112,7 @@ public class NumberingService implements RecordRules {
 
   /**
    * A series from a setup profile's {@code number-series} file
-   * (docs/FOUNDATION.md F11), in the setup's transaction: the POST's body and
+   * (docs/ARCHITECTURE.md §34), in the setup's transaction: the POST's body and
    * checks, no permission (setup holds them all).
    */
   public void createSeriesForSetup(UnitOfWork uow, SetupContext ctx, ObjectNode row) {
@@ -257,7 +257,7 @@ public class NumberingService implements RecordRules {
   /**
    * Another company's series is 404: its existence is not revealed. The
    * permission comes first, so a caller without it learns nothing either
-   * (FOUNDATION.md F8).
+   * (docs/ARCHITECTURE.md §16.4).
    */
   private StoredSeries visibleSeries(RequestContext rc, long id) {
     permissions.require(rc, READ);

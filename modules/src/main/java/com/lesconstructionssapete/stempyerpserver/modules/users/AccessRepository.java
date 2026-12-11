@@ -135,7 +135,7 @@ public class AccessRepository {
         userId, companyId, now, actingUserId);
   }
 
-  /** Only when the user has no default yet, and never the SYSTEM company: it is no working company (F7c). */
+  /** Only when the user has no default yet, and never the SYSTEM company: it is no working company (§16.7). */
   public void setDefaultCompanyIfMissing(UnitOfWork uow, long userId, long companyId) {
     if (companyId == SystemActor.COMPANY_ID) {
       return;

@@ -33,7 +33,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 
 /**
  * ORCHESTRATOR for access changes to one user in several companies at once
- * (docs/FOUNDATION.md F7b): roles are each company's own, so "accountant in
+ * (docs/ARCHITECTURE.md §16.2): roles are each company's own, so "accountant in
  * companies 2, 3 and 4" is one assignment per company, of the role with the
  * same code. Each action runs as one transaction and leaves ordinary
  * per-company rows, audited in each company (UpdateMemberOperation).

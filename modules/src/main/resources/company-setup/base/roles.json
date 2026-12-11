@@ -1,4 +1,4 @@
-// Every company's roles start here; an install administrator copies others across companies (F7b).
+// Every company's roles start here; an install administrator copies others across companies (§16.15).
 [
   {
     "code": "ADMINISTRATOR",

@@ -40,7 +40,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceCatalog;
 
 /**
- * Company setup from profiles (docs/FOUNDATION.md F11): a new company and
+ * Company setup from profiles (docs/ARCHITECTURE.md §34): a new company and
  * what each shipped profile gives it, all in one transaction. That the
  * companies the profiles make can post invoices and journals is what the
  * sales and inventory tests do: their companies are built the same way.

@@ -118,7 +118,7 @@ public class CommissionService {
    * (left out: as it stands).
    */
   public void reassign(RequestContext rc, long invoiceId, JsonNode body) {
-    permissions.require(rc, REASSIGN); // before the body is read (FOUNDATION.md F8)
+    permissions.require(rc, REASSIGN); // before the body is read (docs/ARCHITECTURE.md §16.4)
     long salesStaffId = required(body, "salesStaffId");
     Long lineNo = optional(body, "lineNo");
     Long expectedVersion = optional(body, "version");

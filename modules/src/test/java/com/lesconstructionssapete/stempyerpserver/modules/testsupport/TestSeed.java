@@ -23,7 +23,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
  * The one place tests insert their companies, users, memberships, roles,
- * currencies and units (docs/FOUNDATION.md F6, F7, F11). Each insert writes
+ * currencies and units (docs/ARCHITECTURE.md §35.2, §35.3, §34). Each insert writes
  * every NOT NULL column: what the test gives, then the standard columns it
  * left out (version 0, created_at / updated_at now, created_by / updated_by
  * SYSTEM, is_enabled TRUE), then the table's defaults below. A schema change
@@ -37,7 +37,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
  * the sales and inventory setup) with companyWith. Their ids come from the
  * database: look them up by code (idOf, MySqlTestStack.idOf). Other roles,
  * currencies and units come from role(), currency(), unit(). A role is
- * assigned in its own company only (F7b). Runs inside MySqlTestStack's
+ * assigned in its own company only (§16.2). Runs inside MySqlTestStack's
  * seeder, with foreign key checks off; live_key is set by the stack
  * afterwards.
  *

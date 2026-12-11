@@ -218,7 +218,7 @@ class GlDimensionsMySqlTest {
         .stream().allMatch(e -> e.startsWith("code:")));
     // a value already under the disabled dimension keeps it, named as disabled; a
     // new one can't choose it
-    // (FOUNDATION F5), and pickers leave it out
+    // (docs/ARCHITECTURE.md §35.5), and pickers leave it out
     JsonNode kept = ok(200, call("PATCH", "/gl/dimension-values/" + v, "{\"version\":0,\"name\":\"Still here\"}",
         accountant));
     assertTrue(kept.get("_refs").get("dimensionId").get("disabled").asBoolean(), kept.toString());

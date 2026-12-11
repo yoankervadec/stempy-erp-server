@@ -1,5 +1,5 @@
 -- Access (docs/ARCHITECTURE.md §16): memberships, roles and per-user permission overrides.
--- Roles are each company's own (docs/FOUNDATION.md F7b): every table repeats the company, and the
+-- Roles are each company's own (docs/ARCHITECTURE.md §16.2): every table repeats the company, and the
 -- references to a role are composite, so a company's membership can only hold that company's roles.
 -- Permission names are plain strings declared in code (PermissionRegistry), not rows of a
 -- permissions table: the code is the source of truth, and grants naming a permission the code no
@@ -93,7 +93,7 @@ CREATE TABLE `user_permission_overrides` (
 );
 
 -- The SYSTEM company's administrator, assigned to nobody. A working company gets its own
--- ADMINISTRATOR role when it is created (README, until the setup profiles of F11).
+-- ADMINISTRATOR role from the base setup profile (docs/ARCHITECTURE.md §34).
 INSERT INTO `roles` (`company_id`, `version`, `code`, `name`, `description`, `all_permissions`, `is_enabled`,
                      `created_at`, `created_by`, `updated_at`, `updated_by`, `live_key`)
 VALUES (1, 0, 'ADMINISTRATOR', 'Administrator', 'Every permission, including those added by future releases', TRUE, TRUE,

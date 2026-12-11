@@ -47,7 +47,7 @@ class CompanyRoutesMySqlTest {
   private static final String RATES = "/company/exchange-rates";
   /** ACME's currencies, looked up by code once the stack is up. */
   private static long cad, usd, eur, gbp, jpy, chf;
-  /** OTHER's own USD: currencies are each company's (FOUNDATION F7). */
+  /** OTHER's own USD: currencies are each company's (docs/ARCHITECTURE.md §35.3). */
   private static long otherUsd;
 
   private static MySqlTestStack stack;

@@ -33,7 +33,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.query.Bind;
  */
 public final class WriteBuilder {
 
-  /** live_key of a live row; NULL once deleted (docs/FOUNDATION.md F5). */
+  /** live_key of a live row; NULL once deleted (docs/ARCHITECTURE.md §35.5). */
   public static final long LIVE = 1L;
 
   public <E> SQLWrite<E> insert(EntityDefinition<E> def, Map<String, ?> body, WriteContext ctx,
@@ -60,7 +60,7 @@ public final class WriteBuilder {
       }
     }
     throwIfAny(errors);
-    // The schema has no column defaults (docs/FOUNDATION.md F3): a field left out gets its declared one.
+    // The schema has no column defaults (docs/ARCHITECTURE.md §35.1): a field left out gets its declared one.
     for (Field<E, ?> f : def.fields()) {
       if (f.defaultValue() != null && !values.containsKey(f)) {
         values.put(f, f.defaultValue());

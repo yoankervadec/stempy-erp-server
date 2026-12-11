@@ -7,7 +7,7 @@ import java.util.Optional;
 
 /**
  * Every resource a setup profile may fill, in the order they are written
- * (docs/FOUNDATION.md F11): module order (AllModules), then each module's own
+ * (docs/ARCHITECTURE.md §34): module order (AllModules), then each module's own
  * order. Published by ModuleHost; modules add theirs in
  * ERPModule.registerSetupSteps; frozen afterwards.
  */

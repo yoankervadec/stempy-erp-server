@@ -10,7 +10,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity
 
 /**
  * A currency amounts can be in (currencies, docs/ARCHITECTURE.md §24).
- * Each company's own rows (docs/FOUNDATION.md F7), the code unique within the
+ * Each company's own rows (docs/ARCHITECTURE.md §35.3), the code unique within the
  * company. Plain master data: the generic entity routes read and write it.
  *
  * The code is an ISO 4217 code with a minor unit (what shared.Money accepts:

@@ -11,7 +11,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /**
  * Writes a company's tax data, the only way it is written today: from setup
- * profiles (docs/FOUNDATION.md F11). No rules: TaxSetupService checks every
+ * profiles (docs/ARCHITECTURE.md §34). No rules: TaxSetupService checks every
  * row first. The tables have no version or soft delete.
  */
 public class TaxSetupRepository {

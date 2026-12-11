@@ -1,16 +1,16 @@
 -- Users, companies and currencies: who signs in, and the companies they work in.
 -- users and companies refer to each other, so the foreign keys from users to companies are added last.
 --
--- Every table has company_id NOT NULL with a foreign key to companies (docs/FOUNDATION.md F7). What is
+-- Every table has company_id NOT NULL with a foreign key to companies (docs/ARCHITECTURE.md §35.3). What is
 -- install-wide (users, their credentials, sessions and preferences, the companies themselves) belongs to
 -- the SYSTEM company, id 1; currencies are each company's own rows.
 --
--- The SYSTEM user and the SYSTEM company (docs/FOUNDATION.md F6) are seeded at the end, both at id 1:
+-- The SYSTEM user and the SYSTEM company (docs/ARCHITECTURE.md §35.2) are seeded at the end, both at id 1:
 -- every row has a creator (created_by NOT NULL), and what nobody asked for in person (scheduled jobs,
 -- outbox deliveries, CLI commands, seeds) is done as SYSTEM. The code knows them as SystemActor.USER_ID
 -- and SystemActor.COMPANY_ID.
 --
--- Soft delete (docs/FOUNDATION.md F5): a table with deleted_at has live_key, 1 while the row is live and
+-- Soft delete (docs/ARCHITECTURE.md §35.5): a table with deleted_at has live_key, 1 while the row is live and
 -- NULL once deleted, written by the code. Every unique key ends with it, so a deleted row's code is free
 -- again: MySQL has no partial index, but ignores rows with a NULL in a unique key.
 

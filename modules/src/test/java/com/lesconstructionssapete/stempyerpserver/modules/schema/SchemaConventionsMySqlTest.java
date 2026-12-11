@@ -29,69 +29,68 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefiniti
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 
 /**
- * The schema conventions (docs/FOUNDATION.md F2), checked on the schema the
- * migrations build, through information_schema. Each rule names the item
- * that brings the schema in line with it.
+ * The schema conventions (docs/ARCHITECTURE.md §35.8), checked on the schema the
+ * migrations build, through information_schema. Each rule names the section
+ * that explains it.
  *
- * ALLOWED lists today's violations, one entry per rule and table. An entry
- * that is no longer a violation fails the test too, so the list only shrinks:
- * the item that fixes a table deletes its entry. An empty list for a rule is
- * how its item is known to be done.
+ * ALLOWED lists accepted violations, one entry per rule and table; it is
+ * empty. An entry that is no longer a violation fails the test too, so the
+ * list only shrinks.
  */
 class SchemaConventionsMySqlTest {
 
-  /** Every table has company_id BIGINT UNSIGNED NOT NULL with a foreign key to companies (F7). */
+  /** Every table has company_id BIGINT UNSIGNED NOT NULL with a foreign key to companies (§35.3). */
   static final String COMPANY_ID = "COMPANY_ID";
   /**
    * A foreign key to any table but users and companies (the SYSTEM-owned ones a row of any company points at)
-   * pairs company_id with company_id, so a row can only point at a row of its own company (F7c).
+   * pairs company_id with company_id, so a row can only point at a row of its own company (§35.3).
    */
   static final String COMPANY_FK = "COMPANY_FK";
-  /** Every table has created_at and created_by, created_by BIGINT UNSIGNED NOT NULL, FK to users (F6). */
+  /** Every table has created_at and created_by, created_by BIGINT UNSIGNED NOT NULL, FK to users (§35.2). */
   static final String CREATED_BY = "CREATED_BY";
-  /** updated_by, where a table has it, is BIGINT UNSIGNED NOT NULL with a foreign key to users (F6). */
+  /** updated_by, where a table has it, is BIGINT UNSIGNED NOT NULL with a foreign key to users (§35.2). */
   static final String UPDATED_BY = "UPDATED_BY";
-  /** No CHECK constraint (F3). */
+  /** No CHECK constraint (§35.1). */
   static final String CHECK = "CHECK";
-  /** No column DEFAULT (F3): the entity framework or the repository writes every value. */
+  /** No column DEFAULT (§35.1): the entity framework or the repository writes every value. */
   static final String DEFAULT = "DEFAULT";
-  /** No ON UPDATE CURRENT_TIMESTAMP (F3). */
+  /** No ON UPDATE CURRENT_TIMESTAMP (§35.1). */
   static final String ON_UPDATE = "ON_UPDATE";
-  /** Foreign keys neither cascade nor set null (F3). */
+  /** Foreign keys neither cascade nor set null (§35.1). */
   static final String FK_ACTION = "FK_ACTION";
-  /** No ENUM column: a Java enum's name() in a VARCHAR (F4). */
+  /** No ENUM column: a Java enum's name() in a VARCHAR (§35.4). */
   static final String ENUM = "ENUM";
-  /** No generated column (F5). */
+  /** No generated column (§35.5). */
   static final String GENERATED = "GENERATED";
-  /** No TIMESTAMP column: DATETIME holding UTC (ARCHITECTURE.md, "Rules to remember"). */
+  /** No TIMESTAMP column: DATETIME holding UTC (§35.6). */
   static final String TIMESTAMP = "TIMESTAMP";
   /**
    * A table with deleted_at has is_enabled, except NO_IS_ENABLED; an entity declares it with enabled(...) where
-   * its table has the column, and only there (F5).
+   * its table has the column, and only there (§35.5).
    */
   static final String IS_ENABLED = "IS_ENABLED";
   /**
-   * A table with deleted_at has live_key, and every unique key ends with it (F5), but the primary key and those
-   * that contain it: (company_id, id), the target of the company-consistency references (F7b, F7c), is unique
+   * A table with deleted_at has live_key, and every unique key ends with it (§35.5), but the primary key and those
+   * that contain it: (company_id, id), the target of the company-consistency references (§35.3, §35.3), is unique
    * whatever live_key says.
    */
   static final String LIVE_KEY = "LIVE_KEY";
   /**
    * A unique() field has the unique key it promises: the company column (if the entity has one), the field's
-   * column, then live_key on a soft-deleted entity (F5).
+   * column, then live_key on a soft-deleted entity (§35.5).
    */
   static final String UNIQUE = "UNIQUE";
   /**
-   * A DECIMAL column has the type of a DecimalKind, and an entity's decimal field has its kind's type (F10).
+   * A DECIMAL column has the type of a DecimalKind, and an entity's decimal field has its kind's type (§35.6).
    */
   static final String DECIMAL = "DECIMAL";
 
-  /** The DECIMAL types the kinds use (F10, decided 2026-12-11): four. */
+  /** The DECIMAL types the kinds use (§35.6, decided 2026-12-11): four. */
   static final Set<String> DECIMALS = Arrays.stream(DecimalKind.values()).map(DecimalKind::columnType)
       .collect(Collectors.toUnmodifiableSet());
 
   /**
-   * Soft-deleted tables without is_enabled, for good (F5, decided 2026-12-09): documents and their lines have a
+   * Soft-deleted tables without is_enabled, for good (§35.5, decided 2026-12-09): documents and their lines have a
    * status, the setup tables one row per company, so "disabled" means nothing there.
    */
   static final Set<String> NO_IS_ENABLED = Set.of("commission_entries", "inventory_journal_lines",

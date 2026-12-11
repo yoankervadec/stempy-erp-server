@@ -21,7 +21,7 @@ public interface ItemsApi {
   /**
    * Who may see what products cost: their unit cost, and every cost or
    * margin derived from it on other resources (price change lines, inventory
-   * journal lines). One permission for the group (FOUNDATION.md F8b): a field
+   * journal lines). One permission for the group (docs/ARCHITECTURE.md §16.3): a field
    * declares it with {@code .readPermission(ItemsApi.COST_READ)}. Without it
    * those fields are left out of reads, refused in filters, sorts and writes.
    */

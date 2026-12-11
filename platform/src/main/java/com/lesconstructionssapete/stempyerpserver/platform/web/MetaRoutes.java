@@ -56,7 +56,7 @@ import io.javalin.http.Context;
  *     "title": "productNo", "subtitle": "name", "listColumns": [...], "defaultSort": [{ "field", "dir" }],
  *     "searchable": true (QUERY's "search" works),
  *     "enabledField": "isEnabled" | null (a picker of this resource offers only rows where it is true; lists
- *                     show every row, docs/FOUNDATION.md F5),
+ *                     show every row, docs/ARCHITECTURE.md §35.5),
  *     "layout": { "derived", "sections", "collections", "summary", "tabs", "factboxes" } (§23.7; a FactBox is
  *                 { "name", "label", "link", "columns"?, "limit"? }, §23.15 D16; a section is
  *                 { "name", "label", "columns", "fields", "promoted", "additional" }, the last two
@@ -747,7 +747,7 @@ public final class MetaRoutes {
       where.add(c.param() != null ? pair("field", c.field(), "param", c.param())
           : pair("field", c.field(), "value", c.value()));
     }
-    // A picker offers enabled rows only (docs/FOUNDATION.md F5), whether or not the lookup says so.
+    // A picker offers enabled rows only (docs/ARCHITECTURE.md §35.5), whether or not the lookup says so.
     enabledField(entity, access)
         .filter(name -> p.lookupWhere().stream().noneMatch(c -> c.field().equals(name)))
         .ifPresent(name -> where.add(pair("field", name, "value", true)));

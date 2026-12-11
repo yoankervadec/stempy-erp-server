@@ -6,7 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /**
- * How one resource of a setup profile is written (docs/FOUNDATION.md F11):
+ * How one resource of a setup profile is written (docs/ARCHITECTURE.md §34):
  * the rows of {@code company-setup/<profile>/<resource>.json}, one call per
  * row, through the resource's normal write path, in the transaction that
  * sets the company up. A module registers one per resource it owns

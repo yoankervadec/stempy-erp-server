@@ -352,7 +352,7 @@ class SalesDiscountsMySqlTest {
         "{\"roleId\": 11}", admin)));
     assertEquals(List.of("maxLineDiscountPercent:TOO_LARGE"), errors(send("POST", "/pricing/discount-limits",
         "{\"roleId\": 13, \"maxLineDiscountPercent\": \"120\"}", admin)));
-    // two decimals, though the column (a PERCENT, F10) holds six
+    // two decimals, though the column (a PERCENT, §35.6) holds six
     assertEquals(List.of("maxLineDiscountPercent:TOO_MANY_DECIMALS"), errors(send("POST",
         "/pricing/discount-limits", "{\"roleId\": 13, \"maxLineDiscountPercent\": \"10.125\"}", admin)));
     // a clerk may read neither

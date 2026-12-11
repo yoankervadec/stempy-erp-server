@@ -7,7 +7,7 @@ import java.util.Objects;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 
 /**
- * The company a setup writes into, and who for (docs/FOUNDATION.md F11).
+ * The company a setup writes into, and who for (docs/ARCHITECTURE.md §34).
  *
  * {@code rc} is in the new company, as the person setting it up, with every
  * declared permission: the steps check none (whoever may set a company up

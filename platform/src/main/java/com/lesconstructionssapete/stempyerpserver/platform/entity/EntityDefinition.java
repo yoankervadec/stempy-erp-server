@@ -65,7 +65,7 @@ public class EntityDefinition<E> {
   // ---- entity-level settings ----
 
   /**
-   * Whose rows an entity holds (docs/FOUNDATION.md F7). Every table has a
+   * Whose rows an entity holds (docs/ARCHITECTURE.md §35.3). Every table has a
    * company_id NOT NULL; the scope says which company a request reads and
    * writes there.
    */
@@ -102,7 +102,7 @@ public class EntityDefinition<E> {
    * {@code liveKeyColumn} is 1 while the row is live and NULL once deleted,
    * written by the generic writes (1 on insert, NULL on soft delete); every
    * unique key of the table ends with it, so a deleted row's code is free
-   * again (docs/FOUNDATION.md F5).
+   * again (docs/ARCHITECTURE.md §35.5).
    */
   public EntityDefinition<E> softDelete(String column, String liveKeyColumn) {
     this.softDeleteColumn = sqlName(column);
@@ -246,7 +246,7 @@ public class EntityDefinition<E> {
   /**
    * The row's enabled flag, {@code isEnabled} on {@code is_enabled}, true on
    * create unless the body says otherwise. The framework owns what it means
-   * (docs/FOUNDATION.md F5): lists show disabled rows, pickers and lookups
+   * (docs/ARCHITECTURE.md §35.5): lists show disabled rows, pickers and lookups
    * leave them out, and a write may not newly point at one (422 DISABLED); a
    * row that already pointed at it keeps it.
    */

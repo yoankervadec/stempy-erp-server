@@ -16,7 +16,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.FieldError;
 import com.lesconstructionssapete.stempyerpserver.platform.query.Bind;
 
 /**
- * What a row may point at (docs/FOUNDATION.md F5): a live row of the same
+ * What a row may point at (docs/ARCHITECTURE.md §35.5): a live row of the same
  * company, and an enabled one unless the row already pointed at it. The
  * generic writes check every many-to-one reference with it (WriteExecutor);
  * hand-written writes call it for the references they write, so the rule and

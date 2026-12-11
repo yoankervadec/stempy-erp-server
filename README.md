@@ -154,7 +154,7 @@ Each line carries the request id (`[...]` after the thread name), so `./dev req 
 
 ### Create a first company and user
 
-On a fresh database nobody can call the API yet, and companies can't be created through it, so create the first company with the CLI. It runs the migrations itself, then fills the company from setup profiles (docs/FOUNDATION.md F11): `base` always (the `ADMINISTRATOR` role, the base currency, units of measure), plus the ones you name. Today they are `ca-tax` (Canadian sales taxes: GST/HST, QST, PST) and `ca-accounts` (a small chart of accounts and the sales and inventory posting setup that uses it). Either all of it is created or none; a bad argument is reported with the field it concerns.
+On a fresh database nobody can call the API yet, and companies can't be created through it, so create the first company with the CLI. It runs the migrations itself, then fills the company from setup profiles (docs/ARCHITECTURE.md §34): `base` always (the `ADMINISTRATOR` role, the base currency, units of measure), plus the ones you name. Today they are `ca-tax` (Canadian sales taxes: GST/HST, QST, PST) and `ca-accounts` (a small chart of accounts and the sales and inventory posting setup that uses it). Either all of it is created or none; a bad argument is reported with the field it concerns.
 
 ```bash
 java -jar app/target/stempy-erp-server.jar create-company code=MYCO "description=My company" baseCurrencyCode=CAD \
@@ -207,7 +207,6 @@ The MySQL end-to-end tests use the database named by `TEST_DATABASE_NAME` and ar
 ## Documentation
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): what's in progress and what's next (at the top), then layout, layer rules, entity framework, and the design of each part
-- [docs/FOUNDATION.md](docs/FOUNDATION.md): the foundation work in progress (schema rebuild, permissions, events), one item per session
 - [docs/API_GUIDE.md](docs/API_GUIDE.md): how to call the API by hand
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): the AWS staging server, from an empty account to deploying a new version
 - [docs/CLIENT_UPDATES.md](docs/CLIENT_UPDATES.md): what changed on the server for the desktop client, newest first
