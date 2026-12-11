@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 
 import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.currencies.Currency;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Product;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
@@ -38,9 +39,10 @@ public final class PriceChangeLine extends StandardEntity {
   public static final Field<PriceChangeLine, BigDecimal> CHANGE_PERCENT = DEF.percent("changePercent",
       "change_percent", l -> l.changePercent, (l, v) -> l.changePercent = v).readOnly().scale(2);
   public static final Field<PriceChangeLine, BigDecimal> UNIT_COST = DEF.unitCost("unitCost", "unit_cost",
-      l -> l.unitCost, (l, v) -> l.unitCost = v).readOnly().scale(6);
+      l -> l.unitCost, (l, v) -> l.unitCost = v).readOnly().scale(6).readPermission(ItemsApi.COST_READ);
   public static final Field<PriceChangeLine, BigDecimal> MARGIN_PERCENT = DEF.percent("marginPercent",
-      "margin_percent", l -> l.marginPercent, (l, v) -> l.marginPercent = v).readOnly().scale(2);
+      "margin_percent", l -> l.marginPercent, (l, v) -> l.marginPercent = v).readOnly().scale(2)
+      .readPermission(ItemsApi.COST_READ);
 
   public static final Relation<PriceChangeLine, PriceChange> CHANGE_REL = DEF.manyToOne("change",
       () -> PriceChange.DEF, "change_id");

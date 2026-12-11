@@ -104,11 +104,11 @@ class ItemWriteRoutesMySqlTest {
     seed.role(ACME, 10, "EDITOR", List.of("masterdata.product.read", "masterdata.product.create",
         "masterdata.product.update", "masterdata.product.delete", "masterdata.productCategory.read",
         "masterdata.productCategory.create", "masterdata.productCategory.update",
-        "masterdata.productCategory.delete"));
+        "masterdata.productCategory.delete", "masterdata.product.field.cost.read"));
     seed.role(OTHER, 110, "EDITOR", List.of("masterdata.product.read", "masterdata.product.create",
         "masterdata.product.update", "masterdata.product.delete", "masterdata.productCategory.read",
         "masterdata.productCategory.create", "masterdata.productCategory.update",
-        "masterdata.productCategory.delete"));
+        "masterdata.productCategory.delete", "masterdata.product.field.cost.read"));
     seed.role(ACME, 11, "READER", List.of("masterdata.product.read"));
     seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 110);
     seed.st().execute(

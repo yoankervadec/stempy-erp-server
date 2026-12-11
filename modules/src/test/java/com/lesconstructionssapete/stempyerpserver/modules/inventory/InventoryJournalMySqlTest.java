@@ -107,7 +107,7 @@ class InventoryJournalMySqlTest {
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME);
     seed.member(U1, ACME).member(U1, OTHER_COMPANY).member(U2, ACME);
     seed.role(ACME, 11, "STOCK_CLERK", List.of("inventory.journal.read", "inventory.journal.create",
-        "inventory.journal.update"));
+        "inventory.journal.update", "masterdata.product.field.cost.read"));
     seed.administrator(U1, ACME).administrator(U1, OTHER_COMPANY).assign(U2, ACME, 11);
     seed.st().execute(
         """

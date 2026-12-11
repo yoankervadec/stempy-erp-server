@@ -176,7 +176,7 @@ public class UsersModule implements ERPModule {
     userAccounts = new UserAccountService(uowFactory, checker, hasher, companyAccess, clock, lock, snapshot,
         new LoadUserGrantsOperation(access, permissions), new FindUserAccountOperation(accounts),
         new CreateUserOperation(accounts, audit), new UpdateUserOperation(accounts, sessions, audit), setPassword);
-    roles = new RoleService(uowFactory, checker, permissions, companyAccess, clock, lock, snapshot,
+    roles = new RoleService(uowFactory, checker, permissions, serviceRegistry.get(EntityRegistry.class), companyAccess, clock, lock, snapshot,
         new FindRoleOperation(roleRepository), new CreateRoleOperation(roleRepository, audit),
         new UpdateRoleOperation(roleRepository, audit));
     var listMembers = new ListMembersOperation(access, permissions);

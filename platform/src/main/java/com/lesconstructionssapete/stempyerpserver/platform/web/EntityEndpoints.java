@@ -908,6 +908,16 @@ public final class EntityEndpoints {
    * the reader's language. Works for deleted rows too (their history outlives them).
    */
   public <E> Handler history(EntityDefinition<E> entity, String readPermission) {
+    return history(entity, readPermission, Map.of());
+  }
+
+  /**
+   * As history(...), for a document: {@code collections} gives each
+   * collection's line entity by name, so the lines' hidden fields are masked
+   * too (AuditHistory).
+   */
+  public <E> Handler history(EntityDefinition<E> entity, String readPermission,
+      Map<String, ? extends EntityDefinition<?>> collections) {
     permissions.requireDeclared(readPermission);
     permissions.requireDeclared(AuditLog.READ_PERMISSION);
     return ctx -> {
@@ -923,7 +933,7 @@ public final class EntityEndpoints {
             .collect(Collectors.toSet());
         Map<Long, UserDirectory.UserSummary> users = userIds.isEmpty() ? Map.of()
             : userDirectory.get().map(d -> d.find(uow, userIds)).orElse(Map.of());
-        return AuditHistory.view(records, entity, access(rc), users, labels(entity, rc.language()));
+        return AuditHistory.view(records, entity, collections, access(rc), users, labels(entity, rc.language()));
       });
       ctx.json(page(items, limit, offset));
     };

@@ -6,7 +6,22 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-11 (latest): permission before anything else
+## 2026-12-11 (latest): who may see what products cost
+
+Not a roadmap ask: a server change the client must follow (FOUNDATION.md F8b, API_GUIDE §12).
+
+- **A new permission, `masterdata.product.field.cost.read`**, hides every cost and margin: a product's `unitCost`,
+  a price change line's `unitCost` and `marginPercent`, an inventory journal line's `unitCost`. Without it they
+  are missing from answers and from `/meta` (forms, columns, layouts), like any field the user may not read; sending
+  one is `422 UNKNOWN_FIELD`. `ADMINISTRATOR` roles hold it; other roles need it added to keep showing costs.
+- The price change `BELOW_COST` warning still comes, but without `params.unitCost` for a user who may not see it
+  (its French text no longer names the cost).
+- **The permission catalogue** (`GET /access/permissions`, a role's permissions) gives each permission `group` (its
+  resource), `field` and `fields` (what a field permission hides): list field permissions under their resource in
+  the role editor instead of in one flat list.
+- A document's history masks its lines' hidden fields too (`{"masked": true}`), as a record's already did.
+
+## 2026-12-11: permission before anything else
 
 Not a roadmap ask: a server change the client may notice (FOUNDATION.md F8a).
 

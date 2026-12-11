@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.inventory;
 import java.math.BigDecimal;
 
 import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Product;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
@@ -34,7 +35,7 @@ public final class InventoryJournalLine extends StandardEntity {
   public static final Field<InventoryJournalLine, BigDecimal> QUANTITY = DEF.quantity("quantity", "quantity",
       l -> l.quantity, (l, v) -> l.quantity = v).required().scale(4);
   public static final Field<InventoryJournalLine, BigDecimal> UNIT_COST = DEF.unitCost("unitCost", "unit_cost",
-      l -> l.unitCost, (l, v) -> l.unitCost = v).min("0").scale(6);
+      l -> l.unitCost, (l, v) -> l.unitCost = v).min("0").scale(6).readPermission(ItemsApi.COST_READ);
   public static final Field<InventoryJournalLine, String> REASON_CODE = DEF.string("reasonCode", "reason_code",
       l -> l.reasonCode, (l, v) -> l.reasonCode = v).maxLength(50);
   public static final Field<InventoryJournalLine, BigDecimal> AMOUNT = DEF.amount("amount", "amount",

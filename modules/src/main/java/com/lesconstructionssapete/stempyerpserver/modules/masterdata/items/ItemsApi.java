@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 
 /**
  * Public API of the items module, published in the ServiceRegistry: what a
@@ -16,6 +17,15 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
  * calling module checked its own.
  */
 public interface ItemsApi {
+
+  /**
+   * Who may see what products cost: their unit cost, and every cost or
+   * margin derived from it on other resources (price change lines, inventory
+   * journal lines). One permission for the group (FOUNDATION.md F8b): a field
+   * declares it with {@code .readPermission(ItemsApi.COST_READ)}. Without it
+   * those fields are left out of reads, refused in filters, sorts and writes.
+   */
+  String COST_READ = PermissionRegistry.fieldRead("masterdata.product", "cost");
 
   /** The live products of the company among {@code ids}, by id; ids that aren't one are left out. */
   Map<Long, ProductInfo> products(UnitOfWork uow, long companyId, Collection<Long> ids);

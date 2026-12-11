@@ -74,9 +74,11 @@ class AuditTrailMySqlTest {
     seed.user(U1, "U1", "Jane Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other auditor", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
     seed.role(ACME, 10, "EDITOR", List.of("masterdata.product.read", "masterdata.product.create",
-        "masterdata.product.update", "masterdata.product.delete", "audit.history.read"));
+        "masterdata.product.update", "masterdata.product.delete", "audit.history.read",
+        "masterdata.product.field.cost.read"));
     seed.role(OTHER, 110, "EDITOR", List.of("masterdata.product.read", "masterdata.product.create",
-        "masterdata.product.update", "masterdata.product.delete", "audit.history.read"));
+        "masterdata.product.update", "masterdata.product.delete", "audit.history.read",
+        "masterdata.product.field.cost.read"));
     seed.role(ACME, 11, "READER", List.of("masterdata.product.read"));
     seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 110);
     seed.insert("product_categories", "id", 1, "company_id", ACME, "code", "HW", "description", "Hardware");

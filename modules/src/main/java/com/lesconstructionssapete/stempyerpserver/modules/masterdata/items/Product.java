@@ -83,7 +83,7 @@ public class Product extends StandardEntity {
    */
   public static final Field<Product, BigDecimal> UNIT_COST = DEF.unitCost(
       "unitCost", "unit_cost", Product::unitCost, Product::setUnitCost)
-      .min("0");
+      .min("0").readPermission(ItemsApi.COST_READ);
 
   /** The unit the product is sold in; filters like "unitOfMeasure.code". */
   public static final Relation<Product, UnitOfMeasure> UNIT_OF_MEASURE_REL = DEF.manyToOne(
