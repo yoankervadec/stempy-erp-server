@@ -1,17 +1,15 @@
 package com.lesconstructionssapete.stempyerpserver.modules.inventory;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -64,26 +62,26 @@ class ProductSiteRoutesMySqlTest {
   private static final long ACME = 2, OTHER = 3;
   private static final long U1 = 2, U2 = 3;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
-    seed.currency(ACME, 1, "CAD", "Canadian dollar");
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
-    seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Editor", ACME).user(U2, "U2", "Other editor", OTHER);
     seed.member(U1, ACME).member(U2, OTHER);
     seed.role(ACME, 10, "EDITOR", List.of("inventory.site.read", "inventory.site.delete", "inventory.productSite.read",
         "inventory.productSite.create", "inventory.productSite.update", "inventory.productSite.delete"));
-    seed.role(OTHER, 110, "EDITOR", List.of("inventory.site.read", "inventory.site.delete", "inventory.productSite.read",
-        "inventory.productSite.create", "inventory.productSite.update", "inventory.productSite.delete"));
+    seed.role(OTHER, 110, "EDITOR",
+        List.of("inventory.site.read", "inventory.site.delete", "inventory.productSite.read",
+            "inventory.productSite.create", "inventory.productSite.update", "inventory.productSite.delete"));
     seed.assign(U1, ACME, 10).assign(U2, OTHER, 110);
-    st.execute("""
-        INSERT INTO sites (id, company_id, code, name, kind, created_by, updated_by, version, country_code, is_enabled, created_at, updated_at) VALUES
-          (1, 2, 'WH', 'Warehouse', 'WAREHOUSE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 2, 'MTL', 'Montreal', 'STORE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 2, 'QC', 'Quebec', 'STORE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (4, 2, 'LAVAL', 'Laval', 'STORE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (5, 3, 'O-WH', 'Their warehouse', 'WAREHOUSE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("""
-        INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 2, 'HW', 'Hardware', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 3, 'HW', 'Hardware', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    seed.st().execute(
+        """
+            INSERT INTO sites (id, company_id, code, name, kind, created_by, updated_by, version, country_code, is_enabled, created_at, updated_at) VALUES
+              (1, 2, 'WH', 'Warehouse', 'WAREHOUSE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 2, 'MTL', 'Montreal', 'STORE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (3, 2, 'QC', 'Quebec', 'STORE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (4, 2, 'LAVAL', 'Laval', 'STORE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (5, 3, 'O-WH', 'Their warehouse', 'WAREHOUSE', 1, 1, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    seed.st().execute(
+        """
+            INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
+              (1, 2, 'HW', 'Hardware', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 3, 'HW', 'Hardware', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     StringBuilder products = new StringBuilder("""
         INSERT INTO products (id, company_id, product_no, name, type, unit_of_measure_id, unit_amount, currency_id,
                               product_category_id, created_by, updated_by, version, tax_category_code,
@@ -95,7 +93,8 @@ class ProductSiteRoutesMySqlTest {
     }
     products.append("(90, 2, 'SVC', 'Installation', 'SERVICE', 1, 1, 1, 1, 1, 1").append(rest).append(", ")
         .append("(91, 3, 'O-1', 'Their product', 'INVENTORY', 1, 1, 1, 2, 1, 1").append(rest);
-    st.execute(products.toString());
+    seed.st().execute(products.toString());
+    seed.productsInBaseUnitAndCurrency(); // the 1s above are placeholders
   }
 
   // ---- helpers ----

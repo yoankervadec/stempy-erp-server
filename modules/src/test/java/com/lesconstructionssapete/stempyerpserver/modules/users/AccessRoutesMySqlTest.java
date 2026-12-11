@@ -1,16 +1,14 @@
 package com.lesconstructionssapete.stempyerpserver.modules.users;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -69,8 +67,7 @@ class AccessRoutesMySqlTest {
   private static final long ACME = 2, BETA = 3, GAMMA = 4, DELTA = 5;
   private static final long ADMIN = 2, MULTI = 3, STALE = 4, NOROLE = 5, MOVED = 6, NEWBIE = 7;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME", "description", "Acme").company(BETA, "BETA", "description", "Beta")
         .company(GAMMA, "GAMMA", "description", "Gamma", "is_enabled", false)
         .company(DELTA, "DELTA", "description", "Delta");
@@ -125,7 +122,8 @@ class AccessRoutesMySqlTest {
   void administratorGetsEveryPermissionExceptADeniedOne() throws Exception {
     String token = stack.login("ADMIN", PASSWORD);
 
-    // every declared permission (including ones added by later releases) but the denied one
+    // every declared permission (including ones added by later releases) but the
+    // denied one
     List<String> granted = permissions(ok(send("GET", "/auth/me", token, null)));
     assertTrue(granted.contains(PRODUCT_READ) && granted.contains("masterdata.product.create"), granted.toString());
     assertTrue(!granted.contains(CATEGORY_READ), granted.toString());

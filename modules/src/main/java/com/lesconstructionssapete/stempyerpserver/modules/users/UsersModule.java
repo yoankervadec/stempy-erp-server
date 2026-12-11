@@ -58,6 +58,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionCh
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SessionAuthenticator;
 import com.lesconstructionssapete.stempyerpserver.platform.security.UserDirectory;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.CompanySetupSteps;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupStep;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
@@ -79,6 +81,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  * comes first in AllModules.
  */
 public class UsersModule implements ERPModule {
+
+  /** The roles of a setup profile: company-setup/<profile>/roles.json (docs/FOUNDATION.md F11). */
+  public static final String ROLES_SETUP = "roles";
 
   private final AuthSettings settings;
   private final PasswordHasher hasher;
@@ -203,6 +208,12 @@ public class UsersModule implements ERPModule {
         .withTimeout(Duration.ofMinutes(10))
         .withScope(JobType.Scope.SYSTEM)
         .withDefaultSchedule(DefaultSchedule.cron("Purge dead sessions", "15 * * * *", "America/Toronto")));
+  }
+
+  /** A profile's roles.json: roles with their permissions (RoleService.createForSetup). */
+  @Override
+  public void registerSetupSteps(CompanySetupSteps steps, ServiceRegistry serviceRegistry) {
+    steps.register(SetupStep.of(ROLES_SETUP, roles::createForSetup));
   }
 
   @Override

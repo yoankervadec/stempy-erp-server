@@ -1,8 +1,5 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.net.http.HttpResponse;
@@ -11,7 +8,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -21,6 +17,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -67,23 +65,19 @@ class SalesStatisticsMySqlTest {
     viewer = stack.login("U2", PASSWORD);
     today = LocalDate.now(ZoneId.of("America/Toronto"));
     int year = today.getYear();
+    long usd = stack.idOf("currencies", ACME, "USD");
+    long cad = stack.idOf("currencies", ACME, "CAD");
 
+    // the books: last year, this year, and the ca-accounts chart and sales setup
     ok(201, send("POST", "/gl/fiscal-years", "{\"startDate\":\"" + LocalDate.of(year - 1, 1, 1) + "\"}", admin));
     ok(201, send("POST", "/gl/fiscal-years", "{\"startDate\":\"" + LocalDate.of(year, 1, 1) + "\"}", admin));
-    long receivables = account("1200", "ASSET", ",\"manualPosting\":false");
-    long revenue = account("4000", "REVENUE", "");
-    long gst = account("2310", "LIABILITY", ",\"manualPosting\":false");
-    long qst = account("2320", "LIABILITY", ",\"manualPosting\":false");
-    ok(201, send("POST", SalesModule.SETUP_PATH, """
-        {"receivablesAccountId": %d, "revenueAccountId": %d, "gstAccountId": %d, "qstAccountId": %d}"""
-        .formatted(receivables, revenue, gst, qst), admin));
     ok(201, send("POST", "/company/exchange-rates",
-        "{\"currencyId\": 2, \"startingDate\": \"" + LocalDate.of(year - 1, 1, 1) + "\", \"rate\": \"1.37\"}", admin));
+        "{\"currencyId\": " + usd + ", \"startingDate\": \"" + LocalDate.of(year - 1, 1, 1) + "\", \"rate\": \"1.37\"}", admin));
     american = ok(201, send("POST", "/masterdata/customers",
-        "{\"name\": \"US client\", \"currencyId\": 2, \"countryCode\": \"US\"}", admin)).get("id").asLong();
+        "{\"name\": \"US client\", \"currencyId\": " + usd + ", \"countryCode\": \"US\"}", admin)).get("id").asLong();
     quebec = ok(201, send("POST", "/masterdata/customers", """
-        {"name": "Quebec client", "currencyId": 1, "countryCode": "CA", "provinceCode": "QC",
-         "postalCode": "H2X 1Y4"}""", admin)).get("id").asLong();
+        {"name": "Quebec client", "currencyId": %d, "countryCode": "CA", "provinceCode": "QC",
+         "postalCode": "H2X 1Y4"}""".formatted(cad), admin)).get("id").asLong();
 
     usInvoice = posted(draft(american, today, "100", ""));
     usCredit = posted(draft(american, today, "40", ", \"kind\": \"CREDIT_NOTE\", \"creditedInvoiceId\": " + usInvoice));
@@ -104,17 +98,17 @@ class SalesStatisticsMySqlTest {
   private static final long ACME = 2;
   private static final long U1 = 2, U2 = 3;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
-    seed.company(ACME, "ACME");
-    seed.currency(ACME, 1, "CAD", "Canadian dollar").currency(ACME, 2, "USD", "US dollar");
+  private static void seed(TestSeed seed) throws SQLException {
+    seed.companyWith(ACME, "ACME", TestSeed.WITH_ACCOUNTS);
+    seed.currency(ACME, "USD", "US dollar");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Viewer", ACME);
     seed.member(U1, ACME).member(U2, ACME);
     seed.role(ACME, 12, "VIEWER", List.of("masterdata.customer.read"));
     seed.administrator(U1, ACME).assign(U2, ACME, 12);
     // each user is sales staff: their new invoices go to them (§33.11)
-    st.execute("INSERT INTO sales_staff (company_id, code, name, user_id, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES "
-        + "(2, 'S1', 'Staff 1', 2, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 'S2', 'Staff 2', 3, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
+    seed.st().execute(
+        "INSERT INTO sales_staff (company_id, code, name, user_id, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES "
+            + "(2, 'S1', 'Staff 1', 2, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 'S2', 'Staff 2', 3, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
   }
 
   // ---- helpers ----
@@ -128,12 +122,10 @@ class SalesStatisticsMySqlTest {
     return MySqlTestStack.json(r);
   }
 
-  private static long account(String no, String type, String more) throws Exception {
-    return ok(201, send("POST", "/gl/accounts", "{\"accountNo\":\"%s\",\"name\":\"Account %s\",\"accountType\":\"%s\"%s}"
-        .formatted(no, no, type, more), admin)).get("id").asLong();
-  }
-
-  /** A one-line draft (taxed in Quebec) for {@code price}; {@code more} adds header fields. */
+  /**
+   * A one-line draft (taxed in Quebec) for {@code price}; {@code more} adds
+   * header fields.
+   */
   private static long draft(long customer, LocalDate date, String price, String more) throws Exception {
     return ok(201, send("POST", INVOICES, """
         {"customerId": %d, "invoiceDate": "%s", "placeOfSupply": "CA-QC"%s,
@@ -155,7 +147,9 @@ class SalesStatisticsMySqlTest {
     assertEquals(0, new BigDecimal(expected).compareTo(value), "expected " + expected + ", was " + value);
   }
 
-  /** base_subtotal, base_total, and the receivables line of the document's entry. */
+  /**
+   * base_subtotal, base_total, and the receivables line of the document's entry.
+   */
   private static BigDecimal[] baseAmounts(long id) throws SQLException {
     try (Connection c = stack.dataSource().getConnection(); PreparedStatement ps = c.prepareStatement("""
         SELECT i.base_subtotal, i.base_total, l.debit + l.credit
@@ -193,7 +187,10 @@ class SalesStatisticsMySqlTest {
     throw new AssertionError("no report " + key);
   }
 
-  /** A link value filled in as the client does: from the record, else the constant. */
+  /**
+   * A link value filled in as the client does: from the record, else the
+   * constant.
+   */
   private static Object filled(JsonNode value, Map<String, Object> record) {
     return value.has("row") ? record.get(value.get("row").asText())
         : JSON.convertValue(value.get("value"), Object.class);
@@ -253,7 +250,8 @@ class SalesStatisticsMySqlTest {
     assertEquals(422, send("GET", "/sales/reports/statistics?from=" + year + "-12-31&to=" + year + "-01-01",
         null, admin).statusCode());
 
-    // the KPI: the same figure for this month, its link opening the report with those dates
+    // the KPI: the same figure for this month, its link opening the report with
+    // those dates
     JsonNode kpi = null;
     for (JsonNode g : ok(200, send("GET", "/home", null, admin)).get("groups")) {
       for (JsonNode k : g.get("kpis")) {

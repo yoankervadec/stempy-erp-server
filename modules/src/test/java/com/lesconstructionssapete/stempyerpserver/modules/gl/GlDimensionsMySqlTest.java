@@ -1,13 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.gl;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -22,6 +16,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -114,8 +112,7 @@ class GlDimensionsMySqlTest {
     });
   }
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Accountant", ACME).user(U3, "U3", "Reader", ACME)
         .user(U4, "U4", "Other accountant", OTHER);
@@ -219,7 +216,8 @@ class GlDimensionsMySqlTest {
     assertEquals("Stores", d.get("name").asText());
     assertTrue(errors(call("PATCH", "/gl/dimension-values/" + v, "{\"version\":0,\"code\":\"013\"}", accountant))
         .stream().allMatch(e -> e.startsWith("code:")));
-    // a value already under the disabled dimension keeps it, named as disabled; a new one can't choose it
+    // a value already under the disabled dimension keeps it, named as disabled; a
+    // new one can't choose it
     // (FOUNDATION F5), and pickers leave it out
     JsonNode kept = ok(200, call("PATCH", "/gl/dimension-values/" + v, "{\"version\":0,\"name\":\"Still here\"}",
         accountant));

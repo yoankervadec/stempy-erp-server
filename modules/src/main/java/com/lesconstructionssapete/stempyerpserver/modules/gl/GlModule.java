@@ -37,6 +37,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTyp
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.security.UserDirectory;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.CompanySetupSteps;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupStep;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
@@ -49,6 +51,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  * come after it in AllModules.
  */
 public class GlModule implements ERPModule {
+
+  /** The chart of accounts of a setup profile: company-setup/<profile>/gl-accounts.json (docs/FOUNDATION.md F11). */
+  public static final String ACCOUNTS_SETUP = "gl-accounts";
 
   private final Clock clock;
   private AccountService accounts; // built in registerServices, used by registerRoutes
@@ -133,6 +138,12 @@ public class GlModule implements ERPModule {
     var reportRepository = new ReportRepository();
     reports = new ReportService(uowFactory, permissions, dimensions, new LoadTrialBalanceOperation(reportRepository),
         new LoadAccountLedgerOperation(reportRepository));
+  }
+
+  /** A profile's chart of accounts, gl-accounts.json (AccountService.createForSetup). */
+  @Override
+  public void registerSetupSteps(CompanySetupSteps steps, ServiceRegistry serviceRegistry) {
+    steps.register(SetupStep.of(ACCOUNTS_SETUP, accounts::createForSetup));
   }
 
   @Override

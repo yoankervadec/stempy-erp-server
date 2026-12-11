@@ -71,8 +71,7 @@ class SchedulerStoreMySqlTest {
   private static final long ACME = 2;
   private static final long U1 = 2, U2 = 3;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME", "description", "Acme Inc.");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME);
     seed.member(U1, ACME).member(U2, ACME);

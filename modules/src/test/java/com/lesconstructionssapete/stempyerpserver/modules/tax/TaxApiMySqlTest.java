@@ -1,18 +1,15 @@
 package com.lesconstructionssapete.stempyerpserver.modules.tax;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
-import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -29,11 +26,12 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import com.lesconstructionssapete.stempyerpserver.shared.Money;
 
 /**
  * TaxApi as other modules get it (from the ServiceRegistry), on the rates and
- * rules of the test seed (CanadianTaxSeed): one document per province, the
+ * rules of the ca-tax setup profile: one document per province, the
  * Nova Scotia rate change, zero-rated and exempt supplies, disabled rows, and
  * each company reading only its own tax data.
  */
@@ -50,9 +48,10 @@ class TaxApiMySqlTest {
   @BeforeAll
   @SuppressWarnings("unused")
   static void startStack() throws Exception {
-    stack = MySqlTestStack.start(TaxApiMySqlTest.class, AuthSettings.defaults(), st -> {
-      // each company comes with the Canadian tax data, all this test needs
-      TestSeed.on(st).company(ACME, "ACME").company(OTHER, "OTHER");
+    stack = MySqlTestStack.start(TaxApiMySqlTest.class, AuthSettings.defaults(), seed -> {
+      // each company comes with the Canadian tax data (the ca-tax profile), all this
+      // test needs
+      seed.company(ACME, "ACME").company(OTHER, "OTHER");
     });
     uow = new UnitOfWorkFactory(stack.dataSource());
     taxes = stack.services().get(TaxApi.class);
@@ -84,7 +83,8 @@ class TaxApiMySqlTest {
   }
 
   private static TaxResult calc(long company, String place, LocalDate date, String category, String amount) {
-    // In a transaction of its own here; a document would pass the one that saves it.
+    // In a transaction of its own here; a document would pass the one that saves
+    // it.
     return uow.execute(u -> taxes.calculate(u, company, new TaxRequest(date, place, Money.currency("CAD"),
         List.of(new TaxLine("1", cad(amount), category)))));
   }
@@ -115,7 +115,7 @@ class TaxApiMySqlTest {
     TaxResult r = calc("CA-QC", TODAY, "STANDARD", "100.00");
     LineTax qst = r.lines().getFirst().taxes().get(1);
     assertEquals("QST_9_975", qst.rate().code());
-    assertEquals("Quebec Sales Tax 9.975 %", qst.rate().description());
+    assertEquals("Taxe de vente du Québec 9,975 %", qst.rate().description()); // the company writes French
     assertEquals(TaxKind.QST, qst.rate().kind());
     assertEquals(0, new BigDecimal("9.975").compareTo(qst.rate().percent()));
     assertEquals(cad("9.98"), qst.tax());
@@ -169,7 +169,8 @@ class TaxApiMySqlTest {
     uow.run(u -> Jdbc.update(u, "UPDATE tax_rates SET is_enabled = FALSE WHERE code = 'QST_9_975'"));
     assertEquals(cad("5.00"), calc("CA-QC", TODAY, "STANDARD", "100.00").taxTotal());
 
-    // A disabled group takes its rules with it: no rule, not a rule pointing nowhere.
+    // A disabled group takes its rules with it: no rule, not a rule pointing
+    // nowhere.
     uow.run(u -> Jdbc.update(u, "UPDATE tax_groups SET is_enabled = FALSE WHERE code = 'ON_HST'"));
     assertEquals("TAX_RULE_NOT_FOUND", assertThrows(ConflictException.class,
         () -> calc("CA-ON", TODAY, "STANDARD", "100.00")).code());

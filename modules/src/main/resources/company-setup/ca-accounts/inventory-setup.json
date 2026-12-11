@@ -1,0 +1,10 @@
+// The one inventory setup: where stock movements post, accounts by number; negative stock warns.
+[
+  {
+    "inventoryAccountId": "1300",
+    "cogsAccountId": "5000",
+    "adjustmentAccountId": "5100",
+    "openingAccountId": "3900",
+    "negativePolicy": "WARN"
+  }
+]

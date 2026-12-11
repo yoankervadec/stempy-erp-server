@@ -1,16 +1,14 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.math.BigDecimal;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -33,8 +31,7 @@ class SalesCommissionsMySqlTest {
   private static final String PASSWORD = "test-password";
   private static final String INVOICES = SalesModule.INVOICES_PATH;
   private static final String DATE = "2026-11-15"; // within the seeded tax rates
-  private static final long CAD = 1;
-  private static final long USD = 2;
+  private static long cad, usd, unit;
 
   private static MySqlTestStack stack;
   private static UnitOfWorkFactory uow;
@@ -57,22 +54,19 @@ class SalesCommissionsMySqlTest {
     clerk = stack.login("U2", PASSWORD);
     uow = new UnitOfWorkFactory(stack.dataSource());
 
+    cad = stack.idOf("currencies", ACME, "CAD");
+    usd = stack.idOf("currencies", ACME, "USD");
+    unit = stack.idOf("units_of_measure", ACME, "UN");
+    // the books: 2026 and the ca-accounts chart and sales setup
     ok(201, send("POST", "/gl/fiscal-years", "{\"startDate\":\"2026-01-01\"}", admin));
-    long receivables = account("1200", "ASSET", ",\"manualPosting\":false");
-    long sales = account("4000", "REVENUE", "");
-    long gst = account("2310", "LIABILITY", ",\"manualPosting\":false");
-    long qst = account("2320", "LIABILITY", ",\"manualPosting\":false");
-    ok(201, send("POST", SalesModule.SETUP_PATH, """
-        {"receivablesAccountId": %d, "revenueAccountId": %d, "gstAccountId": %d, "qstAccountId": %d}"""
-        .formatted(receivables, sales, gst, qst), admin));
     ok(201, send("POST", "/company/exchange-rates",
-        "{\"currencyId\": %d, \"startingDate\": \"2026-01-01\", \"rate\": \"1.37\"}".formatted(USD), admin));
+        "{\"currencyId\": %d, \"startingDate\": \"2026-01-01\", \"rate\": \"1.37\"}".formatted(usd), admin));
 
     quebec = id(ok(201, send("POST", "/masterdata/customers", """
         {"name": "Quebec client", "currencyId": %d, "countryCode": "CA", "provinceCode": "QC",
-         "postalCode": "H2X 1Y4"}""".formatted(CAD), admin)));
+         "postalCode": "H2X 1Y4"}""".formatted(cad), admin)));
     american = id(ok(201, send("POST", "/masterdata/customers", """
-        {"name": "US client", "currencyId": %d, "countryCode": "US"}""".formatted(USD), admin)));
+        {"name": "US client", "currencyId": %d, "countryCode": "US"}""".formatted(usd), admin)));
     long hardware = category("HW", "Hardware");
     long services = category("LAB", "Labour");
     bolts = product("BOLT", "Bolts", "100.0000", hardware);
@@ -102,11 +96,9 @@ class SalesCommissionsMySqlTest {
   private static final long ACME = 2;
   private static final long U1 = 2, U2 = 3;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
-    seed.company(ACME, "ACME");
-    seed.currency(ACME, 1, "CAD", "Canadian dollar").currency(ACME, 2, "USD", "US dollar");
-    seed.unit(ACME, 1, "UN", "Unit");
+  private static void seed(TestSeed seed) throws SQLException {
+    seed.companyWith(ACME, "ACME", TestSeed.WITH_ACCOUNTS);
+    seed.currency(ACME, "USD", "US dollar");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME);
     seed.member(U1, ACME).member(U2, ACME);
     seed.role(ACME, 11, "SALES_CLERK", List.of("sales.invoice.read", "sales.invoice.create", "sales.invoice.update"));
@@ -146,7 +138,8 @@ class SalesCommissionsMySqlTest {
     assertEquals(List.of("salesStaffId:INVALID_REFERENCE"), errors(send("POST", INVOICES,
         invoice(DATE, ",\"salesStaffId\": 999999", line(bolts, "1", "")), admin)));
 
-    // one disabled after it was saved stays on the draft, but the draft no longer posts
+    // one disabled after it was saved stays on the draft, but the draft no longer
+    // posts
     long dave = staff("DAVE", "Dave", "");
     JsonNode draft = ok(201, send("POST", INVOICES, invoice(DATE, ",\"salesStaffId\": " + dave,
         line(bolts, "1", "")), admin));
@@ -205,7 +198,8 @@ class SalesCommissionsMySqlTest {
     JsonNode posted = ok(200, post(inv, admin));
     assertEquals(List.of("ALICE 1 POSTING 200 5 10", "ALICE 2 POSTING 100 2 2"), entries(inv));
 
-    // the labour line was Bob's: Alice's 2.00 goes, Bob earns his own rate on the same 100.00
+    // the labour line was Bob's: Alice's 2.00 goes, Bob earns his own rate on the
+    // same 100.00
     JsonNode moved = ok(200, reassign(inv, "{\"salesStaffId\": %d, \"lineNo\": 2, \"version\": %d}"
         .formatted(bob, posted.get("version").asLong()), admin));
     assertEquals(List.of("ALICE 1 POSTING 200 5 10", "ALICE 2 POSTING 100 2 2",
@@ -215,7 +209,8 @@ class SalesCommissionsMySqlTest {
     assertEquals(posted.get("version").asLong() + 1, moved.get("version").asLong());
     assertAmount(posted.get("total").asText(), moved.get("total")); // the amounts never change
 
-    // the whole invoice to Carol, who has no plan: what each earned goes, she earns nothing
+    // the whole invoice to Carol, who has no plan: what each earned goes, she earns
+    // nothing
     JsonNode all = ok(200, reassign(inv, "{\"salesStaffId\": %d}".formatted(carol), admin));
     assertEquals(List.of("ALICE 1 POSTING 200 5 10", "ALICE 2 POSTING 100 2 2",
         "ALICE 2 REASSIGNMENT -100 2 -2", "BOB 2 REASSIGNMENT 100 2 2",
@@ -343,11 +338,6 @@ class SalesCommissionsMySqlTest {
     return row.get("id").asLong();
   }
 
-  private static long account(String no, String type, String more) throws Exception {
-    return id(ok(201, send("POST", "/gl/accounts", "{\"accountNo\":\"%s\",\"name\":\"Account %s\",\"accountType\":\"%s\"%s}"
-        .formatted(no, no, type, more), admin)));
-  }
-
   private static long category(String code, String description) throws Exception {
     return id(ok(201, send("POST", "/masterdata/product-categories",
         "{\"code\":\"%s\",\"description\":\"%s\"}".formatted(code, description), admin)));
@@ -355,8 +345,8 @@ class SalesCommissionsMySqlTest {
 
   private static long product(String no, String name, String price, long category) throws Exception {
     return id(ok(201, send("POST", "/masterdata/products", """
-        {"productNo": "%s", "name": "%s", "unitAmount": "%s", "currencyId": 1, "unitOfMeasureId": 1,
-         "productCategoryId": %d}""".formatted(no, name, price, category), admin)));
+        {"productNo": "%s", "name": "%s", "unitAmount": "%s", "currencyId": %d, "unitOfMeasureId": %d,
+         "productCategoryId": %d}""".formatted(no, name, price, cad, unit, category), admin)));
   }
 
   private static long staff(String code, String name, String more) throws Exception {
@@ -382,7 +372,10 @@ class SalesCommissionsMySqlTest {
     return send("POST", INVOICES + "/" + invoice + "/reassign-sales-staff", body, token);
   }
 
-  /** The document's commission entries in order, as "CODE lineNo KIND basis rate commission". */
+  /**
+   * The document's commission entries in order, as "CODE lineNo KIND basis rate
+   * commission".
+   */
   private static List<String> entries(long invoice) {
     return uow.executeReadOnly(u -> Jdbc.queryList(u, """
         SELECT s.code, l.line_no, e.kind, e.basis_amount, e.rate_percent, e.commission_amount

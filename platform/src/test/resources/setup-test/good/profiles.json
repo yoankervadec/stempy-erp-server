@@ -1,0 +1,7 @@
+// the test profiles: c requires b, b requires a
+{
+  "base": {"description": {"fr": "Base", "en": "Base"}},
+  "a": {"description": "A"},
+  "b": {"description": {"fr": "B fr", "en": "B en"}, "requires": ["a"]},
+  "c": {"requires": ["b"]}
+}

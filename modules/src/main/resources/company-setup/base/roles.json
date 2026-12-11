@@ -1,0 +1,12 @@
+// Every company's roles start here; an install administrator copies others across companies (F7b).
+[
+  {
+    "code": "ADMINISTRATOR",
+    "name": { "fr": "Administrateur", "en": "Administrator" },
+    "description": {
+      "fr": "Toutes les permissions, y compris celles des versions à venir",
+      "en": "Every permission, including those added by future releases"
+    },
+    "allPermissions": true
+  }
+]

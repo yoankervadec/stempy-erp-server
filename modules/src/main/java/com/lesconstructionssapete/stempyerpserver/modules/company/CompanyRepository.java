@@ -10,6 +10,7 @@ import java.util.Optional;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /** What the company module reads beyond the generic routes: companies, currencies, exchange_rates. No rules. */
 public class CompanyRepository {
@@ -18,6 +19,32 @@ public class CompanyRepository {
   public Optional<String> findBaseCurrencyCode(UnitOfWork uow, long companyId) {
     return Jdbc.queryFirst(uow, "SELECT base_currency_code FROM companies WHERE id = ?",
         rs -> rs.getString(1), companyId);
+  }
+
+  /** What a company's setup needs to know about it (CompanySetupService). */
+  public record SetupSettings(String code, String baseCurrencyCode, String defaultLanguage, String timeZone) {
+  }
+
+  public Optional<SetupSettings> findSetupSettings(UnitOfWork uow, long companyId) {
+    return Jdbc.queryFirst(uow, "SELECT code, base_currency_code, default_language, time_zone FROM companies "
+        + "WHERE id = ?", rs -> new SetupSettings(rs.getString(1), rs.getString(2), rs.getString(3),
+            rs.getString(4)), companyId);
+  }
+
+  /** Whether a company has this code; companies are never deleted. */
+  public boolean codeTaken(UnitOfWork uow, String code) {
+    return Jdbc.queryFirst(uow, "SELECT 1 FROM companies WHERE company_id = ? AND code = ?", rs -> true,
+        SystemActor.COMPANY_ID, code).isPresent();
+  }
+
+  /** A new company, enabled, owned by the SYSTEM company like every company (F7a). Returns its id. */
+  public long insertCompany(UnitOfWork uow, String code, String description, String baseCurrencyCode,
+      String defaultLanguage, String timeZone, String countryCode, long createdBy, Instant now) {
+    return Jdbc.insert(uow, """
+        INSERT INTO companies (company_id, version, code, description, base_currency_code, default_language,
+          time_zone, country_code, is_enabled, created_at, created_by, updated_at, updated_by)
+        VALUES (?, 0, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?)""", SystemActor.COMPANY_ID, code, description,
+        baseCurrencyCode, defaultLanguage, timeZone, countryCode, now, createdBy, now, createdBy);
   }
 
   /** What printed pages say about the company; the name is its legal name, else its description, else its code. */

@@ -7,13 +7,12 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
-import java.util.List;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -67,8 +66,7 @@ class AuthRoutesMySqlTest {
   private static final long ACME = 2, CLOSED = 3;
   private static final long U1 = 2, U2 = 3, U3 = 4, U4 = 5, U5 = 6, U6 = 7, U7 = 8, U8 = 9, U9 = 10, U10 = 11;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME", "description", "Acme Inc.")
         .company(CLOSED, "CLOSED", "description", "Closed Ltd.", "is_enabled", false);
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Disabled user", ACME, "is_enabled", false)
@@ -349,7 +347,8 @@ class AuthRoutesMySqlTest {
     assertEquals(200, login("U8", "a brand new secret").statusCode());
     try (Connection c = stack.dataSource().getConnection();
         PreparedStatement ps = c.prepareStatement(
-            "SELECT created_by FROM audit_log WHERE entity = 'user' AND entity_id = " + U8 + " AND action = 'PASSWORD_CHANGED'"
+            "SELECT created_by FROM audit_log WHERE entity = 'user' AND entity_id = " + U8
+                + " AND action = 'PASSWORD_CHANGED'"
                 + " ORDER BY id DESC LIMIT 1")) { // the setup's CLI set-password came first
       var rs = ps.executeQuery();
       assertTrue(rs.next(), "audited");

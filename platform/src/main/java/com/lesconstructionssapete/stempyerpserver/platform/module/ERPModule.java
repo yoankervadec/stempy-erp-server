@@ -5,12 +5,13 @@ import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTypes;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.Scheduler;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.CompanySetupSteps;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
 /**
  * A business module. ModuleHost calls every module through each phase, in order:
- * permissions, entities, document types, services, event handlers, jobs (registered in every mode, run only
- * in server mode), routes. Override only the phases the module takes part in; the others do
+ * permissions, entities, document types, services, setup steps, event handlers, jobs (registered in every
+ * mode, run only in server mode), routes. Override only the phases the module takes part in; the others do
  * nothing.
  */
 public interface ERPModule {
@@ -45,6 +46,15 @@ public interface ERPModule {
   }
 
   default void registerServices(ServiceRegistry serviceRegistry) {
+  }
+
+  /**
+   * Declares how a setup profile writes each resource the module owns
+   * (docs/FOUNDATION.md F11): one SetupStep per file name a profile may hold.
+   * Runs after every module's services, in module order, which is the order
+   * the steps run in.
+   */
+  default void registerSetupSteps(CompanySetupSteps steps, ServiceRegistry serviceRegistry) {
   }
 
   default void registerEventHandlers(EventBus eventBus, ServiceRegistry serviceRegistry) {

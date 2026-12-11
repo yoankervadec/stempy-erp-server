@@ -1,13 +1,8 @@
 package com.lesconstructionssapete.stempyerpserver.modules.masterdata.items;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.math.BigDecimal;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -16,6 +11,9 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -47,6 +45,8 @@ class ItemWriteRoutesMySqlTest {
   private static final List<EntityChanged> EVENTS = new CopyOnWriteArrayList<>();
 
   private static MySqlTestStack stack;
+  /** Each company's CAD and UN (the base profile's). */
+  private static long cad, unit, otherCad, otherUnit;
   private static String editor; // U1: every masterdata permission in ACME (company 1)
   private static String reader; // U2: product read only, ACME
   private static String other; // U3: every masterdata permission in OTHER (company 2)
@@ -77,6 +77,10 @@ class ItemWriteRoutesMySqlTest {
     editor = stack.login("U1", PASSWORD);
     reader = stack.login("U2", PASSWORD);
     other = stack.login("U3", PASSWORD);
+    cad = stack.idOf("currencies", ACME, "CAD");
+    unit = stack.idOf("units_of_measure", ACME, "UN");
+    otherCad = stack.idOf("currencies", OTHER, "CAD");
+    otherUnit = stack.idOf("units_of_measure", OTHER, "UN");
   }
 
   @AfterAll
@@ -93,11 +97,8 @@ class ItemWriteRoutesMySqlTest {
   private static final long U2 = 3;
   private static final long U3 = 4;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
-    seed.currency(ACME, 1, "CAD", "Canadian dollar").currency(OTHER, 2, "CAD", "Canadian dollar");
-    seed.unit(ACME, 1, "UN", "Unit").unit(OTHER, 2, "UN", "Unit");
     seed.user(U1, "U1", "Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other editor", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
     seed.role(ACME, 10, "EDITOR", List.of("masterdata.product.read", "masterdata.product.create",
@@ -110,17 +111,20 @@ class ItemWriteRoutesMySqlTest {
         "masterdata.productCategory.delete"));
     seed.role(ACME, 11, "READER", List.of("masterdata.product.read"));
     seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 110);
-    st.execute("""
-        INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, deleted_at, version, is_enabled, created_at, updated_at) VALUES
-          (1, 2, 'HW', 'Hardware', 2, 2, NULL, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 3, 'HW-B', 'Other hardware', 4, 4, NULL, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 2, 'OLD', 'Deleted category', 2, 2, CURRENT_TIMESTAMP, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("""
-        INSERT INTO products (id, company_id, product_no, name, unit_of_measure_id, unit_amount, currency_id,
-                              product_category_id, created_by, updated_by, deleted_at, version, type, tax_category_code, costing_method, is_enabled, created_at, updated_at) VALUES
-          (1, 2, 'P-001', 'Hex Bolt M8', 1, 0.2500, 1, 1, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 2, 'P-DEL', 'Deleted product', 1, 1.0000, 1, 1, 2, 2, CURRENT_TIMESTAMP, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 2, 'P-OLDCAT', 'In a deleted category', 1, 1.0000, 1, 3, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    seed.st().execute(
+        """
+            INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, deleted_at, version, is_enabled, created_at, updated_at) VALUES
+              (1, 2, 'HW', 'Hardware', 2, 2, NULL, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (2, 3, 'HW-B', 'Other hardware', 4, 4, NULL, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (3, 2, 'OLD', 'Deleted category', 2, 2, CURRENT_TIMESTAMP, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    seed.st().execute(
+        """
+            INSERT INTO products (id, company_id, product_no, name, unit_of_measure_id, unit_amount, currency_id,
+                                  product_category_id, created_by, updated_by, deleted_at, version, type, tax_category_code, costing_method, is_enabled, created_at, updated_at) VALUES
+              (1, 2, 'P-001', 'Hex Bolt M8', 1, 0.2500, 1, 1, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (2, 2, 'P-DEL', 'Deleted product', 1, 1.0000, 1, 1, 2, 2, CURRENT_TIMESTAMP, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (3, 2, 'P-OLDCAT', 'In a deleted category', 1, 1.0000, 1, 3, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    seed.productsInBaseUnitAndCurrency(); // the 1s above are placeholders
   }
 
   // ---- helpers ----
@@ -129,10 +133,13 @@ class ItemWriteRoutesMySqlTest {
     return JsonMapperFactory.newObjectMapper().writeValueAsString(body);
   }
 
-  /** A valid new ACME product; {@code overrides} replace or add fields (null removes one). */
+  /**
+   * A valid new ACME product; {@code overrides} replace or add fields (null
+   * removes one).
+   */
   private static Map<String, Object> product(String productNo, Object... overrides) {
     Map<String, Object> body = new HashMap<>(Map.of("productNo", productNo, "name", "Washer",
-        "unitOfMeasureId", 1, "unitAmount", "0.0500", "currencyId", 1, "productCategoryId", 1));
+        "unitOfMeasureId", unit, "unitAmount", "0.0500", "currencyId", cad, "productCategoryId", 1));
     for (int i = 0; i < overrides.length; i += 2) {
       if (overrides[i + 1] == null) {
         body.remove((String) overrides[i]);
@@ -217,8 +224,8 @@ class ItemWriteRoutesMySqlTest {
     assertEquals(201, again.statusCode(), again.body());
 
     // another company may use the same number
-    HttpResponse<String> r = send("POST", PRODUCTS, product("P-001", "productCategoryId", 2, "currencyId", 2,
-        "unitOfMeasureId", 2), other);
+    HttpResponse<String> r = send("POST", PRODUCTS, product("P-001", "productCategoryId", 2, "currencyId", otherCad,
+        "unitOfMeasureId", otherUnit), other);
     assertEquals(201, r.statusCode(), r.body());
   }
 
@@ -229,8 +236,8 @@ class ItemWriteRoutesMySqlTest {
     assertEquals(Map.of("productCategoryId", "INVALID_REFERENCE"), // soft-deleted
         fieldErrors(send("POST", PRODUCTS, product("P-REF2", "productCategoryId", 3), editor)));
     assertEquals(Map.of("currencyId", "INVALID_REFERENCE", "unitOfMeasureId", "INVALID_REFERENCE"), // OTHER's
-        fieldErrors(send("POST", PRODUCTS, product("P-REF3", "currencyId", 2, "unitOfMeasureId", 2), editor)));
-    // currencies and units are install-wide: any live one will do, an unknown one is refused
+        fieldErrors(send("POST", PRODUCTS, product("P-REF3", "currencyId", otherCad, "unitOfMeasureId", otherUnit), editor)));
+    // an unknown one is refused too
     assertEquals(Map.of("currencyId", "INVALID_REFERENCE", "unitOfMeasureId", "INVALID_REFERENCE"),
         fieldErrors(send("POST", PRODUCTS, product("P-REF3", "currencyId", 999, "unitOfMeasureId", 999), editor)));
   }
@@ -269,7 +276,8 @@ class ItemWriteRoutesMySqlTest {
     assertEquals(Set.of("name", "unitCost"), u.fields());
     assertEquals(Map.of("name", new EntityChanged.FieldChange("Washer", "Steel washer")), u.changes());
 
-    // A PATCH that changes nothing still writes (version, updated_at) but carries no changes.
+    // A PATCH that changes nothing still writes (version, updated_at) but carries
+    // no changes.
     assertEquals(200, send("PATCH", PRODUCTS + "/" + id, Map.of("version", 1, "name", "Steel washer"), editor)
         .statusCode());
     assertEquals(Map.of(), eventsFor(id).getLast().changes());
@@ -318,7 +326,8 @@ class ItemWriteRoutesMySqlTest {
     assertRejected(404, "NOT_FOUND", send("GET", one, null, editor));
     assertRejected(404, "NOT_FOUND", send("DELETE", one + "?version=1", null, editor));
     assertTrue(eventsFor(id).getLast() instanceof EntityChanged.Deleted);
-    // the row still exists, soft-deleted, and its number is free again (FOUNDATION F5)
+    // the row still exists, soft-deleted, and its number is free again (FOUNDATION
+    // F5)
     assertEquals(201, send("POST", PRODUCTS, product("P-DELME"), editor).statusCode());
   }
 
@@ -483,7 +492,8 @@ class ItemWriteRoutesMySqlTest {
     assertFalse(last.get("page").get("hasMore").asBoolean());
   }
 
-  // ---- one record: _meta, GET /new, a version conflict (docs/ARCHITECTURE.md §23.9) ----
+  // ---- one record: _meta, GET /new, a version conflict (docs/ARCHITECTURE.md
+  // §23.9) ----
 
   @Test
   void aProductHasAnEnabledTaxCategoryStandardUnlessSaid() throws Exception {
@@ -514,7 +524,8 @@ class ItemWriteRoutesMySqlTest {
 
     JsonNode service = created(product("P-INV2", "type", "SERVICE", "unitCost", "0.012345"));
     assertEquals("SERVICE", service.get("type").asText());
-    assertEquals(0, new java.math.BigDecimal("0.012345").compareTo(new java.math.BigDecimal(service.get("unitCost").asText())));
+    assertEquals(0,
+        new java.math.BigDecimal("0.012345").compareTo(new java.math.BigDecimal(service.get("unitCost").asText())));
     assertTrue(service.path("leadTimeDays").isMissingNode()); // per site (inventory.productSite), not per product
 
     assertEquals(Map.of("type", "INVALID_VALUE", "costingMethod", "INVALID_VALUE", "unitCost", "TOO_SMALL"),
@@ -530,8 +541,8 @@ class ItemWriteRoutesMySqlTest {
     assertEquals(200, r.statusCode(), r.body());
     JsonNode blank = MySqlTestStack.json(r);
 
-    // ACME's base currency is CAD, currencies row 1
-    assertEquals(1, blank.get("currencyId").asLong());
+    // ACME's base currency is CAD
+    assertEquals(cad, blank.get("currencyId").asLong());
     assertTrue(blank.get("isEnabled").asBoolean());
     assertTrue(blank.get("productNo").isNull());
     assertTrue(blank.get("_meta").get("new").asBoolean());
@@ -578,7 +589,8 @@ class ItemWriteRoutesMySqlTest {
     assertEquals("Prix", sections.get(1).get("label").asText());
     assertEquals("[\"unitAmount\",\"currencyId\",\"unitOfMeasureId\",\"taxCategoryCode\"]",
         sections.get(1).get("fields").toString());
-    // a category's page lists its products: QUERY /masterdata/products where productCategoryId = its id
+    // a category's page lists its products: QUERY /masterdata/products where
+    // productCategoryId = its id
     JsonNode products = category.get("layout").get("collections").get(0);
     assertEquals("Produits", products.get("label").asText());
     assertEquals("{\"resource\":\"product\",\"field\":\"productCategoryId\"}", products.get("source").toString());

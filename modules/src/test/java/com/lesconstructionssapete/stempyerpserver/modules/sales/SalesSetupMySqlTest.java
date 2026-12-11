@@ -1,15 +1,13 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -89,8 +87,7 @@ class SalesSetupMySqlTest {
   private static final long ACME = 2, OTHER = 3;
   private static final long U1 = 2, U2 = 3, U3 = 4;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other admin", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
@@ -110,8 +107,10 @@ class SalesSetupMySqlTest {
   }
 
   private static long account(String token, String no, String type, String more) throws Exception {
-    return ok(201, send("POST", "/gl/accounts", "{\"accountNo\":\"%s\",\"name\":\"Account %s\",\"accountType\":\"%s\"%s}"
-        .formatted(no, no, type, more), token)).get("id").asLong();
+    return ok(201,
+        send("POST", "/gl/accounts", "{\"accountNo\":\"%s\",\"name\":\"Account %s\",\"accountType\":\"%s\"%s}"
+            .formatted(no, no, type, more), token))
+        .get("id").asLong();
   }
 
   private static long category(String code, String description) throws Exception {
@@ -119,7 +118,10 @@ class SalesSetupMySqlTest {
         "{\"code\":\"%s\",\"description\":\"%s\"}".formatted(code, description), admin)).get("id").asLong();
   }
 
-  /** A complete setup: receivables, revenue, GST and QST, labour to its own revenue account. */
+  /**
+   * A complete setup: receivables, revenue, GST and QST, labour to its own
+   * revenue account.
+   */
   private static String complete() {
     return """
         {"receivablesAccountId": %d, "revenueAccountId": %d, "gstAccountId": %d, "qstAccountId": %d,
@@ -181,7 +183,8 @@ class SalesSetupMySqlTest {
   @Test
   void everyAccountMustTakePostingsInTheCompany() throws Exception {
     assertEquals(List.of("categoryAccounts[0].revenueAccountId:ACCOUNT_DISABLED",
-        "receivablesAccountId:HEADING_ACCOUNT"), errors(send("POST", SETUP, """
+        "receivablesAccountId:HEADING_ACCOUNT"),
+        errors(send("POST", SETUP, """
             {"receivablesAccountId": %d,
              "categoryAccounts": [{"productCategoryId": %d, "revenueAccountId": %d}]}"""
             .formatted(heading, labour, disabled), admin)));

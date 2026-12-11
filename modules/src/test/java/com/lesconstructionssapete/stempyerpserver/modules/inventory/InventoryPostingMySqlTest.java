@@ -1,14 +1,8 @@
 package com.lesconstructionssapete.stempyerpserver.modules.inventory;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.math.BigDecimal;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -22,6 +16,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -87,42 +85,47 @@ class InventoryPostingMySqlTest {
     }
   }
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
-    seed.currency(ACME, 1, "CAD", "Canadian dollar");
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
-    seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Other", OTHER);
     seed.member(U1, ACME).member(U2, OTHER);
     seed.allPermissionsRole(ACME, 10, "ADMIN").assign(U1, ACME, 10);
-    st.execute("""
-        INSERT INTO sites (id, company_id, code, name, kind, created_by, updated_by, version, country_code, is_enabled, created_at, updated_at) VALUES
-          (1, 2, 'WH', 'Warehouse', 'WAREHOUSE', 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 2, 'MTL', 'Montreal', 'STORE', 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 3, 'O-WH', 'Their warehouse', 'WAREHOUSE', 3, 3, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("""
-        INSERT INTO locations (id, company_id, site_id, code, name, purpose, is_sellable, negative_policy,
-                               is_enabled, created_by, updated_by, version, created_at, updated_at) VALUES
-          (1, 2, 1, 'WH-STOCK', 'Stock', 'STOCK', TRUE, NULL, TRUE, 2, 2, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 2, 2, 'MTL-FLOOR', 'Floor', 'DISPLAY', TRUE, 'ALLOW', TRUE, 2, 2, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 2, 2, 'MTL-DEF', 'Defective', 'DEFECTIVE', FALSE, 'BLOCK', TRUE, 2, 2, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (4, 2, 2, 'OLD', 'Old shelf', 'STOCK', TRUE, NULL, FALSE, 2, 2, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (5, 3, 3, 'O-STOCK', 'Their stock', 'STOCK', TRUE, NULL, TRUE, 3, 3, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("""
-        INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 2, 'HW', 'Hardware', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 3, 'HW', 'Hardware', 3, 3, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    seed.st().execute(
+        """
+            INSERT INTO sites (id, company_id, code, name, kind, created_by, updated_by, version, country_code, is_enabled, created_at, updated_at) VALUES
+              (1, 2, 'WH', 'Warehouse', 'WAREHOUSE', 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 2, 'MTL', 'Montreal', 'STORE', 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (3, 3, 'O-WH', 'Their warehouse', 'WAREHOUSE', 3, 3, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    seed.st().execute(
+        """
+            INSERT INTO locations (id, company_id, site_id, code, name, purpose, is_sellable, negative_policy,
+                                   is_enabled, created_by, updated_by, version, created_at, updated_at) VALUES
+              (1, 2, 1, 'WH-STOCK', 'Stock', 'STOCK', TRUE, NULL, TRUE, 2, 2, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (2, 2, 2, 'MTL-FLOOR', 'Floor', 'DISPLAY', TRUE, 'ALLOW', TRUE, 2, 2, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (3, 2, 2, 'MTL-DEF', 'Defective', 'DEFECTIVE', FALSE, 'BLOCK', TRUE, 2, 2, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (4, 2, 2, 'OLD', 'Old shelf', 'STOCK', TRUE, NULL, FALSE, 2, 2, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (5, 3, 3, 'O-STOCK', 'Their stock', 'STOCK', TRUE, NULL, TRUE, 3, 3, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    seed.st().execute(
+        """
+            INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
+              (1, 2, 'HW', 'Hardware', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 3, 'HW', 'Hardware', 3, 3, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     StringBuilder products = new StringBuilder("""
         INSERT INTO products (id, company_id, product_no, name, type, unit_cost, unit_of_measure_id, unit_amount,
                               currency_id, product_category_id, created_by, updated_by, version, tax_category_code,
                               costing_method, is_enabled, created_at, updated_at) VALUES """);
     String rest = ", 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())";
+    // unit, amount 1, currency: each company's own UN and CAD (the base profile's)
+    String acme = seed.idOf("units_of_measure", ACME, "UN") + ", 1, " + seed.idOf("currencies", ACME, "CAD");
+    String other = seed.idOf("units_of_measure", OTHER, "UN") + ", 1, " + seed.idOf("currencies", OTHER, "CAD");
     for (int i = 1; i <= 40; i++) {
       products.append("(").append(i).append(", 2, 'P-").append(i).append("', 'Product ").append(i)
-          .append("', 'INVENTORY', NULL, 1, 1, 1, 1, 2, 2").append(rest).append(", ");
+          .append("', 'INVENTORY', NULL, ").append(acme).append(", 1, 2, 2").append(rest).append(", ");
     }
-    products.append("(50, 2, 'P-50', 'With a cost', 'INVENTORY', 2.5, 1, 1, 1, 1, 2, 2").append(rest).append(", ")
-        .append("(90, 2, 'SVC', 'Installation', 'SERVICE', NULL, 1, 1, 1, 1, 2, 2").append(rest).append(", ")
-        .append("(91, 3, 'O-1', 'Their product', 'INVENTORY', NULL, 1, 1, 1, 2, 3, 3").append(rest);
-    st.execute(products.toString());
+    products.append("(50, 2, 'P-50', 'With a cost', 'INVENTORY', 2.5, ").append(acme).append(", 1, 2, 2")
+        .append(rest).append(", ")
+        .append("(90, 2, 'SVC', 'Installation', 'SERVICE', NULL, ").append(acme).append(", 1, 2, 2").append(rest)
+        .append(", ")
+        .append("(91, 3, 'O-1', 'Their product', 'INVENTORY', NULL, ").append(other).append(", 2, 3, 3").append(rest);
+    seed.st().execute(products.toString());
   }
 
   // ---- helpers ----
@@ -201,7 +204,8 @@ class InventoryPostingMySqlTest {
     assertAmount("72.00", b.value());
     assertAmount("4.5", b.averageCost());
 
-    // what the ledger says: one entry per movement, in order, each with its DIRECT value
+    // what the ledger says: one entry per movement, in order, each with its DIRECT
+    // value
     List<String> ledger = uow.executeReadOnly(u -> Jdbc.queryList(u, """
         SELECT e.entry_type, e.quantity, v.kind, v.cost_amount, e.source_type, e.source_no, e.created_by
         FROM inventory_entries e JOIN inventory_value_entries v ON v.entry_id = e.id
@@ -252,7 +256,8 @@ class InventoryPostingMySqlTest {
     assertAmount("8.00", postOne(in(EntryType.SALE_RETURN, 5, WH, "2", null).appliesTo(sale.entryId())).cost());
     // all of it: exactly what it cost
     assertAmount("20.00", postOne(in(EntryType.SALE_RETURN, 5, WH, "5", null).appliesTo(sale.entryId())).cost());
-    // a return with no entry: the average, which those two returns at 4 brought down to 148.00 / 22
+    // a return with no entry: the average, which those two returns at 4 brought
+    // down to 148.00 / 22
     assertAmount("6.73", postOne(in(EntryType.SALE_RETURN, 5, WH, "1", null)).cost());
 
     assertEquals(Map.of("movements[0].quantity", "MORE_THAN_ENTRY"),
@@ -373,11 +378,13 @@ class InventoryPostingMySqlTest {
     assertEquals(200, stack.send("PATCH", "/masterdata/products/12", "{\"version\":0,\"name\":\"Renamed\"}",
         admin).statusCode());
 
-    // a product with only a product site can't be deleted either; one with nothing can, and change type
-    uow.run(u -> Jdbc.update(u, """
-        INSERT INTO product_sites (company_id, product_id, site_id, created_by, updated_by, version, replenishment, created_at, updated_at,
-                                   is_enabled, live_key)
-        VALUES (2, 13, 1, 2, 2, 0, 'PURCHASE', UTC_TIMESTAMP(), UTC_TIMESTAMP(), TRUE, 1)"""));
+    // a product with only a product site can't be deleted either; one with nothing
+    // can, and change type
+    uow.run(u -> Jdbc.update(u,
+        """
+            INSERT INTO product_sites (company_id, product_id, site_id, created_by, updated_by, version, replenishment, created_at, updated_at,
+                                       is_enabled, live_key)
+            VALUES (2, 13, 1, 2, 2, 0, 'PURCHASE', UTC_TIMESTAMP(), UTC_TIMESTAMP(), TRUE, 1)"""));
     assertEquals(409, stack.send("DELETE", "/masterdata/products/13?version=0", null, admin).statusCode());
     assertEquals(200, stack.send("PATCH", "/masterdata/products/13", "{\"version\":0,\"type\":\"NON_INVENTORY\"}",
         admin).statusCode());
@@ -386,10 +393,11 @@ class InventoryPostingMySqlTest {
 
   @Test
   void aLocationWhereStockMovedCantBeDeleted() throws Exception {
-    long id = uow.execute(u -> Jdbc.insert(u, """
-        INSERT INTO locations (company_id, site_id, code, name, purpose, is_sellable, created_by, updated_by, version, is_enabled, created_at, updated_at,
-                               live_key)
-        VALUES (2, 1, 'WH-TMP', 'Temporary', 'STOCK', TRUE, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 1)"""));
+    long id = uow.execute(u -> Jdbc.insert(u,
+        """
+            INSERT INTO locations (company_id, site_id, code, name, purpose, is_sellable, created_by, updated_by, version, is_enabled, created_at, updated_at,
+                                   live_key)
+            VALUES (2, 1, 'WH-TMP', 'Temporary', 'STOCK', TRUE, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 1)"""));
     post(in(EntryType.OPENING, 15, id, "1", "1"), out(EntryType.NEGATIVE_ADJ, 15, id, "1"));
     assertAmount("0", balance(15, id).onHand());
     assertEquals(409, stack.send("DELETE", "/inventory/locations/" + id + "?version=0", null, admin).statusCode());

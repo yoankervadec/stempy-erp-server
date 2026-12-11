@@ -17,26 +17,31 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.lesconstructionssapete.stempyerpserver.modules.company.CompanySetupApi;
+import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
 /**
  * The one place tests insert their companies, users, memberships, roles,
- * currencies and units (docs/FOUNDATION.md F6, F7). Each helper writes every
- * NOT NULL column: what the test gives, then the standard columns it left out
- * (version 0, created_at / updated_at now, created_by / updated_by SYSTEM,
- * is_enabled TRUE), then the table's defaults below. A schema change to these
- * tables is made here, not in every test.
+ * currencies and units (docs/FOUNDATION.md F6, F7, F11). Each insert writes
+ * every NOT NULL column: what the test gives, then the standard columns it
+ * left out (version 0, created_at / updated_at now, created_by / updated_by
+ * SYSTEM, is_enabled TRUE), then the table's defaults below. A schema change
+ * to these tables is made here, not in every test.
  *
  * The SYSTEM user and the SYSTEM company hold id 1, so a test's own companies
- * and users start at 2. Currencies, units and tax data are each company's own
- * rows (F7): every company gets the Canadian tax data (CanadianTaxSeed) and
- * its own ADMINISTRATOR role (id administratorRoleId(company)), and its
- * currencies, units and other roles from currency(), unit() and role(). A
- * role is assigned in its own company only (F7b). Runs inside MySqlTestStack's seeder, with foreign key
- * checks off; live_key is set by the stack afterwards.
+ * and users start at 2. A company is filled from setup profiles like a real
+ * one (CompanySetupApi.setUp, through the modules' own writes): base (its
+ * base currency, the units UN, H, KG, M, M2, M3, L, its ADMINISTRATOR role)
+ * and ca-tax (the Canadian tax data), plus ca-accounts (a chart of accounts,
+ * the sales and inventory setup) with companyWith. Their ids come from the
+ * database: look them up by code (idOf, MySqlTestStack.idOf). Other roles,
+ * currencies and units come from role(), currency(), unit(). A role is
+ * assigned in its own company only (F7b). Runs inside MySqlTestStack's
+ * seeder, with foreign key checks off; live_key is set by the stack
+ * afterwards.
  *
  * <pre>
- * TestSeed seed = TestSeed.on(st);
  * seed.company(ACME, "ACME");
  * seed.user(U1, "U1", "Admin", ACME);
  * seed.member(U1, ACME);
@@ -46,8 +51,11 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
  */
 public final class TestSeed {
 
-  /** Each company's ADMINISTRATOR role has id OFFSET + the company's id, clear of the ids tests pick. */
-  private static final long ADMINISTRATOR_ID_OFFSET = 1_000_000;
+  /** What company() fills a company from, besides base. */
+  public static final List<String> PROFILES = List.of("ca-tax");
+
+  /** PROFILES and a chart of accounts with the sales and inventory setup: a company that can post. */
+  public static final List<String> WITH_ACCOUNTS = List.of("ca-tax", "ca-accounts");
 
   /** The columns every table may have, and what a seed row gets when it leaves them out. */
   private static final Set<String> STANDARD = Set.of("version", "created_at", "created_by", "updated_at",
@@ -60,35 +68,55 @@ public final class TestSeed {
       "roles", Map.of("all_permissions", false));
 
   private final Statement st;
+  private final ServiceRegistry services;
   private final Map<String, Set<String>> columns = new HashMap<>();
   private final LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS);
 
-  private TestSeed(Statement st) {
+  private TestSeed(Statement st, ServiceRegistry services) {
     this.st = st;
+    this.services = services;
   }
 
-  public static TestSeed on(Statement st) {
-    return new TestSeed(st);
+  static TestSeed on(Statement st, ServiceRegistry services) {
+    return new TestSeed(st, services);
+  }
+
+  /** The seeding connection's statement, for SQL of the test's own (foreign key checks off). */
+  public Statement st() {
+    return st;
+  }
+
+  /** Runs one statement of the test's own. */
+  public TestSeed sql(String sql) throws SQLException {
+    st.execute(sql);
+    return this;
   }
 
   // ---- identity ----
 
   /**
    * A company, by default enabled, in CAD, French, America/Toronto and
-   * Canada, with the Canadian tax data and an ADMINISTRATOR role (every
-   * permission), as the README's first company. {@code more}: column, value,
+   * Canada, filled from base and PROFILES. {@code more}: column, value,
    * column, value... (e.g. "is_enabled", false, "description", "Acme Inc.").
    */
   public TestSeed company(long id, String code, Object... more) throws SQLException {
-    insert("companies", concat(new Object[] {"id", id, "company_id", SystemActor.COMPANY_ID, "code", code}, more));
-    CanadianTaxSeed.apply(this, id);
-    return role(id, administratorRoleId(id), "ADMINISTRATOR", List.of(), "name", "Administrator",
-        "all_permissions", true);
+    return companyWith(id, code, PROFILES, more);
   }
 
-  /** The id of the company's ADMINISTRATOR role (company()). */
-  public static long administratorRoleId(long companyId) {
-    return ADMINISTRATOR_ID_OFFSET + companyId;
+  /**
+   * As company(), filled from base and {@code profiles}. The company row is
+   * committed first: the setup writes in a transaction of its own, as SYSTEM.
+   */
+  public TestSeed companyWith(long id, String code, List<String> profiles, Object... more) throws SQLException {
+    insert("companies", concat(new Object[] {"id", id, "company_id", SystemActor.COMPANY_ID, "code", code}, more));
+    st.getConnection().commit();
+    services.get(CompanySetupApi.class).setUp(id, profiles, SystemActor.USER_ID);
+    return this;
+  }
+
+  /** The id of the company's ADMINISTRATOR role (from the base profile). */
+  public long administratorRoleId(long companyId) throws SQLException {
+    return idOf("roles", companyId, "ADMINISTRATOR");
   }
 
   /** A user; {@code defaultCompanyId} may be null. */
@@ -127,7 +155,7 @@ public final class TestSeed {
     return insert("user_company_roles", "user_id", userId, "company_id", companyId, "role_id", roleId);
   }
 
-  /** Gives the user the company's ADMINISTRATOR role (company()). */
+  /** Gives the user the company's ADMINISTRATOR role (from the base profile). */
   public TestSeed administrator(long userId, long companyId) throws SQLException {
     return assign(userId, companyId, administratorRoleId(companyId));
   }
@@ -139,6 +167,11 @@ public final class TestSeed {
   }
 
   // ---- reference data ----
+
+  /** A currency of the company, its id the database's (look it up by code). */
+  public TestSeed currency(long companyId, String code, String name, Object... more) throws SQLException {
+    return insert("currencies", concat(new Object[] {"company_id", companyId, "code", code, "name", name}, more));
+  }
 
   /** A currency of the company. */
   public TestSeed currency(long companyId, long id, String code, String name, Object... more) throws SQLException {
@@ -153,10 +186,24 @@ public final class TestSeed {
         "description", description}, more));
   }
 
-  /** The id of the company's row with this code (tax tables, currencies, units...). */
+  /** The id of the company's row with this code (tax tables, currencies, units, roles...). */
   public long idOf(String table, long companyId, String code) throws SQLException {
-    try (PreparedStatement ps = st.getConnection().prepareStatement("SELECT id FROM `" + table.replace("`", "")
-        + "` WHERE company_id = ? AND code = ?")) {
+    return idOf(st.getConnection(), table, "code", companyId, code);
+  }
+
+  /** As idOf, by another code column (gl_accounts.account_no...); live rows only where rows are deleted. */
+  static long idOf(Connection c, String table, String column, long companyId, String code) throws SQLException {
+    String t = table.replace("`", "");
+    boolean softDeleted = false;
+    try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM information_schema.columns "
+        + "WHERE table_schema = DATABASE() AND table_name = ? AND column_name = 'deleted_at'")) {
+      ps.setString(1, t);
+      try (ResultSet rs = ps.executeQuery()) {
+        softDeleted = rs.next();
+      }
+    }
+    try (PreparedStatement ps = c.prepareStatement("SELECT id FROM `" + t + "` WHERE company_id = ? AND `"
+        + column.replace("`", "") + "` = ?" + (softDeleted ? " AND deleted_at IS NULL" : ""))) {
       ps.setLong(1, companyId);
       ps.setString(2, code);
       try (ResultSet rs = ps.executeQuery()) {
@@ -166,6 +213,20 @@ public final class TestSeed {
         return rs.getLong(1);
       }
     }
+  }
+
+  /**
+   * Points every product inserted so far by hand at its own company's UN and
+   * CAD (the base profile's rows, whose ids the database chose): for seeds
+   * that write products with SQL of their own, placeholder ids included.
+   */
+  public TestSeed productsInBaseUnitAndCurrency() throws SQLException {
+    st.executeUpdate("""
+        UPDATE products p
+        SET unit_of_measure_id = (SELECT u.id FROM units_of_measure u WHERE u.company_id = p.company_id
+                                  AND u.code = 'UN'),
+            currency_id = (SELECT c.id FROM currencies c WHERE c.company_id = p.company_id AND c.code = 'CAD')""");
+    return this;
   }
 
   // ---- any table ----

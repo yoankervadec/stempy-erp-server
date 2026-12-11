@@ -1,9 +1,5 @@
 package com.lesconstructionssapete.stempyerpserver.modules.company;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
@@ -11,7 +7,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -21,6 +16,9 @@ import java.util.Map;
 import javax.imageio.ImageIO;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -47,9 +45,10 @@ class CompanyRoutesMySqlTest {
   private static final String PASSWORD = "test-password";
   private static final String COMPANIES = "/company/companies";
   private static final String RATES = "/company/exchange-rates";
-  private static final long CAD = 1, USD = 2, EUR = 3, GBP = 4, JPY = 5, CHF = 6;
-  /** OTHER's own rows: currencies are each company's (FOUNDATION F7). */
-  private static final long OTHER_CAD = 7, OTHER_USD = 8;
+  /** ACME's currencies, looked up by code once the stack is up. */
+  private static long cad, usd, eur, gbp, jpy, chf;
+  /** OTHER's own USD: currencies are each company's (FOUNDATION F7). */
+  private static long otherUsd;
 
   private static MySqlTestStack stack;
   private static String editor; // U1: every company permission in ACME
@@ -66,6 +65,13 @@ class CompanyRoutesMySqlTest {
     editor = stack.login("U1", PASSWORD);
     reader = stack.login("U2", PASSWORD);
     other = stack.login("U3", PASSWORD);
+    cad = stack.idOf("currencies", ACME_ID, "CAD");
+    usd = stack.idOf("currencies", ACME_ID, "USD");
+    eur = stack.idOf("currencies", ACME_ID, "EUR");
+    gbp = stack.idOf("currencies", ACME_ID, "GBP");
+    jpy = stack.idOf("currencies", ACME_ID, "JPY");
+    chf = stack.idOf("currencies", ACME_ID, "CHF");
+    otherUsd = stack.idOf("currencies", OTHER_ID, "USD");
   }
 
   @AfterAll
@@ -81,21 +87,22 @@ class CompanyRoutesMySqlTest {
   private static final String ACME = COMPANIES + "/" + ACME_ID;
   private static final long U1 = 2, U2 = 3, U3 = 4;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME_ID, "ACME", "description", "Acme inc.").company(OTHER_ID, "OTHER");
-    seed.currency(ACME_ID, CAD, "CAD", "Canadian dollar").currency(ACME_ID, USD, "USD", "US dollar")
-        .currency(ACME_ID, EUR, "EUR", "Euro").currency(ACME_ID, GBP, "GBP", "Pound")
-        .currency(ACME_ID, JPY, "JPY", "Yen").currency(ACME_ID, CHF, "CHF", "Franc");
-    seed.currency(OTHER_ID, OTHER_CAD, "CAD", "Canadian dollar").currency(OTHER_ID, OTHER_USD, "USD", "US dollar");
+    seed.currency(ACME_ID, "USD", "US dollar")
+        .currency(ACME_ID, "EUR", "Euro").currency(ACME_ID, "GBP", "Pound")
+        .currency(ACME_ID, "JPY", "Yen").currency(ACME_ID, "CHF", "Franc");
+    seed.currency(OTHER_ID, "USD", "US dollar");
     seed.user(U1, "U1", "Editor", ACME_ID).user(U2, "U2", "Reader", ACME_ID).user(U3, "U3", "Other editor", OTHER_ID);
     seed.member(U1, ACME_ID).member(U2, ACME_ID).member(U3, OTHER_ID);
-    seed.role(ACME_ID, 10, "EDITOR", List.of("company.settings.read", "company.settings.update", "company.exchangeRate.read",
-        "company.exchangeRate.create", "company.exchangeRate.update", "company.exchangeRate.delete",
-        "masterdata.product.read", "audit.history.read"));
-    seed.role(OTHER_ID, 110, "EDITOR", List.of("company.settings.read", "company.settings.update", "company.exchangeRate.read",
-        "company.exchangeRate.create", "company.exchangeRate.update", "company.exchangeRate.delete",
-        "masterdata.product.read", "audit.history.read"));
+    seed.role(ACME_ID, 10, "EDITOR",
+        List.of("company.settings.read", "company.settings.update", "company.exchangeRate.read",
+            "company.exchangeRate.create", "company.exchangeRate.update", "company.exchangeRate.delete",
+            "masterdata.product.read", "audit.history.read"));
+    seed.role(OTHER_ID, 110, "EDITOR",
+        List.of("company.settings.read", "company.settings.update", "company.exchangeRate.read",
+            "company.exchangeRate.create", "company.exchangeRate.update", "company.exchangeRate.delete",
+            "masterdata.product.read", "audit.history.read"));
     seed.role(ACME_ID, 11, "READER", List.of("company.settings.read", "company.exchangeRate.read"));
     seed.assign(U1, ACME_ID, 10).assign(U2, ACME_ID, 11).assign(U3, OTHER_ID, 110);
   }
@@ -141,7 +148,8 @@ class CompanyRoutesMySqlTest {
     assertEquals("CAD", acme.get("baseCurrencyCode").asText());
     assertEquals("fr", acme.get("defaultLanguage").asText());
     assertEquals(404, send("GET", COMPANIES + "/" + OTHER_ID, null, reader).statusCode());
-    assertEquals(404, send("PATCH", COMPANIES + "/" + OTHER_ID, Map.of("version", 0, "description", "x"), editor).statusCode());
+    assertEquals(404,
+        send("PATCH", COMPANIES + "/" + OTHER_ID, Map.of("version", 0, "description", "x"), editor).statusCode());
   }
 
   @Test
@@ -180,7 +188,8 @@ class CompanyRoutesMySqlTest {
 
     ok(200, send("PATCH", ACME, Map.of("version", version, "timeZone", "America/Vancouver"), editor));
     try {
-      // the cache was emptied: the next request's zone and today are the company's new ones
+      // the cache was emptied: the next request's zone and today are the company's
+      // new ones
       JsonNode me = ok(200, send("GET", "/auth/me", null, editor));
       assertEquals("America/Vancouver", me.get("timeZone").asText());
       assertEquals(java.time.LocalDate.now(java.time.ZoneId.of("America/Vancouver")).toString(),
@@ -195,15 +204,16 @@ class CompanyRoutesMySqlTest {
 
   @Test
   void aRateIsTheCompanysOwn() throws Exception {
-    JsonNode row = rate(editor, USD, "2026-01-01", "1.3650");
+    JsonNode row = rate(editor, usd, "2026-01-01", "1.3650");
     assertEquals("1.3650000000", row.get("rate").asText());
     assertEquals("2026-01-01", row.get("startingDate").asText());
 
     assertTrue(ids(ok(200, stack.send("QUERY", RATES, "{}", reader))).contains(row.get("id").asLong()));
     assertEquals(List.of(), ids(ok(200, stack.send("QUERY", RATES, "{}", other))));
-    rate(other, OTHER_USD, "2026-01-01", "1.4000"); // the same date in another company
+    rate(other, otherUsd, "2026-01-01", "1.4000"); // the same date in another company
 
-    // the rate of a date: through the currency's code, latest starting on or before it
+    // the rate of a date: through the currency's code, latest starting on or before
+    // it
     JsonNode found = ok(200, stack.send("QUERY", RATES, """
         {"where": {"and": [{"field": "currency.code", "op": "equals", "value": "USD"},
                            {"field": "startingDate", "op": "lessThanOrEquals", "value": "2026-01-15"}]},
@@ -213,11 +223,11 @@ class CompanyRoutesMySqlTest {
 
   @Test
   void oneRatePerCurrencyAndDateAndNeverTheBaseCurrency() throws Exception {
-    rate(editor, EUR, "2026-02-01", "1.5");
+    rate(editor, eur, "2026-02-01", "1.5");
     assertEquals(Map.of("startingDate", "RATE_EXISTS"), fieldErrors(send("POST", RATES,
-        Map.of("currencyId", EUR, "startingDate", "2026-02-01", "rate", "1.6"), editor)));
+        Map.of("currencyId", eur, "startingDate", "2026-02-01", "rate", "1.6"), editor)));
     assertEquals(Map.of("currencyId", "BASE_CURRENCY"), fieldErrors(send("POST", RATES,
-        Map.of("currencyId", CAD, "startingDate", "2026-02-01", "rate", "1"), editor)));
+        Map.of("currencyId", cad, "startingDate", "2026-02-01", "rate", "1"), editor)));
     assertEquals(Map.of("currencyId", "INVALID_REFERENCE"), fieldErrors(send("POST", RATES,
         Map.of("currencyId", 999, "startingDate", "2026-02-01", "rate", "1"), editor)));
   }
@@ -225,36 +235,36 @@ class CompanyRoutesMySqlTest {
   @Test
   void aRateIsAboveZeroWithTenDecimalsAtMost() throws Exception {
     assertEquals(Map.of("rate", "TOO_SMALL"), fieldErrors(send("POST", RATES,
-        Map.of("currencyId", CHF, "startingDate", "2026-03-01", "rate", "0"), editor)));
+        Map.of("currencyId", chf, "startingDate", "2026-03-01", "rate", "0"), editor)));
     assertEquals(Map.of("rate", "TOO_MANY_DECIMALS"), fieldErrors(send("POST", RATES,
-        Map.of("currencyId", CHF, "startingDate", "2026-03-01", "rate", "1.00000000001"), editor)));
+        Map.of("currencyId", chf, "startingDate", "2026-03-01", "rate", "1.00000000001"), editor)));
     assertEquals(Map.of("currencyId", "REQUIRED", "startingDate", "REQUIRED", "rate", "REQUIRED"),
         fieldErrors(send("POST", RATES, Map.of(), editor)));
   }
 
   @Test
   void aRateMovesToAFreeDateOnlyAndKeepsItsCurrency() throws Exception {
-    rate(editor, GBP, "2026-04-01", "1.70");
-    JsonNode second = rate(editor, GBP, "2026-05-01", "1.72");
+    rate(editor, gbp, "2026-04-01", "1.70");
+    JsonNode second = rate(editor, gbp, "2026-05-01", "1.72");
     String path = RATES + "/" + second.get("id").asLong();
 
     assertEquals(Map.of("startingDate", "RATE_EXISTS"),
         fieldErrors(send("PATCH", path, Map.of("version", 0, "startingDate", "2026-04-01"), editor)));
     JsonNode changed = ok(200, send("PATCH", path, Map.of("version", 0, "rate", "1.73"), editor)); // same date: itself
     assertEquals("1.7300000000", changed.get("rate").asText());
-    assertEquals(422, send("PATCH", path, Map.of("version", 1, "currencyId", EUR), editor).statusCode());
+    assertEquals(422, send("PATCH", path, Map.of("version", 1, "currencyId", eur), editor).statusCode());
   }
 
   @Test
   void aDeletedRateCanBeEnteredAgain() throws Exception {
-    JsonNode wrong = rate(editor, JPY, "2026-06-01", "0.9");
+    JsonNode wrong = rate(editor, jpy, "2026-06-01", "0.9");
     assertEquals(204, send("DELETE", RATES + "/" + wrong.get("id").asLong() + "?version=0", null, editor).statusCode());
-    rate(editor, JPY, "2026-06-01", "0.0091");
+    rate(editor, jpy, "2026-06-01", "0.0091");
   }
 
   @Test
   void readersCanOnlyRead() throws Exception {
-    assertEquals(403, send("POST", RATES, Map.of("currencyId", USD, "startingDate", "2030-01-01", "rate", "1"),
+    assertEquals(403, send("POST", RATES, Map.of("currencyId", usd, "startingDate", "2030-01-01", "rate", "1"),
         reader).statusCode());
   }
 
@@ -263,19 +273,21 @@ class CompanyRoutesMySqlTest {
   @Test
   void theApiUsesTheLatestRateStartingOnOrBeforeTheDate() throws Exception {
     // OTHER's own USD rates, so other tests' ACME rates don't matter
-    rate(other, OTHER_USD, "2026-07-01", "1.30");
-    rate(other, OTHER_USD, "2026-08-01", "1.40");
+    rate(other, otherUsd, "2026-07-01", "1.30");
+    rate(other, otherUsd, "2026-08-01", "1.40");
     CompanyApi api = stack.services().get(CompanyApi.class);
 
     stack.uowFactory().executeReadOnly(uow -> {
       java.util.Currency usd = Money.currency("USD");
       assertEquals(Money.currency("CAD"), api.baseCurrency(uow, OTHER_ID));
-      assertEquals(0, new BigDecimal("1.30").compareTo(api.exchangeRate(uow, OTHER_ID, usd, LocalDate.of(2026, 7, 31))));
+      assertEquals(0,
+          new BigDecimal("1.30").compareTo(api.exchangeRate(uow, OTHER_ID, usd, LocalDate.of(2026, 7, 31))));
       assertEquals(0, new BigDecimal("1.40").compareTo(api.exchangeRate(uow, OTHER_ID, usd, LocalDate.of(2026, 8, 1))));
       assertEquals(BigDecimal.ONE, api.exchangeRate(uow, OTHER_ID, Money.currency("CAD"), LocalDate.of(2000, 1, 1)));
       assertEquals(Money.of("140.00", "CAD"),
           api.toBaseCurrency(uow, OTHER_ID, Money.of("100.00", "USD"), LocalDate.of(2026, 9, 1)).rounded());
-      assertEquals(Money.of("5.00", "CAD"), api.toBaseCurrency(uow, OTHER_ID, Money.of("5.00", "CAD"), LocalDate.of(2026, 9, 1)));
+      assertEquals(Money.of("5.00", "CAD"),
+          api.toBaseCurrency(uow, OTHER_ID, Money.of("5.00", "CAD"), LocalDate.of(2026, 9, 1)));
 
       ConflictException none = assertThrows(ConflictException.class,
           () -> api.exchangeRate(uow, OTHER_ID, Money.currency("EUR"), LocalDate.of(2026, 9, 1)));

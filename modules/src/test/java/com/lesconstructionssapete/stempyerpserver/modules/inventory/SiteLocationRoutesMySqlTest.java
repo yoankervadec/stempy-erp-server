@@ -1,17 +1,15 @@
 package com.lesconstructionssapete.stempyerpserver.modules.inventory;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -64,9 +62,7 @@ class SiteLocationRoutesMySqlTest {
   private static final long ACME = 2, OTHER = 3;
   private static final long U1 = 2, U2 = 3, U3 = 4;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
-    seed.currency(ACME, 1, "CAD", "Canadian dollar");
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
     seed.user(U1, "U1", "Editor", ACME).user(U2, "U2", "Reader", ACME).user(U3, "U3", "Other editor", OTHER);
     seed.member(U1, ACME).member(U2, ACME).member(U3, OTHER);
@@ -101,7 +97,8 @@ class SiteLocationRoutesMySqlTest {
   }
 
   private static Map<String, Object> site(String code, Object... more) {
-    return with(Map.of("code", code == null ? "" : code, "name", "Site " + code, "kind", "STORE", "countryCode", "CA"), more);
+    return with(Map.of("code", code == null ? "" : code, "name", "Site " + code, "kind", "STORE", "countryCode", "CA"),
+        more);
   }
 
   private static Map<String, Object> location(String code, long siteId, String purpose, Object... more) {
@@ -155,7 +152,8 @@ class SiteLocationRoutesMySqlTest {
     assertEquals(Map.of("code", "ALREADY_EXISTS"), fieldErrors(send("POST", SITES, site("S-UNIQ"), editor)));
     assertEquals(Map.of("code", "REQUIRED", "kind", "REQUIRED"),
         fieldErrors(send("POST", SITES, site("S-REQ", "code", null, "kind", null), editor)));
-    assertEquals(Map.of("kind", "INVALID_VALUE"), fieldErrors(send("POST", SITES, site("S-K", "kind", "SHOP"), editor)));
+    assertEquals(Map.of("kind", "INVALID_VALUE"),
+        fieldErrors(send("POST", SITES, site("S-K", "kind", "SHOP"), editor)));
     assertEquals(422, send("PATCH", SITES + "/" + row.get("id").asLong(),
         Map.of("version", 0, "code", "S-OTHER"), editor).statusCode());
     created(SITES, site("S-UNIQ"), other); // another company's codes are its own
@@ -167,7 +165,8 @@ class SiteLocationRoutesMySqlTest {
         fieldErrors(send("POST", SITES, site("S-ADDR", "provinceCode", "ZZ", "postalCode", "12345"), editor)));
     JsonNode us = created(SITES, site("S-US", "countryCode", "US", "provinceCode", "NY", "postalCode", "10001"),
         editor);
-    // a PATCH of the country alone is checked against the stored province and postal code
+    // a PATCH of the country alone is checked against the stored province and
+    // postal code
     assertEquals(Map.of("provinceCode", "UNKNOWN_PROVINCE", "postalCode", "INVALID_FORMAT"), fieldErrors(send(
         "PATCH", SITES + "/" + us.get("id").asLong(), Map.of("version", 0, "countryCode", "CA"), editor)));
   }

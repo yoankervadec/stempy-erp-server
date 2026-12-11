@@ -1,13 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.outbox;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
-
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
@@ -17,6 +10,11 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.BooleanSupplier;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.MethodOrderer;
@@ -119,7 +117,8 @@ class OutboxDispatcherMySqlTest {
       }).withMaxAttempts(2).withTimeout(Duration.ofMillis(500));
       bus.subscribeAsync("test.sql-block", StuckInSql.class, (d, e) -> {
         seen(e.tag(), d);
-        // Interrupting the worker (a virtual thread) closes the socket: the query fails at once.
+        // Interrupting the worker (a virtual thread) closes the socket: the query fails
+        // at once.
         uow.run(u -> Jdbc.queryFirst(u, "SELECT SLEEP(30)", rs -> rs.getInt(1)));
       }).withMaxAttempts(1).withTimeout(Duration.ofSeconds(1));
       bus.subscribeAsync("test.blocking", Blocking.class, (d, e) -> {
@@ -162,8 +161,7 @@ class OutboxDispatcherMySqlTest {
   private static final long ACME = 2;
   private static final long U1 = 2;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME", "description", "Acme Inc.");
     seed.user(U1, "U1", "Admin", ACME);
     seed.member(U1, ACME);
@@ -225,7 +223,10 @@ class OutboxDispatcherMySqlTest {
     Thread.sleep(600);
   }
 
-  /** A row written by hand, as another instance (or an older version) would have left it. */
+  /**
+   * A row written by hand, as another instance (or an older version) would have
+   * left it.
+   */
   private long insertRow(String key, String eventType, String payload, String status, int attempt,
       String lockedBy, String lockedUntilSql) {
     return uow.execute(u -> Jdbc.insert(u, "INSERT INTO outbox (subscription_key, event_type, payload, company_id,"
@@ -362,7 +363,8 @@ class OutboxDispatcherMySqlTest {
 
   @Test
   void aRowThatCannotBeReadBackIsDeadAtOnce() {
-    insertRow("test.record", "com.example.RenamedEvent", "{\"companyId\": " + ACME + ", \"tag\": \"unreadable\"}", "PENDING",
+    insertRow("test.record", "com.example.RenamedEvent", "{\"companyId\": " + ACME + ", \"tag\": \"unreadable\"}",
+        "PENDING",
         0, null, "NULL");
     insertRow("test.record", Ping.class.getName(), "{\"companyId\": " + ACME + ", \"tag\": \"bad-json\", \"extra\": 1}",
         "PENDING", 0, null, "NULL");

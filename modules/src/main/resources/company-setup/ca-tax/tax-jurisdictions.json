@@ -1,0 +1,75 @@
+// ISO 3166 codes: CA for federal taxes, CA-QC... for provinces and territories.
+[
+  { "code": "CA", "name": { "fr": "Canada", "en": "Canada" } },
+  {
+    "code": "CA-AB",
+    "name": { "fr": "Alberta", "en": "Alberta" },
+    "parentId": "CA"
+  },
+  {
+    "code": "CA-BC",
+    "name": { "fr": "Colombie-Britannique", "en": "British Columbia" },
+    "parentId": "CA"
+  },
+  {
+    "code": "CA-MB",
+    "name": { "fr": "Manitoba", "en": "Manitoba" },
+    "parentId": "CA"
+  },
+  {
+    "code": "CA-NB",
+    "name": { "fr": "Nouveau-Brunswick", "en": "New Brunswick" },
+    "parentId": "CA"
+  },
+  {
+    "code": "CA-NL",
+    "name": {
+      "fr": "Terre-Neuve-et-Labrador",
+      "en": "Newfoundland and Labrador"
+    },
+    "parentId": "CA"
+  },
+  {
+    "code": "CA-NS",
+    "name": { "fr": "Nouvelle-Écosse", "en": "Nova Scotia" },
+    "parentId": "CA"
+  },
+  {
+    "code": "CA-NT",
+    "name": {
+      "fr": "Territoires du Nord-Ouest",
+      "en": "Northwest Territories"
+    },
+    "parentId": "CA"
+  },
+  {
+    "code": "CA-NU",
+    "name": { "fr": "Nunavut", "en": "Nunavut" },
+    "parentId": "CA"
+  },
+  {
+    "code": "CA-ON",
+    "name": { "fr": "Ontario", "en": "Ontario" },
+    "parentId": "CA"
+  },
+  {
+    "code": "CA-PE",
+    "name": { "fr": "Île-du-Prince-Édouard", "en": "Prince Edward Island" },
+    "parentId": "CA"
+  },
+  {
+    "code": "CA-QC",
+    "name": { "fr": "Québec", "en": "Quebec" },
+    "parentId": "CA"
+  },
+  {
+    "code": "CA-SK",
+    "name": { "fr": "Saskatchewan", "en": "Saskatchewan" },
+    "parentId": "CA"
+  },
+  {
+    "code": "CA-YT",
+    "name": { "fr": "Yukon", "en": "Yukon" },
+    "parentId": "CA"
+  }
+]

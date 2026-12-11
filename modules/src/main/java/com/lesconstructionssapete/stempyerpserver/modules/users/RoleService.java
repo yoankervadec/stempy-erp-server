@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Set;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.PermissionView;
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.RolePermissions;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CreateRoleOperation;
@@ -16,11 +18,13 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindR
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.LockAccessOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SnapshotAccessOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.UpdateRoleOperation;
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.security.CachedCompanyAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupContext;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 
 /**
@@ -104,6 +108,33 @@ public class RoleService {
       return createRole.execute(uow, new CreateRoleOperation.Input(rc.companyId(), form.fields(), form.permissions(),
           rc.userId(), rc.requestId(), now));
     });
+  }
+
+  /**
+   * A role of a setup profile (docs/FOUNDATION.md F11), in the setup's
+   * transaction: the body is POST's. No one holds anything in a new company
+   * yet, so nothing is checked against the creator's own access; a
+   * permission no loaded module declares is left out with a warning, as
+   * stored grants are ignored (§16.5).
+   */
+  public void createForSetup(UnitOfWork uow, SetupContext ctx, ObjectNode row) {
+    Set<String> declared = registry.names();
+    JsonNode listed = row.get("permissions");
+    if (listed != null && listed.isArray()) {
+      ArrayNode kept = row.arrayNode();
+      for (JsonNode p : listed) {
+        if (p.isTextual() && !declared.contains(p.textValue())) {
+          ctx.warn("role " + row.path("code").asText() + ": no module declares permission " + p.textValue());
+        } else {
+          kept.add(p);
+        }
+      }
+      row = row.deepCopy().set("permissions", kept);
+    }
+    AccessForms.RoleResult form = AccessForms.role(row, null, declared);
+    RequestContext rc = ctx.rc();
+    createRole.execute(uow, new CreateRoleOperation.Input(rc.companyId(), form.fields(), form.permissions(),
+        rc.userId(), rc.requestId(), clock.instant()));
   }
 
   public void update(RequestContext rc, long id, JsonNode body) {

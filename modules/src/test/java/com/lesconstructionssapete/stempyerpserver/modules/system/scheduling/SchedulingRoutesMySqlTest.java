@@ -108,8 +108,7 @@ class SchedulingRoutesMySqlTest {
     }
   }
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME", "description", "Acme Inc.").company(OTHER, "OTHER", "description", "Other Ltd.");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Scheduling manager", ACME)
         .user(U3, "U3", "Scheduling reader", ACME).user(U4, "U4", "Other manager", OTHER);

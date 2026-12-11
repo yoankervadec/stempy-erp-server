@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -105,6 +106,8 @@ public final class DocumentEndpoints {
   private final QueryExecutor queries = new QueryExecutor();
   private final WriteBuilder writes = new WriteBuilder();
   private final WriteExecutor writer;
+  /** Each registered document, by its header entity's name: for create(uow, rc, header, body). */
+  private final Map<String, Document> registered = new ConcurrentHashMap<>();
 
   public DocumentEndpoints(UnitOfWorkFactory uowFactory, QueryLimits limits, PermissionChecker permissions,
       EventBus eventBus, Clock clock, ResourceCatalog catalog, Messages messages, EntityEndpoints entities) {
@@ -124,6 +127,9 @@ public final class DocumentEndpoints {
   /** Registers the routes above and the resource (with the document's rules) in the catalog. */
   public void register(Routes routes, String path, Document document, String permissionPrefix) {
     EntityDefinition<?> header = document.header();
+    if (registered.putIfAbsent(header.name(), document) != null) {
+      throw new IllegalStateException("Document " + header.name() + " is already registered");
+    }
     String read = Action.READ.permission(permissionPrefix);
     String create = Action.CREATE.permission(permissionPrefix);
     String update = Action.UPDATE.permission(permissionPrefix);
@@ -173,6 +179,24 @@ public final class DocumentEndpoints {
    * checked its own. Throws as the PATCH would (VERSION_CONFLICT without
    * "current", ValidationFailedException, RECORD_LOCKED).
    */
+  /** The document registered with {@code header} as its header, if one is. */
+  public Optional<Document> find(EntityDefinition<?> header) {
+    Document d = registered.get(header.name());
+    return d != null && d.header() == header ? Optional.of(d) : Optional.empty();
+  }
+
+  /**
+   * Creates a document exactly as POST {path} with {@code body} would
+   * (header and lines, calculate, rules, validation, audit), in the caller's
+   * transaction: for a company's setup profiles (docs/FOUNDATION.md F11).
+   * Returns the new id. No permission is checked: the caller checked its own.
+   */
+  public long create(UnitOfWork uow, RequestContext rc, Document document, Map<String, Object> body) {
+    Prepared p = prepare(uow, rc, document, null, body, true);
+    p.throwIfInvalid();
+    return save(uow, rc, document, p, null);
+  }
+
   public void update(UnitOfWork uow, RequestContext rc, Document document, long id, Map<String, Object> body) {
     Prepared p = prepare(uow, rc, document, id, body, true);
     Set<String> changed = new LinkedHashSet<>(p.parsed().header().keySet());
@@ -283,12 +307,8 @@ public final class DocumentEndpoints {
     return ctx -> {
       RequestContext rc = authorize(ctx, permission);
       Map<String, Object> body = JsonBodies.read(ctx, BODY_TYPE.getType());
-      Map<String, Object> created = uowFactory.execute(uow -> {
-        Prepared p = prepare(uow, rc, document, null, body, true);
-        p.throwIfInvalid();
-        long id = save(uow, rc, document, p, null);
-        return render(uow, document, id, rc);
-      });
+      Map<String, Object> created = uowFactory.execute(uow -> render(uow, document,
+          create(uow, rc, document, body), rc));
       ctx.status(201);
       ctx.header("Location", URI.create(ctx.path() + "/" + created.get(document.header().id().name())).toString());
       ctx.json(created);

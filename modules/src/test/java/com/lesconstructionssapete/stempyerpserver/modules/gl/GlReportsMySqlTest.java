@@ -1,15 +1,11 @@
 package com.lesconstructionssapete.stempyerpserver.modules.gl;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.math.BigDecimal;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +13,8 @@ import java.util.Set;
 import java.util.zip.ZipFile;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -109,8 +107,7 @@ class GlReportsMySqlTest {
     }
   }
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Reporter", ACME).user(U3, "U3", "Journal reader", ACME)
         .user(U4, "U4", "Other reporter", OTHER);
@@ -158,7 +155,10 @@ class GlReportsMySqlTest {
     return ok(201, call("POST", "/gl/accounts", body, admin)).get("id").asLong();
   }
 
-  /** "accountNo level opening debits credits closing" per row, the way a person reads a trial balance. */
+  /**
+   * "accountNo level opening debits credits closing" per row, the way a person
+   * reads a trial balance.
+   */
   private static List<String> rows(JsonNode tb) {
     List<String> out = new ArrayList<>();
     tb.get("rows").forEach(r -> {
@@ -317,7 +317,8 @@ class GlReportsMySqlTest {
 
   @Test
   void aReversalShowsInTheReports() throws Exception {
-    // Reverse February's expense on March 1st: the year's expenses drop back to the petty cash.
+    // Reverse February's expense on March 1st: the year's expenses drop back to the
+    // petty cash.
     ok(201, call("POST", "/gl/journal-entries/" + februaryExpense.id() + "/reverse",
         "{\"postingDate\":\"2026-03-01\"}", admin));
     try {
@@ -327,7 +328,8 @@ class GlReportsMySqlTest {
       JsonNode tb = ok(200, call("GET", TB + "?from=2026-01-01&to=2026-12-31", null, reporter));
       assertEquals("0.00 1675.00 1675.00 0.00", totals(tb));
     } finally {
-      // The other tests check the four entries alone: remove the reversal (a test-only shortcut).
+      // The other tests check the four entries alone: remove the reversal (a
+      // test-only shortcut).
       new UnitOfWorkFactory(stack.dataSource()).run(u -> {
         Jdbc.update(u, "UPDATE gl_journal_entries SET reversed_by_id = NULL WHERE id = ?", februaryExpense.id());
         Jdbc.update(u, """
@@ -381,7 +383,8 @@ class GlReportsMySqlTest {
         String sheet = new String(zip.getInputStream(zip.getEntry("xl/worksheets/sheet1.xml")).readAllBytes(),
             StandardCharsets.UTF_8);
         assertTrue(strings.contains("1010") && strings.contains("CAD") && strings.contains("Supplies"), strings);
-        // Bank: 1,000 in, 300 out: the closing figure and the last running balance are 700, as numbers
+        // Bank: 1,000 in, 300 out: the closing figure and the last running balance are
+        // 700, as numbers
         assertTrue(sheet.contains("<v>700.00</v>") || sheet.contains("<v>700</v>"), sheet);
       }
     } finally {
@@ -398,7 +401,8 @@ class GlReportsMySqlTest {
     assertEquals(400, badDate.statusCode(), badDate.body());
     assertEquals("INVALID_PARAMETER", MySqlTestStack.json(badDate).get("code").asText());
     HttpResponse<String> badDateJson = call("GET", TB + "?from=yesterday&to=2026-03-31", null, reporter);
-    // the same error as the JSON route, apart from its own path ("instance") and request id
+    // the same error as the JSON route, apart from its own path ("instance") and
+    // request id
     String own = "\"(instance|requestId)\":\"[^\"]*\"";
     assertEquals(badDate.body().replaceAll(own, ""), badDateJson.body().replaceAll(own, ""));
 
@@ -474,7 +478,10 @@ class GlReportsMySqlTest {
         reporter)));
   }
 
-  /** The PDF tests need the dev Gotenberg (./dev deps up); skipped without it unless -Dtests.requirePdf=true. */
+  /**
+   * The PDF tests need the dev Gotenberg (./dev deps up); skipped without it
+   * unless -Dtests.requirePdf=true.
+   */
   private static void assumeGotenberg() {
     String url = System.getenv().getOrDefault("PDF_URL", "http://127.0.0.1:3000");
     boolean up;

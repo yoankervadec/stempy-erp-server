@@ -1,17 +1,15 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.math.BigDecimal;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -39,7 +37,7 @@ class SalesCreditNoteMySqlTest {
   private static final String INVOICES = SalesModule.INVOICES_PATH;
   private static final String INVOICE_DATE = "2026-11-15";
   private static final String CREDIT_DATE = "2026-11-20";
-  private static final long CAD = 1, USD = 2;
+  private static long cad, usd;
 
   static final List<SalesInvoicePosted> EVENTS = new CopyOnWriteArrayList<>();
 
@@ -74,29 +72,25 @@ class SalesCreditNoteMySqlTest {
     admin = stack.login("U1", PASSWORD);
     uow = new UnitOfWorkFactory(stack.dataSource());
 
+    cad = stack.idOf("currencies", ACME, "CAD");
+    usd = stack.idOf("currencies", ACME, "USD");
+    // the books: 2026 and the ca-accounts chart and sales setup
     ok(201, send("POST", "/gl/fiscal-years", "{\"startDate\":\"2026-01-01\"}"));
-    long receivables = account("1200", "ASSET", ",\"manualPosting\":false");
-    long sales = account("4000", "REVENUE", "");
-    long gst = account("2310", "LIABILITY", ",\"manualPosting\":false");
-    long qst = account("2320", "LIABILITY", ",\"manualPosting\":false");
-    long hst = account("2330", "LIABILITY", ",\"manualPosting\":false");
-    ok(201, send("POST", SalesModule.SETUP_PATH, """
-        {"receivablesAccountId": %d, "revenueAccountId": %d, "gstAccountId": %d, "qstAccountId": %d,
-         "hstAccountId": %d}""".formatted(receivables, sales, gst, qst, hst)));
     ok(201, send("POST", "/company/exchange-rates",
-        "{\"currencyId\": %d, \"startingDate\": \"2026-01-01\", \"rate\": \"1.37\"}".formatted(USD)));
-    // a later rate: a credit note of an older USD invoice still converts at the invoice's 1.37
+        "{\"currencyId\": %d, \"startingDate\": \"2026-01-01\", \"rate\": \"1.37\"}".formatted(usd)));
+    // a later rate: a credit note of an older USD invoice still converts at the
+    // invoice's 1.37
     ok(201, send("POST", "/company/exchange-rates",
-        "{\"currencyId\": %d, \"startingDate\": \"2026-11-16\", \"rate\": \"1.50\"}".formatted(USD)));
+        "{\"currencyId\": %d, \"startingDate\": \"2026-11-16\", \"rate\": \"1.50\"}".formatted(usd)));
 
-    quebec = customer("Quebec client", CAD, "CA", ",\"provinceCode\":\"QC\",\"postalCode\":\"H2X 1Y4\"");
-    ontario = customer("Ontario client", CAD, "CA", ",\"provinceCode\":\"ON\",\"postalCode\":\"M5V 2T6\"");
-    american = customer("US client", USD, "US", "");
+    quebec = customer("Quebec client", cad, "CA", ",\"provinceCode\":\"QC\",\"postalCode\":\"H2X 1Y4\"");
+    ontario = customer("Ontario client", cad, "CA", ",\"provinceCode\":\"ON\",\"postalCode\":\"M5V 2T6\"");
+    american = customer("US client", usd, "US", "");
     long category = id(ok(201, send("POST", "/masterdata/product-categories",
         "{\"code\":\"HW\",\"description\":\"Hardware\"}")));
     bolts = id(ok(201, send("POST", "/masterdata/products", """
-        {"productNo": "BOLT", "name": "Bolts", "unitAmount": "100.0000", "currencyId": 1, "unitOfMeasureId": 1,
-         "productCategoryId": %d}""".formatted(category))));
+        {"productNo": "BOLT", "name": "Bolts", "unitAmount": "100.0000", "currencyId": %d, "unitOfMeasureId": %d,
+         "productCategoryId": %d}""".formatted(cad, stack.idOf("units_of_measure", ACME, "UN"), category))));
   }
 
   @AfterAll
@@ -111,17 +105,16 @@ class SalesCreditNoteMySqlTest {
   private static final long ACME = 2;
   private static final long U1 = 2;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
-    seed.company(ACME, "ACME");
-    seed.currency(ACME, 1, "CAD", "Canadian dollar").currency(ACME, 2, "USD", "US dollar");
-    seed.unit(ACME, 1, "UN", "Unit");
+  private static void seed(TestSeed seed) throws SQLException {
+    seed.companyWith(ACME, "ACME", TestSeed.WITH_ACCOUNTS);
+    seed.currency(ACME, "USD", "US dollar");
     seed.user(U1, "U1", "Admin", ACME);
     seed.member(U1, ACME);
     seed.administrator(U1, ACME);
     // each user is sales staff: their new invoices go to them (§33.11)
-    st.execute("INSERT INTO sales_staff (company_id, code, name, user_id, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES "
-        + "(2, 'S1', 'Staff 1', 2, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
+    seed.st().execute(
+        "INSERT INTO sales_staff (company_id, code, name, user_id, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES "
+            + "(2, 'S1', 'Staff 1', 2, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
   }
 
   // ---- helpers ----
@@ -144,28 +137,29 @@ class SalesCreditNoteMySqlTest {
     return row.get("id").asLong();
   }
 
-  private static long account(String no, String type, String more) throws Exception {
-    return id(ok(201, send("POST", "/gl/accounts", "{\"accountNo\":\"%s\",\"name\":\"Account %s\",\"accountType\":\"%s\"%s}"
-        .formatted(no, no, type, more))));
-  }
-
   private static long customer(String name, long currency, String country, String more) throws Exception {
-    return id(ok(201, send("POST", "/masterdata/customers", "{\"name\":\"%s\",\"currencyId\":%d,\"countryCode\":\"%s\"%s}"
-        .formatted(name, currency, country, more))));
+    return id(
+        ok(201, send("POST", "/masterdata/customers", "{\"name\":\"%s\",\"currencyId\":%d,\"countryCode\":\"%s\"%s}"
+            .formatted(name, currency, country, more))));
   }
 
   private static String bolts(int quantity) {
     return "{\"productId\": %d, \"quantity\": \"%d\"}".formatted(bolts, quantity);
   }
 
-  /** A posted Quebec invoice of {@code quantity} bolts (114.98 each with taxes). */
+  /**
+   * A posted Quebec invoice of {@code quantity} bolts (114.98 each with taxes).
+   */
   private static JsonNode postedInvoice(int quantity) throws Exception {
     long id = id(ok(201, send("POST", INVOICES, "{\"customerId\": %d, \"invoiceDate\": \"%s\", \"lines\": [%s]}"
         .formatted(quebec, INVOICE_DATE, bolts(quantity)))));
     return ok(200, send("POST", INVOICES + "/" + id + "/post", null));
   }
 
-  /** A draft credit note of {@code invoice}; {@code more} adds header fields (with a leading comma). */
+  /**
+   * A draft credit note of {@code invoice}; {@code more} adds header fields (with
+   * a leading comma).
+   */
   private static HttpResponse<String> creditNote(long invoice, String more, String lines) throws Exception {
     return send("POST", INVOICES, """
         {"kind": "CREDIT_NOTE", "creditedInvoiceId": %d, "invoiceDate": "%s"%s, "lines": [%s]}"""
@@ -180,8 +174,9 @@ class SalesCreditNoteMySqlTest {
     List<String> out = new ArrayList<>();
     for (JsonNode l : ok(200, send("GET", "/gl/journal-entries/" + entryId, null)).get("lines")) {
       boolean debit = !l.get("debit").isNull() && new BigDecimal(l.get("debit").asText()).signum() != 0;
-      out.add(l.get("accountNo").asText() + (debit ? " D " + l.get("debit").asText() : " C " + l.get("credit")
-          .asText()));
+      out.add(l.get("accountNo").asText() + (debit ? " D " + l.get("debit").asText()
+          : " C " + l.get("credit")
+              .asText()));
     }
     return out.stream().sorted().toList();
   }
@@ -211,7 +206,7 @@ class SalesCreditNoteMySqlTest {
 
     // what it didn't say comes from the invoice
     assertEquals(quebec, draft.get("customerId").asLong());
-    assertEquals(CAD, draft.get("currencyId").asLong());
+    assertEquals(cad, draft.get("currencyId").asLong());
     assertEquals("CA-QC", draft.get("placeOfSupply").asText());
     assertEquals("CREDIT_NOTE", note.get("kind").asText());
     assertTrue(note.get("invoiceNo").asText().matches("CN-\\d{6}"), note.get("invoiceNo").asText());
@@ -273,7 +268,8 @@ class SalesCreditNoteMySqlTest {
         .formatted(american, INVOICE_DATE))));
     JsonNode invoice = ok(200, post(invoiceId));
 
-    // dated after the 1.50 rate, it still converts at the invoice's 1.37: receivables net to zero
+    // dated after the 1.50 rate, it still converts at the invoice's 1.37:
+    // receivables net to zero
     JsonNode note = ok(200, post(id(ok(201, creditNote(invoiceId, "",
         "{\"description\": \"Consulting\", \"quantity\": \"1\", \"unitPrice\": \"100\"}")))));
 
@@ -290,8 +286,9 @@ class SalesCreditNoteMySqlTest {
   @Test
   void onlyACreditNoteCreditsAndOnlyAPostedInvoiceOfTheSameCustomer() throws Exception {
     long posted = id(postedInvoice(1));
-    long draftInvoice = id(ok(201, send("POST", INVOICES, "{\"customerId\": %d, \"invoiceDate\": \"%s\", \"lines\": [%s]}"
-        .formatted(quebec, INVOICE_DATE, bolts(1)))));
+    long draftInvoice = id(
+        ok(201, send("POST", INVOICES, "{\"customerId\": %d, \"invoiceDate\": \"%s\", \"lines\": [%s]}"
+            .formatted(quebec, INVOICE_DATE, bolts(1)))));
     long creditNote = id(ok(201, creditNote(posted, "", bolts(1))));
 
     assertEquals(List.of("creditedInvoiceId:NOT_A_CREDIT_NOTE"), errors(send("POST", INVOICES, """
@@ -303,7 +300,8 @@ class SalesCreditNoteMySqlTest {
         errors(creditNote(posted, ", \"customerId\": " + ontario, bolts(1))));
     assertEquals(List.of("placeOfSupply:CREDIT_PLACE_MISMATCH"),
         errors(creditNote(posted, ", \"placeOfSupply\": \"CA-ON\"", bolts(1))));
-    // a kind is chosen once (the rules, seeing the kind asked for, add that an invoice credits nothing)
+    // a kind is chosen once (the rules, seeing the kind asked for, add that an
+    // invoice credits nothing)
     assertEquals(List.of("creditedInvoiceId:NOT_A_CREDIT_NOTE", "kind:READ_ONLY"), errors(send("PATCH",
         INVOICES + "/" + creditNote, "{\"version\": 0, \"kind\": \"INVOICE\"}")));
   }
@@ -319,7 +317,7 @@ class SalesCreditNoteMySqlTest {
 
     assertTrue(note.get("invoiceNo").asText().startsWith("CN-"));
     assertTrue(note.get("creditedInvoiceId").isNull());
-    assertEquals(List.of("1200 C 113.00", "2330 D 13.00", "4000 D 100.00"),
+    assertEquals(List.of("1200 C 113.00", "2310 D 13.00", "4000 D 100.00"),
         entryLines(note.get("journalEntryId").asLong()));
     // two series, each gapless whatever the other tests posted
     for (String prefix : List.of("INV-", "CN-")) {

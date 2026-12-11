@@ -1,0 +1,5 @@
+[
+  /* a row with a text per language, one per object, and one in a list */
+  {"code": "X", "name": {"fr": "Chose", "en": "Thing"}, "lines": [{"label": {"en": "Line"}}]},
+  {"code": "Y", "name": "Same"}
+]

@@ -50,7 +50,8 @@ import io.github.cdimascio.dotenv.Dotenv;
 /**
  * The whole server against the local MySQL, started like Main (AllModules +
  * ModuleHost): fresh schema (Flyway clean + migrate), test-specific seed
- * data, the real AuthFilter, a real HTTP port.
+ * data (TestSeed: companies filled from setup profiles, like production),
+ * the real AuthFilter, a real HTTP port.
  *
  * Connection settings come from the repository's .env (DATABASE_HOST, _PORT,
  * _USER, _PASSWORD) and pool / URL settings from db.properties, like Main. The database
@@ -89,12 +90,13 @@ public final class MySqlTestStack implements AutoCloseable {
   private static final HttpClient HTTP = HttpClient.newHttpClient();
 
   /**
-   * Inserts the test's rows. Runs with foreign key checks off (users reference
-   * themselves).
+   * Inserts the test's rows through TestSeed, once the modules are started
+   * (a company is filled from setup profiles by the modules' own writes).
+   * Runs with foreign key checks off (users reference themselves).
    */
   @FunctionalInterface
   public interface Seeder {
-    void seed(Statement st) throws SQLException;
+    void seed(TestSeed seed) throws SQLException;
   }
 
   private final HikariDataSource dataSource;
@@ -129,9 +131,15 @@ public final class MySqlTestStack implements AutoCloseable {
     HikariDataSource dataSource = DataSources.create(db);
     HikariDataSource autonomousDataSource = DataSources.createAutonomous(db);
     try {
-      seed(dataSource, seeder);
       host.start(new UnitOfWorkFactory(dataSource, autonomousDataSource));
+      // routes first: the setup profiles write through the resources' rules (docs/FOUNDATION.md F11)
       WebServer server = host.startWebServer(new WebServerConfig("127.0.0.1", 0));
+      try {
+        seed(dataSource, seeder, host.services());
+      } catch (RuntimeException | SQLException e) {
+        server.stop();
+        throw e;
+      }
       return new MySqlTestStack(dataSource, autonomousDataSource, server, host);
     } catch (RuntimeException | SQLException e) {
       try (autonomousDataSource) {
@@ -174,6 +182,22 @@ public final class MySqlTestStack implements AutoCloseable {
       throw new AssertionError("login as " + userNo + " failed: " + r.statusCode() + " " + r.body());
     }
     return json(r).get("token").asText();
+  }
+
+  /**
+   * The id of the company's row with this code (currencies, units, roles,
+   * tax tables...; {@code column} for another code column: account_no).
+   */
+  public long idOf(String table, long companyId, String code) {
+    return idOf(table, "code", companyId, code);
+  }
+
+  public long idOf(String table, String column, long companyId, String code) {
+    try (Connection c = dataSource.getConnection()) {
+      return TestSeed.idOf(c, table, column, companyId, code);
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   public URI uri(String path) {
@@ -352,11 +376,12 @@ public final class MySqlTestStack implements AutoCloseable {
     return out;
   }
 
-  private static void seed(HikariDataSource dataSource, Seeder seeder) throws SQLException {
+  private static void seed(HikariDataSource dataSource, Seeder seeder, ServiceRegistry services)
+      throws SQLException {
     try (Connection c = dataSource.getConnection(); Statement st = c.createStatement()) {
       st.execute("SET FOREIGN_KEY_CHECKS = 0");
       try {
-        seeder.seed(st);
+        seeder.seed(TestSeed.on(st, services));
         setLiveKeys(st);
         c.commit();
       } finally {
@@ -369,9 +394,9 @@ public final class MySqlTestStack implements AutoCloseable {
   private static final String LIVE_KEY_WRONG = "NOT (live_key <=> CASE WHEN deleted_at IS NULL THEN 1 END)";
 
   /**
-   * Seeds leave live_key out: it is set here on what they inserted, as the
-   * code writes it, until seeding goes through one class (docs/FOUNDATION.md
-   * F7). Two live seed rows sharing a unique key fail here.
+   * TestSeed's own inserts leave live_key out: it is set here on what they
+   * inserted, as the code writes it (what the setup profiles wrote has it
+   * already). Two live seed rows sharing a unique key fail here.
    */
   private static void setLiveKeys(Statement st) throws SQLException {
     for (String table : liveKeyTables(st)) {

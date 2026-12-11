@@ -1,13 +1,11 @@
 package com.lesconstructionssapete.stempyerpserver.modules.audit;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -54,8 +52,7 @@ class SecurityAuditMySqlTest {
   private static final long ACME = 2, OTHER = 3;
   private static final long U1 = 2, U2 = 3, U3 = 4;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
     seed.user(U1, "U1", "Member", ACME).user(U2, "U2", "Newcomer", null).user(U3, "U3", "Disabled member", ACME);
     seed.member(U1, ACME).member(U3, ACME, false);
@@ -115,7 +112,8 @@ class SecurityAuditMySqlTest {
     assertEquals(SystemActor.COMPANY_ID, change.companyId());
     assertEquals(0, change.changes().size());
     String hash = uow.executeReadOnly(u -> Jdbc.queryFirst(u,
-        "SELECT password_hash FROM user_credentials WHERE user_id = ? AND deleted_at IS NULL", rs -> rs.getString(1), U1))
+        "SELECT password_hash FROM user_credentials WHERE user_id = ? AND deleted_at IS NULL", rs -> rs.getString(1),
+        U1))
         .orElseThrow();
     assertEquals(0, (int) uow.executeReadOnly(u -> Jdbc.queryFirst(u,
         "SELECT COUNT(*) FROM audit_log WHERE changes IS NOT NULL AND CAST(changes AS CHAR) LIKE ?",

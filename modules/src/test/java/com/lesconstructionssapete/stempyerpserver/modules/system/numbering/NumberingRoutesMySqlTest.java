@@ -1,19 +1,17 @@
 package com.lesconstructionssapete.stempyerpserver.modules.system.numbering;
 
+import java.net.http.HttpResponse;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.AfterAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import java.net.http.HttpResponse;
-import java.sql.SQLException;
-import java.sql.Statement;
-import java.util.ArrayList;
-import java.util.List;
-
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,9 +21,9 @@ import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestS
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
-import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentNumbers;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentType;
@@ -124,8 +122,7 @@ class NumberingRoutesMySqlTest {
     });
   }
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Numbering manager", ACME)
         .user(U3, "U3", "Numbering reader", ACME).user(U4, "U4", "Other manager", OTHER).user(U5, "U5", "Nobody", ACME);
@@ -239,7 +236,8 @@ class NumberingRoutesMySqlTest {
     assertEquals("{\"read\":true,\"create\":false,\"update\":false,\"delete\":false,\"history\":false,"
         + "\"print\":false}", series.get("can").toString());
 
-    // documentType: an enum of every declared document type, the modules' and this test's own
+    // documentType: an enum of every declared document type, the modules' and this
+    // test's own
     JsonNode documentType = field(series, "documentType");
     assertEquals("enum", documentType.get("type").asText());
     assertEquals("Factures de vente", label(documentType, "sales.invoice"));
@@ -273,7 +271,8 @@ class NumberingRoutesMySqlTest {
   @Test
   void eachSeriesSaysWhatTheCallerMayDoAndWhatIsLocked() throws Exception {
     JsonNode series = createOrderSeries("CO", ORDER_PATTERN, "");
-    // the first series of a type is its default: not deletable; an order series has parameters: no setNext action
+    // the first series of a type is its default: not deletable; an order series has
+    // parameters: no setNext action
     assertEquals("{\"can\":{\"update\":true,\"delete\":false,\"print\":false},\"locked\":[],\"actions\":[]}",
         series.get("_meta").toString());
     assertTrue(createOrderSeries("CX", ORDER_PATTERN, "").get("_meta").get("can").get("delete").asBoolean());
@@ -429,7 +428,7 @@ class NumberingRoutesMySqlTest {
 
   @Test
   void deleteAnUnusedSeries() throws Exception {
-    createOrderSeries("CO", ORDER_PATTERN, "");                     // the default
+    createOrderSeries("CO", ORDER_PATTERN, ""); // the default
     long id = createOrderSeries("CX", ORDER_PATTERN, "").get("id").asLong();
     String path = "/numbering/series/" + id;
 

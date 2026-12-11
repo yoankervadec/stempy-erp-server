@@ -1,16 +1,14 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.math.BigDecimal;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -23,7 +21,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 
 /**
  * Draft sales invoices (docs/ARCHITECTURE.md §28.4) against MySQL, with the
- * tax data of the test seed: defaults from the customer and the product, Quebec and
+ * tax data of the test seed: defaults from the customer and the product, Quebec
+ * and
  * Ontario taxes, zero-rated and negative lines, an invoice in USD, tax gaps
  * as warnings, the rules that refuse a draft, and a posted invoice locked.
  */
@@ -32,11 +31,11 @@ class SalesInvoiceDraftMySqlTest {
   private static final String PASSWORD = "test-password";
   private static final String INVOICES = SalesModule.INVOICES_PATH;
   private static final String DATE = "2026-11-15"; // within the seeded rates
-  private static final long CAD = 1, USD = 2;
+  private static long cad, usd, unit;
 
   private static MySqlTestStack stack;
   private static UnitOfWorkFactory uow;
-  private static String admin; // U1: ADMINISTRATOR of ACME (base currency CAD)
+  private static String admin; // U1: ADMINISTRATOR of ACME (base currency cad)
   private static String reader; // U2: sales.invoice.read
 
   private static long quebec, ontario, american, disabledCustomer;
@@ -53,16 +52,19 @@ class SalesInvoiceDraftMySqlTest {
     admin = stack.login("U1", PASSWORD);
     reader = stack.login("U2", PASSWORD);
     uow = new UnitOfWorkFactory(stack.dataSource());
+    cad = stack.idOf("currencies", ACME, "CAD");
+    usd = stack.idOf("currencies", ACME, "USD");
+    unit = stack.idOf("units_of_measure", ACME, "UN");
 
-    quebec = customer("Quebec client", CAD, "CA", "QC", "H2X 1Y4", "");
-    ontario = customer("Ontario client", CAD, "CA", "ON", "M5V 2T6", "");
-    american = customer("US client", USD, "US", null, null, "");
-    disabledCustomer = customer("Gone client", CAD, "CA", "QC", "H2X 1Y4", ",\"isEnabled\":false");
+    quebec = customer("Quebec client", cad, "CA", "QC", "H2X 1Y4", "");
+    ontario = customer("Ontario client", cad, "CA", "ON", "M5V 2T6", "");
+    american = customer("US client", usd, "US", null, null, "");
+    disabledCustomer = customer("Gone client", cad, "CA", "QC", "H2X 1Y4", ",\"isEnabled\":false");
     long category = id(ok(201, send("POST", "/masterdata/product-categories",
         "{\"code\":\"HW\",\"description\":\"Hardware\"}", admin)));
-    bolts = product("BOLT", "Bolts", "100.0000", CAD, "STANDARD", category);
-    exportService = product("EXP", "Export service", "80.0000", CAD, "ZERO_RATED", category);
-    usdWidget = product("WIDGET", "Widget", "12.5000", USD, "STANDARD", category);
+    bolts = product("BOLT", "Bolts", "100.0000", cad, "STANDARD", category);
+    exportService = product("EXP", "Export service", "80.0000", cad, "ZERO_RATED", category);
+    usdWidget = product("WIDGET", "Widget", "12.5000", usd, "STANDARD", category);
   }
 
   @AfterAll
@@ -77,11 +79,9 @@ class SalesInvoiceDraftMySqlTest {
   private static final long ACME = 2;
   private static final long U1 = 2, U2 = 3;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME");
-    seed.currency(ACME, 1, "CAD", "Canadian dollar").currency(ACME, 2, "USD", "US dollar");
-    seed.unit(ACME, 1, "UN", "Unit");
+    seed.currency(ACME, "USD", "US dollar");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Reader", ACME);
     seed.member(U1, ACME).member(U2, ACME);
     seed.role(ACME, 11, "SALES_READER", List.of("sales.invoice.read"));
@@ -105,17 +105,19 @@ class SalesInvoiceDraftMySqlTest {
 
   private static long customer(String name, long currency, String country, String province, String postalCode,
       String more) throws Exception {
-    String address = province == null ? "" : ",\"provinceCode\":\"%s\",\"postalCode\":\"%s\"".formatted(province,
-        postalCode);
-    return id(ok(201, send("POST", "/masterdata/customers", "{\"name\":\"%s\",\"currencyId\":%d,\"countryCode\":\"%s\"%s%s}"
-        .formatted(name, currency, country, address, more), admin)));
+    String address = province == null ? ""
+        : ",\"provinceCode\":\"%s\",\"postalCode\":\"%s\"".formatted(province,
+            postalCode);
+    return id(
+        ok(201, send("POST", "/masterdata/customers", "{\"name\":\"%s\",\"currencyId\":%d,\"countryCode\":\"%s\"%s%s}"
+            .formatted(name, currency, country, address, more), admin)));
   }
 
   private static long product(String no, String name, String price, long currency, String taxCategory,
       long category) throws Exception {
     return id(ok(201, send("POST", "/masterdata/products", """
-        {"productNo": "%s", "name": "%s", "unitAmount": "%s", "currencyId": %d, "unitOfMeasureId": 1,
-         "productCategoryId": %d, "taxCategoryCode": "%s"}""".formatted(no, name, price, currency, category,
+        {"productNo": "%s", "name": "%s", "unitAmount": "%s", "currencyId": %d, "unitOfMeasureId": %d,
+         "productCategoryId": %d, "taxCategoryCode": "%s"}""".formatted(no, name, price, currency, unit, category,
         taxCategory), admin)));
   }
 
@@ -151,13 +153,13 @@ class SalesInvoiceDraftMySqlTest {
 
     assertEquals("DRAFT", inv.get("status").asText());
     assertTrue(inv.get("invoiceNo").isNull());
-    assertEquals(CAD, inv.get("currencyId").asLong());
+    assertEquals(cad, inv.get("currencyId").asLong());
     assertEquals("CA-QC", inv.get("placeOfSupply").asText());
     assertEquals("2026-12-15", inv.get("dueDate").asText());
     JsonNode bolt = inv.get("lines").get(0);
     assertEquals(1, bolt.get("lineNo").asInt());
     assertEquals("Bolts", bolt.get("description").asText());
-    assertEquals(1, bolt.get("unitOfMeasureId").asLong());
+    assertEquals(unit, bolt.get("unitOfMeasureId").asLong());
     assertAmount("100", bolt.get("unitPrice"));
     assertEquals("STANDARD", bolt.get("taxCategoryCode").asText());
     assertAmount("200.00", bolt.get("lineAmount"));
@@ -169,7 +171,8 @@ class SalesInvoiceDraftMySqlTest {
     assertAmount("0", inv.get("hstAmount"));
     assertAmount("52.41", inv.get("taxTotal"));
     assertAmount("402.41", inv.get("total"));
-    // the line taxes add up to the document's (200: 10.00 + 19.95; 150: 7.50 + 14.96)
+    // the line taxes add up to the document's (200: 10.00 + 19.95; 150: 7.50 +
+    // 14.96)
     assertAmount("29.95", bolt.get("taxAmount"));
     assertAmount("22.46", inv.get("lines").get(1).get("taxAmount"));
     assertEquals(inv, ok(200, send("GET", INVOICES + "/" + id(inv), null, admin)));
@@ -226,7 +229,7 @@ class SalesInvoiceDraftMySqlTest {
     // the CAD-priced bolts need a price: a warning, then the save's REQUIRED
     assertEquals(List.of("lines[1].unitPrice:PRICE_IN_OTHER_CURRENCY"), problems(calculated.get("warnings")));
     assertEquals(List.of("lines[1].unitPrice:REQUIRED"), problems(calculated.get("errors")));
-    assertEquals(USD, inv.get("currencyId").asLong());
+    assertEquals(usd, inv.get("currencyId").asLong());
     assertAmount("12.5", inv.get("lines").get(0).get("unitPrice"));
     assertAmount("95.00", inv.get("subtotal"));
     assertAmount("4.75", inv.get("gstAmount"));
@@ -269,7 +272,8 @@ class SalesInvoiceDraftMySqlTest {
             .formatted(disabledCustomer, DATE), admin)));
     // no customer: no currency to start from either
     assertEquals(List.of("currencyId:REQUIRED", "customerId:REQUIRED", "lines[0].description:REQUIRED",
-        "lines[0].quantity:REQUIRED", "lines[0].unitPrice:REQUIRED"), errors(send("POST", INVOICES,
+        "lines[0].quantity:REQUIRED", "lines[0].unitPrice:REQUIRED"),
+        errors(send("POST", INVOICES,
             "{\"invoiceDate\": \"%s\", \"lines\": [{}]}".formatted(DATE), admin)));
     assertEquals(List.of("lines[0].lineAmount:READ_ONLY", "status:READ_ONLY", "total:READ_ONLY"),
         errors(send("POST", INVOICES, """
@@ -319,8 +323,8 @@ class SalesInvoiceDraftMySqlTest {
 
   @Test
   void aCustomerWithInvoicesCantBeDeletedOnlyDisabled() throws Exception {
-    long used = customer("Busy client", CAD, "CA", "QC", "H2X 1Y4", "");
-    long unused = customer("Idle client", CAD, "CA", "QC", "H2X 1Y4", "");
+    long used = customer("Busy client", cad, "CA", "QC", "H2X 1Y4", "");
+    long unused = customer("Idle client", cad, "CA", "QC", "H2X 1Y4", "");
     long invoice = id(create("""
         {"customerId": %d, "invoiceDate": "%s", "lines": [{"productId": %d, "quantity": "1"}]}"""
         .formatted(used, DATE, bolts)));
@@ -365,7 +369,8 @@ class SalesInvoiceDraftMySqlTest {
     assertEquals("DRAFT", blank.get("status").asText());
     assertTrue(blank.get("invoiceDate").asText().matches("\\d{4}-\\d{2}-\\d{2}"));
     JsonNode layout = invoices.get("layout");
-    assertEquals("[\"lineDiscountTotal\",\"orderDiscountTotal\",\"subtotal\",\"gstAmount\",\"hstAmount\",\"qstAmount\",\"pstAmount\",\"taxTotal\",\"total\"]",
+    assertEquals(
+        "[\"lineDiscountTotal\",\"orderDiscountTotal\",\"subtotal\",\"gstAmount\",\"hstAmount\",\"qstAmount\",\"pstAmount\",\"taxTotal\",\"total\"]",
         layout.get("summary").toString());
     JsonNode lineAmount = null;
     for (JsonNode c : layout.get("collections").get(0).get("columns")) {

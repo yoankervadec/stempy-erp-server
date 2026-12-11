@@ -1,0 +1,24 @@
+// ZERO_RATED and EXEMPT both charge no tax, but differ for input tax credits.
+[
+  {
+    "code": "STANDARD",
+    "description": {
+      "fr": "Taxable aux taux du lieu de fourniture",
+      "en": "Taxable at the full rates of the place of supply"
+    }
+  },
+  {
+    "code": "ZERO_RATED",
+    "description": {
+      "fr": "Détaxé, 0 % (ex. produits alimentaires de base, exportations) : crédits de taxe permis",
+      "en": "Taxable at 0 % (e.g. basic groceries, exports): input tax credits allowed"
+    }
+  },
+  {
+    "code": "EXEMPT",
+    "description": {
+      "fr": "Exonéré (ex. la plupart des loyers résidentiels) : aucun crédit de taxe",
+      "en": "Not taxable (e.g. most residential rents): no input tax credits"
+    }
+  }
+]

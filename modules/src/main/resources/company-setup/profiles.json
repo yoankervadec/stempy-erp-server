@@ -1,0 +1,27 @@
+// The setup profiles a new company chooses from (docs/FOUNDATION.md F11).
+// base is always applied first; each other profile after the ones it requires.
+// A profile's folder holds one file per resource (the SetupStep names), each an
+// array of rows in the API's field names; a reference names its row by code.
+{
+  "base": {
+    "description": {
+      "fr": "Ce dont toute entreprise a besoin : sa devise, les unités de mesure courantes, le rôle ADMINISTRATOR",
+      "en": "What every company needs: its currency, the common units of measure, the ADMINISTRATOR role"
+    },
+    "requires": []
+  },
+  "ca-tax": {
+    "description": {
+      "fr": "Taxes de vente canadiennes : TPS, TVQ, TVH et TVP de chaque province et territoire",
+      "en": "Canadian sales taxes: GST, QST, HST and PST of every province and territory"
+    },
+    "requires": []
+  },
+  "ca-accounts": {
+    "description": {
+      "fr": "Un plan comptable canadien simple, avec la configuration des ventes et des stocks qui l'utilise",
+      "en": "A simple Canadian chart of accounts, with the sales and inventory setup that uses it"
+    },
+    "requires": []
+  }
+}

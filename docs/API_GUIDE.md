@@ -1445,13 +1445,11 @@ Without `lineNo`, every line and the header move. Answers with the invoice. The 
 
 ## 14. Optional: a second user and company, to test permissions
 
-Companies can't be created through the API, so the second company is SQL:
-
-```sql
--- as in the README's "Create a first user": the company, its currency and its ADMINISTRATOR role (roles are per company)
-```
+Companies can't be created through the API yet, so the second company comes from the CLI, as in the README's "Create a first company and user" (its `ADMINISTRATOR` role comes from the `base` profile: roles are per company):
 
 ```bash
+java -jar app/target/stempy-erp-server.jar create-company code=DEMO "description=Demo" baseCurrencyCode=CAD \
+    defaultLanguage=en timeZone=America/Toronto countryCode=CA profiles=ca-tax,ca-accounts
 java -jar app/target/stempy-erp-server.jar assign-role U1 DEMO ADMINISTRATOR   # DEMO's ADMINISTRATOR; U1 now has 2 companies
 ```
 

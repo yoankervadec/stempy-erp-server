@@ -6,7 +6,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -74,11 +73,8 @@ class ItemRoutesMySqlTest {
   private static final long ACME = 2, OTHER = 3;
   private static final long U1 = 2, U2 = 3;
 
-  private static void seed(Statement st) throws SQLException {
-    TestSeed seed = TestSeed.on(st);
+  private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME").company(OTHER, "OTHER");
-    seed.currency(ACME, 1, "CAD", "Canadian dollar");
-    seed.unit(ACME, 1, "UN", "Unit");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Other admin", OTHER);
     seed.member(U1, ACME).member(U2, OTHER);
     seed.role(ACME, 10, "CATALOG", List.of("masterdata.product.read", "masterdata.productCategory.read"), "name",
@@ -86,19 +82,22 @@ class ItemRoutesMySqlTest {
     seed.role(OTHER, 110, "CATALOG", List.of("masterdata.product.read", "masterdata.productCategory.read"), "name",
         "Catalog reader");
     seed.assign(U1, ACME, 10).assign(U2, OTHER, 110);
-    st.execute("""
-        INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
-          (1, 2, 'HW', 'Hardware', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 2, 'EL', 'Electrical', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 3, 'HW-B', 'Other hardware', 3, 3, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
-    st.execute("""
-        INSERT INTO products (id, company_id, product_no, name, unit_of_measure_id, unit_amount,
-                              currency_id, product_category_id, created_by, updated_by, deleted_at, version, type, tax_category_code, costing_method, is_enabled, created_at, updated_at) VALUES
-          (1, 2, 'P-001', 'Hex Bolt M8',        1, 0.2500, 1, 1, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (2, 2, 'P-002', 'Wood screw 50% off', 1, 0.1000, 1, 1, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (3, 2, 'P-003', 'Wire 14 AWG',        1, 1.7500, 1, 2, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (4, 2, 'P-004', 'Old bolt',           1, 1.0000, 1, 1, 2, 2, CURRENT_TIMESTAMP, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (5, 3, 'P-B01', 'Hex Bolt M8',        1, 0.3000, 1, 3, 3, 3, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    seed.st().execute(
+        """
+            INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
+              (1, 2, 'HW', 'Hardware', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (2, 2, 'EL', 'Electrical', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (3, 3, 'HW-B', 'Other hardware', 3, 3, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    seed.st().execute(
+        """
+            INSERT INTO products (id, company_id, product_no, name, unit_of_measure_id, unit_amount,
+                                  currency_id, product_category_id, created_by, updated_by, deleted_at, version, type, tax_category_code, costing_method, is_enabled, created_at, updated_at) VALUES
+              (1, 2, 'P-001', 'Hex Bolt M8',        1, 0.2500, 1, 1, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (2, 2, 'P-002', 'Wood screw 50% off', 1, 0.1000, 1, 1, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (3, 2, 'P-003', 'Wire 14 AWG',        1, 1.7500, 1, 2, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (4, 2, 'P-004', 'Old bolt',           1, 1.0000, 1, 1, 2, 2, CURRENT_TIMESTAMP, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (5, 3, 'P-B01', 'Hex Bolt M8',        1, 0.3000, 1, 3, 3, 3, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+    seed.productsInBaseUnitAndCurrency(); // the 1s above are placeholders
   }
 
   // ---- helpers ----
@@ -278,7 +277,8 @@ class ItemRoutesMySqlTest {
     assertTrue(disposition.startsWith("attachment; filename=\"") && disposition.contains(".csv"), disposition);
     assertTrue(r.body().startsWith("\uFEFF"), "UTF-8 BOM for Excel");
     List<String> lines = List.of(r.body().substring(1).split("\r\n"));
-    // the page limit is ignored, the soft-deleted P-004 and company 2's product are left out
+    // the page limit is ignored, the soft-deleted P-004 and company 2's product are
+    // left out
     assertEquals(4, lines.size(), r.body());
     assertEquals(4, lines.get(0).split(",").length, lines.get(0));
     assertEquals("P-003,Wire 14 AWG,1.7500,EL", lines.get(1));
@@ -296,7 +296,8 @@ class ItemRoutesMySqlTest {
         r.headers().firstValue("Content-Type").orElseThrow());
     String sheet = "";
     String strings = "";
-    // the entries' sizes are only in the central directory (streamed): read it as a file
+    // the entries' sizes are only in the central directory (streamed): read it as a
+    // file
     Path file = Files.createTempFile("export", ".xlsx");
     try {
       Files.write(file, r.body());
