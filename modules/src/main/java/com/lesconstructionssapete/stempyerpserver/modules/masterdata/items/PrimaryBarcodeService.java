@@ -27,20 +27,19 @@ public class PrimaryBarcodeService {
     this.deleteAll = deleteAll;
   }
 
-  void onChange(UnitOfWork uow, EntityChanged event) {
-    if (event.entity().equals(Product.DEF.name())) {
-      if (event instanceof EntityChanged.Deleted d) {
-        deleteAll.execute(uow, new DeleteProductBarcodesOperation.Input(d.companyId(), d.id(), d.userId(),
-            d.requestId(), d.occurredAt()));
-      }
-      return;
+  /** A product's changes: its barcodes go when it does. */
+  void onProductChange(UnitOfWork uow, EntityChanged event) {
+    if (event instanceof EntityChanged.Deleted d) {
+      deleteAll.execute(uow, new DeleteProductBarcodesOperation.Input(d.companyId(), d.id(), d.userId(),
+          d.requestId(), d.occurredAt()));
     }
-    if (!event.entity().equals(ProductBarcode.DEF.name())) {
-      return;
-    }
+  }
+
+  /** A barcode's changes. */
+  void onBarcodeChange(UnitOfWork uow, EntityChanged event) {
     switch (event) {
       case EntityChanged.Created c -> {
-        FieldChange product = c.changes().get(ProductBarcode.PRODUCT_ID.name());
+        FieldChange product = c.change(ProductBarcode.PRODUCT_ID);
         if (product != null && product.newValue() != null) {
           keep(uow, c, c.companyId(), Long.parseLong(product.newValue().toString()), primary(c) ? c.id() : null);
         }
@@ -59,7 +58,7 @@ public class PrimaryBarcodeService {
 
   /** Whether the write set isPrimary to true. */
   private static boolean primary(EntityChanged e) {
-    FieldChange f = e.changes().get(ProductBarcode.IS_PRIMARY.name());
+    FieldChange f = e.change(ProductBarcode.IS_PRIMARY);
     return f != null && Boolean.parseBoolean(String.valueOf(f.newValue()));
   }
 

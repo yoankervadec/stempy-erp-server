@@ -10,7 +10,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.F
 
 /**
  * Gives a new product its first dated price (docs/ARCHITECTURE.md §32.2), in
- * the creating transaction: subscribed to EntityChanged by PricingModule.
+ * the creating transaction: subscribed to a product's EntityChanged by
+ * PricingModule.
  */
 public class InitialPriceService {
 
@@ -21,10 +22,10 @@ public class InitialPriceService {
   }
 
   void onChange(UnitOfWork uow, EntityChanged event) {
-    if (!(event instanceof EntityChanged.Created created) || !created.entity().equals(Product.DEF.name())) {
+    if (!(event instanceof EntityChanged.Created created)) {
       return;
     }
-    FieldChange price = created.changes().get(Product.UNIT_AMOUNT.name());
+    FieldChange price = created.change(Product.UNIT_AMOUNT);
     if (price == null || price.newValue() == null) {
       return; // required: a create without it is refused before it is written
     }

@@ -85,7 +85,8 @@ public class ItemsModule implements ERPModule {
   @Override
   public void registerEventHandlers(EventBus eventBus, ServiceRegistry services) {
     // one primary barcode per product; a deleted product's barcodes go with it
-    eventBus.subscribe(EntityChanged.class, primaryBarcodes::onChange);
+    eventBus.subscribe(EntityChanged.class, EntityChanged.on(Product.DEF, primaryBarcodes::onProductChange));
+    eventBus.subscribe(EntityChanged.class, EntityChanged.on(ProductBarcode.DEF, primaryBarcodes::onBarcodeChange));
   }
 
   @Override
