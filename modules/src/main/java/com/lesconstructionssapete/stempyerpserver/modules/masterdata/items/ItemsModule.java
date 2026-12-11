@@ -62,7 +62,9 @@ public class ItemsModule implements ERPModule {
     permissions
         .declareEntity("masterdata.product", "products")
         .declareEntity("masterdata.productCategory", "product categories")
-        .declareEntity(BARCODE_PERMISSION, "product barcodes");
+        .declareEntity(BARCODE_PERMISSION, "product barcodes")
+        .declareFieldRead("masterdata.product", "cost",
+            "See what products cost: their unit cost, and the costs and margins on price changes and inventory journals");
   }
 
   @Override

@@ -954,13 +954,13 @@ Lowercase dot-separated segments, camelCase within a segment, validated by regex
 
 ```
 <module>.<resource>.<action>                    methods / operations
-<module>.<resource>.field.<field>.read|write    fields (only for sensitive fields)
+<module>.<resource>.field.<field>.read|write    fields (only for sensitive fields); <field> may name a group
 
 masterdata.product.read          list / query products
 masterdata.product.create
 masterdata.product.update        PATCH products
 masterdata.product.delete
-masterdata.product.field.unitAmount.read     e.g. hide cost/price from some roles
+masterdata.product.field.cost.read     see what products cost (a field group: every cost and margin field)
 sales.order.post                 a business action, not CRUD
 users.role.manage
 users.membership.manage
@@ -970,7 +970,8 @@ audit.history.read               see records' change history (on top of their re
 Rules:
 
 - **Fields are open by default.** A field with no declared permission is visible/writable to anyone who holds the entity-level permission. Field permissions are the exception, for sensitive data (cost, salary, margins).
-- Field read ≠ field write: `write` does not imply `read`; declare both when a field is restricted.
+- Field read ≠ field write: `write` does not imply `read`; declare both when a field is restricted. A field the caller may not read can't be written either: it is unknown to them (`UNKNOWN_FIELD`).
+- **Field groups** (FOUNDATION.md F8b): when several fields are hidden for the same reason, one permission covers them all, on any number of entities, and its `<field>` segment names the group. One exists: `masterdata.product.field.cost.read` (`ItemsApi.COST_READ`), on `product.unitCost`, `priceChangeLine.unitCost` and `.marginPercent`, `inventoryJournalLine.unitCost`. Without it, a price change's lines still get their cost (the server computes them) and its `BELOW_COST` warning still shows, without the value; an inventory journal line can't be given a unit cost, so it is posted at the average or product cost.
 - **Never reuse or rename a permission name casually.** Grants are stored by name; a rename silently revokes it everywhere. Renames go through a Flyway data migration that rewrites stored grants.
 
 ### 16.4 How a module declares permissions
@@ -984,12 +985,15 @@ public void registerPermissions(PermissionRegistry permissions) {
   permissions
       .declareEntity("masterdata.product", "products")              // .read .create .update .delete
       .declareEntity("masterdata.productCategory", "product categories")
-      .declare("masterdata.product.field.unitAmount.read", "See product unit amounts");  // example: none declared yet
+      .declareFieldRead("masterdata.product", "cost", "See what products cost: ...");  // masterdata.product.field.cost.read
 }
 
-// Product: a restricted field
-public static final Field<Product, BigDecimal> UNIT_AMOUNT = DEF.unitPrice(...)
-    .readPermission("masterdata.product.field.unitAmount.read");
+// ItemsApi: the name, for the other modules' fields
+String COST_READ = PermissionRegistry.fieldRead("masterdata.product", "cost");
+
+// Product, PriceChangeLine, InventoryJournalLine: a restricted field
+public static final Field<Product, BigDecimal> UNIT_COST = DEF.unitCost(...)
+    .readPermission(ItemsApi.COST_READ);
 
 // A hand-written route checks through PermissionChecker (EntityEndpoints does it for generic routes)
 permissionChecker.require(rc, "sales.invoice.post");
@@ -997,6 +1001,7 @@ permissionChecker.require(rc, "sales.invoice.post");
 
 - `PermissionRegistry` follows the other registries' lifecycle: register at startup, `freeze()`, then immutable. Each permission has a name and a description (English only, §16.15).
 - `PermissionChecker.require` fails on an **undeclared** permission (a typo would otherwise deny everyone); `EntityEndpoints` checks that at route registration.
+- **Adding a field permission** (or a field to a group) is the declaration and `.readPermission(...)` / `.writePermission(...)` on each field. The generic paths then apply it with nothing more: reads, lists, `GET {path}/new`, exports and their PDFs, filters, sorts and search (`UNKNOWN_FIELD`), writes, document lines and drafts, history (masked, document lines included), `/meta` (forms, layouts, collections, FactBox columns, lookups) and reference titles. What isn't generic must be checked by hand, with `rc.hasPermission(...)`: values a module puts in a message or its params (the price change `BELOW_COST` warning), hand-written reports, prints and FactBox reports, and hand-written repositories' answers. `FieldPermissionsMySqlTest` fails on a unit-cost or margin field without a read permission, so a new entity can't forget the cost group.
 - **Every route checks a permission, first** (FOUNDATION.md F8a): before it looks a record up or reads the body, so a caller without it gets 403 and learns nothing (not whether an id exists, not what the body should hold). A route whose permission depends on the body (the cross-company actions, §16.15) reads the body only to know where to check. The open routes are few and listed in `RoutePermissionsMySqlTest`, which calls every registered route as a member who holds nothing.
 
 ### 16.5 Effective permissions
@@ -1144,7 +1149,7 @@ At login, a user with **no** enabled membership gets the usual invalid-credentia
 
 ### 16.12 Tests
 
-Unit: `PermissionRegistry` (name validation, duplicates, freeze), the 16.5 formula (role union, `all_permissions`, DENY wins, stale names dropped), the cache (TTL with a manual clock, invalidation), company resolution (16.7). `EntityRegistry.freeze()` rejects an undeclared field permission. MySQL end-to-end: a user in two companies with different roles sees different fields from the same query; a DENY override; `X-Company-Id` for a non-member is 403; a role change applies on the next request; `createdByUser` resolves across companies. The admin API: `AccessAdminRoutesMySqlTest` (§16.15). Every route: `RoutePermissionsMySqlTest` (§16.4).
+Unit: `PermissionRegistry` (name validation, duplicates, freeze), the 16.5 formula (role union, `all_permissions`, DENY wins, stale names dropped), the cache (TTL with a manual clock, invalidation), company resolution (16.7). `EntityRegistry.freeze()` rejects an undeclared field permission. MySQL end-to-end: a user in two companies with different roles sees different fields from the same query; a DENY override; `X-Company-Id` for a non-member is 403; a role change applies on the next request; `createdByUser` resolves across companies. The admin API: `AccessAdminRoutesMySqlTest` (§16.15). Every route: `RoutePermissionsMySqlTest` (§16.4). Field permissions in use: `FieldPermissionsMySqlTest` (§16.3).
 
 ### 16.13 Implementation order
 
@@ -1160,7 +1165,7 @@ How to call it: docs/API_GUIDE.md §12. Under `/access`, in `modules/users`:
 
 | What | Routes | Permissions | Orchestrator |
 | --- | --- | --- | --- |
-| Permission catalogue | `GET /access/permissions` | `users.role.read` or `users.access.read` | `RoleService` |
+| Permission catalogue | `GET /access/permissions`: each with its `group` (the resource, `PermissionRegistry.group`), `field`, and for a field permission the `fields` it covers (`EntityRegistry.fieldsWithPermission`), so the role editor lists field permissions under their resource (FOUNDATION.md F8b) | `users.role.read` or `users.access.read` | `RoleService` |
 | User accounts (install-wide) | generic QUERY / GET / history on `User.DEF`; hand-written POST, PATCH, `POST {id}/password` (a `setPassword` record action) | `users.user.read` / `.manage` | `UserAccountService` |
 | Roles (install-wide) | generic QUERY / GET / history on `Role.DEF`; hand-written POST, PATCH (`permissions` in the body), `GET {id}/permissions` | `users.role.read` / `.manage` | `RoleService` |
 | Members of the request's company | `GET /access/members`, `GET` / `PUT /access/members/{userId}` | `users.access.read` / `.manage` | `MembershipService` |

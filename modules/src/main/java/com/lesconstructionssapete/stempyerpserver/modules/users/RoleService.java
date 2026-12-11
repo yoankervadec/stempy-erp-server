@@ -23,6 +23,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.security.CachedCompanyAccess;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupContext;
@@ -50,6 +51,7 @@ public class RoleService {
   private final UnitOfWorkFactory uowFactory;
   private final PermissionChecker permissions;
   private final PermissionRegistry registry;
+  private final EntityRegistry entities;
   private final CachedCompanyAccess cache;
   private final Clock clock;
   private final LockAccessOperation lock;
@@ -59,11 +61,12 @@ public class RoleService {
   private final UpdateRoleOperation updateRole;
 
   public RoleService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, PermissionRegistry registry,
-      CachedCompanyAccess cache, Clock clock, LockAccessOperation lock, SnapshotAccessOperation snapshot,
+      EntityRegistry entities, CachedCompanyAccess cache, Clock clock, LockAccessOperation lock, SnapshotAccessOperation snapshot,
       FindRoleOperation findRole, CreateRoleOperation createRole, UpdateRoleOperation updateRole) {
     this.uowFactory = uowFactory;
     this.permissions = permissions;
     this.registry = registry;
+    this.entities = entities;
     this.cache = cache;
     this.clock = clock;
     this.lock = lock;
@@ -79,9 +82,15 @@ public class RoleService {
       permissions.require(rc, MembershipService.READ);
     }
     return registry.all().stream()
-        .map(p -> new PermissionView(p.name(), p.description(), true))
+        .map(p -> view(p.name(), p.description(), true))
         .sorted(Comparator.comparing(PermissionView::name))
         .toList();
+  }
+
+  private PermissionView view(String name, String description, boolean declared) {
+    boolean field = PermissionRegistry.isFieldPermission(name);
+    return new PermissionView(name, description, declared, PermissionRegistry.group(name), field,
+        field ? entities.fieldsWithPermission(name) : List.of());
   }
 
   /** What the role gives; stored names no module declares any more are listed with declared false. */
@@ -91,8 +100,8 @@ public class RoleService {
         new FindRoleOperation.Input(rc.companyId(), id))).orElseThrow(() -> notFound(id));
     List<PermissionView> list = role.permissions().stream()
         .map(name -> registry.all().stream().filter(p -> p.name().equals(name)).findFirst()
-            .map(p -> new PermissionView(name, p.description(), true))
-            .orElse(new PermissionView(name, null, false)))
+            .map(p -> view(name, p.description(), true))
+            .orElse(view(name, null, false)))
         .toList();
     return new RolePermissions(role.role().id(), role.role().fields().code(), role.role().version(),
         role.role().fields().allPermissions(), list);

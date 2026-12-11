@@ -1,8 +1,10 @@
 package com.lesconstructionssapete.stempyerpserver.platform.entity;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
@@ -111,6 +113,23 @@ public class EntityRegistry {
 
   public Collection<EntityDefinition<?>> all() {
     return Collections.unmodifiableCollection(byName.values());
+  }
+
+  /**
+   * The fields whose read or write permission is {@code permission}, as
+   * "entity.field" in registration order: what a field permission covers,
+   * for an administrator (FOUNDATION.md F8b). Empty for any other permission.
+   */
+  public List<String> fieldsWithPermission(String permission) {
+    List<String> out = new ArrayList<>();
+    for (EntityDefinition<?> def : byName.values()) {
+      for (Field<?, ?> f : def.fields()) {
+        if (permission.equals(f.readPermission()) || permission.equals(f.writePermission())) {
+          out.add(def.name() + "." + f.name());
+        }
+      }
+    }
+    return out;
   }
 
 }

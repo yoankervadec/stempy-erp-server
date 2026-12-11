@@ -1000,7 +1000,7 @@ PUT  /access/members/7                 { "roles": ["ACCOUNTANT"] }              
 
 | Method | Path | Body | Permission | Returns |
 | --- | --- | --- | --- | --- |
-| `GET` | `/access/permissions` | – | `users.role.read` or `users.access.read` | `200 { "data": [{ name, description }] }`, every permission the code declares |
+| `GET` | `/access/permissions` | – | `users.role.read` or `users.access.read` | `200 { "data": [{ name, description, declared, group, field, fields }] }`, every permission the code declares |
 | `QUERY` | `/access/users` | search (§6) | `users.user.read` | `200` page |
 | `GET` | `/access/users/{id}` | – | `users.user.read` | `200 user` |
 | `GET` | `/access/users/{id}/history` | – | `users.user.read` + `audit.history.read` | account changes (§5) |
@@ -1048,6 +1048,8 @@ A password is 8 to 256 characters. Setting it ends the user's sessions. The `SYS
 ```
 
 In `/meta`, the `member` screen describes these fields (`fields.member`): `isEnabled`, `roles` (`multiple`, a `lookup` on `role.code`) and `overrides` (`map` of `GRANT` / `DENY`, keyed by the permissions of `GET /access/permissions`) are writable with `manage`; `userNo`, `name`, `userEnabled` and `permissions` are shown only.
+
+**The permission catalogue.** Each permission has a `group`, the resource it belongs to (`masterdata.product` for `masterdata.product.read` and for `masterdata.product.field.cost.read`): list a resource's permissions together. `field` is `true` for a field permission, which hides fields rather than allowing an action; its `fields` lists what it hides, as `entity.field` (`["product.unitCost", "priceChangeLine.unitCost", "priceChangeLine.marginPercent", "inventoryJournalLine.unitCost"]` for the cost); `[]` for the others. A role's `GET /access/roles/{id}/permissions` items have the same shape. A field you may not read is left out of every answer and is `UNKNOWN_FIELD` in filters, sorts and bodies; its changes show as `{"masked": true}` in histories, document lines included.
 
 `permissions` is what the roles and overrides give in this company now (empty while the user or the membership is disabled). In `PUT`, each part you send **replaces** what is stored, and the parts you leave out stay as they are: `{"roles": []}` removes every role, `{"overrides": {}}` removes every override, `{"isEnabled": false}` takes the company away without forgetting the roles. A user who isn't a member yet becomes one (enabled unless you send `isEnabled: false`), and a company they gain becomes their default if they had none.
 

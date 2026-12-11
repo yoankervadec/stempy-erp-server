@@ -50,7 +50,7 @@ public final class WriteBuilder {
   public <E> SQLWrite<E> insert(EntityDefinition<E> def, Map<String, ?> body, WriteContext ctx,
       FieldAccess access, Map<String, ?> serverValues) {
     List<FieldError> errors = new ArrayList<>();
-    Map<Field<E, ?>, Object> values = accept(def, withoutServerFields(body, serverValues, errors), access, true,
+    Map<Field<E, ?>, Object> values = accept(def, withoutServerFields(def, body, serverValues, access, errors), access, true,
         errors);
     values.putAll(server(def, serverValues));
     for (Field<E, ?> f : def.fields()) {
@@ -105,7 +105,7 @@ public final class WriteBuilder {
     }
     requireVersion(def, expectedVersion);
     List<FieldError> errors = new ArrayList<>();
-    Map<Field<E, ?>, Object> values = accept(def, withoutServerFields(patch, serverValues, errors), access, false,
+    Map<Field<E, ?>, Object> values = accept(def, withoutServerFields(def, patch, serverValues, access, errors), access, false,
         errors);
     values.putAll(server(def, serverValues));
     throwIfAny(errors);
@@ -142,16 +142,22 @@ public final class WriteBuilder {
 
   // ---- internals ----
 
-  /** The client's body without the fields the server sets; a client sending one gets READ_ONLY. */
-  private static Map<String, ?> withoutServerFields(Map<String, ?> body, Map<String, ?> serverValues,
-      List<FieldError> errors) {
+  /**
+   * The client's body without the fields the server sets; a client sending
+   * one gets READ_ONLY, or UNKNOWN_FIELD if they may not read it (as accept
+   * says it, so a hidden field's existence isn't revealed).
+   */
+  private static <E> Map<String, ?> withoutServerFields(EntityDefinition<E> def, Map<String, ?> body,
+      Map<String, ?> serverValues, FieldAccess access, List<FieldError> errors) {
     if (serverValues.isEmpty()) {
       return body;
     }
     Map<String, Object> out = new LinkedHashMap<>();
     body.forEach((k, v) -> {
       if (serverValues.containsKey(k)) {
-        errors.add(new FieldError(k, "READ_ONLY", "is set by the server"));
+        boolean hidden = def.field(k).map(f -> f.isInternal() || !access.canRead(f)).orElse(false);
+        errors.add(hidden ? new FieldError(k, "UNKNOWN_FIELD", "unknown field '" + k + "'")
+            : new FieldError(k, "READ_ONLY", "is set by the server"));
       } else {
         out.put(k, v);
       }

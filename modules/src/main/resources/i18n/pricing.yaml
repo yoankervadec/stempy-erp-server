@@ -291,7 +291,7 @@ audit.action.CANCELLED:
 error.DATE_IN_PAST:
   fr: "la date est passée ({today}) : les prix déjà facturés ne changent pas"
 error.BELOW_COST:
-  fr: "sous le coût du produit ({unitCost})"
+  fr: sous le coût du produit
 error.NO_CHANGE:
   fr: le prix ne change pas
 error.NOT_A_DRAFT:

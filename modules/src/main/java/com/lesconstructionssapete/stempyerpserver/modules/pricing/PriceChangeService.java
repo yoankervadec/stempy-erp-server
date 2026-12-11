@@ -153,8 +153,12 @@ public class PriceChangeService implements DocumentRules {
         continue;
       }
       if (cost != null && next.compareTo(cost) < 0) {
-        draft.warn(at + PriceChangeLine.NEW_PRICE.name(), "BELOW_COST", "below the product's cost of "
-            + cost.stripTrailingZeros().toPlainString(), Map.of("unitCost", cost.stripTrailingZeros().toPlainString()));
+        // the cost itself only to who may see it (ItemsApi.COST_READ); "below cost" to anyone pricing
+        String shown = cost.stripTrailingZeros().toPlainString();
+        boolean seesCost = rc.hasPermission(ItemsApi.COST_READ);
+        draft.warn(at + PriceChangeLine.NEW_PRICE.name(), "BELOW_COST",
+            seesCost ? "below the product's cost of " + shown : "below the product's cost",
+            seesCost ? Map.of("unitCost", shown) : Map.of());
       }
       if (current != null && next.compareTo(current) == 0) {
         draft.warn(at + PriceChangeLine.NEW_PRICE.name(), "NO_CHANGE", "the price doesn't change", Map.of());

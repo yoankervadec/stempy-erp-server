@@ -143,7 +143,9 @@ public final class DocumentEndpoints {
     routes.get(path + "/new", newDocument(document, create));
     routes.post(path + "/calculate", calculate(document, create, false));
     routes.get(one, get(document, read));
-    routes.get(one + "/history", entities.history(header, read));
+    Map<String, EntityDefinition<?>> lines = new LinkedHashMap<>();
+    document.collections().forEach(c -> lines.put(c.name(), c.child()));
+    routes.get(one + "/history", entities.history(header, read, lines));
     routes.post(path, create(document, create));
     routes.patch(one, update(document, update));
     routes.post(one + "/calculate", calculate(document, update, true));

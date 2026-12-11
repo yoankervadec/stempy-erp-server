@@ -31,6 +31,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints.A
 public final class PermissionRegistry {
 
   private static final Pattern NAME = Pattern.compile("[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*){2,}");
+  private static final String FIELD = ".field.";
 
   /** @param description shown to administrators, e.g. "View products" */
   public record Permission(String name, String description) {
@@ -82,6 +83,49 @@ public final class PermissionRegistry {
       } + things);
     }
     return this;
+  }
+
+  /**
+   * {resource}.field.{group}.read: what a field's Field.readPermission names
+   * to hide it (docs/ARCHITECTURE.md §16.3). {@code group} is one field's
+   * name or a name for several fields hidden for the same reason ("cost"),
+   * on one entity or several.
+   */
+  public static String fieldRead(String resource, String group) {
+    return resource + FIELD + group + ".read";
+  }
+
+  /** {resource}.field.{group}.write, as {@link #fieldRead} for Field.writePermission. */
+  public static String fieldWrite(String resource, String group) {
+    return resource + FIELD + group + ".write";
+  }
+
+  /** Declares {@link #fieldRead}{@code (resource, group)}. */
+  public PermissionRegistry declareFieldRead(String resource, String group, String description) {
+    return declare(fieldRead(resource, group), description);
+  }
+
+  /** Declares {@link #fieldWrite}{@code (resource, group)}. */
+  public PermissionRegistry declareFieldWrite(String resource, String group, String description) {
+    return declare(fieldWrite(resource, group), description);
+  }
+
+  /** Whether {@code name} is a field permission ({resource}.field.{group}.read or .write). */
+  public static boolean isFieldPermission(String name) {
+    return name.contains(FIELD) && (name.endsWith(".read") || name.endsWith(".write"));
+  }
+
+  /**
+   * The resource a permission belongs to, for an administrator's list:
+   * "masterdata.product" for masterdata.product.read and for
+   * masterdata.product.field.cost.read alike.
+   */
+  public static String group(String name) {
+    if (isFieldPermission(name)) {
+      return name.substring(0, name.indexOf(FIELD));
+    }
+    int last = name.lastIndexOf('.');
+    return last < 0 ? name : name.substring(0, last);
   }
 
   public void freeze() {
