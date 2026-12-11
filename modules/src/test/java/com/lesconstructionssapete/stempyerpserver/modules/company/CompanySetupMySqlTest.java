@@ -30,6 +30,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.FieldError;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
@@ -156,16 +157,21 @@ class CompanySetupMySqlTest {
     assertEquals(0, count("SELECT COUNT(*) FROM companies WHERE code = 'NOPROFILE'"));
   }
 
-  @Test
-  void aRowAProfileGetsWrongUndoesTheWholeCompanyAndSaysWhere() {
+  /** The service on the test profiles of src/test/resources/company-setup-test. */
+  private static CompanySetupApi onTestProfiles() {
     var services = stack.services();
     var repository = new CompanyRepository();
-    CompanySetupApi broken = new CompanySetupService(stack.uowFactory(), Clock.systemUTC(),
-        SetupProfiles.fromClasspath("company-setup-broken"), services.get(CompanySetupSteps.class),
+    return new CompanySetupService(stack.uowFactory(), Clock.systemUTC(),
+        SetupProfiles.fromClasspath("company-setup-test"), services.get(CompanySetupSteps.class),
         services.get(ResourceCatalog.class), services.get(PermissionRegistry.class),
         new CheckCompanyCodeTakenOperation(repository),
         new CreateCompanyOperation(repository, services.get(AuditLog.class)),
         new FindCompanySetupOperation(repository));
+  }
+
+  @Test
+  void aRowAProfileGetsWrongUndoesTheWholeCompanyAndSaysWhere() {
+    CompanySetupApi broken = onTestProfiles();
 
     var e = assertThrows(ValidationFailedException.class,
         () -> broken.create(company("BROKEN"), List.of("broken"), SystemActor.USER_ID));
@@ -174,6 +180,64 @@ class CompanySetupMySqlTest {
     assertEquals("INVALID_FORMAT", error.code());
     assertEquals(0, count("SELECT COUNT(*) FROM companies WHERE code = 'BROKEN'"));
     assertEquals(0, count("SELECT COUNT(*) FROM units_of_measure WHERE code = 'BOX'"));
+  }
+
+  // ---- a company in use ----
+
+  @Test
+  void profilesAddedLaterAddWhatIsMissingAndChangeNothingThere() {
+    CompanySetupApi.Result first = setup.create(company("LATER"), List.of(), SystemActor.USER_ID);
+    long id = first.companyId();
+    assertEquals(List.of(), first.skipped());
+    // the company makes base's data its own
+    stack.uowFactory().run(u -> Jdbc.update(u,
+        "UPDATE units_of_measure SET description = 'Each' WHERE company_id = ? AND code = 'UN'", id));
+
+    CompanySetupApi.Result tax = setup.apply(id, List.of("ca-tax"), SystemActor.USER_ID);
+    assertEquals(List.of("base", "ca-tax"), tax.profiles());
+    assertTrue(tax.created() > 0);
+    assertTrue(tax.skipped().contains("base/roles[0]: ADMINISTRATOR"), tax.skipped().toString());
+    assertTrue(tax.skipped().contains("base/units-of-measure[0]: UN"), tax.skipped().toString());
+    assertTrue(tax.skipped().contains("baseCurrencyCode: CAD"), tax.skipped().toString());
+    assertEquals("Each", text("SELECT description FROM units_of_measure WHERE company_id = ? AND code = 'UN'", id));
+    long rules = count("SELECT COUNT(*) FROM tax_rules WHERE company_id = ?", id);
+
+    // again: nothing new, every row reported, the rules included (by jurisdiction, category and dates)
+    CompanySetupApi.Result again = setup.apply(id, List.of("ca-tax"), SystemActor.USER_ID);
+    assertEquals(0, again.created());
+    assertEquals(tax.created() + tax.skipped().size(), again.skipped().size());
+    assertEquals(rules, count("SELECT COUNT(*) FROM tax_rules WHERE company_id = ?", id));
+
+    // accounts and the one-row setups, then once more
+    CompanySetupApi.Result accounts = setup.apply(id, List.of("ca-accounts"), SystemActor.USER_ID);
+    assertEquals(14, accounts.created()); // 12 accounts, the sales and the inventory setup
+    CompanySetupApi.Result twice = setup.apply(id, List.of("ca-accounts"), SystemActor.USER_ID);
+    assertEquals(0, twice.created());
+    assertTrue(twice.skipped().contains("ca-accounts/sales-setup[0]: salesSetup"), twice.skipped().toString());
+    assertTrue(twice.skipped().contains("ca-accounts/gl-accounts[0]: 1010"), twice.skipped().toString());
+  }
+
+  @Test
+  void onlyAWorkingCompanyThatExistsIsSetUp() {
+    var e = assertThrows(ValidationFailedException.class,
+        () -> setup.apply(SystemActor.COMPANY_ID, List.of(), SystemActor.USER_ID));
+    assertEquals(Map.of("companyId", "NOT_A_WORKING_COMPANY"), fieldErrors(e));
+    assertThrows(ResourceNotFoundException.class, () -> setup.apply(999_999, List.of(), SystemActor.USER_ID));
+  }
+
+  @Test
+  void aProfileMayDefineNumberSeries() {
+    CompanySetupApi withSeries = onTestProfiles();
+    CompanySetupApi.Result r = withSeries.create(company("SERIES", "defaultLanguage", "fr"), List.of("series"),
+        SystemActor.USER_ID);
+    long id = r.companyId();
+    assertEquals("W-{SEQ:6}", text("SELECT pattern FROM number_series WHERE company_id = ? AND code = 'WEB'", id));
+    assertEquals("Boutique en ligne",
+        text("SELECT description FROM number_series WHERE company_id = ? AND code = 'WEB'", id));
+    assertEquals(1, count("SELECT COUNT(*) FROM number_series WHERE company_id = ? AND is_default", id));
+    assertEquals(List.of("series/number-series[0]: sales.invoice/WEB"),
+        withSeries.apply(id, List.of("series"), SystemActor.USER_ID).skipped().stream()
+            .filter(s -> s.startsWith("series/")).toList());
   }
 
   // ---- the shipped profiles ----

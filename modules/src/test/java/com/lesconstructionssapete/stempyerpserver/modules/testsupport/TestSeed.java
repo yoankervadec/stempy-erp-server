@@ -31,7 +31,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
  *
  * The SYSTEM user and the SYSTEM company hold id 1, so a test's own companies
  * and users start at 2. A company is filled from setup profiles like a real
- * one (CompanySetupApi.setUp, through the modules' own writes): base (its
+ * one (CompanySetupApi.apply, through the modules' own writes): base (its
  * base currency, the units UN, H, KG, M, M2, M3, L, its ADMINISTRATOR role)
  * and ca-tax (the Canadian tax data), plus ca-accounts (a chart of accounts,
  * the sales and inventory setup) with companyWith. Their ids come from the
@@ -110,7 +110,7 @@ public final class TestSeed {
   public TestSeed companyWith(long id, String code, List<String> profiles, Object... more) throws SQLException {
     insert("companies", concat(new Object[] {"id", id, "company_id", SystemActor.COMPANY_ID, "code", code}, more));
     st.getConnection().commit();
-    services.get(CompanySetupApi.class).setUp(id, profiles, SystemActor.USER_ID);
+    services.get(CompanySetupApi.class).apply(id, profiles, SystemActor.USER_ID);
     return this;
   }
 

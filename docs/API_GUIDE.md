@@ -82,7 +82,7 @@ Every error has the same shape (RFC 7807, `Content-Type: application/problem+jso
 | --- | --- | --- |
 | 400 | `BAD_REQUEST`, `COMPANY_REQUIRED`, `INVALID_COMPANY_ID`, `INVALID_PARAMETER` | Malformed JSON / unknown property in a fixed body (login), no company chosen when you have several, bad `X-Company-Id`, bad query parameter (`limit`, `status`, ...) |
 | 401 | `UNAUTHENTICATED`, `SESSION_INVALID`, `AUTH_HEADER_INVALID`, `INVALID_CREDENTIALS` | No / bad / expired token, wrong login |
-| 403 | `PERMISSION_DENIED`, `COMPANY_ACCESS_DENIED`, `SYSTEM_COMPANY` | Missing permission (named in `detail`), not a member of that company, a route the SYSTEM company doesn't reach (§4, login) |
+| 403 | `PERMISSION_DENIED`, `COMPANY_ACCESS_DENIED`, `SYSTEM_COMPANY`, `SYSTEM_COMPANY_REQUIRED` | Missing permission (named in `detail`), not a member of that company, a route the SYSTEM company doesn't reach (§4, login), a route only the SYSTEM company reaches (§12b) |
 | 404 | `NOT_FOUND` | No such row **in your company** (another company's row is also 404) |
 | 409 | `VERSION_CONFLICT`, `RECORD_LOCKED`, `DUPLICATE_VALUE`, `RUN_ALREADY_QUEUED`, `TOO_MANY_PREFERENCES` | Someone changed the row since you read it (`current` has it as it is now); the record can't change in its state (a posted document); concurrent duplicate; a manual run of that schedule is already waiting; 500 preferences already |
 | 422 | `VALIDATION_FAILED` (see `errors`: `REQUIRED`, `ALREADY_EXISTS`, `INVALID_REFERENCE`, `DISABLED`, `LOCKED`, `UNKNOWN_LINE`, ...), `INVALID_REFERENCE` | Field problems (`LOCKED`: a field the record's state freezes, see its `_meta.locked`); a reference the pre-checks couldn't see |
@@ -124,7 +124,7 @@ Every error has the same shape (RFC 7807, `Content-Type: application/problem+jso
 
 - The token is shown only here. A session ends after 8 h without use, after 7 days in any case, at logout, or when the password changes.
 - `defaultCompanyId` is `null` when you belong to several companies and have no default: then every company-scoped request needs `X-Company-Id`. Without a default, your only working company is it; the SYSTEM company only if it is your only one.
-- `isSystem` marks the **SYSTEM company** (id 1). It has no books: a request there reaches only sign-in and your own settings (`/auth/*`), users and access (`/access/*`), the install-wide schedules (`/scheduler/*`), `/meta` and `/home`; any other route answers `403 SYSTEM_COMPANY`, and there you hold only those modules' permissions, so `/meta` shows nothing else. Its members are the install administrators. Don't offer it as a working company: show it apart, for administration.
+- `isSystem` marks the **SYSTEM company** (id 1). It has no books: a request there reaches only sign-in and your own settings (`/auth/*`), users and access (`/access/*`), companies (`/system/*`, §12b), the install-wide schedules (`/scheduler/*`), `/meta` and `/home`; any other route answers `403 SYSTEM_COMPANY`, and there you hold only those modules' permissions, so `/meta` shows nothing else. Its members are the install administrators. Don't offer it as a working company: show it apart, for administration.
 - Wrong user number and wrong password give the same `401 INVALID_CREDENTIALS`.
 - `language` is what the server will answer in for the default company: your own choice (`user.language`), else that company's default.
 
@@ -1079,6 +1079,46 @@ Changes made through these routes apply on the user's next request. Changes made
 
 ---
 
+## 12b. Companies: creating one, adding setup profiles
+
+Install administration (docs/ARCHITECTURE.md §34): requests in the **SYSTEM company** (`X-Company-Id: 1`) only. Anywhere else these routes answer `403 SYSTEM_COMPANY_REQUIRED`, whatever your roles hold there. In the SYSTEM company you need `system.company.create` (create) or `system.company.setUp` (add profiles); either lists the profiles.
+
+A company starts from **setup profiles**: data shipped with the server that fills it. `base` is always applied (the `ADMINISTRATOR` role with every permission, units of measure, the base currency); today the others are `ca-tax` (Canadian sales taxes) and `ca-accounts` (a small chart of accounts with the sales and inventory posting setup).
+
+```http
+GET  /system/setup-profiles
+  -> 200 {"data": [{"name": "base", "description": "...", "requires": [], "resources": ["roles", "units-of-measure"],
+                    "alwaysApplied": true}, {"name": "ca-tax", ...}, ...]}
+
+POST /system/companies        {"code": "DEMO", "description": "Demo inc.", "baseCurrencyCode": "CAD",
+                               "defaultLanguage": "fr", "timeZone": "America/Toronto", "countryCode": "CA",
+                               "profiles": ["ca-tax", "ca-accounts"]}
+  -> 201 {"companyId": 5, "profiles": ["base", "ca-tax", "ca-accounts"], "created": ..., "skipped": [], "warnings": []}
+
+POST /system/companies/5/apply-profiles   {"profiles": ["ca-accounts"]}
+  -> 200 {"companyId": 5, "profiles": ["base", "ca-accounts"], "created": 0,
+          "skipped": ["base/roles[0]: ADMINISTRATOR", "ca-accounts/gl-accounts[0]: 1010", ...], "warnings": []}
+```
+
+- `profiles` is optional on create (base only). Descriptions are in your language; the rows' texts in the company's `defaultLanguage`.
+- **Everything or nothing**: one transaction. A refused row undoes the whole call, the company included.
+- **Adding profiles only adds**: a row the company already has (same code, or its one sales / inventory setup) is skipped and listed in `skipped`, never changed. Applying a profile twice changes nothing.
+- **A new company has no members.** Give its roles with `POST /access/users/{id}/assign-role` `{"role": "ADMINISTRATOR", "companies": [5]}` (§12, "Across companies"), to someone else: nobody gives themselves permissions, install administrators included.
+- The company's settings (legal name, address, tax numbers, logo) are then edited in the company, `/company/companies/{id}` (§10).
+
+| Refused | With |
+| --- | --- |
+| Not in the SYSTEM company | `403 SYSTEM_COMPANY_REQUIRED` |
+| A company field (code format, ISO currency or country, language, time zone region, unknown field) | `422` on that field: `INVALID_FORMAT`, `UNKNOWN_CURRENCY`, `INVALID_VALUE`, `UNKNOWN_TIME_ZONE`, `UNKNOWN_FIELD` |
+| A code already used | `422 ALREADY_EXISTS` on `code` |
+| A profile that doesn't exist / `profiles` not a list of names | `422 UNKNOWN_PROFILE` / `INVALID_TYPE` on `profiles` |
+| A profile row the server refuses | `422`, the field named after the row: `ca-tax/tax-rates[3].rate` |
+| `apply-profiles` on the SYSTEM company / a company that doesn't exist | `422 NOT_A_WORKING_COMPANY` on `companyId` / `404` |
+
+The first company of an install comes from the CLI (README): there is no user yet to call the API.
+
+---
+
 ## 13. Sales invoices
 
 A company's invoices (docs/ARCHITECTURE.md §28): saved as **drafts**, then **posted**, which numbers them, freezes them and records them in the general ledger. The Postman folder **Sales** walks through it; run Customers, Products and General ledger (a fiscal year) first.
@@ -1445,7 +1485,7 @@ Without `lineNo`, every line and the header move. Answers with the invoice. The 
 
 ## 14. Optional: a second user and company, to test permissions
 
-Companies can't be created through the API yet, so the second company comes from the CLI, as in the README's "Create a first company and user" (its `ADMINISTRATOR` role comes from the `base` profile: roles are per company):
+Create the second company as an install administrator (§12b), or with the CLI as in the README's "Create a first company and user". Its `ADMINISTRATOR` role comes from the `base` profile (roles are per company):
 
 ```bash
 java -jar app/target/stempy-erp-server.jar create-company code=DEMO "description=Demo" baseCurrencyCode=CAD \
@@ -1516,7 +1556,7 @@ PUT  /access/members/{U1's id}   { "overrides": { "masterdata.product.delete": "
 - [ ] `PATCH` it with `"isEnabled": false`: `nextRunAt` becomes `null` within a few seconds, and no new runs appear.
 - [ ] Run now twice quickly: the second is `409 RUN_ALREADY_QUEUED`. The run's `requestedBy` is you.
 - [ ] Create an install-wide schedule of `users.purge-expired-sessions` with only `name` and `jobKey`: it takes the job's default, `CRON` `15 * * * *`.
-- [ ] In a working company, an install-wide schedule's id under `/scheduler/schedules` is `404`; with `X-Company-Id: 1`, `QUERY /masterdata/customers` is `403 SYSTEM_COMPANY` and `/meta` shows only the `users` and `system.scheduling` groups.
+- [ ] In a working company, an install-wide schedule's id under `/scheduler/schedules` is `404`; with `X-Company-Id: 1`, `QUERY /masterdata/customers` is `403 SYSTEM_COMPANY` and `/meta` shows only the `users` and `system.scheduling` groups (`/system/*` are plain routes, not `/meta` resources).
 - [ ] Stop the server while a long job runs: its run ends `ABANDONED`, and a server still running takes the schedule over.
 
 **Searching**

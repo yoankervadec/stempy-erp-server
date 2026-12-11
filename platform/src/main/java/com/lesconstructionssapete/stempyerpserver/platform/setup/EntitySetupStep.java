@@ -10,6 +10,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldType;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
@@ -20,6 +22,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory
  * (docs/FOUNDATION.md F11): EntityEndpoints.create, or DocumentEndpoints.create
  * with its lines when the entity heads a registered document. References by
  * code are resolved first (SetupReferences), the lines' too.
+ *
+ * A row exists when the company has a live row with its code (the entity's
+ * title field, which must be a unique text), or, for a per-company setup
+ * row (onePerCompany), any live row.
  *
  * The rules come from route registration (the ResourceCatalog), so routes
  * must be registered: by the web server, or ModuleHost.registerResources for
@@ -35,18 +41,49 @@ public final class EntitySetupStep implements SetupStep {
   private final EntityDefinition<?> entity;
   private final EntityEndpoints entities;
   private final DocumentEndpoints documents;
+  /** The field a row is known by; null for one row per company. */
+  private final Field<?, ?> key;
 
+  /** Rows known by their code: the entity's title field, a unique text. */
   public EntitySetupStep(String resource, EntityDefinition<?> entity, EntityEndpoints entities,
       DocumentEndpoints documents) {
+    this(resource, entity, entities, documents, entity.titleField());
+    if (key.type() != FieldType.STRING || !key.isUnique()) {
+      throw new IllegalArgumentException(resource + ": " + entity.name()
+          + " has no unique code to know its rows by; use onePerCompany for a setup row");
+    }
+  }
+
+  private EntitySetupStep(String resource, EntityDefinition<?> entity, EntityEndpoints entities,
+      DocumentEndpoints documents, Field<?, ?> key) {
     this.resource = Objects.requireNonNull(resource, "resource");
     this.entity = Objects.requireNonNull(entity, "entity");
     this.entities = Objects.requireNonNull(entities, "entities");
     this.documents = Objects.requireNonNull(documents, "documents");
+    this.key = key;
+  }
+
+  /** A company's one setup row (sales-setup, inventory-setup): it exists once the company has any. */
+  public static EntitySetupStep onePerCompany(String resource, EntityDefinition<?> entity, EntityEndpoints entities,
+      DocumentEndpoints documents) {
+    return new EntitySetupStep(resource, entity, entities, documents, null);
   }
 
   @Override
   public String resource() {
     return resource;
+  }
+
+  @Override
+  public Optional<String> existing(UnitOfWork uow, SetupContext ctx, ObjectNode row) {
+    if (key == null) {
+      return SetupReferences.anyLive(uow, entity, ctx.companyId()) ? Optional.of(entity.name()) : Optional.empty();
+    }
+    JsonNode code = row.get(key.name());
+    if (code == null || !code.isTextual()) {
+      return Optional.empty();
+    }
+    return SetupReferences.find(uow, entity, ctx.companyId(), code.textValue()).map(id -> code.textValue());
   }
 
   @Override

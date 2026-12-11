@@ -130,8 +130,8 @@ public class SalesModule implements ERPModule {
   /** A profile's sales-setup.json: the setup document, its category lines included. */
   @Override
   public void registerSetupSteps(CompanySetupSteps steps, ServiceRegistry serviceRegistry) {
-    steps.register(new EntitySetupStep("sales-setup", SalesSetup.DEF, serviceRegistry.get(EntityEndpoints.class),
-        serviceRegistry.get(DocumentEndpoints.class)));
+    steps.register(EntitySetupStep.onePerCompany("sales-setup", SalesSetup.DEF,
+        serviceRegistry.get(EntityEndpoints.class), serviceRegistry.get(DocumentEndpoints.class)));
   }
 
   @Override

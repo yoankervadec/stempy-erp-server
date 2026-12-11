@@ -1065,7 +1065,7 @@ The session identifies only the _user_. The client says which company each reque
 - Header present: must be a company the user is an enabled member of, else 403 `COMPANY_ACCESS_DENIED`.
 - Header absent: the user's `default_company_id` (if still a valid membership), else their only working membership, else the SYSTEM company if it is their only one; if they have several and no valid default, 400 `COMPANY_REQUIRED`.
 - Single-company users never need to send the header; the client for multi-company users always sends it.
-- **The SYSTEM company** (id 1, FOUNDATION F7c) has no books. A request there reaches only the routes of the modules that serve it (`ERPModule.servesSystemCompany`: `users`, `system.scheduling`), plus `/meta` and `/home`: `ModuleHost` hands those modules `Routes.alsoInSystemCompany()`, whose handlers mark the request, and `AuthFilter` answers any other route 403 `SYSTEM_COMPANY` when it resolves the company. There the caller holds only the permissions those modules and the platform declare, so `/meta`, `/home` and every check show and allow nothing else; the access rules (`AccessChecks`, §16.6) still read the stored grants, so an install administrator gives from what SYSTEM's roles hold. Its members are the install administrators: they manage users, access in every company (cross-company actions, §16.6) and the install-wide schedules (§17.5). `/auth/login` marks it `isSystem`, for the client to keep it apart. User accounts stay reachable from every company (decided 2026-12-10): a company's access admin still creates the users it adds.
+- **The SYSTEM company** (id 1, FOUNDATION F7c) has no books. A request there reaches only the routes of the modules that serve it (`ERPModule.servesSystemCompany`: `users`, `system.scheduling`, `system.companies`), plus `/meta` and `/home`: `ModuleHost` hands those modules `Routes.alsoInSystemCompany()`, whose handlers mark the request, and `AuthFilter` answers any other route 403 `SYSTEM_COMPANY` when it resolves the company. There the caller holds only the permissions those modules and the platform declare, so `/meta`, `/home` and every check show and allow nothing else; the access rules (`AccessChecks`, §16.6) still read the stored grants, so an install administrator gives from what SYSTEM's roles hold. Its members are the install administrators: they manage users, access in every company (cross-company actions, §16.6), the companies themselves (§34.5) and the install-wide schedules (§17.5). `/auth/login` marks it `isSystem`, for the client to keep it apart. User accounts stay reachable from every company (decided 2026-12-10): a company's access admin still creates the users it adds.
 
 Why not a "switch company" endpoint that changes the session: two windows share one session token, so switching in one would silently change the company the other writes to. Per-request selection makes "compare company 1 and company 2 side by side" safe.
 
@@ -1129,6 +1129,7 @@ Adds the membership if missing, then the role. Run once on a fresh install with 
 | Missing permission                               | 403    | `PERMISSION_DENIED`      |
 | `X-Company-Id` not an enabled membership         | 403    | `COMPANY_ACCESS_DENIED`  |
 | A route the SYSTEM company doesn't reach         | 403    | `SYSTEM_COMPANY`         |
+| A route only the SYSTEM company reaches (§34.5)  | 403    | `SYSTEM_COMPANY_REQUIRED` |
 | Several memberships, no header, no valid default | 400    | `COMPANY_REQUIRED`       |
 | `X-Company-Id` not a number                      | 400    | `INVALID_COMPANY_ID`     |
 
@@ -3624,7 +3625,7 @@ Each step is usable on its own. Prices come first because back office sales need
 
 ## 34. Company setup profiles
 
-_Status: built 2026-12-11 (FOUNDATION.md F11a): the file format and loader, `CompanySetupApi`, the profiles `base`, `ca-tax` and `ca-accounts`, the `create-company` CLI, and the test stack's companies. To come (F11b): the create-company API, `GET` of the profiles, applying a profile to a company already in use, more profiles._
+_Status: built 2026-12-11 (FOUNDATION.md F11a, F11b): the file format and loader, `CompanySetupApi`, the profiles `base`, `ca-tax` and `ca-accounts`, the `create-company` CLI, the test stack's companies; then the install administration API (`/system/companies`, `/system/setup-profiles`), profiles added to a company in use, and number series in profiles._
 
 A new company is filled from the setup profiles it chooses, instead of fixed seeds. Nothing in the migrations fills a company.
 
@@ -3647,25 +3648,45 @@ modules/src/main/resources/company-setup/<profile>/<resource>.json   an array of
 | `ca-tax` | Canada's tax jurisdictions, categories, rates, groups and rules (§19.3) |
 | `ca-accounts` | a small chart of accounts, and the sales (§28) and inventory (§30) posting setup on it |
 
-### 34.2 Steps and order
+No shipped profile defines number series: a document type's default series is created on first use (§21). A profile that wants other series lists them in `number-series.json` (`{documentType, code, description, pattern, mode, startValue, isDefault}`, as `POST /numbering/series` takes them).
+
+### 34.2 Steps, order, and rows already there
 
 A module declares what setup may write in the phase `registerSetupSteps(CompanySetupSteps, services)` (§4.1): one `SetupStep` per resource name, the file name. Steps run in registration order, so module order decides (roles and currencies before what references them); within a step, each profile's rows in profile order. A file with no step is a test failure (`CompanySetupMySqlTest`).
 
+**Setup only adds.** Before writing a row, its step says whether the company already has it (`SetupStep.existing`); if so the row is skipped and reported (`"ca-tax/tax-rates[0]: GST_5"`), never changed. So a profile can be added to a company in use, applying one twice changes nothing, and two profiles may hold the same row. A row is known by its code: the entity's title field (`EntitySetupStep`, which refuses an entity without a unique text one), `code` for roles and the tax code tables, `accountNo`, `documentType` and `code` for a number series (a deleted series' code counts: codes are never reused); a one-row setup (`EntitySetupStep.onePerCompany`: `sales-setup`, `inventory-setup`) exists once the company has one; a tax rule exists when a rule of its jurisdiction and category covers some of its days.
+
 - **Generic resources** (`currencies`, `units-of-measure`, `sales-setup`, `inventory-setup`) go through `EntitySetupStep`: the entity's create path (`EntityEndpoints.create`, or `DocumentEndpoints.create` for a document), with its field validation, record rules and audit. Those rules are registered with the routes, so a CLI command calls `ModuleHost.registerResources()` first; `CompanySetupService` refuses to run without them.
-- **Hand-written resources** call their service's in-transaction method: `roles` (`RoleService.createForSetup`: a permission no loaded module declares is left out with a warning, §16.5), `gl-accounts` (`AccountService.createForSetup`), and the five `tax-*` resources (`TaxSetupService`, the tables' only write path; it checks codes, references, percent ranges, duplicate rates in a group and overlapping rules, and writes no audit history, like the other tax admin that does not exist yet).
+- **Hand-written resources** call their service's in-transaction methods (`existingForSetup`, `createForSetup`): `roles` (`RoleService`: a permission no loaded module declares is left out with a warning, §16.5), `gl-accounts` (`AccountService`), `number-series` (`NumberingService`: the POST's checks against the document type, no permission), and the five `tax-*` resources (`TaxSetupService`, the tables' only write path; it checks codes, references, percent ranges, duplicate rates in a group and overlapping rules, and writes no audit history, like the other tax admin that does not exist yet).
 
 ### 34.3 `CompanySetupApi`
 
 - `create(company, profiles, userId)`: checks the company's fields (`CompanyForm`: `code`, `description`, `baseCurrencyCode` ISO 4217, `defaultLanguage`, `timeZone` region, `countryCode` ISO 3166), inserts it (owned by SYSTEM, audited `CREATED` in its own id), then applies the profiles, all in **one transaction**: a bad row undoes the company.
-- `setUp(companyId, profiles, userId)`: the same on a company that exists and holds none of the rows (the test stack's companies).
-- The writes run as `userId` (SYSTEM for the CLI) in the new company, with every declared permission; it checks no permission itself: the caller decides who may create a company.
+- `apply(companyId, profiles, userId)`: the same on a company that exists, in use or not, in one transaction; it locks the company's row, so two setups of one company run one after the other. `404` for no such company, `422 NOT_A_WORKING_COMPANY` (on `companyId`) for the SYSTEM company.
+- The writes run as `userId` (SYSTEM for the CLI) in the company, with every declared permission; it checks no permission itself: the caller decides who may.
 - Errors: 422, a field per problem; a profile row's are relocated to `<profile>/<resource>[<row>].<field>` (`ca-tax/tax-rates[3].percent`); `UNKNOWN_PROFILE` on `profiles`; `ALREADY_EXISTS` on `code`.
-- The result: the company's id, the profiles applied (base first) and the warnings.
+- The result (`Result`): `companyId`, `profiles` applied (base first), `created` (rows written), `skipped` (rows the company had), `warnings`.
 
-CLI: `create-company code=MYCO description=... baseCurrencyCode=CAD defaultLanguage=fr timeZone=America/Toronto countryCode=CA profiles=ca-tax,ca-accounts` (README).
+CLI: `create-company code=MYCO description=... baseCurrencyCode=CAD defaultLanguage=fr timeZone=America/Toronto countryCode=CA profiles=ca-tax,ca-accounts` (README); it prints what it skipped.
 
 ### 34.4 Tests
 
 - `SetupProfilesTest` (platform): order, `UNKNOWN_PROFILE`, texts per language, bad indexes.
-- `CompanySetupMySqlTest`: what each profile gives, alone and together; the company's field checks; a bad row undoing everything and naming its place; every profile file matching a step.
-- Every MySQL test company is `TestSeed.company()`: inserted, then `setUp` with `ca-tax` (or `companyWith(..., WITH_ACCOUNTS)` for books). Tests look ids up by code (`MySqlTestStack.idOf`), never assume them. The sales and inventory tests post invoices and journals on those companies.
+- `CompanySetupMySqlTest`: what each profile gives, alone and together; the company's field checks; a bad row undoing everything and naming its place; profiles added to a company in use (skipped rows, changed rows left alone, twice is nothing); number series from a profile; every profile file matching a step. Its test profiles are in `src/test/resources/company-setup-test`.
+- `CompaniesAdminRoutesMySqlTest`: the routes of §34.5 and who may call them.
+- Every MySQL test company is `TestSeed.company()`: inserted, then `apply` with `ca-tax` (or `companyWith(..., WITH_ACCOUNTS)` for books). Tests look ids up by code (`MySqlTestStack.idOf`), never assume them. The sales and inventory tests post invoices and journals on those companies.
+
+### 34.5 Install administration: `/system`
+
+The module `system.companies` (`CompaniesAdminModule`, listed last) serves the SYSTEM company (§16, F7c) and works only there: in any other company its routes answer `403 SYSTEM_COMPANY_REQUIRED`, whatever the roles hold (a working company's `ADMINISTRATOR` holds every permission, these included, and that gives nothing). Its permissions, held in the SYSTEM company:
+
+| Permission | Allows |
+| --- | --- |
+| `system.company.create` | `POST /system/companies`, `GET /system/setup-profiles` |
+| `system.company.setUp` | `POST /system/companies/{id}/apply-profiles`, `GET /system/setup-profiles` |
+
+- `GET /system/setup-profiles`: `{data: [{name, description, requires, resources, alwaysApplied}]}`, base first, the description in the caller's language, `resources` the files the profile has.
+- `POST /system/companies`: the company's fields and `profiles` (a list, optional: base only) in one body; `201` with the `Result`.
+- `POST /system/companies/{id}/apply-profiles` `{profiles}`: `200` with the `Result`.
+
+A new company has no members. The install administrator gives its roles with `POST /access/users/{id}/assign-role {role, companies}` (§16, API_GUIDE §12), to someone else: nobody gives themselves permissions, install administrators included. The first company of an install still comes from the CLI: there is no user yet to call the API.

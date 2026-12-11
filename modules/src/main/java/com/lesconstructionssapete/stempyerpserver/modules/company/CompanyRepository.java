@@ -25,9 +25,10 @@ public class CompanyRepository {
   public record SetupSettings(String code, String baseCurrencyCode, String defaultLanguage, String timeZone) {
   }
 
+  /** Locks the company's row, so two setups of one company run one after the other. */
   public Optional<SetupSettings> findSetupSettings(UnitOfWork uow, long companyId) {
     return Jdbc.queryFirst(uow, "SELECT code, base_currency_code, default_language, time_zone FROM companies "
-        + "WHERE id = ?", rs -> new SetupSettings(rs.getString(1), rs.getString(2), rs.getString(3),
+        + "WHERE id = ? FOR UPDATE", rs -> new SetupSettings(rs.getString(1), rs.getString(2), rs.getString(3),
             rs.getString(4)), companyId);
   }
 

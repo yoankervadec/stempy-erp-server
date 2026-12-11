@@ -6,6 +6,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -24,6 +25,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoun
 import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.CompanySetupSteps;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupContext;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupProfiles;
@@ -40,6 +42,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceCatalog;
  *
  * The company's base currency is a row of the currencies resource the setup
  * adds itself, named in the company's language, unless a profile lists it.
+ *
+ * Setup only adds: a row the company already has (SetupStep.existing) is
+ * skipped and reported, so applying profiles to a company in use, or a row
+ * two profiles share, changes nothing that is there.
  */
 public class CompanySetupService implements CompanySetupApi {
 
@@ -95,8 +101,12 @@ public class CompanySetupService implements CompanySetupApi {
   }
 
   @Override
-  public Result setUp(long companyId, List<String> chosen, long userId) {
+  public Result apply(long companyId, List<String> chosen, long userId) {
     requireResources();
+    if (companyId == SystemActor.COMPANY_ID) {
+      throw ValidationFailedException.field("companyId", "NOT_A_WORKING_COMPANY",
+          "the SYSTEM company has no books to set up");
+    }
     List<Profile> applied = profiles.resolve(chosen);
     String requestId = requestId();
     return uowFactory.execute(uow -> {
@@ -112,6 +122,8 @@ public class CompanySetupService implements CompanySetupApi {
     ZoneId zone = ZoneId.of(company.timeZone());
     SetupContext ctx = new SetupContext(new RequestContext(requestId, userId, companyId, permissions.names(),
         language, zone, zone, LocalDate.now(clock.withZone(zone)), null));
+    int created = 0;
+    List<String> skipped = new ArrayList<>();
     for (SetupStep step : steps.all()) {
       List<Located> rows = new ArrayList<>();
       for (Profile p : applied) {
@@ -126,7 +138,13 @@ public class CompanySetupService implements CompanySetupApi {
       }
       for (Located r : rows) {
         try {
+          Optional<String> existing = step.existing(uow, ctx, r.row());
+          if (existing.isPresent()) {
+            skipped.add(r.at() + ": " + existing.get());
+            continue;
+          }
           step.create(uow, ctx, r.row());
+          created++;
         } catch (ValidationFailedException e) {
           throw located(r.at(), e);
         } catch (ErpException e) {
@@ -134,7 +152,7 @@ public class CompanySetupService implements CompanySetupApi {
         }
       }
     }
-    return new Result(companyId, applied.stream().map(Profile::name).toList(), ctx.warnings());
+    return new Result(companyId, applied.stream().map(Profile::name).toList(), created, skipped, ctx.warnings());
   }
 
   /** The base currency's row: its ISO code, named in the company's language. */

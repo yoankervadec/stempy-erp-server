@@ -12,6 +12,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Items
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.units.UnitsModule;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingModule;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesModule;
+import com.lesconstructionssapete.stempyerpserver.modules.system.companies.CompaniesAdminModule;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.NumberingModule;
 import com.lesconstructionssapete.stempyerpserver.modules.system.scheduling.SchedulingModule;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxModule;
@@ -52,6 +53,7 @@ public final class AllModules {
         new GlModule(Clock.systemUTC()),
         new InventoryModule(Clock.systemUTC()),
         new PricingModule(Clock.systemUTC()),
-        new SalesModule(Clock.systemUTC()));
+        new SalesModule(Clock.systemUTC()),
+        new CompaniesAdminModule());
   }
 }

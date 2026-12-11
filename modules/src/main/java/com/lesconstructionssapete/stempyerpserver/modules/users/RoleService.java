@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -26,6 +27,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionCh
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupContext;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupReferences;
 
 /**
  * ORCHESTRATOR for the request's company's roles (docs/ARCHITECTURE.md
@@ -117,6 +119,13 @@ public class RoleService {
    * permission no loaded module declares is left out with a warning, as
    * stored grants are ignored (§16.5).
    */
+  /** The code of {@code row} when the company already has a live role with it (setup skips it). */
+  public Optional<String> existingForSetup(UnitOfWork uow, SetupContext ctx, ObjectNode row) {
+    JsonNode code = row.get(Role.CODE.name());
+    return code == null || !code.isTextual() ? Optional.empty()
+        : SetupReferences.find(uow, Role.DEF, ctx.companyId(), code.textValue()).map(id -> code.textValue());
+  }
+
   public void createForSetup(UnitOfWork uow, SetupContext ctx, ObjectNode row) {
     Set<String> declared = registry.names();
     JsonNode listed = row.get("permissions");

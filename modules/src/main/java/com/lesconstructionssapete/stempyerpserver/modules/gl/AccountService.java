@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.gl;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -87,6 +88,13 @@ public class AccountService implements RecordRules {
    * transaction: POST's body, the parent named by its number
    * ({"parentId": "1000"}), which must come earlier in the file.
    */
+  /** The account number of {@code row} when the company already has a live account with it (setup skips it). */
+  public Optional<String> existingForSetup(UnitOfWork uow, SetupContext ctx, ObjectNode row) {
+    JsonNode no = row.get(Account.ACCOUNT_NO.name());
+    return no == null || !no.isTextual() ? Optional.empty()
+        : SetupReferences.find(uow, Account.DEF, ctx.companyId(), no.textValue()).map(id -> no.textValue());
+  }
+
   public void createForSetup(UnitOfWork uow, SetupContext ctx, ObjectNode row) {
     ObjectNode body = row.deepCopy();
     SetupReferences.resolve(uow, Account.DEF, body, ctx.companyId());

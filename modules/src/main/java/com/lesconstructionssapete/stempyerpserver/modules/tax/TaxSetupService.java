@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Optional;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -160,6 +161,50 @@ public class TaxSetupService {
           "another rule of this jurisdiction and category applies on some of these days");
     }
     insert(uow, ctx, new CreateTaxRowOperation.Rule(jurisdiction, category, group, from, to, enabled));
+  }
+
+  /**
+   * The code of {@code row} when the company already has a {@code table} row
+   * with it (setup skips it); empty for a new or unreadable code.
+   */
+  public Optional<String> existingCode(UnitOfWork uow, SetupContext ctx, ObjectNode row, Table table) {
+    JsonNode code = row.get("code");
+    if (code == null || !code.isTextual()) {
+      return Optional.empty();
+    }
+    return findId.execute(uow, new FindTaxIdOperation.Input(table, ctx.companyId(), code.textValue()))
+        .map(id -> code.textValue());
+  }
+
+  /**
+   * A rule the company already has: one of the same jurisdiction and
+   * category on some of the row's days (they could not both apply). Empty
+   * when the row is new, or too broken to tell (rule then reports why).
+   */
+  public Optional<String> existingRule(UnitOfWork uow, SetupContext ctx, ObjectNode row) {
+    Optional<Long> jurisdiction = quietId(uow, ctx, row, "jurisdictionId", Table.JURISDICTION);
+    Optional<Long> category = quietId(uow, ctx, row, "taxCategoryId", Table.CATEGORY);
+    LocalDate from;
+    LocalDate to;
+    try {
+      from = LocalDate.parse(row.path("validFromDate").asText());
+      to = row.path("validToDate").isTextual() ? LocalDate.parse(row.path("validToDate").asText()) : null;
+    } catch (DateTimeParseException e) {
+      return Optional.empty();
+    }
+    if (jurisdiction.isEmpty() || category.isEmpty()) {
+      return Optional.empty();
+    }
+    boolean overlaps = checkOverlap.execute(uow, new CheckTaxRuleOverlapOperation.Input(ctx.companyId(),
+        jurisdiction.get(), category.get(), from, to));
+    return overlaps ? Optional.of(row.path("jurisdictionId").asText() + "/" + row.path("taxCategoryId").asText()
+        + " from " + from) : Optional.empty();
+  }
+
+  private Optional<Long> quietId(UnitOfWork uow, SetupContext ctx, ObjectNode row, String field, Table table) {
+    JsonNode code = row.get(field);
+    return code == null || !code.isTextual() ? Optional.empty()
+        : findId.execute(uow, new FindTaxIdOperation.Input(table, ctx.companyId(), code.textValue()));
   }
 
   private void insert(UnitOfWork uow, SetupContext ctx, CreateTaxRowOperation.Row row) {

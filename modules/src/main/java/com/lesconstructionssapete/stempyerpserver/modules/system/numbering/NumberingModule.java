@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.system.numbering;
 import java.time.Clock;
 import java.util.List;
 
+import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.CheckSeriesCodeTakenOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.CreateSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.DeleteSeriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.system.numbering.operations.FindSeriesOperation;
@@ -19,6 +20,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTyp
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTypes;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.CompanySetupSteps;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupStep;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
@@ -33,6 +36,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  * caller's company.
  */
 public class NumberingModule implements ERPModule {
+
+  public static final String NUMBER_SERIES_SETUP = "number-series";
 
   private final Clock clock;
   private NumberingService service; // built in registerServices, used by registerRoutes
@@ -69,7 +74,13 @@ public class NumberingModule implements ERPModule {
         new FindSeriesOperation(repository),
         new CreateSeriesOperation(repository, audit), new UpdateSeriesOperation(repository, audit),
         new DeleteSeriesOperation(repository, audit), new ListCountersOperation(repository),
-        new SetNextNumberOperation(repository, audit));
+        new SetNextNumberOperation(repository, audit), new CheckSeriesCodeTakenOperation(repository));
+  }
+
+  /** Number series a setup profile defines (number-series.json); without one, a type's default comes on first use. */
+  @Override
+  public void registerSetupSteps(CompanySetupSteps steps, ServiceRegistry serviceRegistry) {
+    steps.register(SetupStep.of(NUMBER_SERIES_SETUP, service::existingSeriesForSetup, service::createSeriesForSetup));
   }
 
   @Override

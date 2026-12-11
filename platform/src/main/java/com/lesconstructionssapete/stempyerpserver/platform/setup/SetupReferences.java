@@ -55,16 +55,31 @@ public final class SetupReferences {
    * {@code code}; 422 INVALID_REFERENCE on {@code field} when there is none.
    */
   public static long id(UnitOfWork uow, EntityDefinition<?> target, long companyId, String field, String code) {
+    return find(uow, target, companyId, code)
+        .orElseThrow(() -> ValidationFailedException.field(field, References.INVALID_REFERENCE,
+            "no " + target.name() + " " + code, Validation.params("code", code)));
+  }
+
+  /** The id of the live {@code target} row of the company whose code is {@code code}, if any. */
+  public static Optional<Long> find(UnitOfWork uow, EntityDefinition<?> target, long companyId, String code) {
     Field<?, ?> title = target.titleField();
     if (title.type() != FieldType.STRING) {
       throw new IllegalStateException(target.name() + " has no code a profile could name it by");
     }
     String sql = "SELECT " + target.id().column() + " FROM " + target.table() + " WHERE "
-        + target.companyColumn() + " = ? AND " + title.column() + " = ?"
-        + (target.softDeleteColumn() == null ? "" : " AND " + target.softDeleteColumn() + " IS NULL");
-    return Jdbc.queryFirst(uow, sql, rs -> rs.getLong(1), target.companyFor(companyId), code)
-        .orElseThrow(() -> ValidationFailedException.field(field, References.INVALID_REFERENCE,
-            "no " + target.name() + " " + code, Validation.params("code", code)));
+        + target.companyColumn() + " = ? AND " + title.column() + " = ?" + live(target);
+    return Jdbc.queryFirst(uow, sql, rs -> rs.getLong(1), target.companyFor(companyId), code);
+  }
+
+  /** Whether the company has any live {@code entity} row (a per-company setup row). */
+  public static boolean anyLive(UnitOfWork uow, EntityDefinition<?> entity, long companyId) {
+    String sql = "SELECT 1 FROM " + entity.table() + " WHERE " + entity.companyColumn() + " = ?" + live(entity)
+        + " LIMIT 1";
+    return Jdbc.queryFirst(uow, sql, rs -> rs.getInt(1), entity.companyFor(companyId)).isPresent();
+  }
+
+  private static String live(EntityDefinition<?> entity) {
+    return entity.softDeleteColumn() == null ? "" : " AND " + entity.softDeleteColumn() + " IS NULL";
   }
 
   private static Optional<EntityDefinition<?>> target(EntityDefinition<?> entity, Field<?, ?> field) {

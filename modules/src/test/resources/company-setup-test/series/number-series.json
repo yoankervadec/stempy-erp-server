@@ -1,0 +1,4 @@
+[
+  {"documentType": "sales.invoice", "code": "WEB", "description": {"fr": "Boutique en ligne", "en": "Web store"},
+   "pattern": "W-{SEQ:6}", "mode": "gapless"}
+]

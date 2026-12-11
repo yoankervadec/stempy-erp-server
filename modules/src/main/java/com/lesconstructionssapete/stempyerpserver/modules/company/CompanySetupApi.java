@@ -15,8 +15,13 @@ import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupProfiles;
  */
 public interface CompanySetupApi {
 
-  /** What a setup did: the company, the profiles applied (base first), and what was left out. */
-  record Result(long companyId, List<String> profiles, List<String> warnings) {
+  /**
+   * What a setup did: the company, the profiles applied (base first), how
+   * many rows it created, the rows it skipped because the company had them
+   * ("ca-tax/tax-rates[0]: GST_5"), and what it left out (warnings: a
+   * permission no module declares...).
+   */
+  record Result(long companyId, List<String> profiles, int created, List<String> skipped, List<String> warnings) {
   }
 
   /** The profiles a company may choose from. */
@@ -32,10 +37,10 @@ public interface CompanySetupApi {
   Result create(JsonNode company, List<String> profiles, long userId);
 
   /**
-   * Fills a company that exists but holds none of the profiles' rows yet (a
-   * company inserted by hand, the tests' companies), as create does after
-   * inserting it. Applying a profile to a company already in use (skipping
-   * the rows it has) is F11b.
+   * Adds {@code profiles} (and base) to a company that exists, in use or
+   * not, in one transaction: the rows it doesn't have yet, by code; the
+   * others are skipped and reported, never changed. 404 for no such company,
+   * 422 NOT_A_WORKING_COMPANY for the SYSTEM company, then as create.
    */
-  Result setUp(long companyId, List<String> profiles, long userId);
+  Result apply(long companyId, List<String> profiles, long userId);
 }

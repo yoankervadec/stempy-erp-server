@@ -110,3 +110,10 @@ error.UNSUPPORTED_IMAGE:
   fr: doit être une image PNG ou JPEG, envoyée avec son type (image/png, image/jpeg)
 error.INVALID_IMAGE:
   fr: "n'est pas une image lisible d'au plus {max} pixels de côté"
+# company setup (CompanySetupApi, ARCHITECTURE.md §34)
+error.UNKNOWN_PROFILE:
+  fr: "Aucun profil de configuration ne s'appelle {profile}"
+error.UNKNOWN_CURRENCY:
+  fr: "n'est pas un code de devise ISO 4217, comme CAD"
+error.NOT_A_WORKING_COMPANY:
+  fr: "L'entreprise SYSTEM n'a pas de livres à configurer"

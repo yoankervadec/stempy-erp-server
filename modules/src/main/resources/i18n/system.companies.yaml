@@ -1,0 +1,10 @@
+# Companies of the install: creation from setup profiles (docs/ARCHITECTURE.md §34, §23.5). UTF-8.
+# Each key lists its texts by language. error.* and status.* are French only: English is the code's own message.
+
+error.SYSTEM_COMPANY_REQUIRED:
+  fr: "Les entreprises se créent et se configurent dans l'entreprise SYSTEM (X-Company-Id: 1)"
+
+# menu group
+module.system.companies:
+  en: Companies
+  fr: Entreprises
