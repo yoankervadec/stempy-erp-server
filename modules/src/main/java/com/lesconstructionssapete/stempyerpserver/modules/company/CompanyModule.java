@@ -107,15 +107,13 @@ public class CompanyModule implements ERPModule {
   @Override
   public void registerEventHandlers(EventBus eventBus, ServiceRegistry services) {
     // Requests learn the company's default language and time zone through the permission cache: a change
-    // to either empties it.
+    // to either empties it, once committed (emptied before, a request could reload the old value and keep it).
     if (services.get(CompanyAccess.class) instanceof CachedCompanyAccess cache) {
-      eventBus.subscribe(EntityChanged.class, (uow, e) -> {
-        if (e instanceof EntityChanged.Updated u && u.entity().equals(Company.DEF.name())
-            && (u.changes().containsKey(Company.DEFAULT_LANGUAGE.name())
-                || u.changes().containsKey(Company.TIME_ZONE.name()))) {
-          cache.invalidateAll();
+      eventBus.subscribe(EntityChanged.class, EntityChanged.on(Company.DEF, (uow, e) -> {
+        if (e.changed(Company.DEFAULT_LANGUAGE) || e.changed(Company.TIME_ZONE)) {
+          uow.afterCommit(cache::invalidateAll);
         }
-      });
+      }));
     }
   }
 

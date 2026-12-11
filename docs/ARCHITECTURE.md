@@ -830,7 +830,23 @@ DocumentEndpoints.posting (POST /sales/invoices/{id}/post)
   <- commit: invoice + number + journal entry + event rows all succeed, or none do
 ```
 
-The first sketch had the GL listen to every module's events and build their entries. Sales posts directly instead (§28.1): the GL would otherwise have to know each module's accounts and rules. Events are for what comes after (AR open items, notifications). Published today: `EntityChanged` (every generic write; the audit trail listens), `JournalEntryPosted`, `SalesInvoicePosted`; no async subscriber yet.
+The first sketch had the GL listen to every module's events and build their entries. Sales posts directly instead (§28.1): the GL would otherwise have to know each module's accounts and rules. Events are for what comes after (AR open items, notifications).
+
+**Call or publish (the rule, FOUNDATION F9).** Call another module directly (its `*Api`) when the caller needs the result, or must control the order and what a failure does: posting calls the GL, inventory and commissions. Publish an event when the publisher shouldn't know who reacts: the audit trail, the first price of a new product, a receivable, an email. A listener that must not fail the publisher subscribes async (§18). A module that owns a write and its consequences does them in its own service, without an event: the users module empties the permission cache itself after each change to access.
+
+**Listening to generic writes.** `EntityChanged` is published for every write of every entity. A module listens to one entity and names its fields through their definitions, never as strings, so a renamed entity or field breaks the compile rather than the listener (ArchitectureTest, §11):
+
+```java
+eventBus.subscribe(EntityChanged.class, EntityChanged.on(Company.DEF, (uow, e) -> {
+  if (e.changed(Company.TIME_ZONE)) {          // e.change(Field): its old and new value
+    uow.afterCommit(cache::invalidateAll);
+  }
+}));
+```
+
+**After the commit.** A synchronous listener runs inside the transaction, before it commits. What must wait until the change is visible to others, such as emptying an in-memory cache, goes through `uow.afterCommit(action)`: run once the commit succeeds, in order; never for a rollback or a savepoint that rolled back; an action that throws is logged (the change stays committed). Emptied before the commit, another request could reload the old value and keep it until the cache's TTL. Work that may fail or take time is an async subscription instead.
+
+**Published today.** `EntityChanged` (every generic write), listened to by the audit trail (all entities), primary barcodes (products, barcodes), initial prices (products) and the company cache (companies). `JournalEntryPosted` and `SalesInvoicePosted`, with no listener yet: kept (F9), tested, for their first listeners (receivables, emailing an invoice, the POS's after-sale effects). No async subscriber yet.
 
 ---
 
@@ -845,6 +861,7 @@ The first sketch had the GL listen to every module's events and build their entr
 | Scheduler, pure              | `platform/.../scheduler`                   | `CronExpressionTest` (syntax, month ends, leap years, DST gap and overlap in America/Toronto), `ScheduleSpecTest`, `SchedulesTest`, `RetryPolicyTest`, `SchedulerRegistryTest` |
 | Scheduler against MySQL      | `modules/.../scheduler`, `system/scheduling` | `SchedulerStoreMySqlTest` (row locks, leases, duplicate-fire guard, SYSTEM user), `SchedulerEngineMySqlTest` (the running engine with test jobs: retries, timeouts, misfires, crash recovery, manual runs, two instances, shutdown), `BuiltInJobsMySqlTest`, `SchedulingRoutesMySqlTest` (admin API) |
 | Audit                        | `platform/.../audit`, `write`, `modules/.../audit` | `FieldChangesTest`, `AuditHistoryTest`, `AuditSettingsTest` (no DB); `AuditTrailMySqlTest`, `SecurityAuditMySqlTest`; schedules in `SchedulingRoutesMySqlTest`; `audit.prune` in `BuiltInJobsMySqlTest` (§20.7) |
+| Events                       | `platform/.../db`, `modules/.../company`   | `UnitOfWorkAfterCommitTest` (no DB: order, rollback, savepoints, a failing action); `CompanyCacheMySqlTest` (a company's new time zone is seen by the next request, even when a request reloaded it mid-transaction) |
 | Outbox                       | `platform/.../events`, `modules/.../outbox` | `EventBusAsyncTest` (no DB), `OutboxDispatcherMySqlTest` (delivery, rollback, retries, DEAD, timeouts, leases, two instances, shutdown); `outbox.prune` in `BuiltInJobsMySqlTest` (§18.7) |
 | Business modules against MySQL | `modules/...` | One `*MySqlTest` per area, listed in each section's Tests: GL (§22), customers (§26.3), company (§25.5), sales (§28), documents on a test-only order (`DocumentRoutesMySqlTest`, §23.8) |
 | PDF                          | `platform/.../pdf`, sales                  | `PdfPagesTest` (HTML, no Chromium), `GotenbergRendererTest` (a fake Gotenberg, then the dev container), invoice pages in `SalesInvoicePostingMySqlTest` (§29.6) |
@@ -874,6 +891,7 @@ A **business module** is the package of an `ERPModule` implementation plus its s
 | Nothing in `modules` uses `platform.scheduler.internal` | The engine and its SQL can change freely; modules use `Scheduler`, `JobType`, `JobContext` and `schedule/` |
 | Nothing in `modules` uses `platform.events.outbox.internal` | The dispatcher and its SQL can change freely; modules use `EventBus.subscribeAsync` and `OutboxDelivery` |
 | `events` packages hold records implementing `DomainEvent` | Events are a public, immutable contract |
+| Nothing in `modules` calls `EntityChanged.entity()` or `changes()` | Listeners use `EntityChanged.on(DEF, ...)`, `changed(Field)` and `change(Field)`: a rename breaks the compile, not the listener (§9) |
 
 The rules rely on the naming conventions of §4.2 (`*Module`, `*Api`, `*Controller`, `*Service`, `*Repository`, `operations/`, `events/`). A class nested in another (a local record, a lambda) belongs to its outer class's layer. Each rule was checked against deliberate violations when it was written.
 

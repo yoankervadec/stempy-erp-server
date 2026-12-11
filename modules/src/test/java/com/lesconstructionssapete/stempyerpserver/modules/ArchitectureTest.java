@@ -19,9 +19,11 @@ import com.lesconstructionssapete.stempyerpserver.platform.events.DomainEvent;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
@@ -224,6 +226,20 @@ class ArchitectureTest {
       .should().beRecords().andShould().implement(DomainEvent.class)
       .allowEmptyShould(true)
       .because("events are a module's public contract; listeners must not be able to change them");
+
+  /**
+   * EntityChanged.on(Entity.DEF, handler), changed(Field) and change(Field)
+   * instead: a renamed entity or field then breaks the compile, not a listener.
+   */
+  @ArchTest
+  @SuppressWarnings("unused")
+  static final ArchRule entity_changes_are_matched_through_definitions = noClasses()
+      .that().resideInAPackage(ROOT + "..")
+      .should().callMethodWhere(describe("EntityChanged.entity() or changes()",
+          (JavaMethodCall call) -> call.getTargetOwner().isAssignableTo(EntityChanged.class)
+              && List.of("entity", "changes").contains(call.getName())))
+      .because("listeners name entities and fields through their definitions, not as strings "
+          + "(docs/ARCHITECTURE.md §9)");
 
   // ---- helpers ----
 

@@ -165,7 +165,7 @@ public class PricingModule implements ERPModule {
   @Override
   public void registerEventHandlers(EventBus eventBus, ServiceRegistry services) {
     // a new product's first price, in the creating transaction
-    eventBus.subscribe(EntityChanged.class, initialPrices::onChange);
+    eventBus.subscribe(EntityChanged.class, EntityChanged.on(Product.DEF, initialPrices::onChange));
   }
 
   @Override

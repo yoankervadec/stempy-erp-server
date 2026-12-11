@@ -3,6 +3,9 @@ package com.lesconstructionssapete.stempyerpserver.platform.db;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Savepoint;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 import org.slf4j.Logger;
@@ -16,6 +19,10 @@ import org.slf4j.LoggerFactory;
  * back.
  *
  * Not thread-safe: one UnitOfWork belongs to one request / job run.
+ *
+ * afterCommit(...) is for what must only happen once the change is visible to
+ * other transactions, such as emptying an in-memory cache: emptied earlier,
+ * another request could reload the old value before the commit and keep it.
  */
 public final class UnitOfWork implements AutoCloseable {
 
@@ -30,6 +37,7 @@ public final class UnitOfWork implements AutoCloseable {
 
   private final Connection connection;
   private State state = State.ACTIVE;
+  private final List<Runnable> afterCommit = new ArrayList<>();
 
   // Package-private: only UnitOfWorkFactory creates these.
   UnitOfWork(Connection connection) {
@@ -53,6 +61,32 @@ public final class UnitOfWork implements AutoCloseable {
       // State stays ACTIVE, so close() will attempt a rollback.
       throw new DataAccessException("Commit failed", e);
     }
+    runAfterCommit();
+  }
+
+  /**
+   * Runs the action once this transaction has committed, in the order given;
+   * never if it rolls back, nor if it was given inside a savepoint that rolled
+   * back. The change is already committed when it runs, so an action that
+   * throws is logged and the others still run: keep these to work that can't
+   * fail the request, such as emptying a cache.
+   */
+  public void afterCommit(Runnable action) {
+    Objects.requireNonNull(action, "action");
+    requireActive();
+    afterCommit.add(action);
+  }
+
+  private void runAfterCommit() {
+    List<Runnable> actions = List.copyOf(afterCommit);
+    afterCommit.clear();
+    for (Runnable action : actions) {
+      try {
+        action.run();
+      } catch (RuntimeException e) {
+        LOGGER.warn("An after-commit action failed; the transaction stays committed", e);
+      }
+    }
   }
 
   public void rollback() {
@@ -60,6 +94,7 @@ public final class UnitOfWork implements AutoCloseable {
     try {
       connection.rollback();
       state = State.ROLLED_BACK;
+      afterCommit.clear();
     } catch (SQLException e) {
       throw new DataAccessException("Rollback failed", e);
     }
@@ -74,11 +109,13 @@ public final class UnitOfWork implements AutoCloseable {
    */
   public <T> T withSavepoint(Supplier<T> work) {
     Savepoint sp = setSavepoint();
+    int actions = afterCommit.size();
     try {
       T result = work.get();
       releaseSavepoint(sp);
       return result;
     } catch (RuntimeException e) {
+      afterCommit.subList(actions, afterCommit.size()).clear();
       try {
         rollbackTo(sp);
       } catch (RuntimeException rollbackFailure) {
