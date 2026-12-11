@@ -24,9 +24,9 @@ public final class JournalLine {
       l -> l.postingDate, (l, v) -> l.postingDate = v).readOnly();
   public static final Field<JournalLine, Long> ACCOUNT_ID = DEF.integer("accountId", "account_id",
       l -> l.accountId, (l, v) -> l.accountId = v).readOnly();
-  public static final Field<JournalLine, BigDecimal> DEBIT = DEF.decimal("debit", "debit", l -> l.debit,
+  public static final Field<JournalLine, BigDecimal> DEBIT = DEF.amount("debit", "debit", l -> l.debit,
       (l, v) -> l.debit = v).readOnly();
-  public static final Field<JournalLine, BigDecimal> CREDIT = DEF.decimal("credit", "credit", l -> l.credit,
+  public static final Field<JournalLine, BigDecimal> CREDIT = DEF.amount("credit", "credit", l -> l.credit,
       (l, v) -> l.credit = v).readOnly();
   public static final Field<JournalLine, String> DESCRIPTION = DEF.string("description", "description",
       l -> l.description, (l, v) -> l.description = v).readOnly();

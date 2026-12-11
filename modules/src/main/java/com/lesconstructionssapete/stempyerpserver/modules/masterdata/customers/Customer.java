@@ -91,7 +91,7 @@ public class Customer extends StandardEntity {
       .pattern(LANGUAGE_PATTERN);
 
   /** In the company's base currency; null: no limit. */
-  public static final Field<Customer, BigDecimal> CREDIT_LIMIT = DEF.decimal(
+  public static final Field<Customer, BigDecimal> CREDIT_LIMIT = DEF.amount(
       "creditLimit", "credit_limit", Customer::creditLimit, Customer::setCreditLimit)
       .min("0");
 

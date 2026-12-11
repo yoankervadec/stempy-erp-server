@@ -29,9 +29,9 @@ public final class CommissionPlan extends StandardEntity {
       CommissionBasis.class, p -> p.basis, (p, v) -> p.basis = v);
   public static final Field<CommissionPlan, CommissionEarnedOn> EARNED_ON = DEF.enumeration("earnedOn",
       "earned_on", CommissionEarnedOn.class, p -> p.earnedOn, (p, v) -> p.earnedOn = v);
-  public static final Field<CommissionPlan, BigDecimal> DEFAULT_RATE_PERCENT = DEF.decimal("defaultRatePercent",
+  public static final Field<CommissionPlan, BigDecimal> DEFAULT_RATE_PERCENT = DEF.percent("defaultRatePercent",
       "default_rate_percent", p -> p.defaultRatePercent, (p, v) -> p.defaultRatePercent = v).scale(4).min("0")
-      .max("100").percent();
+      .max("100");
 
   public static final Relation<CommissionPlan, CommissionPlanRate> RATES_REL = DEF.oneToMany("rates",
       () -> CommissionPlanRate.DEF, "plan_id");

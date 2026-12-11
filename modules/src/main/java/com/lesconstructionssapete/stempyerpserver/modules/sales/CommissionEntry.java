@@ -37,11 +37,11 @@ public final class CommissionEntry extends StandardEntity {
   public static final Field<CommissionEntry, Long> COMMISSION_PLAN_ID = DEF.integer("commissionPlanId",
       "commission_plan_id", e -> e.commissionPlanId, (e, v) -> e.commissionPlanId = v).readOnly();
   /** The line's amount in the base currency: negative on a credit note. */
-  public static final Field<CommissionEntry, BigDecimal> BASIS_AMOUNT = DEF.decimal("basisAmount", "basis_amount",
+  public static final Field<CommissionEntry, BigDecimal> BASIS_AMOUNT = DEF.amount("basisAmount", "basis_amount",
       e -> e.basisAmount, (e, v) -> e.basisAmount = v).readOnly();
-  public static final Field<CommissionEntry, BigDecimal> RATE_PERCENT = DEF.decimal("ratePercent", "rate_percent",
-      e -> e.ratePercent, (e, v) -> e.ratePercent = v).readOnly().scale(4).percent();
-  public static final Field<CommissionEntry, BigDecimal> COMMISSION_AMOUNT = DEF.decimal("commissionAmount",
+  public static final Field<CommissionEntry, BigDecimal> RATE_PERCENT = DEF.percent("ratePercent", "rate_percent",
+      e -> e.ratePercent, (e, v) -> e.ratePercent = v).readOnly().scale(4);
+  public static final Field<CommissionEntry, BigDecimal> COMMISSION_AMOUNT = DEF.amount("commissionAmount",
       "commission_amount", e -> e.commissionAmount, (e, v) -> e.commissionAmount = v).readOnly();
 
   public static final Relation<CommissionEntry, SalesStaff> SALES_STAFF_REL = DEF.manyToOne("salesStaff",

@@ -12,7 +12,7 @@ public final class TestWidget {
   public static final Field<TestWidget, String> NAME = DEF.string("name", "name", w -> w.name, (w, v) -> w.name = v)
       .required().maxLength(5);
   public static final Field<TestWidget, BigDecimal> COST = DEF
-      .decimal("cost", "unit_cost", w -> w.cost, (w, v) -> w.cost = v)
+      .unitCost("cost", "unit_cost", w -> w.cost, (w, v) -> w.cost = v)
       .min("0").notSortable().readPermission("widget.cost.read");
 
   public Long id;

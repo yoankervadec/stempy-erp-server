@@ -33,35 +33,35 @@ public final class SalesInvoiceLine extends StandardEntity {
       l -> l.productId, (l, v) -> l.productId = v);
   public static final Field<SalesInvoiceLine, String> DESCRIPTION = DEF.string("description", "description",
       l -> l.description, (l, v) -> l.description = v).required().maxLength(255);
-  public static final Field<SalesInvoiceLine, BigDecimal> QUANTITY = DEF.decimal("quantity", "quantity",
+  public static final Field<SalesInvoiceLine, BigDecimal> QUANTITY = DEF.quantity("quantity", "quantity",
       l -> l.quantity, (l, v) -> l.quantity = v).required().scale(4);
   public static final Field<SalesInvoiceLine, Long> UNIT_OF_MEASURE_ID = DEF.integer("unitOfMeasureId",
       "unit_of_measure_id", l -> l.unitOfMeasureId, (l, v) -> l.unitOfMeasureId = v);
   /** What PricingApi gave on the invoice's date, when the product is priced in the invoice's currency. */
-  public static final Field<SalesInvoiceLine, BigDecimal> LIST_PRICE = DEF.decimal("listPrice", "list_price",
+  public static final Field<SalesInvoiceLine, BigDecimal> LIST_PRICE = DEF.unitPrice("listPrice", "list_price",
       l -> l.listPrice, (l, v) -> l.listPrice = v).readOnly();
   /** The price charged before the discount: other than the list price, an override needing a reason. */
-  public static final Field<SalesInvoiceLine, BigDecimal> UNIT_PRICE = DEF.decimal("unitPrice", "unit_price",
+  public static final Field<SalesInvoiceLine, BigDecimal> UNIT_PRICE = DEF.unitPrice("unitPrice", "unit_price",
       l -> l.unitPrice, (l, v) -> l.unitPrice = v).required().scale(4);
   public static final Field<SalesInvoiceLine, String> PRICE_OVERRIDE_REASON_CODE = DEF.string(
       "priceOverrideReasonCode", "price_override_reason_code", l -> l.priceOverrideReasonCode,
       (l, v) -> l.priceOverrideReasonCode = v).maxLength(20);
   /** The line's discount, a percentage of quantity x unit price, or an amount for the line: one or the other. */
-  public static final Field<SalesInvoiceLine, BigDecimal> DISCOUNT_PERCENT = DEF.decimal("discountPercent",
+  public static final Field<SalesInvoiceLine, BigDecimal> DISCOUNT_PERCENT = DEF.percent("discountPercent",
       "discount_percent", l -> l.discountPercent, (l, v) -> l.discountPercent = v).scale(2).min("0").max("100");
-  public static final Field<SalesInvoiceLine, BigDecimal> DISCOUNT_AMOUNT = DEF.decimal("discountAmount",
+  public static final Field<SalesInvoiceLine, BigDecimal> DISCOUNT_AMOUNT = DEF.amount("discountAmount",
       "discount_amount", l -> l.discountAmount, (l, v) -> l.discountAmount = v).min("0");
   public static final Field<SalesInvoiceLine, String> DISCOUNT_REASON_CODE = DEF.string("discountReasonCode",
       "discount_reason_code", l -> l.discountReasonCode, (l, v) -> l.discountReasonCode = v).maxLength(20);
   /** The line's share of the invoice's discount. */
-  public static final Field<SalesInvoiceLine, BigDecimal> ORDER_DISCOUNT_AMOUNT = DEF.decimal(
+  public static final Field<SalesInvoiceLine, BigDecimal> ORDER_DISCOUNT_AMOUNT = DEF.amount(
       "orderDiscountAmount", "order_discount_amount", l -> l.orderDiscountAmount,
       (l, v) -> l.orderDiscountAmount = v).readOnly();
   public static final Field<SalesInvoiceLine, String> TAX_CATEGORY_CODE = DEF.string("taxCategoryCode",
       "tax_category_code", l -> l.taxCategoryCode, (l, v) -> l.taxCategoryCode = v).required().maxLength(50);
-  public static final Field<SalesInvoiceLine, BigDecimal> LINE_AMOUNT = DEF.decimal("lineAmount", "line_amount",
+  public static final Field<SalesInvoiceLine, BigDecimal> LINE_AMOUNT = DEF.amount("lineAmount", "line_amount",
       l -> l.lineAmount, (l, v) -> l.lineAmount = v).readOnly();
-  public static final Field<SalesInvoiceLine, BigDecimal> TAX_AMOUNT = DEF.decimal("taxAmount", "tax_amount",
+  public static final Field<SalesInvoiceLine, BigDecimal> TAX_AMOUNT = DEF.amount("taxAmount", "tax_amount",
       l -> l.taxAmount, (l, v) -> l.taxAmount = v).readOnly();
   /** Who approved this line's discount or price, above the limit of whoever saved it (§32.7). */
   public static final Field<SalesInvoiceLine, Long> APPROVED_BY_USER_ID = DEF.integer("approvedByUserId",

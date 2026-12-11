@@ -66,10 +66,10 @@ CREATE TABLE `price_change_lines` (
   -- While a draft: the price at the effective date as things stand; once applied: the price it replaced.
   `current_price` DECIMAL(19, 4) NULL,
   `new_price` DECIMAL(19, 4) NOT NULL,
-  `change_percent` DECIMAL(9, 2) NULL,
+  `change_percent` DECIMAL(9, 6) NULL,
   -- The product's fallback cost (base currency) and the margin at the new price, for reading only.
   `unit_cost` DECIMAL(19, 6) NULL,
-  `margin_percent` DECIMAL(9, 2) NULL,
+  `margin_percent` DECIMAL(9, 6) NULL,
   `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
   `updated_at` DATETIME NOT NULL,
@@ -114,11 +114,11 @@ CREATE TABLE `discount_limits` (
   `company_id` BIGINT UNSIGNED NOT NULL,
   `version` INT UNSIGNED NOT NULL,
   `role_id` BIGINT UNSIGNED NOT NULL,
-  `max_line_discount_percent` DECIMAL(5, 2) NOT NULL,
-  `max_document_discount_percent` DECIMAL(5, 2) NOT NULL,
+  `max_line_discount_percent` DECIMAL(9, 6) NOT NULL,
+  `max_document_discount_percent` DECIMAL(9, 6) NOT NULL,
   `may_override_price` BOOLEAN NOT NULL,
   -- how far below the list price an override may go
-  `max_price_override_percent` DECIMAL(5, 2) NOT NULL,
+  `max_price_override_percent` DECIMAL(9, 6) NOT NULL,
   `may_sell_below_cost` BOOLEAN NOT NULL,
   `may_use_historical_price` BOOLEAN NOT NULL,
   `may_adjust_price` BOOLEAN NOT NULL,

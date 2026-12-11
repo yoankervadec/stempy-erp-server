@@ -31,13 +31,13 @@ public final class InventoryJournalLine extends StandardEntity {
       l -> l.productId, (l, v) -> l.productId = v).required();
   public static final Field<InventoryJournalLine, Long> LOCATION_ID = DEF.integer("locationId", "location_id",
       l -> l.locationId, (l, v) -> l.locationId = v).required();
-  public static final Field<InventoryJournalLine, BigDecimal> QUANTITY = DEF.decimal("quantity", "quantity",
+  public static final Field<InventoryJournalLine, BigDecimal> QUANTITY = DEF.quantity("quantity", "quantity",
       l -> l.quantity, (l, v) -> l.quantity = v).required().scale(4);
-  public static final Field<InventoryJournalLine, BigDecimal> UNIT_COST = DEF.decimal("unitCost", "unit_cost",
+  public static final Field<InventoryJournalLine, BigDecimal> UNIT_COST = DEF.unitCost("unitCost", "unit_cost",
       l -> l.unitCost, (l, v) -> l.unitCost = v).min("0").scale(6);
   public static final Field<InventoryJournalLine, String> REASON_CODE = DEF.string("reasonCode", "reason_code",
       l -> l.reasonCode, (l, v) -> l.reasonCode = v).maxLength(50);
-  public static final Field<InventoryJournalLine, BigDecimal> AMOUNT = DEF.decimal("amount", "amount",
+  public static final Field<InventoryJournalLine, BigDecimal> AMOUNT = DEF.amount("amount", "amount",
       l -> l.amount, (l, v) -> l.amount = v).readOnly();
   public static final Field<InventoryJournalLine, Long> ENTRY_ID = DEF.integer("entryId", "entry_id",
       l -> l.entryId, (l, v) -> l.entryId = v).readOnly();

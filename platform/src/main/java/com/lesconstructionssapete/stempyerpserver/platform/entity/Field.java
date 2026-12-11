@@ -44,6 +44,7 @@ public final class Field<E, V> {
   private Pattern pattern;
   private String readPermission;
   private String writePermission;
+  private DecimalKind decimalKind;
   private Integer scale;
   private Format format;
   private CurrencySource currency;
@@ -166,15 +167,16 @@ public final class Field<E, V> {
   // ---- UI hints (docs/ARCHITECTURE.md §23.4) ----
 
   /**
-   * Decimals a value may have, for a decimal field: also a rule, so a value
-   * with more is refused (TOO_MANY_DECIMALS) instead of being rounded by the
-   * database. Match the column's scale. Undeclared: clients show 2 and
-   * nothing is checked.
+   * Decimals a value may have, for a decimal field: what clients show and
+   * accept, and a rule, so a value with more is refused (TOO_MANY_DECIMALS).
+   * At most the kind's scale (the column's), which is checked anyway.
+   * Undeclared: clients show 2 and the kind's scale is the rule.
    */
   public Field<E, V> scale(int scale) {
     requireType(FieldType.DECIMAL, "scale");
-    if (scale < 0 || scale > 10) {
-      throw new IllegalArgumentException(name + ": scale must be 0 to 10");
+    if (scale < 0 || scale > decimalKind.scale()) {
+      throw new IllegalArgumentException(name + ": scale must be 0 to " + decimalKind.scale() + " for a "
+          + decimalKind + " field");
     }
     this.scale = scale;
     return this;
@@ -318,6 +320,12 @@ public final class Field<E, V> {
     }
   }
 
+  Field<E, V> decimalKind(DecimalKind kind) {
+    requireType(FieldType.DECIMAL, "decimalKind");
+    this.decimalKind = Objects.requireNonNull(kind, "kind");
+    return this;
+  }
+
   Field<E, V> markId() {
     this.id = true;
     this.creatable = false;
@@ -406,6 +414,11 @@ public final class Field<E, V> {
     return scale;
   }
 
+  /** What a decimal field holds, which fixes its column type; null for any other type. */
+  public DecimalKind decimalKind() {
+    return decimalKind;
+  }
+
   /** Null when the type says it all. */
   public Format format() {
     return format;
@@ -474,8 +487,8 @@ public final class Field<E, V> {
         v.max(name, d, max);
       }
     }
-    if (scale != null && value instanceof BigDecimal d) {
-      v.maxScale(name, d, scale);
+    if (decimalKind != null && value instanceof BigDecimal d) {
+      v.maxScale(name, d, scale != null ? scale : decimalKind.scale());
     }
   }
 

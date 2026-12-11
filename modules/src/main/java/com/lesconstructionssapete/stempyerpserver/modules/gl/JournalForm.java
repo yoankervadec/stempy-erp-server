@@ -6,7 +6,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,8 +40,7 @@ final class JournalForm {
     LocalDate date = null;
     String description = null;
     List<LineRequest> lines = new ArrayList<>();
-    for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : body.properties()) {
       String f = e.getKey();
       JsonNode n = e.getValue();
       switch (f) {
@@ -73,8 +71,7 @@ final class JournalForm {
     var v = Validation.check();
     LocalDate date = null;
     String description = null;
-    for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : body.properties()) {
       switch (e.getKey()) {
         case "postingDate" -> date = date(v, e.getKey(), e.getValue());
         case "description" -> description = e.getValue().isNull() ? null : text(v, e.getKey(), e.getValue());
@@ -96,8 +93,7 @@ final class JournalForm {
     BigDecimal credit = null;
     String description = null;
     Map<String, String> dimensions = new LinkedHashMap<>();
-    for (Iterator<Map.Entry<String, JsonNode>> it = n.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : n.properties()) {
       String f = at + "." + e.getKey();
       JsonNode value = e.getValue();
       switch (e.getKey()) {
@@ -107,7 +103,7 @@ final class JournalForm {
         case "description" -> description = value.isNull() ? null : text(v, f, value);
         case "dimensions" -> {
           if (value.isObject()) {
-            value.fields().forEachRemaining(d -> {
+            value.properties().forEach(d -> {
               if (d.getValue().isTextual() || d.getValue().isIntegralNumber()) {
                 dimensions.put(d.getKey(), d.getValue().asText());
               } else {

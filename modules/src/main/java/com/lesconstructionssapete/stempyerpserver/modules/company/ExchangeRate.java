@@ -39,7 +39,7 @@ public class ExchangeRate extends StandardEntity {
       .required();
 
   /** Units of the base currency for one unit of the currency; above zero. */
-  public static final Field<ExchangeRate, BigDecimal> RATE = DEF.decimal(
+  public static final Field<ExchangeRate, BigDecimal> RATE = DEF.exchangeRate(
       "rate", "rate", ExchangeRate::rate, ExchangeRate::setRate)
       .required().min("0.0000000001");
 

@@ -11,7 +11,6 @@ import java.time.format.FormatStyle;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -89,8 +88,7 @@ public final class Messages {
       if (root == null) {
         continue;
       }
-      for (Iterator<Map.Entry<String, JsonNode>> it = root.fields(); it.hasNext();) {
-        var entry = it.next();
+      for (Map.Entry<String, JsonNode> entry : root.properties()) {
         String key = entry.getKey();
         String previous = origin.putIfAbsent(key, path);
         if (previous != null) {
@@ -126,8 +124,7 @@ public final class Messages {
       throw new IllegalStateException(path + ": '" + key + "' must list its texts by language (en: ..., fr: ...)");
     }
     Map<Language, String> out = new EnumMap<>(Language.class);
-    for (Iterator<Map.Entry<String, JsonNode>> it = node.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : node.properties()) {
       Language language = Language.fromCode(e.getKey())
           .filter(l -> l.code().equals(e.getKey()))
           .orElseThrow(() -> new IllegalStateException(path + ": '" + key + "' has a text in unknown language '"

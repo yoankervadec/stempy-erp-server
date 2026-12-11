@@ -25,9 +25,8 @@ public final class CommissionPlanRate extends StandardEntity {
       "product_category_id", r -> r.productCategoryId, (r, v) -> r.productCategoryId = v);
   public static final Field<CommissionPlanRate, Long> PRODUCT_ID = DEF.integer("productId", "product_id",
       r -> r.productId, (r, v) -> r.productId = v);
-  public static final Field<CommissionPlanRate, BigDecimal> RATE_PERCENT = DEF.decimal("ratePercent",
-      "rate_percent", r -> r.ratePercent, (r, v) -> r.ratePercent = v).required().scale(4).min("0").max("100")
-      .percent();
+  public static final Field<CommissionPlanRate, BigDecimal> RATE_PERCENT = DEF.percent("ratePercent",
+      "rate_percent", r -> r.ratePercent, (r, v) -> r.ratePercent = v).required().scale(4).min("0").max("100");
 
   public static final Field<CommissionPlanRate, Boolean> IS_ENABLED = DEF.enabled(
       r -> r.isEnabled, (r, x) -> r.isEnabled = x);

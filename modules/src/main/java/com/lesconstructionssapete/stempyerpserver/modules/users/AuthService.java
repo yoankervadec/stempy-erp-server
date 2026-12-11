@@ -4,7 +4,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
-import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -31,6 +30,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetLa
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetPasswordOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetTimeZoneOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetWorkDateOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.UpgradeHashOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ForbiddenException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.UnauthenticatedException;
@@ -81,6 +81,7 @@ public class AuthService {
   private final ChangeOwnPasswordOperation changeOwnPassword;
   private final SetTimeZoneOperation setTimeZone;
   private final SetWorkDateOperation setWorkDate;
+  private final UpgradeHashOperation upgradeHash;
 
   public AuthService(UnitOfWorkFactory uowFactory, AuthSettings settings, PasswordHasher hasher,
       CredentialVerifier verifier, LoginThrottle throttle, Clock clock,
@@ -89,7 +90,7 @@ public class AuthService {
       ListUserCompaniesOperation listCompanies, ResolveLanguageOperation resolveLanguage,
       SetLanguageOperation setLanguage, CachedCompanyAccess companyAccess, FindCredentialOperation findCredential,
       ChangeOwnPasswordOperation changeOwnPassword, SetTimeZoneOperation setTimeZone,
-      SetWorkDateOperation setWorkDate) {
+      SetWorkDateOperation setWorkDate, UpgradeHashOperation upgradeHash) {
     this.uowFactory = uowFactory;
     this.settings = settings;
     this.hasher = hasher;
@@ -109,6 +110,7 @@ public class AuthService {
     this.changeOwnPassword = changeOwnPassword;
     this.setTimeZone = setTimeZone;
     this.setWorkDate = setWorkDate;
+    this.upgradeHash = upgradeHash;
   }
 
   public LoginResponse login(LoginRequest request, String clientIp, String userAgent) {
@@ -121,10 +123,15 @@ public class AuthService {
     throttle.checkAllowed(throttleKey);
 
     UserProfile user;
+    LoginCandidate found;
+    String upgraded;
     char[] password = request.password().toCharArray();
     try {
       Optional<LoginCandidate> candidate = uowFactory.executeReadOnly(uow -> findLoginCandidate.execute(uow, userNo));
       user = verifier.verify(candidate, password); // no connection held here
+      found = candidate.orElseThrow();
+      // A hash made with a weaker setting than today's: hash again now, while the password is known.
+      upgraded = hasher.needsRehash(found.passwordHash()) ? hasher.hash(password) : null;
     } catch (UnauthenticatedException e) {
       throttle.recordFailure(throttleKey);
       throw e;
@@ -137,6 +144,10 @@ public class AuthService {
     record Started(CreateSessionOperation.Created session, UserCompanies companies, Language language) {
     }
     Started started = uowFactory.execute(uow -> {
+      if (upgraded != null) {
+        upgradeHash.execute(uow, new UpgradeHashOperation.Input(UpgradeHashOperation.Secret.PASSWORD,
+            found.credentialId(), found.passwordHash(), upgraded));
+      }
       var session = createSession.execute(uow, new CreateSessionOperation.Input(user, now, clientIp, userAgent));
       UserCompanies companies = listCompanies.execute(uow, user.id());
       Language language = resolveLanguage.execute(uow,
@@ -189,8 +200,7 @@ public class AuthService {
     Optional<Language> language = null;
     Optional<String> timeZone = null;
     Optional<LocalDate> workDate = null;
-    for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : body.properties()) {
       JsonNode value = e.getValue();
       switch (e.getKey()) {
         case "language" -> {

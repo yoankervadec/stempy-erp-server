@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.util.Objects;
 import java.util.Optional;
 
+import com.lesconstructionssapete.stempyerpserver.platform.db.DataAccessException;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
@@ -39,6 +40,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 public final class JdbcDocumentNumbers implements DocumentNumbers {
 
   public static final String SERIES_NOT_FOUND = "NUMBER_SERIES_NOT_FOUND";
+  /** Tries at creating a default series when concurrent first numbers deadlock. */
+  private static final int DEFAULT_SERIES_ATTEMPTS = 3;
 
   private final DocumentTypes types;
   private final UnitOfWorkFactory uowFactory;
@@ -76,15 +79,32 @@ public final class JdbcDocumentNumbers implements DocumentNumbers {
               + request.seriesCode() + " for " + type.key()));
     }
     return series.findDefault(uow, companyId, type.key(), false)
-        .or(() -> type.defaultSeries() == null ? Optional.empty()
-            : uowFactory.autonomous().execute(u -> {
-              if (!series.existsDefault(u, companyId, type.key())) {
-                series.insertDefaultIgnoringDuplicates(u, companyId, type, SystemActor.USER_ID, clock.instant());
-              }
-              return series.findDefault(u, companyId, type.key(), true);
-            }))
+        .or(() -> type.defaultSeries() == null ? Optional.empty() : createDefault(companyId, type))
         .orElseThrow(() -> new ConflictException(SERIES_NOT_FOUND, "No enabled default number series for "
             + type.key()));
+  }
+
+  /**
+   * Creates the type's default series in its own transaction, and reads it.
+   * Concurrent first numbers of a company race here: their INSERT IGNOREs can
+   * deadlock (InnoDB's duplicate-key locks on several unique keys), and the
+   * loser then finds the winner's row on a retry.
+   */
+  private Optional<SeriesRow> createDefault(long companyId, DocumentType type) {
+    for (int attempt = 1;; attempt++) {
+      try {
+        return uowFactory.autonomous().execute(u -> {
+          if (!series.existsDefault(u, companyId, type.key())) {
+            series.insertDefaultIgnoringDuplicates(u, companyId, type, SystemActor.USER_ID, clock.instant());
+          }
+          return series.findDefault(u, companyId, type.key(), true);
+        });
+      } catch (DataAccessException e) {
+        if (!e.isRetryable() || attempt == DEFAULT_SERIES_ATTEMPTS) {
+          throw e;
+        }
+      }
+    }
   }
 
   /** The stored pattern, checked against what the type declares today. */

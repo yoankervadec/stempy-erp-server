@@ -31,15 +31,15 @@ public final class PriceChangeLine extends StandardEntity {
       l -> l.productId, (l, v) -> l.productId = v).required();
   public static final Field<PriceChangeLine, Long> CURRENCY_ID = DEF.integer("currencyId", "currency_id",
       l -> l.currencyId, (l, v) -> l.currencyId = v).readOnly();
-  public static final Field<PriceChangeLine, BigDecimal> CURRENT_PRICE = DEF.decimal("currentPrice",
+  public static final Field<PriceChangeLine, BigDecimal> CURRENT_PRICE = DEF.unitPrice("currentPrice",
       "current_price", l -> l.currentPrice, (l, v) -> l.currentPrice = v).readOnly();
-  public static final Field<PriceChangeLine, BigDecimal> NEW_PRICE = DEF.decimal("newPrice", "new_price",
+  public static final Field<PriceChangeLine, BigDecimal> NEW_PRICE = DEF.unitPrice("newPrice", "new_price",
       l -> l.newPrice, (l, v) -> l.newPrice = v).required().min("0").scale(4);
-  public static final Field<PriceChangeLine, BigDecimal> CHANGE_PERCENT = DEF.decimal("changePercent",
+  public static final Field<PriceChangeLine, BigDecimal> CHANGE_PERCENT = DEF.percent("changePercent",
       "change_percent", l -> l.changePercent, (l, v) -> l.changePercent = v).readOnly().scale(2);
-  public static final Field<PriceChangeLine, BigDecimal> UNIT_COST = DEF.decimal("unitCost", "unit_cost",
+  public static final Field<PriceChangeLine, BigDecimal> UNIT_COST = DEF.unitCost("unitCost", "unit_cost",
       l -> l.unitCost, (l, v) -> l.unitCost = v).readOnly().scale(6);
-  public static final Field<PriceChangeLine, BigDecimal> MARGIN_PERCENT = DEF.decimal("marginPercent",
+  public static final Field<PriceChangeLine, BigDecimal> MARGIN_PERCENT = DEF.percent("marginPercent",
       "margin_percent", l -> l.marginPercent, (l, v) -> l.marginPercent = v).readOnly().scale(2);
 
   public static final Relation<PriceChangeLine, PriceChange> CHANGE_REL = DEF.manyToOne("change",

@@ -9,7 +9,7 @@ CREATE TABLE `commission_plans` (
   `basis` VARCHAR(32) NOT NULL,
   `earned_on` VARCHAR(32) NOT NULL,
   -- for what no line below names
-  `default_rate_percent` DECIMAL(7, 4) NOT NULL,
+  `default_rate_percent` DECIMAL(9, 6) NOT NULL,
   `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
   `updated_at` DATETIME NOT NULL,
@@ -33,7 +33,7 @@ CREATE TABLE `commission_plan_rates` (
   `plan_id` BIGINT UNSIGNED NOT NULL,
   `product_category_id` BIGINT UNSIGNED NULL,
   `product_id` BIGINT UNSIGNED NULL,
-  `rate_percent` DECIMAL(7, 4) NOT NULL,
+  `rate_percent` DECIMAL(9, 6) NOT NULL,
   `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
   `updated_at` DATETIME NOT NULL,
@@ -150,7 +150,7 @@ CREATE TABLE `sales_invoices` (
   -- who the sale is allocated to: each line's when the line names no one
   `sales_staff_id` BIGINT UNSIGNED NULL,
   `notes` VARCHAR(2000) NULL,
-  `discount_percent` DECIMAL(5, 2) NULL,
+  `discount_percent` DECIMAL(9, 6) NULL,
   `discount_amount` DECIMAL(19, 4) NULL,
   `discount_reason_code` VARCHAR(20) NULL,
   `discount_approved_by_user_id` BIGINT UNSIGNED NULL,
@@ -219,7 +219,7 @@ CREATE TABLE `sales_invoice_lines` (
   `unit_price` DECIMAL(19, 4) NOT NULL,
   `price_override_reason_code` VARCHAR(20) NULL,
   -- one or the other
-  `discount_percent` DECIMAL(5, 2) NULL,
+  `discount_percent` DECIMAL(9, 6) NULL,
   `discount_amount` DECIMAL(19, 4) NULL,
   `discount_reason_code` VARCHAR(20) NULL,
   -- the line's share of the document's discount
@@ -286,7 +286,7 @@ CREATE TABLE `commission_entries` (
   `kind` VARCHAR(32) NOT NULL,
   `commission_plan_id` BIGINT UNSIGNED NULL,
   `basis_amount` DECIMAL(19, 4) NOT NULL,
-  `rate_percent` DECIMAL(7, 4) NOT NULL,
+  `rate_percent` DECIMAL(9, 6) NOT NULL,
   `commission_amount` DECIMAL(19, 4) NOT NULL,
   `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,

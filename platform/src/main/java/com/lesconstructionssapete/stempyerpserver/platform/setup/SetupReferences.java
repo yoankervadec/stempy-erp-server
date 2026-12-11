@@ -1,6 +1,5 @@
 package com.lesconstructionssapete.stempyerpserver.platform.setup;
 
-import java.util.Iterator;
 import java.util.Map;
 import java.util.Optional;
 
@@ -34,8 +33,7 @@ public final class SetupReferences {
    * values are left for the write to check.
    */
   public static void resolve(UnitOfWork uow, EntityDefinition<?> entity, ObjectNode row, long companyId) {
-    for (Iterator<Map.Entry<String, JsonNode>> it = row.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : row.properties()) {
       if (!e.getValue().isTextual()) {
         continue;
       }

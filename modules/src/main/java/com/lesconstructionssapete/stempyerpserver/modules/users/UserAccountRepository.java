@@ -23,7 +23,7 @@ public class UserAccountRepository {
    * user enabled and not deleted, credential enabled, and at least one company
    * the user may work in (enabled membership in an enabled company).
    */
-  public record LoginCandidate(UserProfile user, String passwordHash, boolean active) {
+  public record LoginCandidate(UserProfile user, long credentialId, String passwordHash, boolean active) {
   }
 
   public record UserRef(long id) {
@@ -48,7 +48,7 @@ public class UserAccountRepository {
   /** Latest non-deleted credential of the user with this user number. */
   public Optional<LoginCandidate> findLoginCandidate(UnitOfWork uow, String userNo) {
     return Jdbc.queryFirst(uow, """
-        SELECT u.id, u.user_no, u.name, u.language, u.time_zone, cr.password_hash,
+        SELECT u.id, u.user_no, u.name, u.language, u.time_zone, cr.id AS credential_id, cr.password_hash,
                (u.is_enabled AND u.deleted_at IS NULL AND cr.is_enabled AND EXISTS (
                   SELECT 1 FROM user_companies uc JOIN companies c ON c.id = uc.company_id
                   WHERE uc.user_id = u.id AND uc.is_enabled AND c.is_enabled)) AS active
@@ -57,7 +57,8 @@ public class UserAccountRepository {
         WHERE u.user_no = ?
         ORDER BY cr.id DESC
         LIMIT 1""",
-        rs -> new LoginCandidate(profile(rs), rs.getString("password_hash"), rs.getBoolean("active")),
+        rs -> new LoginCandidate(profile(rs), rs.getLong("credential_id"), rs.getString("password_hash"),
+            rs.getBoolean("active")),
         userNo);
   }
 
@@ -230,6 +231,24 @@ public class UserAccountRepository {
   public int setPin(UnitOfWork uow, long userId, String pinHash, Instant now) {
     return Jdbc.update(uow, "UPDATE users SET pin_hash = ?, pin_set_at = ? WHERE id = ? AND deleted_at IS NULL",
         pinHash, pinHash == null ? null : now, userId);
+  }
+
+  /**
+   * Replaces a credential's hash with a stronger one of the same password
+   * (PasswordHasher.needsRehash). Not a new password, so the row stays the
+   * same credential, set by the same person. False when the hash changed
+   * meanwhile: a new password wins.
+   */
+  public boolean upgradePasswordHash(UnitOfWork uow, long credentialId, String oldHash, String newHash) {
+    return Jdbc.update(uow, """
+        UPDATE user_credentials SET password_hash = ?
+         WHERE id = ? AND password_hash = ? AND deleted_at IS NULL""", newHash, credentialId, oldHash) == 1;
+  }
+
+  /** The same for a PIN: pin_set_at doesn't move, the PIN is the same. */
+  public boolean upgradePinHash(UnitOfWork uow, long userId, String oldHash, String newHash) {
+    return Jdbc.update(uow, "UPDATE users SET pin_hash = ? WHERE id = ? AND pin_hash = ? AND deleted_at IS NULL",
+        newHash, userId, oldHash) == 1;
   }
 
   public Optional<ApproverCandidate> findApprover(UnitOfWork uow, String userNo, long companyId) {

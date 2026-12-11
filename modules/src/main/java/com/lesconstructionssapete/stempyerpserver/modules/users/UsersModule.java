@@ -37,6 +37,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetPa
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetPinOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetTimeZoneOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetWorkDateOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.UpgradeHashOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SnapshotAccessOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.UpdateMemberOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.UpdateRoleOperation;
@@ -152,6 +153,7 @@ public class UsersModule implements ERPModule {
         settings.permissionCacheTtl(), clock);
 
     var throttle = new LoginThrottle(settings.maxFailedLogins(), settings.lockout(), clock);
+    var upgradeHash = new UpgradeHashOperation(accounts);
     authService = new AuthService(uowFactory, settings, hasher, new CredentialVerifier(hasher), throttle, clock,
         new FindLoginCandidateOperation(accounts),
         new CreateSessionOperation(sessions, settings),
@@ -160,7 +162,7 @@ public class UsersModule implements ERPModule {
         new GetUserProfileOperation(accounts),
         listCompanies, resolveLanguage, new SetLanguageOperation(accounts, audit), companyAccess,
         new FindCredentialOperation(accounts), new ChangeOwnPasswordOperation(accounts, sessions, audit),
-        new SetTimeZoneOperation(accounts, audit), new SetWorkDateOperation(sessions));
+        new SetTimeZoneOperation(accounts, audit), new SetWorkDateOperation(sessions), upgradeHash);
     var preferences = new PreferenceRepository();
     preferencesService = new PreferencesService(uowFactory, clock, new ListPreferencesOperation(preferences),
         new PutPreferenceOperation(preferences, PreferencesService.MAX_KEYS), new DeletePreferenceOperation(preferences));
@@ -189,7 +191,7 @@ public class UsersModule implements ERPModule {
     serviceRegistry.register(CompanyAccess.class, companyAccess);
     pinService = new PinService(uowFactory, hasher, throttle, clock, new FindCredentialOperation(accounts),
         new SetPinOperation(accounts, audit), new FindApproverOperation(accounts),
-        new FindRoleGrantsOperation(accounts));
+        new FindRoleGrantsOperation(accounts), upgradeHash);
     serviceRegistry.register(UsersApi.class, new UsersApiService(authService, authorization, pinService));
     sessionCleanup = new SessionCleanupService(uowFactory, settings, clock,
         new PurgeDeadSessionsOperation(sessions));

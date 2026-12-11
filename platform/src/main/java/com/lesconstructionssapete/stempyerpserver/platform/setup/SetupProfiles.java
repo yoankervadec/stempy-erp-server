@@ -169,8 +169,7 @@ public final class SetupProfiles {
       return text != null ? text : node.elements().next();
     }
     ObjectNode out = JSON.createObjectNode();
-    for (Iterator<Map.Entry<String, JsonNode>> it = node.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : node.properties()) {
       out.set(e.getKey(), localize(e.getValue(), language));
     }
     return out;
@@ -200,8 +199,7 @@ public final class SetupProfiles {
       throw new IllegalStateException(path + ": an object of profiles is expected");
     }
     Map<String, Profile> out = new LinkedHashMap<>();
-    for (Iterator<Map.Entry<String, JsonNode>> it = index.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : index.properties()) {
       String name = e.getKey();
       if (!name.matches("[a-z][a-z0-9-]*")) {
         throw new IllegalStateException(path + ": profile " + name + ": lower case, digits and '-'");

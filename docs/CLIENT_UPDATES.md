@@ -6,7 +6,21 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-11 (latest): creating companies
+## 2026-12-11 (latest): four decimal types
+
+Not a roadmap ask: a server change the client may notice (FOUNDATION.md F10).
+
+- **Percentages are stored with 6 decimals**: invoice and line `discountPercent`, a price change line's
+  `changePercent` and `marginPercent`, the discount limits' three percents, and the commission rates. Their values
+  now read `"15.000000"` where they read `"15.00"` (or `"5.2500"` for a commission rate). Parse them as numbers,
+  as for every decimal; `/meta`'s `scale` (unchanged: 2, or 4 for commission rates) is still what to show and accept.
+- **`/meta` gives `format: "percent"`** for those discount, change, margin and limit fields too (the commission
+  rates already had it).
+- A decimal field without a declared `scale` now refuses more decimals than its column holds (`422
+  TOO_MANY_DECIMALS`, `params.scale`) instead of the database rounding them. No field the client edits is
+  affected today: each one already declares its scale or is a rounded amount.
+
+## 2026-12-11: creating companies
 
 Not a roadmap ask: a server change the client may offer (FOUNDATION.md F11b, API_GUIDE §12b).
 

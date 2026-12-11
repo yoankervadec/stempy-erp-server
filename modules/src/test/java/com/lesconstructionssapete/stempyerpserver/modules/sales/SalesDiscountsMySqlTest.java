@@ -2,6 +2,9 @@ package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
 import java.math.BigDecimal;
 import java.net.http.HttpResponse;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -16,6 +19,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
+import com.lesconstructionssapete.stempyerpserver.platform.security.PasswordHasher;
 
 /**
  * Discounts on sales invoices, reason codes, limits per role and approvals
@@ -327,6 +331,20 @@ class SalesDiscountsMySqlTest {
   }
 
   @Test
+  void aPinHashedWithAWeakerSettingIsUpgradedWhenItApproves() throws Exception {
+    String weak = new PasswordHasher(500).hash("4321".toCharArray());
+    pinHash(MANAGER_ID, weak);
+    String body = invoice(line(bolts, "1", "\"discountPercent\": \"20\", \"discountReasonCode\": \"LOYAL\""));
+
+    ok(201, send("POST", INVOICES, withApproval(body, "U3", "4321"), clerk));
+
+    String upgraded = pinHash(MANAGER_ID, null);
+    assertTrue(upgraded.startsWith("pbkdf2-sha256$1000$"), upgraded); // the test stack's setting
+    assertTrue(MySqlTestStack.FAST_HASHER.verify("4321".toCharArray(), upgraded));
+    ok(201, send("POST", INVOICES, withApproval(body, "U3", "4321"), clerk));
+  }
+
+  @Test
   void reasonCodesAndLimitsAreKeptOncePerCodeAndRole() throws Exception {
     assertEquals(List.of("code:ALREADY_EXISTS"), errors(send("POST", "/pricing/reason-codes",
         "{\"code\": \"LOYAL\", \"name\": \"Again\", \"kind\": \"DISCOUNT\"}", admin)));
@@ -334,11 +352,35 @@ class SalesDiscountsMySqlTest {
         "{\"roleId\": 11}", admin)));
     assertEquals(List.of("maxLineDiscountPercent:TOO_LARGE"), errors(send("POST", "/pricing/discount-limits",
         "{\"roleId\": 13, \"maxLineDiscountPercent\": \"120\"}", admin)));
+    // two decimals, though the column (a PERCENT, F10) holds six
+    assertEquals(List.of("maxLineDiscountPercent:TOO_MANY_DECIMALS"), errors(send("POST",
+        "/pricing/discount-limits", "{\"roleId\": 13, \"maxLineDiscountPercent\": \"10.125\"}", admin)));
     // a clerk may read neither
     assertEquals(403, send("GET", "/pricing/reason-codes/1", null, clerk).statusCode());
   }
 
   // ---- helpers ----
+
+  /** Sets a user's PIN hash when given one; answers the stored hash. */
+  private static String pinHash(long userId, String hash) throws SQLException {
+    try (Connection c = stack.dataSource().getConnection()) {
+      if (hash != null) {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE users SET pin_hash = ? WHERE id = ?")) {
+          ps.setString(1, hash);
+          ps.setLong(2, userId);
+          assertEquals(1, ps.executeUpdate());
+        }
+        c.commit();
+      }
+      try (PreparedStatement ps = c.prepareStatement("SELECT pin_hash FROM users WHERE id = ?")) {
+        ps.setLong(1, userId);
+        try (ResultSet rs = ps.executeQuery()) {
+          rs.next();
+          return rs.getString(1);
+        }
+      }
+    }
+  }
 
   private static void setPin(String token, String pin) throws Exception {
     HttpResponse<String> r = send("PUT", "/auth/me/pin",

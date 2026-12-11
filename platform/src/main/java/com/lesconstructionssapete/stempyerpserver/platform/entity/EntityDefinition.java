@@ -124,7 +124,17 @@ public class EntityDefinition<E> {
 
   // ---- field declarations ----
 
+  /** A field of any type but DECIMAL, which is declared by its kind: amount(...), unitPrice(...)... */
   public <V> Field<E, V> field(String name, String column, FieldType<V> type,
+      Function<E, V> getter, BiConsumer<E, V> setter) {
+    if (type == FieldType.DECIMAL) {
+      throw new IllegalArgumentException(name + ": declare a decimal field by its kind (amount, unitPrice, "
+          + "quantity, unitCost, percent, exchangeRate)");
+    }
+    return newField(name, column, type, getter, setter);
+  }
+
+  private <V> Field<E, V> newField(String name, String column, FieldType<V> type,
       Function<E, V> getter, BiConsumer<E, V> setter) {
     apiName(name);
     sqlName(column);
@@ -167,9 +177,45 @@ public class EntityDefinition<E> {
     return field(name, column, FieldType.LONG, g, s);
   }
 
-  public Field<E, BigDecimal> decimal(String name, String column, Function<E, BigDecimal> g,
+  /** A real amount, DECIMAL(19, 4): a total, a tax, a balance, a limit (DecimalKind). */
+  public Field<E, BigDecimal> amount(String name, String column, Function<E, BigDecimal> g,
       BiConsumer<E, BigDecimal> s) {
-    return field(name, column, FieldType.DECIMAL, g, s);
+    return decimal(DecimalKind.AMOUNT, name, column, g, s);
+  }
+
+  /** A price for one unit, DECIMAL(19, 4). */
+  public Field<E, BigDecimal> unitPrice(String name, String column, Function<E, BigDecimal> g,
+      BiConsumer<E, BigDecimal> s) {
+    return decimal(DecimalKind.UNIT_PRICE, name, column, g, s);
+  }
+
+  /** A quantity, DECIMAL(19, 4). */
+  public Field<E, BigDecimal> quantity(String name, String column, Function<E, BigDecimal> g,
+      BiConsumer<E, BigDecimal> s) {
+    return decimal(DecimalKind.QUANTITY, name, column, g, s);
+  }
+
+  /** A cost for one unit, DECIMAL(19, 6). */
+  public Field<E, BigDecimal> unitCost(String name, String column, Function<E, BigDecimal> g,
+      BiConsumer<E, BigDecimal> s) {
+    return decimal(DecimalKind.UNIT_COST, name, column, g, s);
+  }
+
+  /** A percentage, DECIMAL(9, 6), shown as one (Format.PERCENT). */
+  public Field<E, BigDecimal> percent(String name, String column, Function<E, BigDecimal> g,
+      BiConsumer<E, BigDecimal> s) {
+    return decimal(DecimalKind.PERCENT, name, column, g, s).percent();
+  }
+
+  /** An exchange rate, DECIMAL(20, 10). */
+  public Field<E, BigDecimal> exchangeRate(String name, String column, Function<E, BigDecimal> g,
+      BiConsumer<E, BigDecimal> s) {
+    return decimal(DecimalKind.EXCHANGE_RATE, name, column, g, s);
+  }
+
+  private Field<E, BigDecimal> decimal(DecimalKind kind, String name, String column, Function<E, BigDecimal> g,
+      BiConsumer<E, BigDecimal> s) {
+    return newField(name, column, FieldType.DECIMAL, g, s).decimalKind(kind);
   }
 
   public Field<E, Boolean> bool(String name, String column, Function<E, Boolean> g, BiConsumer<E, Boolean> s) {

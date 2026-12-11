@@ -17,7 +17,7 @@ public final class TestPayment extends StandardEntity {
       (p, v) -> p.orderId = v).required().immutable();
   public static final Relation<TestPayment, TestOrder> ORDER_REL = DEF.manyToOne("order", () -> TestOrder.DEF,
       "order_id");
-  public static final Field<TestPayment, BigDecimal> AMOUNT = DEF.decimal("amount", "amount", p -> p.amount,
+  public static final Field<TestPayment, BigDecimal> AMOUNT = DEF.amount("amount", "amount", p -> p.amount,
       (p, v) -> p.amount = v).required().min("0.01").scale(2);
 
   static {

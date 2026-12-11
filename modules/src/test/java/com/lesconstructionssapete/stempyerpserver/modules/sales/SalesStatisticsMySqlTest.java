@@ -11,7 +11,6 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -199,8 +198,7 @@ class SalesStatisticsMySqlTest {
   /** Runs a report link: GET its path with the parameters filled in. */
   private static JsonNode runReport(JsonNode link, Map<String, Object> record) throws Exception {
     StringBuilder query = new StringBuilder();
-    for (Iterator<Map.Entry<String, JsonNode>> it = link.get("params").fields(); it.hasNext();) {
-      Map.Entry<String, JsonNode> p = it.next();
+    for (Map.Entry<String, JsonNode> p : link.get("params").properties()) {
       query.append(query.isEmpty() ? "?" : "&").append(p.getKey()).append('=')
           .append(URLEncoder.encode(String.valueOf(filled(p.getValue(), record)), StandardCharsets.UTF_8));
     }

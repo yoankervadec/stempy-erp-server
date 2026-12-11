@@ -22,7 +22,7 @@ public final class TestPrice extends StandardEntity {
       p -> p.currencyId, (p, v) -> p.currencyId = v).required();
   public static final Relation<TestPrice, Currency> CURRENCY_REL = DEF.manyToOne("currency", () -> Currency.DEF,
       "currency_id");
-  public static final Field<TestPrice, BigDecimal> AMOUNT = DEF.decimal("amount", "amount", p -> p.amount,
+  public static final Field<TestPrice, BigDecimal> AMOUNT = DEF.amount("amount", "amount", p -> p.amount,
       (p, v) -> p.amount = v).required().scale(4);
 
   static {

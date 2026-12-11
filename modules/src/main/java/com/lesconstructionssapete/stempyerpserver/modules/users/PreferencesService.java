@@ -3,7 +3,6 @@ package com.lesconstructionssapete.stempyerpserver.modules.users;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -66,8 +65,7 @@ public class PreferencesService {
     var v = Validation.check();
     checkKey(v, key);
     JsonNode value = null;
-    for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : body.properties()) {
       if (e.getKey().equals("value")) {
         value = e.getValue();
       } else {
