@@ -7,6 +7,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,6 +16,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -22,6 +24,7 @@ import org.junit.jupiter.api.Test;
 
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.DecimalKind;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 
@@ -78,12 +81,14 @@ class SchemaConventionsMySqlTest {
    * column, then live_key on a soft-deleted entity (F5).
    */
   static final String UNIQUE = "UNIQUE";
-  /** DECIMAL columns use one of DECIMALS (F10). */
+  /**
+   * A DECIMAL column has the type of a DecimalKind, and an entity's decimal field has its kind's type (F10).
+   */
   static final String DECIMAL = "DECIMAL";
 
-  /** The DECIMAL types in use today; F10 agrees on a short list and narrows this to it. */
-  static final Set<String> DECIMALS = Set.of("decimal(19,4)", "decimal(19,6)", "decimal(19,2)", "decimal(19,3)",
-      "decimal(20,10)", "decimal(9,6)", "decimal(9,2)", "decimal(7,4)", "decimal(5,2)");
+  /** The DECIMAL types the kinds use (F10, decided 2026-12-11): four. */
+  static final Set<String> DECIMALS = Arrays.stream(DecimalKind.values()).map(DecimalKind::columnType)
+      .collect(Collectors.toUnmodifiableSet());
 
   /**
    * Soft-deleted tables without is_enabled, for good (F5, decided 2026-12-09): documents and their lines have a
@@ -267,6 +272,11 @@ class SchemaConventionsMySqlTest {
             : " has is_enabled but doesn't declare it with enabled(...)"));
       }
       for (Field<?, ?> f : def.fields()) {
+        Column col = columns.get(f.column());
+        if (f.decimalKind() != null && col != null && !col.columnType().equals(f.decimalKind().columnType())) {
+          v.add(DECIMAL, def.name() + "." + f.name() + " is " + f.decimalKind() + ", "
+              + f.decimalKind().columnType() + ", but its column is " + col.columnType());
+        }
         if (!f.isUnique()) {
           continue;
         }

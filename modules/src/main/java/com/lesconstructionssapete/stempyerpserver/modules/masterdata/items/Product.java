@@ -46,7 +46,7 @@ public class Product extends StandardEntity {
    * changes (§32.4), which keep it equal to today's regular price. Documents
    * ask PricingApi for the price on their date.
    */
-  public static final Field<Product, BigDecimal> UNIT_AMOUNT = DEF.decimal(
+  public static final Field<Product, BigDecimal> UNIT_AMOUNT = DEF.unitPrice(
       "unitAmount", "unit_amount", Product::unitAmount, Product::setUnitAmount)
       .required().min("0").immutable();
 
@@ -81,7 +81,7 @@ public class Product extends StandardEntity {
    * a location that never had stock (§30.7). Null: none, and such a sale is
    * refused rather than costed at zero.
    */
-  public static final Field<Product, BigDecimal> UNIT_COST = DEF.decimal(
+  public static final Field<Product, BigDecimal> UNIT_COST = DEF.unitCost(
       "unitCost", "unit_cost", Product::unitCost, Product::setUnitCost)
       .min("0");
 

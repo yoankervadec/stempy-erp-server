@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.platform.entity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -64,13 +65,41 @@ class EntityHintsTest {
   void formatsAndScalesNeedTheRightType() {
     var def = def("typed");
     var label = def.string("label", "label", r -> r.label, (r, v) -> r.label = v);
-    var amount = def.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v);
+    var amount = def.amount("amount", "amount", r -> r.amount, (r, v) -> r.amount = v);
 
     assertThrows(IllegalStateException.class, () -> label.scale(2));
     assertThrows(IllegalStateException.class, label::money);
     assertThrows(IllegalStateException.class, amount::multiline);
     assertThrows(IllegalStateException.class, () -> label.references(() -> TestPart.DEF));
-    assertThrows(IllegalArgumentException.class, () -> amount.scale(11));
+    assertThrows(IllegalArgumentException.class, () -> amount.scale(5)); // more than DECIMAL(19, 4) holds
+    amount.scale(4);
+  }
+
+  @Test
+  void aDecimalFieldIsDeclaredByItsKind() {
+    var def = def("kinds");
+
+    assertThrows(IllegalArgumentException.class,
+        () -> def.field("amount", "amount", FieldType.DECIMAL, r -> r.amount, (r, v) -> r.amount = v));
+    assertEquals(DecimalKind.UNIT_COST, def.unitCost("cost", "cost", r -> r.amount, (r, v) -> r.amount = v)
+        .decimalKind());
+    var percent = def.percent("rate", "rate", r -> r.amount, (r, v) -> r.amount = v);
+    assertEquals(Format.PERCENT, percent.format());
+    assertEquals("decimal(9,6)", percent.decimalKind().columnType());
+    assertNull(def.string("label", "label", r -> r.label, (r, v) -> r.label = v).decimalKind());
+  }
+
+  @Test
+  void theKindsScaleIsARuleWithoutADeclaredOne() {
+    var amount = def("undeclared").amount("amount", "amount", r -> r.amount, (r, v) -> r.amount = v);
+    List<FieldError> errors = new ArrayList<>();
+
+    amount.validate(new BigDecimal("1.2345"), errors);
+    assertTrue(errors.isEmpty());
+
+    amount.validate(new BigDecimal("1.23456"), errors); // DECIMAL(19, 4) would round it
+    assertEquals("TOO_MANY_DECIMALS", errors.get(0).code());
+    assertEquals(4, errors.get(0).params().get("scale"));
   }
 
   @Test
@@ -90,7 +119,7 @@ class EntityHintsTest {
     def.id("id", r -> r.id, (r, v) -> r.id = v);
     var other = def("other");
     var foreign = other.integer("currencyId", "currency_id", r -> r.currencyId, (r, v) -> r.currencyId = v);
-    def.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money(foreign);
+    def.amount("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money(foreign);
 
     assertThrows(IllegalStateException.class, () -> new EntityRegistry().register(def).freeze());
   }
@@ -100,7 +129,7 @@ class EntityHintsTest {
   @Test
   void roundedNeedsMoneyFirst() {
     var def = def("priced");
-    var amount = def.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v);
+    var amount = def.amount("amount", "amount", r -> r.amount, (r, v) -> r.amount = v);
 
     assertThrows(IllegalStateException.class, amount::rounded);
     assertTrue(amount.money().rounded().isRounded());
@@ -111,12 +140,12 @@ class EntityHintsTest {
   void anAmountInTheCompanysCurrencyNeedsACompany() {
     var def = def("priced").systemScope();
     def.id("id", r -> r.id, (r, v) -> r.id = v);
-    var amount = def.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money();
+    var amount = def.amount("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money();
     new EntityRegistry().register(def).freeze(); // a hint alone is fine
 
     var rounded = def("rounded").systemScope();
     rounded.id("id", r -> r.id, (r, v) -> r.id = v);
-    rounded.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money().rounded();
+    rounded.amount("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money().rounded();
     assertRefused("company-scoped entity", () -> new EntityRegistry().register(rounded).freeze());
     assertTrue(amount.currency().isCompany());
   }
@@ -130,7 +159,7 @@ class EntityHintsTest {
     line.id("id", r -> r.id, (r, v) -> r.id = v);
     var parentId = line.integer("parentId", "parent_id", r -> r.parentId, (r, v) -> r.parentId = v);
     var parent = line.manyToOne("parent", () -> header, "parent_id");
-    var amount = line.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money(parent, currency)
+    var amount = line.amount("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money(parent, currency)
         .rounded();
 
     new EntityRegistry().register(header).register(line).freeze();
@@ -150,21 +179,21 @@ class EntityHintsTest {
     wrongField.id("id", r -> r.id, (r, v) -> r.id = v);
     wrongField.integer("parentId", "parent_id", r -> r.parentId, (r, v) -> r.parentId = v);
     var toHeader = wrongField.manyToOne("parent", () -> header, "parent_id");
-    wrongField.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money(toHeader, foreign);
+    wrongField.amount("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money(toHeader, foreign);
     assertRefused("currency field currencyId is not a field of header", () -> new EntityRegistry().register(header).register(wrongField)
         .freeze());
 
     var oneToMany = def("onetomany");
     oneToMany.id("id", r -> r.id, (r, v) -> r.id = v);
     var children = oneToMany.oneToMany("children", () -> header, "parent_id");
-    oneToMany.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money(children, currency);
+    oneToMany.amount("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money(children, currency);
     assertRefused("many-to-one", () -> new EntityRegistry().register(header).register(oneToMany)
         .freeze());
 
     var noKey = def("nokey"); // the relation's foreign key isn't a field: nothing says which parent
     noKey.id("id", r -> r.id, (r, v) -> r.id = v);
     var unmapped = noKey.manyToOne("parent", () -> header, "parent_id");
-    noKey.decimal("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money(unmapped, currency);
+    noKey.amount("amount", "amount", r -> r.amount, (r, v) -> r.amount = v).money(unmapped, currency);
     assertRefused("foreign key parent_id", () -> new EntityRegistry().register(header).register(noKey)
         .freeze());
   }

@@ -40,9 +40,9 @@ class ListExportTest {
 
   private static final EntityDefinition<Row> DEF = EntityDefinition.of("part", "rows", Row::new);
   private static final Field<Row, String> CODE = DEF.string("code", "code", r -> r.code, (r, v) -> r.code = v);
-  private static final Field<Row, BigDecimal> AMOUNT = DEF.decimal("amount", "amount", r -> r.amount,
+  private static final Field<Row, BigDecimal> AMOUNT = DEF.amount("amount", "amount", r -> r.amount,
       (r, v) -> r.amount = v).money();
-  private static final Field<Row, BigDecimal> QUANTITY = DEF.decimal("quantity", "quantity", r -> r.quantity,
+  private static final Field<Row, BigDecimal> QUANTITY = DEF.quantity("quantity", "quantity", r -> r.quantity,
       (r, v) -> r.quantity = v).scale(3);
   private static final Field<Row, Boolean> ENABLED = DEF.bool("enabled", "enabled", r -> r.enabled,
       (r, v) -> r.enabled = v);

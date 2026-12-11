@@ -87,7 +87,7 @@ class WriteBuilderTest {
     EntityDefinition<Dated> def = EntityDefinition.of("dated", "dated", Dated::new);
     def.id("id", d -> d.id, (d, v) -> d.id = v);
     def.date("dueDate", "due_date", d -> d.dueDate, (d, v) -> d.dueDate = v).readOnly();
-    def.decimal("amount", "amount", d -> d.amount, (d, v) -> d.amount = v).readOnly();
+    def.amount("amount", "amount", d -> d.amount, (d, v) -> d.amount = v).readOnly();
     Map<String, Object> server = new LinkedHashMap<>();
     server.put("dueDate", LocalDate.of(2026, 12, 15)); // computed by rules: already a LocalDate
     server.put("amount", 12); // a plain number: coerced to a decimal

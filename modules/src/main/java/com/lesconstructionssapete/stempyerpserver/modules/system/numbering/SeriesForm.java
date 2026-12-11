@@ -5,7 +5,6 @@ import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields
 import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields.text;
 
 import java.util.Arrays;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -67,8 +66,7 @@ final class SeriesForm {
     boolean isEnabled = creating || base.isEnabled();
     Integer version = null;
 
-    for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : body.properties()) {
       String f = e.getKey();
       JsonNode n = e.getValue();
       switch (f) {
@@ -126,14 +124,13 @@ final class SeriesForm {
     var v = Validation.check();
     Map<String, String> params = new LinkedHashMap<>();
     Long next = null;
-    for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : body.properties()) {
       String f = e.getKey();
       JsonNode n = e.getValue();
       switch (f) {
         case "params" -> {
           if (n.isObject()) {
-            n.fields().forEachRemaining(p -> {
+            n.properties().forEach(p -> {
               if (p.getValue().isTextual() || p.getValue().isIntegralNumber()) {
                 params.put(p.getKey(), p.getValue().asText());
               } else {

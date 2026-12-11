@@ -29,7 +29,7 @@ public final class ProductPrice {
       p -> p.productId, (p, v) -> p.productId = v).readOnly();
   public static final Field<ProductPrice, PriceType> PRICE_TYPE = DEF.enumeration("priceType", "price_type",
       PriceType.class, p -> p.priceType, (p, v) -> p.priceType = v).readOnly();
-  public static final Field<ProductPrice, BigDecimal> UNIT_PRICE = DEF.decimal("unitPrice", "unit_price",
+  public static final Field<ProductPrice, BigDecimal> UNIT_PRICE = DEF.unitPrice("unitPrice", "unit_price",
       p -> p.unitPrice, (p, v) -> p.unitPrice = v).readOnly().scale(4);
   public static final Field<ProductPrice, LocalDate> STARTS_ON = DEF.date("startsOn", "starts_on",
       p -> p.startsOn, (p, v) -> p.startsOn = v).readOnly();

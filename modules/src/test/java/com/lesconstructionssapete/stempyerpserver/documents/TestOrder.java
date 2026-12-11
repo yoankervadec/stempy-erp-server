@@ -29,7 +29,7 @@ public final class TestOrder extends StandardEntity {
       o -> o.currencyId, (o, v) -> o.currencyId = v).required();
   public static final Relation<TestOrder, Currency> CURRENCY_REL = DEF.manyToOne("currency", () -> Currency.DEF,
       "currency_id");
-  public static final Field<TestOrder, BigDecimal> TOTAL = DEF.decimal("total", "total", o -> o.total,
+  public static final Field<TestOrder, BigDecimal> TOTAL = DEF.amount("total", "total", o -> o.total,
       (o, v) -> o.total = v).readOnly().scale(2);
 
   static {

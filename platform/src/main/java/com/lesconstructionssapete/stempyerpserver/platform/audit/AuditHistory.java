@@ -1,7 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.platform.audit;
 
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -96,9 +95,7 @@ public final class AuditHistory {
 
   private static ObjectNode masked(ObjectNode changes, EntityDefinition<?> entity, FieldAccess access) {
     ObjectNode out = JsonNodeFactory.instance.objectNode();
-    Iterator<Map.Entry<String, JsonNode>> it = changes.fields();
-    while (it.hasNext()) {
-      Map.Entry<String, JsonNode> e = it.next();
+    for (Map.Entry<String, JsonNode> e : changes.properties()) {
       Optional<? extends Field<?, ?>> field = entity == null ? Optional.empty() : entity.field(e.getKey());
       boolean hidden = field.isPresent() && (field.get().isInternal() || !access.canRead(field.get()));
       out.set(e.getKey(), hidden ? MASKED.deepCopy() : e.getValue());

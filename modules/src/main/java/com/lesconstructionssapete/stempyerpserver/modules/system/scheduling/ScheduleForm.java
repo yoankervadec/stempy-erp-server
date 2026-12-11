@@ -4,7 +4,6 @@ import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Arrays;
-import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -62,8 +61,7 @@ final class ScheduleForm {
     var b = new Builder(base);
     Integer version = null;
 
-    for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : body.properties()) {
       String f = e.getKey();
       JsonNode n = e.getValue();
       switch (f) {
@@ -157,8 +155,7 @@ final class ScheduleForm {
     Instant startAt = null;
     Instant endAt = null;
     Integer count = 10;
-    for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : body.properties()) {
       String f = e.getKey();
       JsonNode n = e.getValue();
       switch (f) {

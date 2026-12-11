@@ -17,6 +17,7 @@ import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
@@ -28,6 +29,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
 import com.lesconstructionssapete.stempyerpserver.platform.security.AuthFilter;
+import com.lesconstructionssapete.stempyerpserver.platform.security.PasswordHasher;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SessionTokens;
 
 /**
@@ -48,7 +50,7 @@ class AuthRoutesMySqlTest {
   @SuppressWarnings("unused")
   static void startStack() throws Exception {
     stack = MySqlTestStack.start(AuthRoutesMySqlTest.class, SETTINGS, AuthRoutesMySqlTest::seed);
-    for (String userNo : new String[] { "U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8", "U9", "U10" }) {
+    for (String userNo : new String[] { "U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8", "U9", "U10", "U11" }) {
       stack.users().setPassword(userNo, PASSWORD.toCharArray());
     }
     sql("UPDATE user_credentials SET is_enabled = FALSE WHERE user_id = ?", U6);
@@ -64,7 +66,7 @@ class AuthRoutesMySqlTest {
 
   /** SYSTEM holds id 1 of both tables. */
   private static final long ACME = 2, CLOSED = 3;
-  private static final long U1 = 2, U2 = 3, U3 = 4, U4 = 5, U5 = 6, U6 = 7, U7 = 8, U8 = 9, U9 = 10, U10 = 11;
+  private static final long U1 = 2, U2 = 3, U3 = 4, U4 = 5, U5 = 6, U6 = 7, U7 = 8, U8 = 9, U9 = 10, U10 = 11, U11 = 12;
 
   private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME", "description", "Acme Inc.")
@@ -73,9 +75,11 @@ class AuthRoutesMySqlTest {
         .user(U3, "U3", "Disabled later", ACME).user(U4, "U4", "Lockout target", ACME)
         .user(U5, "U5", "Closed company user", CLOSED).user(U6, "U6", "Credential disabled", ACME)
         .user(U7, "U7", "Password changer", ACME).user(U8, "U8", "Changes own", ACME)
-        .user(U9, "U9", "Mistypes own", ACME).user(U10, "U10", "Guesses own", ACME);
+        .user(U9, "U9", "Mistypes own", ACME).user(U10, "U10", "Guesses own", ACME)
+        .user(U11, "U11", "Old hash", ACME);
     seed.member(U1, ACME).member(U2, ACME).member(U3, ACME).member(U4, ACME).member(U5, CLOSED).member(U6, ACME)
-        .member(U7, ACME).member(U8, ACME).member(U9, ACME).member(U10, ACME);
+        .member(U7, ACME).member(U8, ACME).member(U9, ACME).member(U10, ACME)
+        .member(U11, ACME);
     // U1 may read products in ACME
     seed.role(ACME, 10, "READER", List.of("masterdata.product.read"));
     seed.assign(U1, ACME, 10);
@@ -113,6 +117,21 @@ class AuthRoutesMySqlTest {
       int n = ps.executeUpdate();
       c.commit();
       return n;
+    }
+  }
+
+  /** The user's live credential: still one row after an upgrade. */
+  private static String passwordHash(long userId) throws SQLException {
+    try (Connection c = stack.dataSource().getConnection();
+        PreparedStatement ps = c.prepareStatement(
+            "SELECT password_hash FROM user_credentials WHERE user_id = ? AND deleted_at IS NULL")) {
+      ps.setLong(1, userId);
+      try (ResultSet rs = ps.executeQuery()) {
+        assertTrue(rs.next());
+        String hash = rs.getString(1);
+        assertFalse(rs.next());
+        return hash;
+      }
     }
   }
 
@@ -164,6 +183,20 @@ class AuthRoutesMySqlTest {
         assertEquals("127.0.0.1", rs.getString("client_ip"));
       }
     }
+  }
+
+  @Test
+  void aHashWithAWeakerSettingIsUpgradedAtLogin() throws Exception {
+    String weak = new PasswordHasher(500).hash(PASSWORD.toCharArray());
+    assertEquals(1, sql("UPDATE user_credentials SET password_hash = ? WHERE user_id = ?", weak, U11));
+
+    assertEquals(200, login("U11", PASSWORD).statusCode());
+
+    String upgraded = passwordHash(U11);
+    assertTrue(upgraded.startsWith("pbkdf2-sha256$1000$"), upgraded); // the test stack's setting
+    assertTrue(MySqlTestStack.FAST_HASHER.verify(PASSWORD.toCharArray(), upgraded));
+    assertEquals(200, login("U11", PASSWORD).statusCode());
+    assertEquals(upgraded, passwordHash(U11), "a current hash is left alone");
   }
 
   @Test

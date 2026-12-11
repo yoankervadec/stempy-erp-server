@@ -1,9 +1,8 @@
 package com.lesconstructionssapete.stempyerpserver.modules.pricing;
 
 import java.math.BigDecimal;
-import java.util.Collections;
-import java.util.Iterator;
 import java.util.Map;
+import java.util.Set;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
@@ -45,8 +44,7 @@ final class PriceChangeFillForm {
     Validation v = Validation.check();
     Long version = null;
     Long category = null;
-    for (Iterator<Map.Entry<String, JsonNode>> it = fields(body); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : properties(body)) {
       switch (e.getKey()) {
         case VERSION -> version = id(v, e.getKey(), e.getValue());
         case CATEGORY -> category = id(v, e.getKey(), e.getValue());
@@ -65,8 +63,7 @@ final class PriceChangeFillForm {
     BigDecimal percent = null;
     BigDecimal ending = null;
     PriceRounding rounding = PriceRounding.UP;
-    for (Iterator<Map.Entry<String, JsonNode>> it = fields(body); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : properties(body)) {
       JsonNode n = e.getValue();
       switch (e.getKey()) {
         case VERSION -> version = id(v, e.getKey(), n);
@@ -94,14 +91,14 @@ final class PriceChangeFillForm {
     return new Adjust(version, percent, ending, rounding, category);
   }
 
-  private static Iterator<Map.Entry<String, JsonNode>> fields(JsonNode body) {
+  private static Set<Map.Entry<String, JsonNode>> properties(JsonNode body) {
     if (body == null || body.isNull() || body.isMissingNode()) {
-      return Collections.emptyIterator();
+      return Set.of();
     }
     if (!body.isObject()) {
       throw ValidationFailedException.field("", "INVALID_TYPE", "the body is an object");
     }
-    return body.fields();
+    return body.properties();
   }
 
   private static Long id(Validation v, String field, JsonNode n) {

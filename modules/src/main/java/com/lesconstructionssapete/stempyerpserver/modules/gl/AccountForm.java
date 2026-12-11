@@ -4,7 +4,6 @@ import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields
 import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields.text;
 
 import java.util.Arrays;
-import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -58,8 +57,7 @@ final class AccountForm {
     boolean enabled = creating || base.isEnabled();
     Integer version = null;
 
-    for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : body.properties()) {
       String f = e.getKey();
       JsonNode n = e.getValue();
       switch (f) {

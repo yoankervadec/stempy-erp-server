@@ -34,7 +34,7 @@ public class ProductBarcode extends StandardEntity {
       "lookupKey", "lookup_key", b -> b.lookupKey, (b, v) -> b.lookupKey = v).internal().immutable();
 
   /** Units of the product one scan stands for: 6 for a case of 6. */
-  public static final Field<ProductBarcode, BigDecimal> QUANTITY = DEF.decimal(
+  public static final Field<ProductBarcode, BigDecimal> QUANTITY = DEF.quantity(
       "quantity", "quantity", ProductBarcode::quantity, ProductBarcode::setQuantity)
       .min("0.0001").scale(4);
 

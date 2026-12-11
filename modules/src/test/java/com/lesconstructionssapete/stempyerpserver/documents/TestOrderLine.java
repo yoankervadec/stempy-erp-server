@@ -22,11 +22,11 @@ public final class TestOrderLine extends StandardEntity {
       (l, v) -> l.lineNo = v).readOnly();
   public static final Field<TestOrderLine, String> DESCRIPTION = DEF.string("description", "description",
       l -> l.description, (l, v) -> l.description = v).maxLength(100);
-  public static final Field<TestOrderLine, BigDecimal> QUANTITY = DEF.decimal("quantity", "quantity",
+  public static final Field<TestOrderLine, BigDecimal> QUANTITY = DEF.quantity("quantity", "quantity",
       l -> l.quantity, (l, v) -> l.quantity = v).required().min("0").scale(3);
-  public static final Field<TestOrderLine, BigDecimal> UNIT_PRICE = DEF.decimal("unitPrice", "unit_price",
+  public static final Field<TestOrderLine, BigDecimal> UNIT_PRICE = DEF.unitPrice("unitPrice", "unit_price",
       l -> l.unitPrice, (l, v) -> l.unitPrice = v).required().min("0").scale(2);
-  public static final Field<TestOrderLine, BigDecimal> LINE_AMOUNT = DEF.decimal("lineAmount", "line_amount",
+  public static final Field<TestOrderLine, BigDecimal> LINE_AMOUNT = DEF.amount("lineAmount", "line_amount",
       l -> l.lineAmount, (l, v) -> l.lineAmount = v).readOnly().scale(2);
 
   static {

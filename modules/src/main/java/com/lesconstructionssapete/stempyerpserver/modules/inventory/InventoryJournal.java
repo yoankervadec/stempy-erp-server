@@ -31,7 +31,7 @@ public final class InventoryJournal extends StandardEntity {
       j -> j.postingDate, (j, v) -> j.postingDate = v).required();
   public static final Field<InventoryJournal, String> DESCRIPTION = DEF.string("description", "description",
       j -> j.description, (j, v) -> j.description = v).maxLength(255);
-  public static final Field<InventoryJournal, BigDecimal> TOTAL_VALUE = DEF.decimal("totalValue", "total_value",
+  public static final Field<InventoryJournal, BigDecimal> TOTAL_VALUE = DEF.amount("totalValue", "total_value",
       j -> j.totalValue, (j, v) -> j.totalValue = v).readOnly();
   public static final Field<InventoryJournal, Instant> POSTED_AT = DEF.instant("postedAt", "posted_at",
       j -> j.postedAt, (j, v) -> j.postedAt = v).readOnly();

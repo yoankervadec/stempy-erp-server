@@ -15,6 +15,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindA
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindCredentialOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindRoleGrantsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetPinOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.UpgradeHashOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
@@ -49,10 +50,11 @@ public class PinService {
   private final SetPinOperation setPin;
   private final FindApproverOperation findApprover;
   private final FindRoleGrantsOperation findRoleGrants;
+  private final UpgradeHashOperation upgradeHash;
 
   public PinService(UnitOfWorkFactory uowFactory, PasswordHasher hasher, LoginThrottle throttle, Clock clock,
       FindCredentialOperation findCredential, SetPinOperation setPin, FindApproverOperation findApprover,
-      FindRoleGrantsOperation findRoleGrants) {
+      FindRoleGrantsOperation findRoleGrants, UpgradeHashOperation upgradeHash) {
     this.uowFactory = uowFactory;
     this.hasher = hasher;
     this.throttle = throttle;
@@ -62,6 +64,7 @@ public class PinService {
     this.setPin = setPin;
     this.findApprover = findApprover;
     this.findRoleGrants = findRoleGrants;
+    this.upgradeHash = upgradeHash;
   }
 
   /**
@@ -115,7 +118,8 @@ public class PinService {
   /**
    * The approver with this user number and PIN in the company, in the
    * caller's transaction; empty when anything is wrong (counted as a failure).
-   * Holds the caller's connection for one hash: approvals are rare.
+   * Holds the caller's connection for one hash: approvals are rare. One more,
+   * once, when the stored hash needs upgrading (PasswordHasher.needsRehash).
    *
    * @throws com.lesconstructionssapete.stempyerpserver.platform.error.RateLimitedException
    *         after too many failures for this user number
@@ -140,6 +144,15 @@ public class PinService {
     }
     throttle.recordSuccess(key);
     ApproverCandidate c = candidate.get();
+    if (hasher.needsRehash(c.pinHash())) { // a weaker setting than today's: hash again while the PIN is known
+      char[] again = pin.toCharArray();
+      try {
+        upgradeHash.execute(uow, new UpgradeHashOperation.Input(UpgradeHashOperation.Secret.PIN, c.id(),
+            c.pinHash(), hasher.hash(again)));
+      } finally {
+        PasswordHasher.wipe(again);
+      }
+    }
     return Optional.of(new Approver(c.id(), c.userNo(), c.name()));
   }
 

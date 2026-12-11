@@ -25,16 +25,16 @@ public final class DiscountLimit extends StandardEntity {
 
   public static final Field<DiscountLimit, Long> ROLE_ID = DEF.integer("roleId", "role_id", d -> d.roleId,
       (d, v) -> d.roleId = v).required().unique().immutable();
-  public static final Field<DiscountLimit, BigDecimal> MAX_LINE_DISCOUNT_PERCENT = DEF.decimal(
+  public static final Field<DiscountLimit, BigDecimal> MAX_LINE_DISCOUNT_PERCENT = DEF.percent(
       "maxLineDiscountPercent", "max_line_discount_percent", d -> d.maxLineDiscountPercent,
       (d, v) -> d.maxLineDiscountPercent = v);
-  public static final Field<DiscountLimit, BigDecimal> MAX_DOCUMENT_DISCOUNT_PERCENT = DEF.decimal(
+  public static final Field<DiscountLimit, BigDecimal> MAX_DOCUMENT_DISCOUNT_PERCENT = DEF.percent(
       "maxDocumentDiscountPercent", "max_document_discount_percent", d -> d.maxDocumentDiscountPercent,
       (d, v) -> d.maxDocumentDiscountPercent = v);
   public static final Field<DiscountLimit, Boolean> MAY_OVERRIDE_PRICE = DEF.bool("mayOverridePrice",
       "may_override_price", d -> d.mayOverridePrice, (d, v) -> d.mayOverridePrice = v);
   /** How far below the list price an override may go; above it is always allowed with mayOverridePrice. */
-  public static final Field<DiscountLimit, BigDecimal> MAX_PRICE_OVERRIDE_PERCENT = DEF.decimal(
+  public static final Field<DiscountLimit, BigDecimal> MAX_PRICE_OVERRIDE_PERCENT = DEF.percent(
       "maxPriceOverridePercent", "max_price_override_percent", d -> d.maxPriceOverridePercent,
       (d, v) -> d.maxPriceOverridePercent = v);
   public static final Field<DiscountLimit, Boolean> MAY_SELL_BELOW_COST = DEF.bool("maySellBelowCost",

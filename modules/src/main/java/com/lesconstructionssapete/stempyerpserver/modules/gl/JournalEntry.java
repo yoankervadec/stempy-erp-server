@@ -43,7 +43,7 @@ public final class JournalEntry {
       e -> e.reversedById, (e, v) -> e.reversedById = v).readOnly();
   public static final Field<JournalEntry, String> CURRENCY_CODE = DEF.string("currencyCode", "currency_code",
       e -> e.currencyCode, (e, v) -> e.currencyCode = v).readOnly();
-  public static final Field<JournalEntry, BigDecimal> TOTAL = DEF.decimal("total", "total", e -> e.total,
+  public static final Field<JournalEntry, BigDecimal> TOTAL = DEF.amount("total", "total", e -> e.total,
       (e, v) -> e.total = v).readOnly();
   public static final Field<JournalEntry, Instant> POSTED_AT = DEF.instant("postedAt", "created_at",
       e -> e.postedAt, (e, v) -> e.postedAt = v).readOnly();

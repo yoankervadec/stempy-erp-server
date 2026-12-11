@@ -4,7 +4,6 @@ import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields
 import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields.requireObject;
 import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields.text;
 
-import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
@@ -76,8 +75,7 @@ final class AccessForms {
     String name = creating ? null : base.name();
     boolean enabled = creating || base.isEnabled();
     Integer version = null;
-    for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : body.properties()) {
       String f = e.getKey();
       JsonNode n = e.getValue();
       switch (f) {
@@ -123,8 +121,7 @@ final class AccessForms {
     boolean enabled = creating || base.isEnabled();
     Integer version = null;
     Set<String> permissions = null;
-    for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : body.properties()) {
       String f = e.getKey();
       JsonNode n = e.getValue();
       switch (f) {
@@ -168,8 +165,7 @@ final class AccessForms {
     Boolean enabled = null;
     Set<String> roles = null;
     Map<String, OverrideEffect> overrides = null;
-    for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : body.properties()) {
       String f = e.getKey();
       JsonNode n = e.getValue();
       switch (f) {
@@ -192,8 +188,7 @@ final class AccessForms {
     var v = Validation.check();
     String role = null;
     Set<Long> companies = null;
-    for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : body.properties()) {
       String f = e.getKey();
       JsonNode n = e.getValue();
       switch (f) {
@@ -213,8 +208,7 @@ final class AccessForms {
     var v = Validation.check();
     Long from = null;
     Set<Long> to = null;
-    for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : body.properties()) {
       String f = e.getKey();
       JsonNode n = e.getValue();
       switch (f) {
@@ -316,8 +310,7 @@ final class AccessForms {
     }
     Map<String, OverrideEffect> out = new TreeMap<>();
     Set<String> unknown = new TreeSet<>();
-    for (Iterator<Map.Entry<String, JsonNode>> it = n.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : n.properties()) {
       OverrideEffect effect = e.getValue().isTextual() ? effect(e.getValue().textValue()) : null;
       if (effect == null) {
         v.add(field, "INVALID_VALUE", "each value must be \"GRANT\" or \"DENY\"");

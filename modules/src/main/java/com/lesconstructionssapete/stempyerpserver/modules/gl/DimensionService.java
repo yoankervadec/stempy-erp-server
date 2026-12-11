@@ -2,7 +2,6 @@ package com.lesconstructionssapete.stempyerpserver.modules.gl;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -143,8 +142,7 @@ public class DimensionService {
     var v = Validation.check();
     Integer version = null;
     Map<String, DimensionRule> rules = new LinkedHashMap<>();
-    for (Iterator<Map.Entry<String, JsonNode>> it = body.fields(); it.hasNext();) {
-      var e = it.next();
+    for (Map.Entry<String, JsonNode> e : body.properties()) {
       JsonNode n = e.getValue();
       switch (e.getKey()) {
         case "version" -> {
@@ -158,7 +156,7 @@ public class DimensionService {
           if (!n.isObject()) {
             v.add("rules", "INVALID_TYPE", "must be an object of {dimension code: rule}");
           } else {
-            n.fields().forEachRemaining(r -> {
+            n.properties().forEach(r -> {
               try {
                 rules.put(r.getKey(), DimensionRule.valueOf(r.getValue().asText().strip().toUpperCase(Locale.ROOT)));
               } catch (IllegalArgumentException ex) {
