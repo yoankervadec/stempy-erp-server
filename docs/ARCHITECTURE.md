@@ -18,7 +18,7 @@ Update this block with every merge. Each line points at its design.
 
 ### Where we left off (2026-12-11)
 
-Everything in "Progress" marked done is merged into `main`; the foundation work (2026-12-09 to 12-11) is not pushed yet.
+Everything in "Progress" marked done is merged into `main` and pushed.
 
 **The foundation work is done (2026-12-09 to 2026-12-11)**: feature work paused to rebuild the schema and the framework under it before the POS. Its decisions are in the sections they concern: the schema conventions and the frozen baseline (§35), the SYSTEM company, roles per company and cross-company assignment (§16.2, §16.7, §16.15), field permissions and the route test (§16.3, §16.4), events (§9), setup profiles (§34). Feature work resumes with the POS (§33.15).
 
