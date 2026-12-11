@@ -29,6 +29,12 @@ public final class Entities {
     return withUsers(StandardEntity.defineSystem(name, table, factory));
   }
 
+  /** The same for a table whose rows are disabled, never deleted (tax jurisdictions and categories). */
+  public static <E extends StandardEntity> EntityDefinition<E> defineWithoutDelete(String name, String table,
+      Supplier<E> factory) {
+    return withUsers(StandardEntity.defineWithoutDelete(name, table, factory));
+  }
+
   private static <E extends StandardEntity> EntityDefinition<E> withUsers(EntityDefinition<E> def) {
     def.manyToOne("createdByUser", () -> User.DEF, "created_by");
     def.manyToOne("updatedByUser", () -> User.DEF, "updated_by");

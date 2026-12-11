@@ -28,9 +28,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.platform.write.References;
 
 /**
- * A company's tax data from its setup profiles (docs/ARCHITECTURE.md §34), the
- * only way it is written until tax has an admin API: one method per file,
- * one row per call. Every row is checked here, the old CHECK constraints
+ * A company's tax data from its setup profiles (docs/ARCHITECTURE.md §34):
+ * one method per file, one row per call. The admin routes (§19.6) check the
+ * same rules through the entity declarations and the Tax*Service rules. Every row is checked here, the old CHECK constraints
  * included (§35.1): rates and recoverable shares between 0 and 100, a validity
  * that doesn't end before it starts. Codes are unique per company
  * (ALREADY_EXISTS); references name a row of the company by its code
@@ -56,8 +56,9 @@ public class TaxSetupService {
   public static final String GROUPS = "tax-groups";
   public static final String RULES = "tax-rules";
 
-  /** Upper-case letters, digits, '_' and '-': CA, CA-QC, GST_5, ZERO_RATED. */
-  private static final Pattern CODE = Pattern.compile("[A-Z0-9][A-Z0-9_-]{0,49}");
+  /** Upper-case letters, digits, '_' and '-': CA, CA-QC, GST_5, ZERO_RATED. The entities' code fields use it too. */
+  static final String CODE_PATTERN = "[A-Z0-9][A-Z0-9_-]{0,49}";
+  private static final Pattern CODE = Pattern.compile(CODE_PATTERN);
   private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
   private final Clock clock;
@@ -156,7 +157,7 @@ public class TaxSetupService {
     boolean enabled = r.bool("isEnabled", true);
     r.v.throwIfInvalid();
     if (checkOverlap.execute(uow, new CheckTaxRuleOverlapOperation.Input(ctx.companyId(), jurisdiction, category,
-        from, to))) {
+        from, to, null))) {
       throw ValidationFailedException.field("validFromDate", "OVERLAPPING_RULE",
           "another rule of this jurisdiction and category applies on some of these days");
     }
@@ -196,7 +197,7 @@ public class TaxSetupService {
       return Optional.empty();
     }
     boolean overlaps = checkOverlap.execute(uow, new CheckTaxRuleOverlapOperation.Input(ctx.companyId(),
-        jurisdiction.get(), category.get(), from, to));
+        jurisdiction.get(), category.get(), from, to, null));
     return overlaps ? Optional.of(row.path("jurisdictionId").asText() + "/" + row.path("taxCategoryId").asText()
         + " from " + from) : Optional.empty();
   }

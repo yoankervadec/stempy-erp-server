@@ -1485,6 +1485,40 @@ Without `lineNo`, every line and the header move. Answers with the invoice. The 
 
 ---
 
+## 13g. Taxes: jurisdictions, categories, rates, groups and rules
+
+Each company's own tax data (docs/ARCHITECTURE.md §19.6), which a company starts with from the `ca-tax` setup profile (§12b). Entity routes (§5); groups are a document with their lines, like commission plans. Codes are upper case letters, digits, `_` and `-`, and can't change once created.
+
+| Resource | Path | Permissions | Delete |
+| --- | --- | --- | --- |
+| Jurisdictions | `/tax/jurisdictions` | `tax.jurisdiction.read`, `.create`, `.update` | none: set `isEnabled` false |
+| Categories | `/tax/categories` | `tax.category.read`, `.create`, `.update` | none: set `isEnabled` false |
+| Rates | `/tax/rates` | `tax.rate.*` | `409 RECORD_LOCKED` while a group holds it |
+| Groups | `/tax/groups` | `tax.group.*` | `409 RECORD_LOCKED` while a rule names it |
+| Rules | `/tax/rules` | `tax.rule.*` | yes |
+
+- **Jurisdictions**: `code` (`CA`, `CA-QC`), `name`, `parentId` (optional; not itself nor one under it: `PARENT_CYCLE`), `isEnabled`.
+- **Categories**: `code` (`STANDARD`, `ZERO_RATED`, `EXEMPT`), `description`, `isEnabled`. Products and invoice lines name a category by its code.
+- **Rates**: `code`, `description`, `jurisdictionId`, `taxKind` (`GST`, `HST`, `QST`, `PST`), `rate` (percent, 0 to 100), `isCompound` (default false), `recoverablePercent` (0 to 100), `calculationOrder` (default 0), `validFromDate`, `validToDate` (optional; not before the start: `BEFORE_START`), `isEnabled`. Only `description`, `validToDate` and `isEnabled` can change after creation: a rate change is a new rate.
+- **Groups**: `code`, `description`, `isEnabled`, and `lines`: `[{taxRateId, sortOrder, isEnabled}]`, each rate once (`DUPLICATE_RATE`). A group holds every version of its rates; the document date picks the one in force.
+- **Rules**: `jurisdictionId` and `taxCategoryId` (both create-only), `taxGroupId` (`null`: no tax, for zero-rated and exempt supplies), `validFromDate`, `validToDate`, `isEnabled`. Two rules of one jurisdiction and category may not share a day (`OVERLAPPING_RULE` on `validFromDate`), disabled ones included.
+
+A rate change, e.g. Quebec raising the QST to 10 % on 2030-01-01:
+
+```http
+POST /tax/rates
+{ "code": "QST_10", "jurisdictionId": 12, "taxKind": "QST", "rate": "10", "recoverablePercent": "100",
+  "calculationOrder": 1, "validFromDate": "2030-01-01" }
+
+PATCH /tax/rates/2          (QST_9_975)
+{ "version": 0, "validToDate": "2029-12-31" }
+
+PATCH /tax/groups/2         (QC_GST_QST: the stored lines by id, the new one without)
+{ "version": 0, "lines": [{ "id": 2 }, { "id": 3 }, { "taxRateId": 40, "sortOrder": 2 }] }
+```
+
+Documents dated 2030 or later then get 10 %; issued ones keep the rate they were taxed at.
+
 ## 14. Optional: a second user and company, to test permissions
 
 Create the second company as an install administrator (§12b), or with the CLI as in the README's "Create a first company and user". Its `ADMINISTRATOR` role comes from the `base` profile (roles are per company):
