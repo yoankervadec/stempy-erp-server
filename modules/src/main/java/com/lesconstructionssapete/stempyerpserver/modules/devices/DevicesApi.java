@@ -6,8 +6,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /**
  * What other modules ask about the computer a request comes from
- * (docs/ARCHITECTURE.md §36.4): PIN sign-in and the POS require a paired,
- * enabled workstation. Registered by DevicesModule.
+ * (docs/ARCHITECTURE.md §36.4) and the store account it is signed in with
+ * (§36.6): the POS sign-in requires a paired, enabled workstation of the
+ * account's store. Registered by DevicesModule.
  */
 public interface DevicesApi {
 
@@ -20,7 +21,17 @@ public interface DevicesApi {
    */
   Optional<PairedWorkstation> workstation(UnitOfWork uow, long companyId, String deviceKey);
 
-  /** A workstation found by its key. */
-  record PairedWorkstation(long id, long companyId, String code, boolean isEnabled) {
+  /**
+   * The user's store account in the company, enabled or not; empty when the
+   * user is no store's account there (a head office account).
+   */
+  Optional<StoreAccountInfo> storeAccount(UnitOfWork uow, long companyId, long userId);
+
+  /** A workstation found by its key; siteId null: no store set. */
+  record PairedWorkstation(long id, long companyId, String code, Long siteId, boolean isEnabled) {
+  }
+
+  /** A store account: the store (a STORE site) its user belongs to. */
+  record StoreAccountInfo(long id, long siteId, boolean isEnabled) {
   }
 }

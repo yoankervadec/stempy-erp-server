@@ -50,13 +50,13 @@ public final class AllModules {
         new CurrenciesModule(),
         new UnitsModule(),
         new CompanyModule(Clock.systemUTC()),
-        new DevicesModule(Clock.systemUTC()),
         new CustomersModule(),
         new ItemsModule(),
         new SchedulingModule(Clock.systemUTC()),
         new NumberingModule(Clock.systemUTC()),
         new GlModule(Clock.systemUTC()),
         new InventoryModule(Clock.systemUTC()),
+        new DevicesModule(Clock.systemUTC()), // after inventory: a workstation's store is a site
         new PricingModule(Clock.systemUTC()),
         // PIN checks are throttled as logins are (auth.login.maxFailures, auth.login.lockout)
         new StaffModule(hasher, new LoginThrottle(auth.maxFailedLogins(), auth.lockout(), Clock.systemUTC()),

@@ -1,6 +1,6 @@
 # Employees, POS roles and POS sign-in
 
-_Status: designed 2026-12-12 with the user. A1 and A2 built and merged 2026-12-12 (ARCHITECTURE §37, §37.5); B1, B2 to do. Built in four sessions, each on its own branch and merged on its own (see "Sessions" below). Once built, the design moves into ARCHITECTURE.md (a new section 37 "Staff", and the sections named below), and this file is deleted._
+_Status: designed 2026-12-12 with the user. A1, A2 and B1 built and merged 2026-12-12 (ARCHITECTURE §37, §37.5, §36.6); B2 to do. Built in four sessions, each on its own branch and merged on its own (see "Sessions" below). Once built, the design moves into ARCHITECTURE.md (a new section 37 "Staff", and the sections named below), and this file is deleted._
 
 ### Sessions
 
@@ -39,6 +39,17 @@ Read these before B1 and B2; ARCHITECTURE §37.5 has the rest.
 - **A disabled POS role newly named** is the generic `422 posRoleId: DISABLED` (References), not a staff code.
 - **No escalation check on POS roles**: they give nothing in the back office.
 - **POS permission names need three segments** (`PermissionRegistry.NAME`): §33.12's `pos.sale` and `pos.return` can't be declared as written. B2 picks names such as `pos.sale.make`, and section 7's check uses one.
+
+### B1 as built (2026-12-12): what differs from this file
+
+Read these before B2; ARCHITECTURE §36.6 has the rest.
+
+- **Store accounts' membership rule:** `422 userId: NOT_AN_ACTIVE_MEMBER`, checked through the new `UsersApi.isActiveMember(uow, companyId, userId)` (an enabled user, an enabled membership, an enabled company). It applies only while the store account is enabled. The sign-in must check it again: a membership can be disabled after the store account was saved.
+- **For the sign-in:**
+  - `DevicesApi.storeAccount(uow, companyId, userId)` gives `StoreAccountInfo(id, siteId, isEnabled)`. A disabled store account should count as `NOT_A_STORE_ACCOUNT`.
+  - `DevicesApi.PairedWorkstation` has `siteId`.
+- **`WorkstationKeys.workstationId(companyId, deviceKey)`** gives the id of a live, enabled workstation in its own transaction, and touches `lastSeenAt` at most every 5 minutes. B2 wires it into `AuthFilter` (`ModuleHost` passes it, as it does `SessionAuthenticator`).
+- **Section numbering:** a workstation's store and store accounts are ARCHITECTURE §36.6 (the known gaps became §36.7).
 
 ### Decided after review (2026-12-12)
 - **One employee per user per company:** the unique key is `(company_id, user_id, live_key)`, as `sales_staff` had.

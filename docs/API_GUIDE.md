@@ -1558,7 +1558,7 @@ Documents dated 2030 or later then get 10 %; issued ones keep the rate they were
 
 ## 13h. Workstations: the company's computers
 
-Each computer of a company, its peripherals set up centrally, and the pairing that tells the server which computer a request comes from (docs/ARCHITECTURE.md §36). Entity routes (§5) at `/devices/workstations`, permissions `devices.workstation.*`; pairing needs `devices.workstation.pair`. Not in the SYSTEM company (`403 SYSTEM_COMPANY`).
+Each computer of a company, the store it stands in, its peripherals set up centrally, and the pairing that tells the server which computer a request comes from (docs/ARCHITECTURE.md §36). Entity routes (§5) at `/devices/workstations`, permissions `devices.workstation.*`; pairing needs `devices.workstation.pair`. Not in the SYSTEM company (`403 SYSTEM_COMPANY`).
 
 - **Fields**: `code` (20, unique in the company), `description`, `isEnabled`; peripherals, each optional: `receiptPrinterAddress` (`host` or `host:port`, no scheme; ESC/POS over TCP, port 9100 if none), `receiptPrinterWidth` (`MM_58`, `MM_80`), `cashDrawer` (`NONE` by default, or `RECEIPT_PRINTER`, which needs `receiptPrinterAddress`), `customerDisplay` (default false), `paymentTerminalAddress`, `paymentTerminalId`, `labelPrinterAddress`. A port outside 1 to 65535 is `INVALID_PORT`.
 - **Read only, filled by the server**: `paired`, `pairedAt`, `pairedHost`, `pairedPlatform` (`mac` / `win`), `clientVersion`, `lastSeenAt`. Sending one is `422 READ_ONLY`.
@@ -1590,6 +1590,15 @@ Once paired, send `X-Device-Key: <deviceKey>` on that company's requests.
 `GET /devices/workstations/current`: the row this key is paired to, with `_refs` and `_meta`, enabled or not (check `isEnabled`). No permission needed beyond being in the company: it is the caller's own computer. `404 DEVICE_NOT_PAIRED` for no key, an unknown key, or one unpaired, replaced or deleted since: drop the stored key. A key paired in another company finds nothing in this one.
 
 Elsewhere a missing or wrong key is ignored. Routes that will need a device (POS sign-in, the POS) will answer `403 DEVICE_NOT_PAIRED`. The key is the computer's, not a user's: it never signs anyone in by itself.
+
+### A workstation's store and store accounts
+
+- **`siteId`** on a workstation: optional, the store it stands in (a `STORE` site of the company, else `422 siteId: NOT_A_STORE`). The POS will only open on a workstation of the store account's store.
+- **Store accounts** (`/devices/store-accounts`, entity routes as in §5, permissions `devices.storeAccount.*`, resource `storeAccount`): the user accounts that belong to one store. Such an account signs in with its password on that store's computers, and employees open POS sessions under it (coming next).
+  - **Fields:** `userId` (required), `siteId` (required, a store) and `isEnabled`.
+  - **One per user in a company:** `422 userId: ALREADY_EXISTS`; deleting one frees the user.
+  - **The user must be able to work in the company:** while the store account is enabled, its user must be enabled, with enabled access to the company (`422 userId: NOT_AN_ACTIVE_MEMBER`). Give the account access (§12) first.
+  - A head office account simply has no store account.
 
 ## 14. Optional: a second user and company, to test permissions
 

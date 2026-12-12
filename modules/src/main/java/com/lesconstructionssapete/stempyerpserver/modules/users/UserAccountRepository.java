@@ -227,6 +227,17 @@ public class UserAccountRepository {
          WHERE id = ? AND password_hash = ? AND deleted_at IS NULL""", newHash, credentialId, oldHash) == 1;
   }
 
+  /** Whether the user is live and enabled, with an enabled membership in this enabled company. */
+  public boolean isActiveMember(UnitOfWork uow, long userId, long companyId) {
+    return Jdbc.queryFirst(uow, """
+        SELECT 1 FROM users u
+        JOIN user_companies uc ON uc.user_id = u.id
+        JOIN companies c ON c.id = uc.company_id
+        WHERE u.id = ? AND uc.company_id = ? AND u.is_enabled AND u.deleted_at IS NULL
+          AND uc.is_enabled AND c.is_enabled""",
+        rs -> true, userId, companyId).isPresent();
+  }
+
   /** The user's enabled roles in the company, through an enabled membership. */
   public List<RoleGrant> findRoleGrants(UnitOfWork uow, long userId, long companyId) {
     return Jdbc.queryList(uow, """
