@@ -16,11 +16,13 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.dto.CompanySumma
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.LoginRequest;
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.LoginResponse;
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.MeResponse;
+import com.lesconstructionssapete.stempyerpserver.modules.users.dto.SessionResponse;
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.UserProfile;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ChangeOwnPasswordOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CreateSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindCredentialOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindLoginCandidateOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindSessionExpiryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.GetUserProfileOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ListUserCompaniesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ListUserCompaniesOperation.UserCompanies;
@@ -82,6 +84,7 @@ public class AuthService {
   private final SetTimeZoneOperation setTimeZone;
   private final SetWorkDateOperation setWorkDate;
   private final UpgradeHashOperation upgradeHash;
+  private final FindSessionExpiryOperation findSessionExpiry;
 
   public AuthService(UnitOfWorkFactory uowFactory, AuthSettings settings, PasswordHasher hasher,
       CredentialVerifier verifier, LoginThrottle throttle, Clock clock,
@@ -90,7 +93,8 @@ public class AuthService {
       ListUserCompaniesOperation listCompanies, ResolveLanguageOperation resolveLanguage,
       SetLanguageOperation setLanguage, CachedCompanyAccess companyAccess, FindCredentialOperation findCredential,
       ChangeOwnPasswordOperation changeOwnPassword, SetTimeZoneOperation setTimeZone,
-      SetWorkDateOperation setWorkDate, UpgradeHashOperation upgradeHash) {
+      SetWorkDateOperation setWorkDate, UpgradeHashOperation upgradeHash,
+      FindSessionExpiryOperation findSessionExpiry) {
     this.uowFactory = uowFactory;
     this.settings = settings;
     this.hasher = hasher;
@@ -111,6 +115,7 @@ public class AuthService {
     this.setTimeZone = setTimeZone;
     this.setWorkDate = setWorkDate;
     this.upgradeHash = upgradeHash;
+    this.findSessionExpiry = findSessionExpiry;
   }
 
   public LoginResponse login(LoginRequest request, String clientIp, String userAgent) {
@@ -157,6 +162,32 @@ public class AuthService {
     return new LoginResponse(started.session().token(), started.session().expiresAt(),
         settings.idleTimeout().toSeconds(), user, started.companies().companies(),
         started.companies().defaultCompanyId(), started.language().code());
+  }
+
+  /**
+   * GET /auth/session: the login answer without the token, for the caller's
+   * live session (the filter has checked it). For a client that kept its
+   * token across a restart; also lists a company added since the sign-in.
+   * Reads only: it doesn't extend the session beyond what any request does.
+   *
+   * @param token the caller's session
+   */
+  public SessionResponse session(long userId, String token) {
+    record Loaded(Optional<UserProfile> user, Optional<Instant> expiresAt, UserCompanies companies,
+        Language language) {
+    }
+    Loaded loaded = uowFactory.executeReadOnly(uow -> {
+      UserCompanies companies = listCompanies.execute(uow, userId);
+      return new Loaded(getProfile.execute(uow, userId),
+          findSessionExpiry.execute(uow, new FindSessionExpiryOperation.Input(token)), companies,
+          resolveLanguage.execute(uow, new ResolveLanguageOperation.Input(userId, companies.defaultCompanyId()))
+              .orElse(Language.DEFAULT));
+    });
+    if (loaded.user().isEmpty() || loaded.expiresAt().isEmpty()) { // ended since the filter looked
+      throw new UnauthenticatedException("SESSION_INVALID", "The session is invalid or has expired");
+    }
+    return new SessionResponse(loaded.expiresAt().get(), settings.idleTimeout().toSeconds(), loaded.user().get(),
+        loaded.companies().companies(), loaded.companies().defaultCompanyId(), loaded.language().code());
   }
 
   /** Ends the session; logging out twice is harmless. */

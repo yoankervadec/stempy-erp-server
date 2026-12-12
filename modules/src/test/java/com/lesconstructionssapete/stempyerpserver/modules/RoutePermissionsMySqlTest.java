@@ -39,6 +39,7 @@ class RoutePermissionsMySqlTest {
       Map.entry("GET /health/ready", "no session: the load balancer's probe"),
       Map.entry("POST /auth/login", "no session yet"),
       Map.entry("POST /auth/logout", "the caller's own session"),
+      Map.entry("GET /auth/session", "the caller's own session"),
       Map.entry("GET /auth/me", "the caller's own account; lists the permissions they hold"),
       Map.entry("PATCH /auth/me", "the caller's own account"),
       Map.entry("POST /auth/me/password", "the caller's own password, the current one required"),

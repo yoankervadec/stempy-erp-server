@@ -13,6 +13,9 @@ import io.javalin.http.Context;
  * POST /auth/login {"userNo","password"} -> 200 {token, expiresAt, idleTimeoutSeconds, user, companies,
  *                                                defaultCompanyId, language}
  * POST /auth/logout (Bearer token)       -> 204   (no company needed)
+ * GET  /auth/session (Bearer token)      -> 200 {expiresAt, idleTimeoutSeconds, user, companies,
+ *                                                defaultCompanyId, language}: the login answer without
+ *                                                the token, for a kept token (no company needed)
  * GET  /auth/me     (Bearer token)       -> 200 {user, company, permissions, language} for the request's
  *                                                company (X-Company-Id, else the default)
  * PATCH /auth/me    any of {"language": "fr" | "en" | null, "timeZone": "America/Vancouver" | null,
@@ -40,6 +43,7 @@ public class AuthController {
   public void register(Routes routes) {
     routes.post("/auth/login", this::login);
     routes.post("/auth/logout", this::logout);
+    routes.get("/auth/session", this::session);
     routes.get("/auth/me", this::me);
     routes.patch("/auth/me", this::updateMe);
     routes.post("/auth/me/password", this::changePassword);
@@ -57,6 +61,11 @@ public class AuthController {
     var response = auth.login(request, ctx.ip(), ctx.userAgent());
     ctx.header("Cache-Control", "no-store"); // the body holds a credential
     ctx.json(response);
+  }
+
+  private void session(Context ctx) {
+    long userId = RequestContexts.requireUserId(ctx); // 401 if no valid session; any company is fine
+    ctx.json(auth.session(userId, AuthFilter.bearerToken(ctx).orElseThrow()));
   }
 
   private void logout(Context ctx) {

@@ -128,6 +128,25 @@ Every error has the same shape (RFC 7807, `Content-Type: application/problem+jso
 - Wrong user number and wrong password give the same `401 INVALID_CREDENTIALS`.
 - `language` is what the server will answer in for the default company: your own choice (`user.language`), else that company's default.
 
+### `GET /auth/session`
+
+For a client that kept its token across a restart ("Stay signed in"): the `POST /auth/login` answer without `token`, computed now. Any company is fine (no `X-Company-Id` needed).
+
+```json
+{
+  "expiresAt": "2026-11-29T15:00:00Z",
+  "idleTimeoutSeconds": 28800,
+  "user": { "id": 1, "userNo": "U1", "name": "Admin", "language": null },
+  "companies": [ { "id": 2, "code": "LCS", "description": null, "isSystem": false } ],
+  "defaultCompanyId": 2,
+  "language": "fr"
+}
+```
+
+- Same fields and shapes as the login's. `expiresAt` is the session's, unchanged since the login; like any request, this one counts as use for the idle timeout.
+- `companies` is the list as it is now: a company added since the sign-in (§12b) shows without signing in again.
+- An ended session is `401 SESSION_INVALID`, no token `401 UNAUTHENTICATED`: show the sign-in form and drop the kept token.
+
 ### `GET /auth/me`
 
 Who you are in the request's company and what you may do there:

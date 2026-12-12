@@ -53,6 +53,13 @@ public class SessionRepository {
         tokenHash, now, idleCutoff);
   }
 
+  /** expires_at of the unrevoked session with this token, if any. */
+  public Optional<Instant> findExpiresAt(UnitOfWork uow, byte[] tokenHash) {
+    return Jdbc.queryFirst(uow,
+        "SELECT expires_at FROM user_sessions WHERE token_hash = ? AND revoked_at IS NULL",
+        rs -> Timestamps.read(rs, "expires_at"), tokenHash);
+  }
+
   public void touch(UnitOfWork uow, long sessionId, Instant now) {
     Jdbc.update(uow, "UPDATE user_sessions SET last_seen_at = ? WHERE id = ?", now, sessionId);
   }

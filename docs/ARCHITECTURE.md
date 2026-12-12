@@ -55,6 +55,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | --- | --- | --- |
 | `platform/db`, `platform/web` (Javalin, errors, `RequestContext`), Flyway | done | §3 |
 | Sessions, login throttle, `set-password` CLI | done | §3.4 |
+| Session restore (`GET /auth/session`) | done 2026-12-12 | §3.4 |
 | Multi-company users and RBAC; access admin API | done 2026-11-22 / 11-28 | §16 |
 | Scheduler; outbox (its own loop) | done 2026-11-23 / 11-24 | §17, §18 |
 | `shared.Money`, tax calculation, audit trail | done 2026-11-24 | §6, §19, §20 |
@@ -378,6 +379,7 @@ All migrations live in `platform`, including tables owned by business modules: o
 Opaque, server-side sessions (not JWT), chosen so sessions can be revoked instantly:
 
 - `POST /auth/login` verifies the password, creates a row in `user_sessions` holding `SHA-256(token)`, and returns the token once.
+- `GET /auth/session` (2026-12-12) gives the same answer without the token, for a client that kept its token across a restart (the desktop's "Stay signed in", in the OS keychain).
 - Every request: `AuthFilter` -> `SessionAuthenticator.authenticate(token)` (an indexed lookup; `last_seen_at` touched at most once a minute).
 - A session ends after `auth.session.idleTimeout` of inactivity or `auth.session.maxLifetime` after login, on logout, or when the password is changed.
 - Failed logins are throttled per user + client IP (`auth.login.maxFailures` within `auth.login.lockout`).

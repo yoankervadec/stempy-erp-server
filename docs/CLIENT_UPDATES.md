@@ -6,7 +6,16 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-11 (latest): tax admin
+## 2026-12-12 (latest): session restore
+
+Roadmap ask "Session restore" (item 4, "Stay signed in"). Full contract in API_GUIDE §4.
+
+- **`GET /auth/session`**, signed in is enough (no `X-Company-Id`): the login answer without `token`, `{ expiresAt,
+  idleTimeoutSeconds, user, companies, defaultCompanyId, language }`, in the same shapes. At launch, with a kept
+  token: call it; a `401` (`SESSION_INVALID`, or `UNAUTHENTICATED` without a token) means show the sign-in form.
+- `companies` is computed on each call, so a company added since the sign-in shows without signing in again.
+
+## 2026-12-11: tax admin
 
 Not a roadmap ask: new resources the generic screens show with no client code (ARCHITECTURE §19.6, API_GUIDE
 §13g).
