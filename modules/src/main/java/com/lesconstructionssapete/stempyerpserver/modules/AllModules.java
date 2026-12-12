@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.util.List;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyModule;
+import com.lesconstructionssapete.stempyerpserver.modules.devices.DevicesModule;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GlModule;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryModule;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.currencies.CurrenciesModule;
@@ -46,6 +47,7 @@ public final class AllModules {
         new CurrenciesModule(),
         new UnitsModule(),
         new CompanyModule(Clock.systemUTC()),
+        new DevicesModule(Clock.systemUTC()),
         new CustomersModule(),
         new ItemsModule(),
         new SchedulingModule(Clock.systemUTC()),

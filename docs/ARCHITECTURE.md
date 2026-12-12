@@ -16,9 +16,11 @@ _Last synced with the code: 2026-12-11 (the foundation work: a new schema baseli
 
 Update this block with every merge. Each line points at its design.
 
-### Where we left off (2026-12-11)
+### Where we left off (2026-12-12)
 
-Everything in "Progress" marked done is merged into `main` and pushed.
+Everything in "Progress" marked done is merged into `main`; pushed up to the tax admin routes (2026-12-11).
+
+**Desktop asks done 2026-12-12**: Session restore (`GET /auth/session`, §3.4) and Workstations (§36, V11). Next: PIN sign-in, which needs `DevicesApi` (done) and registers (POS) or an interim check; still to decide with the user: a PIN session limited to the workstation's company, with a shorter idle timeout.
 
 **The foundation work is done (2026-12-09 to 2026-12-11)**: feature work paused to rebuild the schema and the framework under it before the POS. Its decisions are in the sections they concern: the schema conventions and the frozen baseline (§35), the SYSTEM company, roles per company and cross-company assignment (§16.2, §16.7, §16.15), field permissions and the route test (§16.3, §16.4), events (§9), setup profiles (§34). Feature work resumes with the POS (§33.15).
 
@@ -92,6 +94,7 @@ Everything in "Progress" marked done is merged into `main` and pushed.
 | Foundation: schema baseline and conventions, SYSTEM company, `company_id` everywhere, roles per company | done 2026-12-09 / 12-10 | §35, §16 |
 | Foundation: route and field permissions, events, decimal types, setup profiles; baseline frozen at V9 | done 2026-12-11 | §16.3, §16.4, §9, §35.6, §34, §35.7 |
 | Tax admin routes: jurisdictions, categories, rates, groups, rules (V10) | done 2026-12-11 | §19.6 |
+| Workstations: computers, peripherals, pairing, `X-Device-Key` (V11) | done 2026-12-12 | §36 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -353,6 +356,8 @@ The baseline (2026-12-09) replaced the history V1 to V36 with one file per area,
 | V7 | sites, locations, product_sites, the `inventory_*` tables | §30.11 |
 | V8 | product_prices, price_changes, price_change_lines, reason_codes, discount_limits | §32.9 |
 | V9 | commission_plans, commission_plan_rates, sales_staff, sales_setup, sales_category_accounts, the `sales_invoice*` tables, commission_entries | §28.8, §33.11 |
+| V10 | the tax tables' standard columns (version, updated_*, soft delete on rates, groups, lines, rules) | §19.6 |
+| V11 | workstations | §36.3 |
 
 All migrations live in `platform`, including tables owned by business modules: one linear Flyway history. Revisit only if modules ever need to ship independently. A legacy MySQL dump can sit beside them as `old_schema.tmp.sql` (git-ignored via `*.tmp.*`).
 
@@ -454,6 +459,7 @@ modules/
 │   └── customers/    customers: per company, billing address, currency, language (§26)
 ├── company/          the company's own settings, print settings and logo, exchange rates; CompanyApi (§25).
 │                     Fiscal calendars are in gl/
+├── devices/          DevicesApi: workstations, their peripherals and pairing; X-Device-Key (§36)
 ├── tax/              TaxApi: sales taxes for every province (rules, rates, document rounding; §19)
 ├── gl/               general ledger (§22): GeneralLedgerApi; chart of accounts, fiscal years and periods,
 │                     dimensions, journal entries and reversals, trial balance and account ledger
@@ -3473,8 +3479,8 @@ The stores' registers: selling, taking payments, returning, and handing over wha
 
 `pos_registers`: `store_id`, `code`, `name`, `has_cash_drawer`, `cash_account_id` (the till's GL account), `is_enabled`, standard columns.
 
-- **Which register a computer is**: the client is set up once per computer with its register's code and a pairing secret the server generated (`POST /pos/registers/{id}/pair`, `pos.register.manage`; the hash is stored, the secret shown once). Every POS call names the register, and the server checks the secret, so a laptop at home can't act as a store's till.
-- Hardware (receipt printer, drawer, scanner, customer display) is the client's: the drawer opens through the printer, and the scanner types.
+- **Which register a computer is** (replaced 2026-12-12 by workstations, §36): a register gets a `workstation_id` (unique: one register per workstation), and the POS checks that workstation's device key (`X-Device-Key`, `DevicesApi`) instead of a register secret, so a laptop at home can't act as a store's till. There is no `POST /pos/registers/{id}/pair`.
+- Hardware (receipt printer, drawer, scanner, customer display) is set up on the workstation (§36.2) and driven by the client: the drawer opens through the printer, and the scanner types.
 
 ### 33.3 Sessions and cash
 
@@ -3837,3 +3843,50 @@ A fixed set of values is a Java enum, stored as its `name()` in a `VARCHAR(32)`,
 ### 35.8 The check
 
 `SchemaConventionsMySqlTest` (modules) reads `information_schema` on the migrated test database, one rule per convention: `COMPANY_ID`, `COMPANY_FK`, `CREATED_BY`, `UPDATED_BY`, `CHECK`, `DEFAULT`, `ON_UPDATE`, `FK_ACTION`, `ENUM`, `GENERATED`, `TIMESTAMP`, `IS_ENABLED`, `LIVE_KEY`, `UNIQUE` (each entity's `unique()` fields against the table's unique keys), `DECIMAL` (each column against the four types, each decimal field's column against its kind). `ALLOWED` lists accepted violations, one entry per rule and table; it is empty, and an entry that stops being a violation fails the test, so the list only shrinks.
+
+---
+
+## 36. Workstations
+
+_Status: built 2026-12-12 (V11), the desktop's "Workstations" ask. Decided with the user 2026-12-11: a computer's settings live on the server, the computer holds only an install id and a device key._
+
+The company's computers, back office and registers alike. Module `modules/devices` (`DevicesModule`, after `company` in `AllModules`), path `/devices/workstations`, resource `workstation`.
+
+### 36.1 Decisions this design rests on
+
+- **Settings on the server.** A workstation's peripherals are set up centrally, audited, and kept when a computer is replaced: pair the new one to the same row.
+- **The key is the computer's, not a user's.** It never signs anyone in by itself. It tells the server which computer a request comes from, so routes can require a known computer (PIN sign-in, the POS).
+- **Replaces the register pairing of §33.2.** A register will reference a workstation; there is no register secret.
+- **No secrets in the row.** Payment credentials (merchant id, API keys) stay on the server, in a company setup or a secret store, never in a workstation's fields or `/meta`.
+
+### 36.2 Fields
+
+`code` (20, unique in the company), `description`, `isEnabled`; peripherals, each optional: `receiptPrinterAddress` (`host` or `host:port`, ESC/POS over TCP), `receiptPrinterWidth` (`MM_58`, `MM_80`), `cashDrawer` (`NONE`, `RECEIPT_PRINTER`: needs the printer's address), `customerDisplay`, `paymentTerminalAddress`, `paymentTerminalId` (strings until a processor is picked), `labelPrinterAddress`. Addresses take no scheme; a port must be 1 to 65535 (`WorkstationService.validateWrite`). A store reference joins when stores exist.
+
+Read only, filled by the server: `paired`, `pairedAt`, `pairedHost`, `pairedPlatform` (`mac` / `win`), `clientVersion` (at pairing), `lastSeenAt` (when the key was last checked, at most every 5 minutes: `FindWorkstationByKeyOperation.TOUCH_INTERVAL`).
+
+### 36.3 Table and pairing (V11)
+
+`workstations`: the fields above, the standard columns with soft delete, and the server's `device_key_hash` (`BINARY(32)`, unique with `live_key`), `install_id` and `is_paired` (which mirrors `device_key_hash IS NOT NULL`, so the API can show and filter it). Neither the hash nor the install id is a field.
+
+- **Pair** (`POST {path}/{id}/pair`, `devices.workstation.pair`), run on the computer being paired, with the row's `version`: a new 256-bit key (`SessionTokens.newToken`), answered once, stored as SHA-256. The row is locked; a paired row's key is replaced; any other live row of the company paired to the same `installId` is unpaired first (one row per install and company). Audited `PAIRED` (and `UNPAIRED` on the row it took the install from), on entity `workstation`, so the generic history shows it.
+- **Unpair** (`POST {path}/{id}/unpair`, same permission, any computer): clears the key and what the computer said about itself, keeps `lastSeenAt`. `409 NOT_PAIRED` on an unpaired row. Audited `UNPAIRED`.
+- Pairing bumps the version, as any change does; touching `lastSeenAt` doesn't (not a change of the record, not audited).
+- A deleted row's key finds nothing (lookups read live rows only).
+
+### 36.4 Identifying the computer
+
+The client sends `X-Device-Key` (`DeviceKeys.HEADER`, allowed by CORS, never logged) on a company's requests once paired. `GET {path}/current` (no permission: the caller's own computer; listed in `RoutePermissionsMySqlTest.OPEN`) answers the row, enabled or not, or `404 DEVICE_NOT_PAIRED`. Elsewhere the header is ignored.
+
+Other modules use `DevicesApi.workstation(uow, companyId, deviceKey)`: the live row of that company holding the key (`id`, `code`, `isEnabled`), or empty. A route that requires a device answers `403 DEVICE_NOT_PAIRED` when it is empty and checks `isEnabled` itself. Users comes before devices in `AllModules`: it takes `DevicesApi` when its routes are registered, after every module's services.
+
+### 36.5 Tests
+
+`WorkstationsMySqlTest`: defaults and read-only fields, peripheral rules, the key shown once and stored hashed, `current` with no, unknown and another company's key, pairing again, one row per install, unpair, delete, a disabled row through `DevicesApi`, the pair body's checks, a stale version and the permission.
+
+### 36.6 Known gaps and limits
+
+- **`lastSeenAt` is only as fresh as the key checks**: today only `current` (the client calls it at launch and for "This computer"). It becomes a real "last seen" once PIN sign-in and the POS check the key; a check on every request would need a filter in `platform`.
+- **`clientVersion` is written at pairing only.** An updated client shows its old version until paired again, unless a later ask adds it to `current` or a header.
+- **No throttle on `current`.** A wrong key costs one indexed lookup; guessing a 256-bit key is not a concern.
+- **One confirmation text for `pair`.** The client asked for a second text naming `pairedHost` when the row is paired; an action has one, so it says "a computer already paired to it is unpaired".

@@ -1,0 +1,100 @@
+# Devices: workstations (docs/ARCHITECTURE.md §36, §23.5). UTF-8.
+# Each key lists its texts by language. error.* are French only: English is the code's own message.
+
+module.devices:
+  en: Devices
+  fr: Postes
+
+enum.ReceiptPrinterWidth.MM_58:
+  en: 58 mm
+  fr: 58 mm
+enum.ReceiptPrinterWidth.MM_80:
+  en: 80 mm
+  fr: 80 mm
+enum.CashDrawer.NONE:
+  en: None
+  fr: Aucun
+enum.CashDrawer.RECEIPT_PRINTER:
+  en: Through the receipt printer
+  fr: Par l'imprimante de reçus
+
+workstation:
+  en: Workstations
+  fr: Postes de travail
+workstation.one:
+  en: Workstation
+  fr: Poste de travail
+workstation.section.general:
+  en: General
+  fr: Général
+workstation.section.peripherals:
+  en: Peripherals
+  fr: Périphériques
+workstation.section.pairing:
+  en: Pairing
+  fr: Jumelage
+workstation.field.receiptPrinterAddress:
+  en: Receipt printer address
+  fr: Adresse de l'imprimante de reçus
+workstation.field.receiptPrinterWidth:
+  en: Receipt paper width
+  fr: Largeur du papier des reçus
+workstation.field.cashDrawer:
+  en: Cash drawer
+  fr: Tiroir-caisse
+workstation.field.customerDisplay:
+  en: Customer display
+  fr: Afficheur client
+workstation.field.paymentTerminalAddress:
+  en: Payment terminal address
+  fr: Adresse du terminal de paiement
+workstation.field.paymentTerminalId:
+  en: Payment terminal ID
+  fr: Identifiant du terminal de paiement
+workstation.field.labelPrinterAddress:
+  en: Label printer address
+  fr: Adresse de l'imprimante d'étiquettes
+workstation.field.paired:
+  en: Paired
+  fr: Jumelé
+workstation.field.pairedAt:
+  en: Paired on
+  fr: Jumelé le
+workstation.field.pairedHost:
+  en: Computer
+  fr: Ordinateur
+workstation.field.pairedPlatform:
+  en: System
+  fr: Système
+workstation.field.clientVersion:
+  en: App version
+  fr: Version de l'application
+workstation.field.lastSeenAt:
+  en: Last seen
+  fr: Vu pour la dernière fois
+workstation.action.pair:
+  en: Pair this computer
+  fr: Jumeler cet ordinateur
+workstation.action.pair.confirm:
+  en: "Pair this computer as workstation {code}? A computer already paired to it is unpaired."
+  fr: "Jumeler cet ordinateur au poste {code} ? Un ordinateur déjà jumelé à ce poste ne le sera plus."
+workstation.action.unpair:
+  en: Unpair
+  fr: Dissocier
+workstation.action.unpair.confirm:
+  en: "Unpair workstation {code} from {pairedHost}? That computer will no longer be recognized."
+  fr: "Dissocier le poste {code} de {pairedHost} ? Cet ordinateur ne sera plus reconnu."
+
+audit.action.PAIRED:
+  en: Paired
+  fr: Jumelage
+audit.action.UNPAIRED:
+  en: Unpaired
+  fr: Dissociation
+
+error.DEVICE_NOT_PAIRED:
+  fr: Cet ordinateur n'est jumelé à aucun poste de cette entreprise
+error.NOT_PAIRED:
+  fr: Ce poste n'est pas jumelé
+error.INVALID_PORT:
+  fr: a un port hors de 1 à 65535

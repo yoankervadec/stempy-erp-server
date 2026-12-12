@@ -1538,6 +1538,41 @@ PATCH /tax/groups/2         (QC_GST_QST: the stored lines by id, the new one wit
 
 Documents dated 2030 or later then get 10 %; issued ones keep the rate they were taxed at.
 
+## 13h. Workstations: the company's computers
+
+Each computer of a company, its peripherals set up centrally, and the pairing that tells the server which computer a request comes from (docs/ARCHITECTURE.md §36). Entity routes (§5) at `/devices/workstations`, permissions `devices.workstation.*`; pairing needs `devices.workstation.pair`. Not in the SYSTEM company (`403 SYSTEM_COMPANY`).
+
+- **Fields**: `code` (20, unique in the company), `description`, `isEnabled`; peripherals, each optional: `receiptPrinterAddress` (`host` or `host:port`, no scheme; ESC/POS over TCP, port 9100 if none), `receiptPrinterWidth` (`MM_58`, `MM_80`), `cashDrawer` (`NONE` by default, or `RECEIPT_PRINTER`, which needs `receiptPrinterAddress`), `customerDisplay` (default false), `paymentTerminalAddress`, `paymentTerminalId`, `labelPrinterAddress`. A port outside 1 to 65535 is `INVALID_PORT`.
+- **Read only, filled by the server**: `paired`, `pairedAt`, `pairedHost`, `pairedPlatform` (`mac` / `win`), `clientVersion`, `lastSeenAt`. Sending one is `422 READ_ONLY`.
+- **Nothing secret** is ever in these fields: payment credentials stay on the server.
+
+### Pairing, run on the computer being paired
+
+```http
+POST /devices/workstations/{id}/pair
+{ "version": 0, "installId": "5f0c...uuid", "host": "FRONT-PC", "platform": "win", "clientVersion": "1.2.3" }
+```
+
+```json
+{ "deviceKey": "Qm9...43 characters", "workstation": { "id": 7, "code": "POS-01", "paired": true, "...": "..." } }
+```
+
+- `deviceKey` is shown only here (`Cache-Control: no-store`); the server keeps its SHA-256. Keep it encrypted on the computer (the OS keychain), one per server and company, and never log it.
+- `version` is the row's, as for a `PATCH`: a stale one is `409 VERSION_CONFLICT` with `current`.
+- Pairing a paired row replaces its key: the computer that held it is no longer recognized. Pairing another row from the same `installId` unpairs the first: one row per install and company.
+- `installId`: 1 to 64 letters, digits or dashes; `platform`: `mac` or `win`; `host` up to 255, `clientVersion` up to 50 characters. All four are required.
+- In `_meta.actions` as `pair` (with its `confirm` text) on every row the caller may pair, with no `params`: the client fills the body itself.
+
+`POST /devices/workstations/{id}/unpair` (no body, from any computer): drops the key; answers the row. `409 NOT_PAIRED` when it has none. In `_meta.actions` as `unpair` on paired rows only. Both are audited (`PAIRED`, `UNPAIRED` in the row's history).
+
+### Identifying the computer
+
+Once paired, send `X-Device-Key: <deviceKey>` on that company's requests.
+
+`GET /devices/workstations/current`: the row this key is paired to, with `_refs` and `_meta`, enabled or not (check `isEnabled`). No permission needed beyond being in the company: it is the caller's own computer. `404 DEVICE_NOT_PAIRED` for no key, an unknown key, or one unpaired, replaced or deleted since: drop the stored key. A key paired in another company finds nothing in this one.
+
+Elsewhere a missing or wrong key is ignored. Routes that will need a device (PIN sign-in, the POS) will answer `403 DEVICE_NOT_PAIRED`. The key is the computer's, not a user's: it never signs anyone in by itself.
+
 ## 14. Optional: a second user and company, to test permissions
 
 Create the second company as an install administrator (§12b), or with the CLI as in the README's "Create a first company and user". Its `ADMINISTRATOR` role comes from the `base` profile (roles are per company):

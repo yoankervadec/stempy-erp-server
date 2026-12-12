@@ -48,7 +48,8 @@ class RoutePermissionsMySqlTest {
       Map.entry("PUT /auth/me/preferences/{key}", "the caller's own preferences"),
       Map.entry("DELETE /auth/me/preferences/{key}", "the caller's own preferences"),
       Map.entry("GET /meta", "shows only what the caller's permissions reach"),
-      Map.entry("GET /home", "shows only what the caller's permissions reach"));
+      Map.entry("GET /home", "shows only what the caller's permissions reach"),
+      Map.entry("GET /devices/workstations/current", "the caller's own computer, found by its device key"));
 
   /**
    * Bodies for the routes whose permission depends on the body: the
