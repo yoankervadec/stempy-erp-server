@@ -193,7 +193,7 @@ On your machine, in the repository:
    ./deploy.sh db
    ```
 
-   In the database, run the SQL of the README's "Create a first company and user", which inserts the first user (one copy, so the two can't drift apart). Then:
+   In the database, run the SQL of the README's "First startup" (step 3), which inserts the first user (one copy, so the two can't drift apart). Then:
 
    ```bash
    ./deploy.sh cli set-password ADMIN                    # prompts, no echo

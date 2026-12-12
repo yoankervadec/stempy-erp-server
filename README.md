@@ -112,14 +112,93 @@ sudo systemctl disable --now mysql
 ./dev verify        # the tests' database is created empty; the tests fill it
 ```
 
-### Build and run
+### First startup
+
+This takes a fresh database to a first login. On an empty database nobody can sign in yet, so the first company and its administrator are made from the command line.
+
+**What every start does.** The server and each CLI command run the same startup:
+
+1. Flyway applies the migrations the database doesn't have yet ([platform/src/main/resources/db/migration](platform/src/main/resources/db/migration)).
+2. The server checks that every table and text column is utf8mb4, and refuses to start otherwise.
+3. The modules are wired.
+
+A command then does its work and exits. The server goes on to open port 8080, the scheduler and the outbox. So the first command you run on an empty database, whichever it is, creates the schema. V1 already holds the SYSTEM user and the SYSTEM company, both id 1.
+
+`./dev cli <command>` runs a command from the built jar, building it first if there is none. Elsewhere it is `java -jar stempy-erp-server.jar <command>`, and on the staging server `./deploy.sh cli <command>` ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
+
+**1. Start the dependencies and build**
 
 ```bash
-./mvnw package -DskipTests
-java -jar app/target/stempy-erp-server.jar      # http://localhost:8080
+./dev deps up       # MySQL and Gotenberg, see above
+./dev build
 ```
 
-Migrations run automatically on startup.
+**2. Create the company**
+
+```bash
+./dev cli create-company code=MYCO "description=My company" baseCurrencyCode=CAD \
+    defaultLanguage=fr timeZone=America/Toronto countryCode=CA profiles=ca-tax,ca-accounts
+```
+
+The keys are the company's fields as the API names them. `timeZone` is an IANA region such as `America/Toronto`, and `defaultLanguage` is `fr` or `en`: texts the profiles give in both languages (descriptions, tax names) are written in it.
+
+The company is filled from setup profiles (docs/ARCHITECTURE.md §34):
+
+- `base` is always applied: the `ADMINISTRATOR` role, the base currency and the common units of measure.
+- `ca-tax` adds Canadian sales taxes: GST/HST, QST and PST.
+- `ca-accounts` adds a small chart of accounts, with the sales and inventory posting setup that uses it.
+
+Either all of it is created or none, so a failed command can be run again as is. On success it prints `Company MYCO created (id 2) ...`. A bad argument prints the field it concerns and the list of profiles, for example `timeZone: UNKNOWN_TIME_ZONE`.
+
+**3. Insert the first user**
+
+There is no command for this yet. Open a mysql shell with `./dev db` and insert it by hand:
+
+```sql
+INSERT INTO users (company_id, version, user_no, name, is_enabled, created_at, created_by, updated_at, updated_by,
+                   live_key)
+VALUES (1, 0, 'ADMIN', 'Administrator', TRUE, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, 1);
+```
+
+Users are install-wide, so they belong to the SYSTEM company (`company_id = 1`), and a row made by hand names SYSTEM as its creator (`created_by = 1`).
+
+**4. Give it a password and the administrator role**
+
+```bash
+./dev cli set-password ADMIN                       # prompts, no echo
+./dev cli assign-role ADMIN MYCO ADMINISTRATOR
+```
+
+`assign-role` also adds the company membership and makes MYCO the user's default company.
+
+To make the first user an install administrator as well:
+
+```bash
+./dev cli assign-role ADMIN SYSTEM ADMINISTRATOR
+```
+
+The SYSTEM company has an `ADMINISTRATOR` role of its own. Whoever holds `users.access.manage` there may give roles in every company at once (`/access/users/{id}/assign-role`). The SYSTEM company's members also manage the install-wide schedules (`/scheduler/schedules` with `X-Company-Id: 1`). SYSTEM never becomes a user's default company, and it has no books: a request there reaches only users, access, companies (`/system/companies` creates one from setup profiles, API_GUIDE §12b) and schedules.
+
+**5. Start the server**
+
+```bash
+./dev start         # in the background, waits until /health/ready answers; or ./dev run in the foreground
+```
+
+The server is at http://localhost:8080. The log says `Schema ... is up to date` (the CLI already migrated it), then lists the scheduler's job types. A WARN that MySQL 8.4 is newer than Flyway supports appears on every start and is harmless. If startup fails, `./dev start` prints the last lines of `logs/console.out`.
+
+Run steps 2 to 4 before starting the server. A running server keeps each user's permissions in memory, so a role given from the command line while it runs reaches it only after `auth.permissions.cacheTtl` (5 minutes).
+
+**6. Log in**
+
+```bash
+curl -s http://localhost:8080/auth/login -H 'Content-Type: application/json' \
+     -d '{"userNo":"ADMIN","password":"..."}'
+```
+
+Send the login without an `Authorization` header. The answer holds the session `token`, which later requests send as `Authorization: Bearer <token>`, and the user's companies. See [docs/API_GUIDE.md](docs/API_GUIDE.md) for the request formats, or import the Postman collection in [docs/postman/](docs/postman/). From there, the administrator creates the other users, roles and company access through the API (`/access`, API_GUIDE §12).
+
+**Starting over.** When the migrations are rebuilt as a new baseline (docs/ARCHITECTURE.md §35.7), an existing database no longer validates and the server won't start. `./dev deps reset` deletes the dev and test databases; then repeat steps 2 to 4.
 
 ### Deployment
 
@@ -151,44 +230,6 @@ The server logs to the console and to `logs/` (set `LOG_DIR` to move it):
 - `logs/stempy-erp-warn.log`: WARN and ERROR only, kept 1 year (1GB cap)
 
 Each line carries the request id (`[...]` after the thread name), so `./dev req <id>` pulls up one whole request. Configuration: [app/src/main/resources/logback.xml](app/src/main/resources/logback.xml).
-
-### Create a first company and user
-
-On a fresh database nobody can call the API yet, and companies can't be created through it, so create the first company with the CLI. It runs the migrations itself, then fills the company from setup profiles (docs/ARCHITECTURE.md §34): `base` always (the `ADMINISTRATOR` role, the base currency, units of measure), plus the ones you name. Today they are `ca-tax` (Canadian sales taxes: GST/HST, QST, PST) and `ca-accounts` (a small chart of accounts and the sales and inventory posting setup that uses it). Either all of it is created or none; a bad argument is reported with the field it concerns.
-
-```bash
-java -jar app/target/stempy-erp-server.jar create-company code=MYCO "description=My company" baseCurrencyCode=CAD \
-    defaultLanguage=fr timeZone=America/Toronto countryCode=CA profiles=ca-tax,ca-accounts
-```
-
-Texts the profiles give in both languages (descriptions, tax names) are written in the company's `defaultLanguage`.
-
-The first user is still inserted by hand. The first migration already holds the SYSTEM user and company, both id 1: a row made by hand names SYSTEM as its creator, and users belong to the SYSTEM company (`company_id = 1`).
-
-```sql
-INSERT INTO users (company_id, version, user_no, name, is_enabled, created_at, created_by, updated_at, updated_by,
-                   live_key)
-VALUES (1, 0, 'ADMIN', 'Administrator', TRUE, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), 1, 1);
-```
-
-Then give it a password and the company's `ADMINISTRATOR` role:
-
-```bash
-java -jar app/target/stempy-erp-server.jar set-password ADMIN                  # prompts, no echo
-java -jar app/target/stempy-erp-server.jar assign-role ADMIN MYCO ADMINISTRATOR
-```
-
-`assign-role` also adds the company membership and makes it the user's default company.
-
-After that, the administrator creates the other users, roles and company access through the API (`/access`, docs/API_GUIDE.md §12).
-
-The SYSTEM company has an `ADMINISTRATOR` role of its own: whoever holds `users.access.manage` there is an install administrator, who may give roles in every company at once (`/access/users/{id}/assign-role`), and the SYSTEM company's members manage the install-wide schedules (`/scheduler/schedules` with `X-Company-Id: 1`). It has no books: a request there reaches only users, access, companies (creating one from setup profiles, `/system/companies`, API_GUIDE §12b) and schedules. To make the first user one too (it never becomes their default company):
-
-```bash
-java -jar app/target/stempy-erp-server.jar assign-role ADMIN SYSTEM ADMINISTRATOR
-```
-
-Then log in with `POST /auth/login`. See [docs/API_GUIDE.md](docs/API_GUIDE.md) for the request formats, or import the Postman collection in [docs/postman/](docs/postman/).
 
 ### Run the tests
 
