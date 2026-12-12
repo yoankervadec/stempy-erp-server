@@ -50,7 +50,7 @@ class AuthRoutesMySqlTest {
   @SuppressWarnings("unused")
   static void startStack() throws Exception {
     stack = MySqlTestStack.start(AuthRoutesMySqlTest.class, SETTINGS, AuthRoutesMySqlTest::seed);
-    for (String userNo : new String[] { "U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8", "U9", "U10", "U11" }) {
+    for (String userNo : new String[] { "U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8", "U9", "U10", "U11", "U12" }) {
       stack.users().setPassword(userNo, PASSWORD.toCharArray());
     }
     sql("UPDATE user_credentials SET is_enabled = FALSE WHERE user_id = ?", U6);
@@ -65,21 +65,22 @@ class AuthRoutesMySqlTest {
   }
 
   /** SYSTEM holds id 1 of both tables. */
-  private static final long ACME = 2, CLOSED = 3;
-  private static final long U1 = 2, U2 = 3, U3 = 4, U4 = 5, U5 = 6, U6 = 7, U7 = 8, U8 = 9, U9 = 10, U10 = 11, U11 = 12;
+  private static final long ACME = 2, CLOSED = 3, OTHER = 4;
+  private static final long U1 = 2, U2 = 3, U3 = 4, U4 = 5, U5 = 6, U6 = 7, U7 = 8, U8 = 9, U9 = 10, U10 = 11, U11 = 12, U12 = 13;
 
   private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME", "description", "Acme Inc.")
-        .company(CLOSED, "CLOSED", "description", "Closed Ltd.", "is_enabled", false);
+        .company(CLOSED, "CLOSED", "description", "Closed Ltd.", "is_enabled", false)
+        .company(OTHER, "OTHER", "description", "Other Co.");
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Disabled user", ACME, "is_enabled", false)
         .user(U3, "U3", "Disabled later", ACME).user(U4, "U4", "Lockout target", ACME)
         .user(U5, "U5", "Closed company user", CLOSED).user(U6, "U6", "Credential disabled", ACME)
         .user(U7, "U7", "Password changer", ACME).user(U8, "U8", "Changes own", ACME)
         .user(U9, "U9", "Mistypes own", ACME).user(U10, "U10", "Guesses own", ACME)
-        .user(U11, "U11", "Old hash", ACME);
+        .user(U11, "U11", "Old hash", ACME).user(U12, "U12", "Joins a company", ACME);
     seed.member(U1, ACME).member(U2, ACME).member(U3, ACME).member(U4, ACME).member(U5, CLOSED).member(U6, ACME)
         .member(U7, ACME).member(U8, ACME).member(U9, ACME).member(U10, ACME)
-        .member(U11, ACME);
+        .member(U11, ACME).member(U12, ACME).member(U12, OTHER, false);
     // U1 may read products in ACME
     seed.role(ACME, 10, "READER", List.of("masterdata.product.read"));
     seed.assign(U1, ACME, 10);
@@ -276,6 +277,43 @@ class AuthRoutesMySqlTest {
     assertEquals(204, stack.send("POST", "/auth/logout", null, token).statusCode());
     assertRejected(401, "SESSION_INVALID", me(token));
     assertRejected(401, "SESSION_INVALID", stack.send("POST", "/auth/logout", null, token));
+  }
+
+  // ---- session restore ----
+
+  @Test
+  void sessionAnswersAsLoginWithoutTheToken() throws Exception {
+    JsonNode login = MySqlTestStack.json(login("U1", PASSWORD));
+    String token = login.get("token").asText();
+
+    HttpResponse<String> r = stack.send("GET", "/auth/session", null, token);
+
+    assertEquals(200, r.statusCode(), r.body());
+    JsonNode body = MySqlTestStack.json(r);
+    assertFalse(body.has("token"));
+    for (String field : new String[] { "expiresAt", "idleTimeoutSeconds", "user", "companies", "defaultCompanyId",
+        "language" }) {
+      assertEquals(login.get(field), body.get(field), field);
+    }
+  }
+
+  @Test
+  void sessionListsACompanyAddedSinceTheSignIn() throws Exception {
+    String token = stack.login("U12", PASSWORD);
+    assertEquals(1, MySqlTestStack.json(stack.send("GET", "/auth/session", null, token)).get("companies").size());
+
+    sql("UPDATE user_companies SET is_enabled = TRUE WHERE user_id = ? AND company_id = ?", U12, OTHER);
+
+    JsonNode companies = MySqlTestStack.json(stack.send("GET", "/auth/session", null, token)).get("companies");
+    assertEquals(2, companies.size());
+  }
+
+  @Test
+  void sessionNeedsALiveSession() throws Exception {
+    assertRejected(401, "UNAUTHENTICATED", stack.send("GET", "/auth/session", null, null));
+    String token = stack.login("U1", PASSWORD);
+    stack.send("POST", "/auth/logout", null, token);
+    assertRejected(401, "SESSION_INVALID", stack.send("GET", "/auth/session", null, token));
   }
 
   @Test

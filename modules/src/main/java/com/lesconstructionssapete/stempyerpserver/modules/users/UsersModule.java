@@ -31,6 +31,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.operations.PutPr
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ResolveLanguageOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ResolveSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ResolveTimeZonesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindSessionExpiryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.RevokeSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetLanguageOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetPasswordOperation;
@@ -162,7 +163,8 @@ public class UsersModule implements ERPModule {
         new GetUserProfileOperation(accounts),
         listCompanies, resolveLanguage, new SetLanguageOperation(accounts, audit), companyAccess,
         new FindCredentialOperation(accounts), new ChangeOwnPasswordOperation(accounts, sessions, audit),
-        new SetTimeZoneOperation(accounts, audit), new SetWorkDateOperation(sessions), upgradeHash);
+        new SetTimeZoneOperation(accounts, audit), new SetWorkDateOperation(sessions), upgradeHash,
+        new FindSessionExpiryOperation(sessions));
     var preferences = new PreferenceRepository();
     preferencesService = new PreferencesService(uowFactory, clock, new ListPreferencesOperation(preferences),
         new PutPreferenceOperation(preferences, PreferencesService.MAX_KEYS), new DeletePreferenceOperation(preferences));
