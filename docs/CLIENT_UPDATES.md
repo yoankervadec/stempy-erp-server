@@ -6,7 +6,21 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-12 (latest): POS roles and employee PINs
+## 2026-12-12 (latest): a workstation's store, and store accounts
+
+The third part (B1) of the "PIN sign-in" redesign (`docs/STAFF_AND_POS_SIGN_IN.md`). Full contract in API_GUIDE
+§13h, design in ARCHITECTURE §36.6. Still no PIN sign-in: that is B2.
+
+- **Workstations** gain `siteId` (a lookup on sites, optional): the store the computer stands in, in the card's
+  `general` section and the list. A site that isn't a store is `422 siteId: NOT_A_STORE`.
+- **Store accounts**: a new resource `storeAccount` at **`/devices/store-accounts`** (generic routes, permissions
+  `devices.storeAccount.*`), in the `devices` menu group: `userId`, `siteId` (a store), `isEnabled`. Refusals:
+  `userId: ALREADY_EXISTS` (one per user in a company), `userId: NOT_AN_ACTIVE_MEMBER` (give the account access to the
+  company first), `siteId: NOT_A_STORE`.
+- **The `devices` menu group moved** after inventory in `/meta`'s order. If the client orders menu groups itself,
+  nothing changes.
+
+## 2026-12-12: POS roles and employee PINs
 
 The second part (A2) of the "PIN sign-in" redesign (`docs/STAFF_AND_POS_SIGN_IN.md`). Full contract in API_GUIDE
 §13f and §12, design in ARCHITECTURE §37.5. Nothing signs in with a PIN yet: the POS sign-in comes in B2.

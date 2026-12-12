@@ -3,8 +3,10 @@ package com.lesconstructionssapete.stempyerpserver.modules.devices;
 import java.time.Instant;
 
 import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.Site;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.SortKey;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity;
 
@@ -27,6 +29,10 @@ public final class Workstation extends StandardEntity {
       (w, v) -> w.code = v).required().unique().maxLength(20).pattern("\\S(.*\\S)?");
   public static final Field<Workstation, String> DESCRIPTION = DEF.string("description", "description",
       w -> w.description, (w, v) -> w.description = v).maxLength(255);
+
+  /** The store it stands in (a STORE site): a POS session needs it to be the store account's store (§37). */
+  public static final Field<Workstation, Long> SITE_ID = DEF.integer("siteId", "site_id", w -> w.siteId,
+      (w, v) -> w.siteId = v);
 
   public static final Field<Workstation, String> RECEIPT_PRINTER_ADDRESS = DEF.string("receiptPrinterAddress",
       "receipt_printer_address", w -> w.receiptPrinterAddress, (w, v) -> w.receiptPrinterAddress = v)
@@ -65,18 +71,21 @@ public final class Workstation extends StandardEntity {
   public static final Field<Workstation, Boolean> IS_ENABLED = DEF.enabled(w -> w.isEnabled,
       (w, v) -> w.isEnabled = v);
 
+  public static final Relation<Workstation, Site> SITE_REL = DEF.manyToOne("site", () -> Site.DEF, "site_id");
+
   /** UI hints (docs/ARCHITECTURE.md §23.4); cashDrawer and customerDisplay are never null (the column isn't). */
   static {
     CASH_DRAWER.defaultValue(CashDrawer.NONE);
     CUSTOMER_DISPLAY.defaultValue(false);
     PAIRED.defaultValue(false);
     DEF.subtitleField(DESCRIPTION)
-        .listColumns(CODE, DESCRIPTION, PAIRED, PAIRED_HOST, LAST_SEEN_AT, IS_ENABLED)
+        .listColumns(CODE, DESCRIPTION, SITE_ID, PAIRED, PAIRED_HOST, LAST_SEEN_AT, IS_ENABLED)
         .defaultSort(SortKey.asc(CODE));
   }
 
   private String code;
   private String description;
+  private Long siteId;
   private String receiptPrinterAddress;
   private ReceiptPrinterWidth receiptPrinterWidth;
   private CashDrawer cashDrawer;

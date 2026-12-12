@@ -11,9 +11,11 @@ import java.util.regex.Pattern;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.WorkstationRepository.KeyMatch;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.WorkstationRepository.Pairing;
+import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.FindStoreAccountOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.FindWorkstationByKeyOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.PairWorkstationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.UnpairWorkstationOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
@@ -21,15 +23,17 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SessionTokens;
+import com.lesconstructionssapete.stempyerpserver.platform.security.WorkstationKeys;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordRules;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 
 /**
  * ORCHESTRATOR for workstations (docs/ARCHITECTURE.md §36): pairing a
  * computer, unpairing it, finding the one a device key is paired to; the
- * RecordRules of the generic writes; and DevicesApi for other modules.
+ * RecordRules of the generic writes; DevicesApi for other modules, and
+ * WorkstationKeys for the platform's AuthFilter.
  */
-public class WorkstationService implements RecordRules, DevicesApi {
+public class WorkstationService implements RecordRules, DevicesApi, WorkstationKeys {
 
   static final String PERMISSION = "devices.workstation";
   static final String UPDATE = PERMISSION + ".update";
@@ -58,15 +62,20 @@ public class WorkstationService implements RecordRules, DevicesApi {
   private final PairWorkstationOperation pair;
   private final UnpairWorkstationOperation unpair;
   private final FindWorkstationByKeyOperation findByKey;
+  private final FindStoreAccountOperation findStoreAccount;
+  private final InventoryApi inventory;
 
   public WorkstationService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, Clock clock,
-      PairWorkstationOperation pair, UnpairWorkstationOperation unpair, FindWorkstationByKeyOperation findByKey) {
+      PairWorkstationOperation pair, UnpairWorkstationOperation unpair, FindWorkstationByKeyOperation findByKey,
+      FindStoreAccountOperation findStoreAccount, InventoryApi inventory) {
     this.uowFactory = uowFactory;
     this.permissions = permissions;
     this.clock = clock;
     this.pair = pair;
     this.unpair = unpair;
     this.findByKey = findByKey;
+    this.findStoreAccount = findStoreAccount;
+    this.inventory = inventory;
   }
 
   /**
@@ -143,14 +152,37 @@ public class WorkstationService implements RecordRules, DevicesApi {
   @Override
   public Optional<PairedWorkstation> workstation(UnitOfWork uow, long companyId, String deviceKey) {
     return findByKey.execute(uow, new FindWorkstationByKeyOperation.Input(companyId, deviceKey, clock.instant()))
-        .map(w -> new PairedWorkstation(w.id(), companyId, w.code(), w.isEnabled()));
+        .map(w -> new PairedWorkstation(w.id(), companyId, w.code(), w.siteId(), w.isEnabled()));
+  }
+
+  @Override
+  public Optional<StoreAccountInfo> storeAccount(UnitOfWork uow, long companyId, long userId) {
+    return findStoreAccount.execute(uow, new FindStoreAccountOperation.Input(companyId, userId));
+  }
+
+  // ---- WorkstationKeys ----
+
+  @Override
+  public Optional<Long> workstationId(long companyId, String deviceKey) {
+    if (deviceKey == null || deviceKey.isBlank()) {
+      return Optional.empty();
+    }
+    return uowFactory.execute(uow -> workstation(uow, companyId, deviceKey))
+        .filter(PairedWorkstation::isEnabled).map(PairedWorkstation::id);
   }
 
   // ---- RecordRules ----
 
-  /** A drawer kicked through the receipt printer needs one; each address's port is 1 to 65535. */
+  /**
+   * Its site is a store (NOT_A_STORE); a drawer kicked through the receipt
+   * printer needs one; each address's port is 1 to 65535.
+   */
   @Override
   public void validateWrite(UnitOfWork uow, RequestContext rc, Map<String, Object> record, Validation v) {
+    if (record.get(Workstation.SITE_ID.name()) instanceof Long site) {
+      StoreSites.requireStore(v, Workstation.SITE_ID.name(), inventory.sites(uow, rc.companyId(), Set.of(site))
+          .get(site));
+    }
     if (CashDrawer.RECEIPT_PRINTER.name().equals(String.valueOf(record.get(Workstation.CASH_DRAWER.name())))
         && record.get(Workstation.RECEIPT_PRINTER_ADDRESS.name()) == null) {
       v.add(Workstation.RECEIPT_PRINTER_ADDRESS.name(), "REQUIRED",

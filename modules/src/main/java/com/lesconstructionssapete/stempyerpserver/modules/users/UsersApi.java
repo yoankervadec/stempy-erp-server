@@ -14,6 +14,12 @@ public interface UsersApi {
   record RoleGrant(long roleId, boolean allPermissions) {
   }
 
+  /**
+   * Whether the user is enabled, with an enabled membership in the company,
+   * which is enabled: someone who may work there (a store account, §37).
+   */
+  boolean isActiveMember(UnitOfWork uow, long companyId, long userId);
+
   /** A user's enabled roles in a company (none without an enabled membership). */
   List<RoleGrant> roles(UnitOfWork uow, long companyId, long userId);
 

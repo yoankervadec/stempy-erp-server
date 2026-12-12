@@ -60,7 +60,7 @@ public class WorkstationController {
     entities.action(Workstation.DEF, PAIR);
     entities.action(Workstation.DEF, UNPAIR);
     entities.layout(Workstation.DEF, RecordLayout.of(Workstation.DEF)
-        .section("general", 2, Workstation.CODE, Workstation.DESCRIPTION, Workstation.IS_ENABLED)
+        .section("general", 2, Workstation.CODE, Workstation.DESCRIPTION, Workstation.SITE_ID, Workstation.IS_ENABLED)
         .section("peripherals", 2, Workstation.RECEIPT_PRINTER_ADDRESS, Workstation.RECEIPT_PRINTER_WIDTH,
             Workstation.CASH_DRAWER, Workstation.CUSTOMER_DISPLAY, Workstation.PAYMENT_TERMINAL_ADDRESS,
             Workstation.PAYMENT_TERMINAL_ID, Workstation.LABEL_PRINTER_ADDRESS)

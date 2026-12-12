@@ -1,4 +1,4 @@
-# Devices: workstations (docs/ARCHITECTURE.md §36, §23.5). UTF-8.
+# Devices: workstations and store accounts (docs/ARCHITECTURE.md §36, §23.5). UTF-8.
 # Each key lists its texts by language. error.* are French only: English is the code's own message.
 
 module.devices:
@@ -27,6 +27,9 @@ workstation.one:
 workstation.section.general:
   en: General
   fr: Général
+workstation.field.siteId:
+  en: Store
+  fr: Magasin
 workstation.section.peripherals:
   en: Peripherals
   fr: Périphériques
@@ -92,6 +95,27 @@ audit.action.UNPAIRED:
   en: Unpaired
   fr: Dissociation
 
+storeAccount:
+  en: Store accounts
+  fr: Comptes de magasin
+storeAccount.one:
+  en: Store account
+  fr: Compte de magasin
+storeAccount.field.userId:
+  en: User account
+  fr: Compte utilisateur
+storeAccount.field.siteId:
+  en: Store
+  fr: Magasin
+storeAccount.field.isEnabled:
+  en: Enabled
+  fr: Actif
+storeAccount.section.general:
+  en: General
+  fr: Général
+
+error.NOT_AN_ACTIVE_MEMBER:
+  fr: "n'a pas d'accès actif à cette entreprise : donnez-lui d'abord l'accès"
 error.DEVICE_NOT_PAIRED:
   fr: Cet ordinateur n'est jumelé à aucun poste de cette entreprise
 error.NOT_PAIRED:

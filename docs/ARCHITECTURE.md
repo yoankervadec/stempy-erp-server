@@ -20,7 +20,7 @@ Update this block with every merge. Each line points at its design.
 
 Everything in "Progress" marked done is merged into `main`; pushed up to the tax admin routes (2026-12-11).
 
-**Desktop asks done 2026-12-12**: Session restore (`GET /auth/session`, §3.4) and Workstations (§36, V11, now V12). PIN sign-in was redesigned with the user the same day: users are app accounts (back office), employees with a PIN and a POS role sign in to the POS. **Next: docs/STAFF_AND_POS_SIGN_IN.md**, in four sessions: A1 done 2026-12-12 (the schema reset to a new baseline, V1 to V13; the `staff` module with employees and commission plans, employees as sales staff; back-office approvals and the user PIN removed, §32.7, §37), A2 done 2026-12-12 (POS roles, the `pos.*` split, employee PINs, `StaffApi.checkPin`, §37.5), then B1 (store accounts), B2 (POS sign-in).
+**Desktop asks done 2026-12-12**: Session restore (`GET /auth/session`, §3.4) and Workstations (§36, V11, now V12). PIN sign-in was redesigned with the user the same day: users are app accounts (back office), employees with a PIN and a POS role sign in to the POS. **Next: docs/STAFF_AND_POS_SIGN_IN.md**, in four sessions: A1 done 2026-12-12 (the schema reset to a new baseline, V1 to V13; the `staff` module with employees and commission plans, employees as sales staff; back-office approvals and the user PIN removed, §32.7, §37), A2 done 2026-12-12 (POS roles, the `pos.*` split, employee PINs, `StaffApi.checkPin`, §37.5), B1 done 2026-12-12 (a workstation's store, store accounts, `WorkstationKeys`, §36.6), then B2 (POS sign-in).
 
 **The foundation work is done (2026-12-09 to 2026-12-11)**: feature work paused to rebuild the schema and the framework under it before the POS. Its decisions are in the sections they concern: the schema conventions and the frozen baseline (§35), the SYSTEM company, roles per company and cross-company assignment (§16.2, §16.7, §16.15), field permissions and the route test (§16.3, §16.4), events (§9), setup profiles (§34). Feature work resumes with the POS (§33.15).
 
@@ -97,6 +97,7 @@ Everything in "Progress" marked done is merged into `main`; pushed up to the tax
 | Workstations: computers, peripherals, pairing, `X-Device-Key` (V11) | done 2026-12-12 | §36 |
 | Staff A1: schema reset (V1 to V13), `staff` module, employees as sales staff, back-office approvals removed | done 2026-12-12 | §37, §32.7, §35.7 |
 | Staff A2: POS roles, the `pos.*` permission split, employee PINs, `StaffApi.checkPin` | done 2026-12-12 | §37.5 |
+| Staff B1: a workstation's store, store accounts, `WorkstationKeys`; devices after inventory | done 2026-12-12 | §36.6 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -284,6 +285,7 @@ platform/
 │
 ├── security/                       Sessions, permissions (§3.4, §16)
 │   ├── SessionAuthenticator.java   Interface: token -> Optional<Principal>. Implemented by modules.users.
+│   ├── WorkstationKeys.java        Interface: device key -> workstation id in a company. Implemented by modules.devices (§36.6).
 │   ├── CompanyAccess.java          Interface: permissions(user, company), defaultCompany(user), language;
 │   │                               CachedCompanyAccess wraps it (TTL auth.permissions.cacheTtl).
 │   ├── PermissionRegistry.java     Declared permissions; frozen at startup. pos.* ones are POS permissions (§37.5).
@@ -464,7 +466,7 @@ modules/
 │   └── customers/    customers: per company, billing address, currency, language (§26)
 ├── company/          the company's own settings, print settings and logo, exchange rates; CompanyApi (§25).
 │                     Fiscal calendars are in gl/
-├── devices/          DevicesApi: workstations, their peripherals and pairing; X-Device-Key (§36)
+├── devices/          DevicesApi: workstations, their store, peripherals and pairing; X-Device-Key; store accounts (§36)
 ├── tax/              TaxApi: sales taxes for every province (rules, rates, document rounding; §19)
 ├── gl/               general ledger (§22): GeneralLedgerApi; chart of accounts, fiscal years and periods,
 │                     dimensions, journal entries and reversals, trial balance and account ledger
@@ -3857,7 +3859,7 @@ A fixed set of values is a Java enum, stored as its `name()` in a `VARCHAR(32)`,
 
 _Status: built 2026-12-12 (V11), the desktop's "Workstations" ask. Decided with the user 2026-12-11: a computer's settings live on the server, the computer holds only an install id and a device key._
 
-The company's computers, back office and registers alike. Module `modules/devices` (`DevicesModule`, after `company` in `AllModules`), path `/devices/workstations`, resource `workstation`.
+The company's computers, back office and registers alike, and the store accounts that sign in on a store's computers (§36.6). Module `modules/devices` (`DevicesModule`, after `inventory` in `AllModules` since 2026-12-12), paths `/devices/workstations` and `/devices/store-accounts`, resources `workstation` and `storeAccount`.
 
 ### 36.1 Decisions this design rests on
 
@@ -3868,7 +3870,7 @@ The company's computers, back office and registers alike. Module `modules/device
 
 ### 36.2 Fields
 
-`code` (20, unique in the company), `description`, `isEnabled`; peripherals, each optional: `receiptPrinterAddress` (`host` or `host:port`, ESC/POS over TCP), `receiptPrinterWidth` (`MM_58`, `MM_80`), `cashDrawer` (`NONE`, `RECEIPT_PRINTER`: needs the printer's address), `customerDisplay`, `paymentTerminalAddress`, `paymentTerminalId` (strings until a processor is picked), `labelPrinterAddress`. Addresses take no scheme; a port must be 1 to 65535 (`WorkstationService.validateWrite`). A store reference joins when stores exist.
+`code` (20, unique in the company), `description`, `isEnabled`; peripherals, each optional: `receiptPrinterAddress` (`host` or `host:port`, ESC/POS over TCP), `receiptPrinterWidth` (`MM_58`, `MM_80`), `cashDrawer` (`NONE`, `RECEIPT_PRINTER`: needs the printer's address), `customerDisplay`, `paymentTerminalAddress`, `paymentTerminalId` (strings until a processor is picked), `labelPrinterAddress`. Addresses take no scheme; a port must be 1 to 65535 (`WorkstationService.validateWrite`). `siteId`, the store it stands in: §36.6.
 
 Read only, filled by the server: `paired`, `pairedAt`, `pairedHost`, `pairedPlatform` (`mac` / `win`), `clientVersion` (at pairing), `lastSeenAt` (when the key was last checked, at most every 5 minutes: `FindWorkstationByKeyOperation.TOUCH_INTERVAL`).
 
@@ -3885,13 +3887,32 @@ Read only, filled by the server: `paired`, `pairedAt`, `pairedHost`, `pairedPlat
 
 The client sends `X-Device-Key` (`DeviceKeys.HEADER`, allowed by CORS, never logged) on a company's requests once paired. `GET {path}/current` (no permission: the caller's own computer; listed in `RoutePermissionsMySqlTest.OPEN`) answers the row, enabled or not, or `404 DEVICE_NOT_PAIRED`. Elsewhere the header is ignored.
 
-Other modules use `DevicesApi.workstation(uow, companyId, deviceKey)`: the live row of that company holding the key (`id`, `code`, `isEnabled`), or empty. A route that requires a device answers `403 DEVICE_NOT_PAIRED` when it is empty and checks `isEnabled` itself. Users comes before devices in `AllModules`: it takes `DevicesApi` when its routes are registered, after every module's services.
+Other modules use `DevicesApi.workstation(uow, companyId, deviceKey)`: the live row of that company holding the key (`id`, `code`, `siteId`, `isEnabled`), or empty. The platform's `AuthFilter` will use `WorkstationKeys` (§36.6). A route that requires a device answers `403 DEVICE_NOT_PAIRED` when it is empty and checks `isEnabled` itself.
 
 ### 36.5 Tests
 
 `WorkstationsMySqlTest`: defaults and read-only fields, peripheral rules, the key shown once and stored hashed, `current` with no, unknown and another company's key, pairing again, one row per install, unpair, delete, a disabled row through `DevicesApi`, the pair body's checks, a stale version and the permission.
 
-### 36.6 Known gaps and limits
+### 36.6 A workstation's store and store accounts (built 2026-12-12, staff session B1)
+
+Part of the POS sign-in design (§37, docs/STAFF_AND_POS_SIGN_IN.md). No migration: the A1 reset made `workstations.site_id` (V12) and `pos_store_accounts` (V13).
+
+- **A workstation's store:** `siteId`, optional (a head office computer has none), a `STORE` site of the company: `422 siteId: NOT_A_STORE`, param `kind`, or the generic `INVALID_REFERENCE`. It is in the card's `general` section and the list. `DevicesApi.PairedWorkstation` carries it (`siteId`, null when none). A POS session will need it to be the store account's store (`STORE_MISMATCH`, B2).
+- **Store accounts** (`StoreAccount`, `/devices/store-accounts`, the generic entity routes, `devices.storeAccount.*`): a user account that belongs to one store of the company. It signs in with its password on that store's computers, and employees open POS sessions under it.
+  - **Fields:** `userId` (required), `siteId` (required, a `STORE` site: `NOT_A_STORE`) and `isEnabled`.
+  - **One per user in a company:** `userId` is unique (`ALREADY_EXISTS`). A deleted one frees the user, and the same user may be a store account in another company.
+  - **The account may work in the company:** while the store account is enabled, its user must be enabled, with an enabled membership in the company (`422 userId: NOT_AN_ACTIVE_MEMBER`, through the new `UsersApi.isActiveMember`). A disabled store account isn't checked. The rule runs on every write, so a store account whose user lost access must be fixed or disabled before anything else about it changes. The POS sign-in checks the membership again (B2).
+  - **Why here, not on the membership:** users comes first among the modules and can't check a site.
+  - `DevicesApi.storeAccount(uow, companyId, userId)` gives `StoreAccountInfo(id, siteId, isEnabled)`, enabled or not, or nothing for a head office account.
+- **Module order:** `DevicesModule` moved after `InventoryModule` (`InventoryApi.sites`, `SiteInfo.isStore`). Nothing before inventory uses it, and its menu group comes later in `/meta`.
+- **`WorkstationKeys`** (platform, `security`), published by devices (`WorkstationService`), for B2's `AuthFilter`: `workstationId(companyId, deviceKey)` gives the id of the company's live, enabled workstation paired to the key, in a transaction of its own. It touches `lastSeenAt` as `DevicesApi.workstation` does, at most every 5 minutes. Nothing calls it yet.
+- **Tests:** `StoreAccountsMySqlTest` covers:
+  - a workstation's store: a warehouse, another company's site, none;
+  - the key lookups with the store, through another company and a disabled workstation;
+  - a store account: the lookup, one per user, `NOT_A_STORE`, `REQUIRED`, `NOT_AN_ACTIVE_MEMBER` for no membership, a disabled membership and a disabled user, a disabled store account, moving it to another store, one per company, a deleted one freeing the user;
+  - the permissions.
+
+### 36.7 Known gaps and limits
 
 - **`lastSeenAt` is only as fresh as the key checks**: today only `current` (the client calls it at launch and for "This computer"). It becomes a real "last seen" once PIN sign-in and the POS check the key; a check on every request would need a filter in `platform`.
 - **`clientVersion` is written at pairing only.** An updated client shows its old version until paired again, unless a later ask adds it to `current` or a header.
@@ -3902,11 +3923,11 @@ Other modules use `DevicesApi.workstation(uow, companyId, deviceKey)`: the live 
 
 ## 37. Staff
 
-_Status: designed 2026-12-12 with the user (docs/STAFF_AND_POS_SIGN_IN.md, which holds the rest of the design until it is built). Session A1 built 2026-12-12: employees and commission plans in the `staff` module, employees as sales staff, back-office approvals removed (§32.7), the schema for the rest (POS roles, store accounts, POS sessions). Session A2 built 2026-12-12: POS roles, the `pos.*` permission split, employee PINs, `StaffApi.checkPin` and `posPermissions` (§37.5). Store accounts and POS sign-in come in the next sessions._
+_Status: designed 2026-12-12 with the user (docs/STAFF_AND_POS_SIGN_IN.md, which holds the rest of the design until it is built). Session A1 built 2026-12-12: employees and commission plans in the `staff` module, employees as sales staff, back-office approvals removed (§32.7), the schema for the rest (POS roles, store accounts, POS sessions). Session A2 built 2026-12-12: POS roles, the `pos.*` permission split, employee PINs, `StaffApi.checkPin` and `posPermissions` (§37.5). Session B1 built 2026-12-12: a workstation's store and store accounts (§36.6). POS sign-in comes in the next session._
 
 ### 37.1 The model
 
-- **Users are app accounts**, and user roles are the back office's: they say what can be done there. Head office accounts have no store; a store account (B1) belongs to one store. Both sign in with a password.
+- **Users are app accounts**, and user roles are the back office's: they say what can be done there. Head office accounts have no store; a store account (§36.6) belongs to one store. Both sign in with a password.
 - **Employees are people**, for the POS and for sales: a staff ID and a PIN, one POS role, a home store and other stores they may work at, and optionally the user account of the same person.
 - In a store, the store account signs the computer in; launching the POS asks for a staff ID and PIN, which open a POS session for that employee on that workstation under the account's session (B2).
 
@@ -3923,7 +3944,7 @@ _Status: designed 2026-12-12 with the user (docs/STAFF_AND_POS_SIGN_IN.md, which
 
 - `employees`, `employee_sites`, `pos_roles`, `pos_role_permissions` and the commission plan tables are `V9__staff.sql`, before sales, whose `sales_staff_id` columns point at `employees`.
 - `user_sessions` (V1) has `parent_session_id`, `pos_company_id`, `employee_id`, `workstation_id`, all NULL on an account session. A session row's `company_id` is always SYSTEM's, so a POS session's company is `pos_company_id`, paired with `employee_id` and `workstation_id` in their composite foreign keys (added by V9 and V12). `SchemaConventionsMySqlTest` knows it (`REFERENCING_COMPANY`), and treats `user_sessions` as a SYSTEM-owned target, for `parent_session_id`.
-- `workstations.site_id` (V12) and `pos_store_accounts` (V13) wait for B1.
+- `workstations.site_id` (V12) and `pos_store_accounts` (V13) are a workstation's store and store accounts since B1 (§36.6).
 
 ### 37.4 Tests
 
