@@ -32,7 +32,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  *
  * <p>
  * After inventory among the modules (a workstation's and a store account's
- * site is a store, InventoryApi.sites); uses users (UsersApi.isActiveMember).
+ * site is a store, InventoryApi.sites); uses users (UsersApi.isActiveMember,
+ * and endPosSessionsAt when a workstation's key changes).
  */
 public class DevicesModule implements ERPModule {
 
@@ -72,7 +73,7 @@ public class DevicesModule implements ERPModule {
         serviceRegistry.get(PermissionChecker.class), clock, new PairWorkstationOperation(repository, audit),
         new UnpairWorkstationOperation(repository, audit), new FindWorkstationByKeyOperation(repository),
         new FindStoreAccountOperation(new StoreAccountRepository()), new FindWorkstationOperation(repository),
-        serviceRegistry.get(InventoryApi.class));
+        serviceRegistry.get(InventoryApi.class), serviceRegistry.get(UsersApi.class));
     serviceRegistry.register(DevicesApi.class, service);
     serviceRegistry.register(WorkstationKeys.class, service);
   }

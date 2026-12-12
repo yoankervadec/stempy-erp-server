@@ -25,6 +25,16 @@ public interface SessionAuthenticator {
   Optional<Principal> authenticate(String token);
 
   /**
+   * Ends the POS session with this token, in a transaction of its own: the
+   * AuthFilter calls it when the session's employee may no longer work there,
+   * so the session can't come back if that is undone. An account session's
+   * token is left alone. The default does nothing: an authenticator that
+   * never gives a POS session has none to end.
+   */
+  default void endPosSession(String token) {
+  }
+
+  /**
    * @param workDate the session's work date (§23.15 C13); null: it follows
    *                 the company's today
    * @param pos      what a POS session is bound to; null for an account

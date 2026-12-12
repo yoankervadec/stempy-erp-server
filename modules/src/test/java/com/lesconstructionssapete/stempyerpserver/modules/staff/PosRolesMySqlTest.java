@@ -226,6 +226,19 @@ class PosRolesMySqlTest {
     assertTrue(check("P-5", "1234", store).isPresent(), "another staff ID is not held back");
   }
 
+  @Test
+  void aRightPinWithoutThePermissionStillCountsAsAFailure() throws Exception {
+    long refunds = role("REFUNDS_ONLY", "\"permissions\": [\"" + REFUND + "\"]");
+    employee("P-6", refunds, "1234");
+    int max = AuthSettings.defaults().maxFailedLogins();
+    for (int i = 0; i < max - 1; i++) {
+      assertFalse(check("P-6", "0000", store).isPresent());
+    }
+    assertFalse(check("P-6", "1234", store).isPresent(), "the right PIN, but the role doesn't give " + SELL);
+    assertThrows(RateLimitedException.class, () -> check("P-6", "1234", store),
+        "the right PIN didn't clear the count: the throttle doesn't tell it apart");
+  }
+
   // ---- helpers ----
 
   private static long role(String code, String more) throws Exception {
@@ -261,7 +274,7 @@ class PosRolesMySqlTest {
   }
 
   private static Optional<PosEmployee> check(String employeeNo, String pin, long siteId) {
-    return stack.uowFactory().execute(uow -> staff.checkPin(uow, ACME, employeeNo, pin.toCharArray(), siteId));
+    return stack.uowFactory().execute(uow -> staff.checkPin(uow, ACME, employeeNo, pin.toCharArray(), siteId, SELL));
   }
 
   /** At their home store. */

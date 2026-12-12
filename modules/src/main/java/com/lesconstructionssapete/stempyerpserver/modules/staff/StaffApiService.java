@@ -78,7 +78,7 @@ class StaffApiService implements StaffApi {
 
   @Override
   public Optional<PosEmployee> checkPin(UnitOfWork uow, long companyId, String employeeNo, char[] pin,
-      long siteId) {
+      long siteId, String permission) {
     String no = employeeNo == null ? "" : employeeNo.strip().toUpperCase(Locale.ROOT);
     String throttleKey = "pin|" + companyId + "|" + no;
     throttle.reserve(throttleKey); // counted before the check, so parallel guesses stop at the limit
@@ -93,8 +93,8 @@ class StaffApiService implements StaffApi {
     Optional<PosGrant> grant = loadPosGrant.execute(uow, new LoadPosGrantOperation.Input(companyId, employee.id(),
         siteId));
     Set<String> permissions = grant.map(this::permissions).orElse(Set.of());
-    if (permissions.isEmpty()) {
-      return Optional.empty(); // no POS role, a disabled one, or one that gives nothing
+    if (!permissions.contains(permission)) {
+      return Optional.empty(); // no POS role, a disabled one, or one without the permission: still counted
     }
     if (hasher.needsRehash(hash)) {
       upgradePinHash.execute(uow, new UpgradePinHashOperation.Input(companyId, employee.id(), hash,
@@ -110,6 +110,20 @@ class StaffApiService implements StaffApi {
   public Set<String> posPermissions(UnitOfWork uow, long companyId, long employeeId, long siteId) {
     return loadPosGrant.execute(uow, new LoadPosGrantOperation.Input(companyId, employeeId, siteId))
         .map(this::permissions).orElse(Set.of());
+  }
+
+  @Override
+  public Optional<PosEmployee> posEmployee(UnitOfWork uow, long companyId, long employeeId, long siteId) {
+    Optional<PosGrant> grant = loadPosGrant.execute(uow, new LoadPosGrantOperation.Input(companyId, employeeId,
+        siteId));
+    Employee employee = grant.isEmpty() ? null
+        : findEmployees.execute(uow, new FindEmployeesOperation.Input(companyId, Set.of(employeeId))).get(employeeId);
+    if (employee == null) {
+      return Optional.empty();
+    }
+    PosGrant g = grant.get();
+    return Optional.of(new PosEmployee(employee.id(), employee.employeeNo(), employee.name(),
+        new PosRoleRef(g.roleId(), g.roleCode(), g.roleName()), permissions(g)));
   }
 
   @Override

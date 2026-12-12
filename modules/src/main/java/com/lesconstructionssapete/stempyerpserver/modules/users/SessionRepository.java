@@ -3,6 +3,10 @@ package com.lesconstructionssapete.stempyerpserver.modules.users;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
@@ -42,6 +46,10 @@ public class SessionRepository {
     public boolean isPos() {
       return parentId != null;
     }
+  }
+
+  /** An unrevoked POS session, as GET /pos/session shows it. */
+  public record PosSessionRow(long companyId, long employeeId, long workstationId, Instant expiresAt) {
   }
 
   /** A live account session, as a POS session is opened under it. */
@@ -118,6 +126,16 @@ public class SessionRepository {
         rs -> Timestamps.read(rs, "expires_at"), tokenHash);
   }
 
+  /** The unrevoked POS session with this token; empty for an account session's or an unknown token. */
+  public Optional<PosSessionRow> findPos(UnitOfWork uow, byte[] tokenHash) {
+    return Jdbc.queryFirst(uow, """
+        SELECT pos_company_id, employee_id, workstation_id, expires_at FROM user_sessions
+        WHERE token_hash = ? AND parent_session_id IS NOT NULL AND revoked_at IS NULL""",
+        rs -> new PosSessionRow(rs.getLong("pos_company_id"), rs.getLong("employee_id"),
+            rs.getLong("workstation_id"), Timestamps.read(rs, "expires_at")),
+        tokenHash);
+  }
+
   /** Whether the session with this token is a POS session (false for an unknown token). */
   public boolean isPos(UnitOfWork uow, byte[] tokenHash) {
     return Jdbc.queryFirst(uow, "SELECT parent_session_id IS NOT NULL FROM user_sessions WHERE token_hash = ?",
@@ -150,6 +168,23 @@ public class SessionRepository {
         WHERE p.token_hash = ? AND c.revoked_at IS NULL""", now, parentTokenHash);
   }
 
+  /** Ends the POS session with this token; an account session's token is left alone. */
+  public int revokePos(UnitOfWork uow, byte[] tokenHash, Instant now) {
+    return Jdbc.update(uow, "UPDATE user_sessions SET revoked_at = ?"
+        + " WHERE token_hash = ? AND parent_session_id IS NOT NULL AND revoked_at IS NULL", now, tokenHash);
+  }
+
+  /** Ends the live POS sessions opened on these workstations of the company. */
+  public int revokePosSessionsAt(UnitOfWork uow, long companyId, Collection<Long> workstationIds, Instant now) {
+    List<Object> params = new ArrayList<>();
+    params.add(now);
+    params.add(companyId);
+    params.addAll(workstationIds);
+    return Jdbc.update(uow, "UPDATE user_sessions SET revoked_at = ? WHERE pos_company_id = ? AND workstation_id IN ("
+        + String.join(", ", Collections.nCopies(workstationIds.size(), "?")) + ") AND revoked_at IS NULL",
+        params.toArray());
+  }
+
   /** Ends the live POS sessions under this account session. */
   public int revokePosSessionsOf(UnitOfWork uow, long parentId, Instant now) {
     return Jdbc.update(uow,
@@ -162,7 +197,11 @@ public class SessionRepository {
         "UPDATE user_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL", now, userId);
   }
 
-  /** Revokes every live session of the user but the one with this token, and so its POS sessions too. */
+  /**
+   * Revokes every live session of the user but the one with this token: the
+   * other account sessions with their POS sessions, and the POS sessions under
+   * the one kept too (they have tokens of their own).
+   */
   public int revokeOthersForUser(UnitOfWork uow, long userId, byte[] keepTokenHash, Instant now) {
     return Jdbc.update(uow, "UPDATE user_sessions SET revoked_at = ?"
         + " WHERE user_id = ? AND revoked_at IS NULL AND token_hash <> ?", now, userId, keepTokenHash);

@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.devices;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -17,6 +18,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.Fin
 import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.PairWorkstationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.UnpairWorkstationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi;
+import com.lesconstructionssapete.stempyerpserver.modules.users.UsersApi;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
@@ -66,10 +68,12 @@ public class WorkstationService implements RecordRules, DevicesApi, WorkstationK
   private final FindStoreAccountOperation findStoreAccount;
   private final FindWorkstationOperation findWorkstation;
   private final InventoryApi inventory;
+  private final UsersApi users;
 
   public WorkstationService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, Clock clock,
       PairWorkstationOperation pair, UnpairWorkstationOperation unpair, FindWorkstationByKeyOperation findByKey,
-      FindStoreAccountOperation findStoreAccount, FindWorkstationOperation findWorkstation, InventoryApi inventory) {
+      FindStoreAccountOperation findStoreAccount, FindWorkstationOperation findWorkstation, InventoryApi inventory,
+      UsersApi users) {
     this.uowFactory = uowFactory;
     this.permissions = permissions;
     this.clock = clock;
@@ -79,12 +83,14 @@ public class WorkstationService implements RecordRules, DevicesApi, WorkstationK
     this.findStoreAccount = findStoreAccount;
     this.findWorkstation = findWorkstation;
     this.inventory = inventory;
+    this.users = users;
   }
 
   /**
    * POST {path}/{id}/pair {version, installId, host, platform, clientVersion},
    * run on the computer being paired: a new key for it. 404 for a row the
-   * company doesn't have, 409 VERSION_CONFLICT for a stale version.
+   * company doesn't have, 409 VERSION_CONFLICT for a stale version. The POS
+   * sessions opened on the rows whose key changed end (§37.6).
    */
   public PairResult pair(RequestContext rc, long id, JsonNode body) {
     permissions.require(rc, PAIR);
@@ -122,17 +128,24 @@ public class WorkstationService implements RecordRules, DevicesApi, WorkstationK
     String key = SessionTokens.newToken();
     Instant now = clock.instant();
     Pairing pairing = new Pairing(SessionTokens.hash(key), installId, host, platform, clientVersion, now);
-    uowFactory.run(uow -> pair.execute(uow, new PairWorkstationOperation.Input(rc.companyId(), id,
-        versionNode.asLong(), pairing, rc.userId(), rc.requestId())));
+    uowFactory.run(uow -> users.endPosSessionsAt(uow, rc.companyId(), pair.execute(uow,
+        new PairWorkstationOperation.Input(rc.companyId(), id, versionNode.asLong(), pairing, rc.userId(),
+            rc.requestId()))));
     return new PairResult(key, id);
   }
 
-  /** POST {path}/{id}/unpair: drops the row's key, from any computer. 409 NOT_PAIRED when it has none. */
+  /**
+   * POST {path}/{id}/unpair: drops the row's key, from any computer, and ends
+   * the POS sessions opened on it (§37.6). 409 NOT_PAIRED when it has none.
+   */
   public void unpair(RequestContext rc, long id) {
     permissions.require(rc, PAIR);
     Instant now = clock.instant();
-    uowFactory.run(uow -> unpair.execute(uow, new UnpairWorkstationOperation.Input(rc.companyId(), id,
-        rc.userId(), rc.requestId(), now)));
+    uowFactory.run(uow -> {
+      unpair.execute(uow, new UnpairWorkstationOperation.Input(rc.companyId(), id, rc.userId(), rc.requestId(),
+          now));
+      users.endPosSessionsAt(uow, rc.companyId(), List.of(id));
+    });
   }
 
   /**

@@ -213,9 +213,10 @@ class PosSignInMySqlTest {
     assertCode(403, "COMPANY_ACCESS_DENIED", stack.send("GET", "/auth/me", null, pos, OTHER,
         Map.of(DeviceKeys.HEADER, till.key())));
     ok(200, stack.send("GET", "/auth/me", null, pos, null, Map.of(DeviceKeys.HEADER, till.key())));
-    // the till's pairing revoked: the key finds nothing
+    // the till disabled: its POS session ends
     sql("UPDATE workstations SET is_enabled = FALSE WHERE id = ?", till.id());
-    assertCode(403, "DEVICE_NOT_PAIRED", pos("GET", "/auth/me", pos, till.key()));
+    assertCode(401, "SESSION_INVALID", pos("GET", "/auth/me", pos, till.key()));
+    assertEnded(pos);
   }
 
   @Test
@@ -239,6 +240,10 @@ class PosSignInMySqlTest {
     String pos = token(signIn(account, till.key(), "E-1", PIN));
     sql("UPDATE employees SET is_enabled = FALSE WHERE id = ?", disabled);
     assertCode(401, "SESSION_INVALID", pos("GET", "/auth/me", pos, till.key()), "employee disabled");
+    assertEnded(pos);
+    sql("UPDATE employees SET is_enabled = TRUE WHERE id = ?", disabled);
+    assertCode(401, "SESSION_INVALID", pos("GET", "/auth/me", pos, till.key()), "ended: enabling them again"
+        + " doesn't bring it back");
 
     long ownRole = posRole("OWN", "[\"" + PosService.SIGN_IN + "\"]");
     employee("E-2", ownRole, PIN);
@@ -265,6 +270,9 @@ class PosSignInMySqlTest {
     ok(200, pos("GET", "/auth/me", pos, till.key()));
     sql("UPDATE employee_sites SET is_enabled = FALSE WHERE employee_id = ?", lined);
     assertCode(401, "SESSION_INVALID", pos("GET", "/auth/me", pos, till.key()), "its store line disabled");
+    sql("UPDATE employee_sites SET is_enabled = TRUE WHERE employee_id = ?", lined);
+    assertCode(401, "SESSION_INVALID", pos("GET", "/auth/me", pos, till.key()), "ended: the line enabled again"
+        + " doesn't bring it back");
 
     employee("E-6", cashier, PIN);
     pos = token(signIn(account, till.key(), "E-6", PIN));
@@ -283,7 +291,54 @@ class PosSignInMySqlTest {
 
     pos = token(signIn(stack.login("STORE4", PASSWORD), till.key(), "A-1", PIN));
     sql("UPDATE user_companies SET is_enabled = FALSE WHERE user_id = ? AND company_id = ?", U5, ACME);
-    assertCode(403, "COMPANY_ACCESS_DENIED", pos("GET", "/auth/me", pos, till.key()), "membership disabled");
+    assertCode(401, "SESSION_INVALID", pos("GET", "/auth/me", pos, till.key()), "membership disabled");
+    assertEnded(pos);
+  }
+
+  @Test
+  void pairingOrUnpairingTheTillEndsItsPosSessions() throws Exception {
+    employee("K-1", cashier, PIN);
+    Till till = till(store);
+    String account = stack.login("STORE1", PASSWORD);
+
+    String pos = token(signIn(account, till.key(), "K-1", PIN));
+    ok(200, send("POST", WORKSTATIONS + "/" + till.id() + "/unpair", null, admin));
+    assertEnded(pos);
+    ok(200, send("GET", "/auth/me", null, account)); // the account session stays
+
+    // paired again (to another computer, say): a POS token from before doesn't follow it there
+    String key = pair(till.id(), till.code());
+    pos = token(signIn(account, key, "K-1", PIN));
+    String newKey = pair(till.id(), till.code());
+    assertEnded(pos);
+    assertCode(401, "SESSION_INVALID", pos("GET", "/auth/me", pos, newKey));
+  }
+
+  // ---- restoring a kept POS token ----
+
+  @Test
+  void aKeptPosTokenSaysWhoIsSignedInAndWhere() throws Exception {
+    long id = employee("S-1", cashier, PIN);
+    Till till = till(store);
+    String account = stack.login("STORE1", PASSWORD);
+    JsonNode signedIn = ok(200, signIn(account, till.key(), "S-1", PIN));
+    String pos = signedIn.get("token").asText();
+
+    JsonNode session = ok(200, pos("GET", "/pos/session", pos, till.key()));
+    assertFalse(session.has("token"), "the token is never shown again");
+    assertEquals(signedIn.get("expiresAt"), session.get("expiresAt"));
+    assertEquals(1800, session.get("idleTimeoutSeconds").asLong());
+    assertEquals(id, session.get("employee").get("id").asLong());
+    assertEquals("S-1", session.get("employee").get("employeeNo").asText());
+    assertEquals("CASHIER", session.get("employee").get("posRole").get("code").asText());
+    assertEquals(till.id(), session.get("workstation").get("id").asLong());
+    assertEquals(till.code(), session.get("workstation").get("code").asText());
+    assertEquals(store, session.get("store").get("id").asLong());
+    assertEquals("STORE", session.get("store").get("code").asText());
+    assertEquals(ACME, session.get("companyId").asLong());
+
+    assertCode(404, "NO_POS_SESSION", send("GET", "/pos/session", null, account));
+    assertCode(403, "DEVICE_NOT_PAIRED", pos("GET", "/pos/session", pos, null));
   }
 
   @Test
@@ -420,6 +475,20 @@ class PosSignInMySqlTest {
       ok(200, send("POST", EMPLOYEES + "/" + id + "/pin", "{\"pin\": \"" + pin + "\"}", admin));
     }
     return id;
+  }
+
+  /** Pairs the workstation again, as from another computer: its new key. */
+  private static String pair(long id, String host) throws Exception {
+    long version = ok(200, send("GET", WORKSTATIONS + "/" + id, null, admin)).get("version").asLong();
+    return ok(200, send("POST", WORKSTATIONS + "/" + id + "/pair", """
+        {"version": %d, "installId": "%s", "host": "%s", "platform": "win", "clientVersion": "1.0"}"""
+        .formatted(version, UUID.randomUUID(), host), admin)).get("deviceKey").asText();
+  }
+
+  /** The POS session's row is revoked, not only refused: undoing the cause won't bring it back. */
+  private static void assertEnded(String pos) {
+    assertEquals(1L, count("SELECT COUNT(*) FROM user_sessions WHERE token_hash = UNHEX(SHA2(?, 256))"
+        + " AND revoked_at IS NOT NULL", pos), "the POS session is revoked");
   }
 
   private static String body(String employeeNo, String pin) {

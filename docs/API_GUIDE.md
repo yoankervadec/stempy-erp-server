@@ -222,7 +222,7 @@ DELETE /auth/me/preferences/list.product
 
 ### With a POS session's token
 
-A POS session (§13i) uses these routes too, from its own computer (`X-Device-Key`): `/auth/logout` ends that POS session only, `GET /auth/session` answers with its own `expiresAt` and the POS `idleTimeoutSeconds` (1800), `GET /auth/me` lists the account's permissions plus the employee's `pos.*` ones. `POST /auth/me/password` is `403 POS_SESSION`: change the password with the account's own session.
+A POS session (§13i) uses these routes too, from its own computer (`X-Device-Key`): `/auth/logout` ends that POS session only, `GET /auth/session` answers with its own `expiresAt` and the POS `idleTimeoutSeconds` (1800) (who is signed in: `GET /pos/session`), `GET /auth/me` lists the account's permissions plus the employee's `pos.*` ones. `POST /auth/me/password` is `403 POS_SESSION`: change the password with the account's own session.
 
 ---
 
@@ -1585,7 +1585,7 @@ POST /devices/workstations/{id}/pair
 - `installId`: 1 to 64 letters, digits or dashes; `platform`: `mac` or `win`; `host` up to 255, `clientVersion` up to 50 characters. All four are required.
 - In `_meta.actions` as `pair` (with its `confirm` text) on every row the caller may pair, with no `params`: the client fills the body itself.
 
-`POST /devices/workstations/{id}/unpair` (no body, from any computer): drops the key; answers the row. `409 NOT_PAIRED` when it has none. In `_meta.actions` as `unpair` on paired rows only. Both are audited (`PAIRED`, `UNPAIRED` in the row's history).
+`POST /devices/workstations/{id}/unpair` (no body, from any computer): drops the key; answers the row. Pairing and unpairing end the POS sessions opened on the row (§13i). `409 NOT_PAIRED` when it has none. In `_meta.actions` as `unpair` on paired rows only. Both are audited (`PAIRED`, `UNPAIRED` in the row's history).
 
 ### Identifying the computer
 
@@ -1653,8 +1653,26 @@ Send the POS token as `Authorization: Bearer`, **with the same `X-Device-Key`**,
 
 - It holds the account's back-office permissions (product and customer lookups...) plus the employee's POS ones (`pos.sale.make`...): see `GET /auth/me` or `/meta`. An account token never holds a `pos.*` permission.
 - Its company is the session's; another `X-Company-Id` is `403 COMPANY_ACCESS_DENIED`.
-- Without the key, or with another computer's: `403 DEVICE_NOT_PAIRED`.
-- It ends (`401 SESSION_INVALID`, sign the employee in again) after 30 minutes without use, when the account session ends, at sign-out, and as soon as the employee may no longer sign in there: disabled, POS role gone, disabled or no longer giving `pos.sale.make`, no longer at that store; or the workstation moved, the store account disabled. Using it keeps the account session alive.
+- Without the key, or with another computer's: `403 DEVICE_NOT_PAIRED`. The session stays: send the right key.
+- It ends (`401 SESSION_INVALID`, sign the employee in again) after 30 minutes without use, when the account session ends, at sign-out, and as soon as the employee may no longer sign in there: disabled, POS role gone, disabled or no longer giving `pos.sale.make`, no longer at that store; or the workstation disabled or moved, the store account disabled, the account's access to the company disabled. An ended session stays ended: undoing the cause doesn't bring it back. Using it keeps the account session alive.
+- Pairing the workstation again, or unpairing it (§13h), ends the POS sessions opened on it: a POS token never follows a workstation to another computer.
+
+### `GET /pos/session`
+
+With a POS token (and its `X-Device-Key`): who is signed in and where, for a till restoring a kept POS token after a restart. The sign-in's answer without the token, as it stands now:
+
+```json
+{
+  "expiresAt": "2026-12-19T15:00:00Z",
+  "idleTimeoutSeconds": 1800,
+  "employee": { "id": 4, "employeeNo": "C-1", "name": "Chloe", "posRole": { "id": 2, "code": "CASHIER", "name": "Cashier" } },
+  "workstation": { "id": 7, "code": "POS-01" },
+  "store": { "id": 3, "code": "MTL", "name": "Montreal" },
+  "companyId": 2
+}
+```
+
+With an account token: `404 NO_POS_SESSION`. A POS token that has ended: `401 SESSION_INVALID`, as on any route.
 
 ### `POST /pos/sign-out`
 

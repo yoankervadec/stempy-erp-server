@@ -31,13 +31,18 @@ public interface StaffApi {
    * The employee with this staff ID (case aside), with their POS permissions,
    * when they are enabled, have a PIN and it matches, may work at the site
    * (their home store, or an enabled line of their stores) and hold an
-   * enabled POS role. Empty on any failure, so nothing says which. Throttled
-   * per company and staff ID as logins are: each check counts until one
-   * succeeds, and past the limit it throws 429 LOGIN_RATE_LIMITED.
+   * enabled POS role that gives {@code permission}. Empty on any failure, so
+   * nothing says which. Throttled per company and staff ID as logins are:
+   * each check counts until one succeeds, and past the limit it throws 429
+   * LOGIN_RATE_LIMITED. Only a full success clears the count, so a right PIN
+   * refused for want of the permission doesn't show through the throttle.
    *
-   * @param pin wiped by the caller, not here
+   * @param pin        wiped by the caller, not here
+   * @param permission the POS permission the check is for (the sign-in's is
+   *                   pos.sale.make)
    */
-  Optional<PosEmployee> checkPin(UnitOfWork uow, long companyId, String employeeNo, char[] pin, long siteId);
+  Optional<PosEmployee> checkPin(UnitOfWork uow, long companyId, String employeeNo, char[] pin, long siteId,
+      String permission);
 
   /**
    * The POS permissions an employee holds now at the site (every declared POS
@@ -46,6 +51,13 @@ public interface StaffApi {
    * on each request of a POS session (§37.6).
    */
   Set<String> posPermissions(UnitOfWork uow, long companyId, long employeeId, long siteId);
+
+  /**
+   * The employee as the POS shows them at the site, with their POS role and
+   * what it gives: empty in the cases posPermissions is. For a till restoring
+   * its POS session (GET /pos/session, §37.6).
+   */
+  Optional<PosEmployee> posEmployee(UnitOfWork uow, long companyId, long employeeId, long siteId);
 
   /**
    * Records on the employee's history that they signed in to the POS

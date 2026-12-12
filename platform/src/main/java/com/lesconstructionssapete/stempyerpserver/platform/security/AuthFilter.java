@@ -48,10 +48,14 @@ import io.javalin.http.Context;
  * A POS session (docs/ARCHITECTURE.md §37.6) is checked as soon as its token
  * resolves, on every route:
  *
- * - its X-Device-Key must find its own workstation (WorkstationKeys), else
- * 403 DEVICE_NOT_PAIRED: a copied token is useless on another computer;
  * - its employee must still be allowed in the POS there (EmployeeAccess),
- * else 401 SESSION_INVALID.
+ * else the session is ended (SessionAuthenticator.endPosSession) and the
+ * answer is 401 SESSION_INVALID: undoing the cause later doesn't bring it
+ * back;
+ * - its X-Device-Key must find its own workstation (WorkstationKeys), else
+ * 403 DEVICE_NOT_PAIRED: a copied token is useless on another computer. The
+ * session isn't ended: whoever sends a copied token shouldn't end the till's.
+ * Pairing or unpairing the workstation ends its POS sessions instead.
  *
  * Its company is the session's: another X-Company-Id is 403
  * COMPANY_ACCESS_DENIED. It holds the account's back-office permissions (none
@@ -108,14 +112,19 @@ public final class AuthFilter {
     if (employees == null) {
       throw sessionInvalid();
     }
+    Optional<Set<String>> allowed = employees.posPermissions(p.userId(), pos.companyId(), pos.employeeId(),
+        pos.workstationId());
+    if (allowed.isEmpty()) {
+      authenticator.endPosSession(token.get());
+      throw sessionInvalid();
+    }
+    Set<String> posPermissions = allowed.get();
     String deviceKey = DeviceKeys.fromRequest(ctx).orElse(null);
     if (workstations == null || deviceKey == null
         || !workstations.workstationId(pos.companyId(), deviceKey).equals(Optional.of(pos.workstationId()))) {
       throw new ForbiddenException("DEVICE_NOT_PAIRED",
           "A POS session works only on its own workstation: send its X-Device-Key");
     }
-    Set<String> posPermissions = employees.posPermissions(p.userId(), pos.companyId(), pos.employeeId(),
-        pos.workstationId()).orElseThrow(AuthFilter::sessionInvalid);
     RequestContexts.setPosCaller(ctx, p.userId(), () -> resolvePos(ctx, p, posPermissions));
   }
 

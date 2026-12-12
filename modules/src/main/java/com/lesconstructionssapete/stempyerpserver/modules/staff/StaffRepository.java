@@ -106,7 +106,6 @@ public class StaffRepository {
     }
   }
 
-  /** What an enabled employee's enabled POS role gives: every POS permission, or the stored ones. */
   /** What an employee's POS role gives, and which role it is. */
   public record PosGrant(long roleId, String roleCode, String roleName, boolean allPermissions,
       Set<String> permissions) {
