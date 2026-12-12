@@ -42,11 +42,11 @@ public class LoadEffectivePermissionsOperation
     }
     var roles = access.roleGrants(uow, in.userId(), in.companyId());
     var overrides = access.overrides(uow, in.userId(), in.companyId());
-    for (String stale : EffectivePermissions.undeclared(roles, overrides, registry.names())) {
+    for (String stale : EffectivePermissions.undeclared(roles, overrides, registry.backOfficeNames())) {
       if (warned.add(stale)) {
         LOGGER.warn("Ignoring stored grant of undeclared permission '{}' (removed or renamed?)", stale);
       }
     }
-    return Optional.of(EffectivePermissions.compute(roles, overrides, registry.names()));
+    return Optional.of(EffectivePermissions.compute(roles, overrides, registry.backOfficeNames()));
   }
 }

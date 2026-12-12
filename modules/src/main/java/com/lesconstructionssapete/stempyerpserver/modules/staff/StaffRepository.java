@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.staff;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -9,15 +10,19 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi.Employee;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi.PlanRates;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
+import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /**
  * What the staff module reads beyond the generic routes (docs/ARCHITECTURE.md
- * §37): employees and plans' rates, as other modules ask for them. No rules.
+ * §37): employees and plans' rates, as other modules ask for them, and an
+ * employee's PIN and POS permissions. No rules.
  */
 public class StaffRepository {
 
@@ -79,5 +84,82 @@ public class StaffRepository {
           }
         });
     return out;
+  }
+
+  // ---- PIN and POS permissions (§37.2) ----
+
+  /** A live employee, locked for a PIN change. */
+  public record LockedEmployee(long id, String employeeNo, Instant pinSetAt) {
+  }
+
+  /**
+   * An employee found by staff ID for a PIN check.
+   *
+   * @param pinHash     null: no PIN
+   * @param worksAtSite the site is their home store or an enabled line of their stores
+   */
+  public record PinCandidate(long id, String employeeNo, String name, boolean isEnabled, String pinHash,
+      boolean worksAtSite) {
+    @Override
+    public String toString() {
+      return "PinCandidate[id=" + id + ", employeeNo=" + employeeNo + "]";
+    }
+  }
+
+  /** What an enabled employee's enabled POS role gives: every POS permission, or the stored ones. */
+  public record PosGrant(boolean allPermissions, Set<String> permissions) {
+  }
+
+  public Optional<LockedEmployee> lockEmployee(UnitOfWork uow, long companyId, long id) {
+    return Jdbc.queryFirst(uow, """
+        SELECT id, employee_no, pin_set_at FROM employees
+        WHERE company_id = ? AND id = ? AND deleted_at IS NULL
+        FOR UPDATE""",
+        rs -> new LockedEmployee(rs.getLong("id"), rs.getString("employee_no"), Timestamps.read(rs, "pin_set_at")),
+        companyId, id);
+  }
+
+  /** Sets (or, with nulls, clears) the PIN; a change of the record: the version moves. */
+  public void setPin(UnitOfWork uow, long companyId, long id, String pinHash, Instant pinSetAt, long userId,
+      Instant now) {
+    Jdbc.update(uow, """
+        UPDATE employees
+        SET pin_hash = ?, pin_set_at = ?, version = version + 1, updated_at = ?, updated_by = ?
+        WHERE company_id = ? AND id = ? AND deleted_at IS NULL""",
+        pinHash, pinSetAt, now, userId, companyId, id);
+  }
+
+  /** A stronger hash of the same PIN, if it is still the one checked: not a change (no version, no audit). */
+  public void upgradePinHash(UnitOfWork uow, long companyId, long id, String oldHash, String newHash) {
+    Jdbc.update(uow, "UPDATE employees SET pin_hash = ? WHERE company_id = ? AND id = ? AND pin_hash = ?",
+        newHash, companyId, id, oldHash);
+  }
+
+  public Optional<PinCandidate> pinCandidate(UnitOfWork uow, long companyId, String employeeNo, long siteId) {
+    return Jdbc.queryFirst(uow, """
+        SELECT e.id, e.employee_no, e.name, e.is_enabled, e.pin_hash,
+          (e.home_site_id = ? OR EXISTS (SELECT 1 FROM employee_sites s
+            WHERE s.company_id = e.company_id AND s.employee_id = e.id AND s.site_id = ?
+              AND s.is_enabled AND s.deleted_at IS NULL)) AS works_at_site
+        FROM employees e
+        WHERE e.company_id = ? AND e.employee_no = ? AND e.deleted_at IS NULL""",
+        rs -> new PinCandidate(rs.getLong("id"), rs.getString("employee_no"), rs.getString("name"),
+            rs.getBoolean("is_enabled"), rs.getString("pin_hash"), rs.getBoolean("works_at_site")),
+        siteId, siteId, companyId, employeeNo);
+  }
+
+  /** Empty when the employee is disabled or gone, or has no POS role, or it is disabled. */
+  public Optional<PosGrant> posGrant(UnitOfWork uow, long companyId, long employeeId) {
+    record Role(long id, boolean all) {
+    }
+    return Jdbc.queryFirst(uow, """
+        SELECT r.id, r.all_permissions FROM employees e
+        JOIN pos_roles r ON r.company_id = e.company_id AND r.id = e.pos_role_id
+        WHERE e.company_id = ? AND e.id = ? AND e.is_enabled AND e.deleted_at IS NULL
+          AND r.is_enabled AND r.deleted_at IS NULL""",
+        rs -> new Role(rs.getLong(1), rs.getBoolean(2)), companyId, employeeId)
+        .map(r -> new PosGrant(r.all(), r.all() ? Set.of() : new TreeSet<>(Jdbc.queryList(uow,
+            "SELECT permission FROM pos_role_permissions WHERE company_id = ? AND pos_role_id = ?",
+            rs -> rs.getString(1), companyId, r.id()))));
   }
 }

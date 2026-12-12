@@ -31,7 +31,7 @@ public class LoadUserGrantsOperation implements Operation<Long, Map<Long, Set<St
     Map<Long, Set<String>> out = new TreeMap<>();
     for (long company : access.membershipCompanies(uow, userId)) {
       out.put(company, EffectivePermissions.compute(access.roleGrants(uow, userId, company),
-          access.overrides(uow, userId, company), registry.names()));
+          access.overrides(uow, userId, company), registry.backOfficeNames()));
     }
     return out;
   }

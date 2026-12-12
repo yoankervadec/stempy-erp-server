@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
+import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 
 /**
  * Turns the access admin request bodies (users, roles, members, the
@@ -267,6 +268,9 @@ final class AccessForms {
       String name = item.textValue().strip();
       (declared.contains(name) ? out : unknown).add(name);
     }
+    if (posOnes(v, field, out)) {
+      return null;
+    }
     if (!unknown.isEmpty()) {
       v.add(field, "UNKNOWN_PERMISSION", "not declared by any module: " + String.join(", ", unknown),
           Validation.params("permissions", String.join(", ", unknown)));
@@ -321,6 +325,9 @@ final class AccessForms {
       }
       out.put(e.getKey(), effect);
     }
+    if (posOnes(v, field, out.keySet())) {
+      return null;
+    }
     if (!unknown.isEmpty()) {
       v.add(field, "UNKNOWN_PERMISSION", "not declared by any module: " + String.join(", ", unknown),
           Validation.params("permissions", String.join(", ", unknown)));
@@ -329,6 +336,22 @@ final class AccessForms {
     return out;
   }
 
+
+  /** Reports the POS permissions named (docs/ARCHITECTURE.md §37.2): POS roles grant them, not users. */
+  private static boolean posOnes(Validation v, String field, Set<String> names) {
+    Set<String> pos = new TreeSet<>();
+    for (String name : names) {
+      if (PermissionRegistry.isPos(name)) {
+        pos.add(name);
+      }
+    }
+    if (pos.isEmpty()) {
+      return false;
+    }
+    v.add(field, "NOT_A_BACK_OFFICE_PERMISSION", "POS permissions are given by POS roles: " + String.join(", ", pos),
+        Validation.params("permissions", String.join(", ", pos)));
+    return true;
+  }
 
   private static void unknown(Validation v, String f) {
     v.add(f, READ_ONLY.contains(f) ? "READ_ONLY" : "UNKNOWN_FIELD",

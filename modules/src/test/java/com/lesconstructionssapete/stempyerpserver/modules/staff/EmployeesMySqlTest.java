@@ -1,6 +1,9 @@
 package com.lesconstructionssapete.stempyerpserver.modules.staff;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
@@ -19,8 +22,9 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 /**
  * Employees (docs/ARCHITECTURE.md §37) against MySQL: the document and its
  * stores, the store rules, the staff ID and the user account each once in a
- * company, and the permissions. Commission plans and employees as sales staff
- * are SalesCommissionsMySqlTest's.
+ * company, the PIN actions, and the permissions. Commission plans and
+ * employees as sales staff are SalesCommissionsMySqlTest's; POS roles and the
+ * PIN check PosRolesMySqlTest's.
  */
 class EmployeesMySqlTest {
 
@@ -146,7 +150,69 @@ class EmployeesMySqlTest {
     assertEquals(403, send("GET", StaffModule.COMMISSION_PLANS_PATH + "/1", null, reader).statusCode());
   }
 
+  @Test
+  void aManagerSetsAndClearsAPinThatNeverLeavesTheServer() throws Exception {
+    JsonNode created = ok(201, send("POST", PATH, """
+        {"employeeNo": "E-500", "name": "Dave", "homeSiteId": %d}""".formatted(store), admin));
+    long id = created.get("id").asLong();
+    assertTrue(created.get("pinSetAt").isNull());
+    String pin = PATH + "/" + id + "/pin";
+
+    assertEquals(List.of("pin:REQUIRED"), errors(send("POST", pin, "{}", admin)));
+    for (String bad : List.of("\"123\"", "\"123456789\"", "\"12a4\"", "1234", "\" 1234\"")) {
+      assertEquals(List.of("pin:INVALID_PIN"), errors(send("POST", pin, "{\"pin\": " + bad + "}", admin)), bad);
+    }
+    assertEquals(List.of("other:UNKNOWN_FIELD"),
+        errors(send("POST", pin, "{\"pin\": \"1234\", \"other\": 1}", admin)));
+    assertEquals(403, send("POST", pin, "{\"pin\": \"1234\"}", reader).statusCode());
+
+    HttpResponse<String> set = send("POST", pin, "{\"pin\": \"482913\"}", admin);
+    JsonNode withPin = ok(200, set);
+    assertEquals("no-store", set.headers().firstValue("Cache-Control").orElse(""));
+    assertFalse(withPin.get("pinSetAt").isNull());
+    assertEquals(created.get("version").asLong() + 1, withPin.get("version").asLong());
+    assertFalse(set.body().contains("482913") || set.body().toLowerCase().contains("hash"), set.body());
+    String hash = pinHash(id);
+    assertFalse(hash == null || hash.contains("482913"));
+
+    JsonNode history = ok(200, send("GET", PATH + "/" + id + "/history", null, admin)).get("data");
+    assertEquals("PIN_SET", history.get(0).get("action").asText());
+    assertEquals(List.of("pinSetAt"), fieldNames(history.get(0).get("changes")));
+    assertFalse(history.toString().contains("482913") || history.toString().contains(hash));
+
+    JsonNode cleared = ok(200, send("POST", PATH + "/" + id + "/clear-pin", null, admin));
+    assertTrue(cleared.get("pinSetAt").isNull());
+    assertNull(pinHash(id));
+    assertEquals("PIN_CLEARED",
+        ok(200, send("GET", PATH + "/" + id + "/history", null, admin)).get("data").get(0).get("action").asText());
+    HttpResponse<String> again = send("POST", PATH + "/" + id + "/clear-pin", null, admin);
+    assertEquals(409, again.statusCode(), again.body());
+    assertEquals("NO_PIN", MySqlTestStack.json(again).get("code").asText());
+
+    // the generic writes can't touch it
+    assertEquals(List.of("pinSetAt:READ_ONLY"), errors(send("PATCH", PATH + "/" + id, """
+        {"version": %d, "pinSetAt": "2026-01-01T00:00:00Z"}""".formatted(cleared.get("version").asLong()), admin)));
+    assertEquals(404, send("POST", PATH + "/999999/pin", "{\"pin\": \"1234\"}", admin).statusCode());
+  }
+
   // ---- helpers ----
+
+  private static String pinHash(long id) throws SQLException {
+    try (var c = stack.dataSource().getConnection();
+        var ps = c.prepareStatement("SELECT pin_hash FROM employees WHERE id = ?")) {
+      ps.setLong(1, id);
+      try (var rs = ps.executeQuery()) {
+        rs.next();
+        return rs.getString(1);
+      }
+    }
+  }
+
+  private static List<String> fieldNames(JsonNode object) {
+    List<String> out = new ArrayList<>();
+    object.fieldNames().forEachRemaining(out::add);
+    return out;
+  }
 
   private static HttpResponse<String> send(String method, String path, String body, String token) throws Exception {
     return stack.send(method, path, body, token);

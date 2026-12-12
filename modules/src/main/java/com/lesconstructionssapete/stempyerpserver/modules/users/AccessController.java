@@ -21,7 +21,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.ScreenField;
  * access"):
  *
  * <pre>
- * GET    /access/permissions                every declared permission       users.role.read or users.access.read
+ * GET    /access/permissions                every back-office permission    users.role.read or users.access.read
  *
  * QUERY  /access/users                      search (generic)                users.user.read
  * GET    /access/users/{id}                 one (generic)                   users.user.read

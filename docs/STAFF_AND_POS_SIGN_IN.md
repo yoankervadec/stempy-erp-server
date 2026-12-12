@@ -1,6 +1,6 @@
 # Employees, POS roles and POS sign-in
 
-_Status: designed 2026-12-12 with the user. A1 built and merged 2026-12-12 (ARCHITECTURE §37); A2, B1, B2 to do. Built in four sessions, each on its own branch and merged on its own (see "Sessions" below). Once built, the design moves into ARCHITECTURE.md (a new section 37 "Staff", and the sections named below), and this file is deleted._
+_Status: designed 2026-12-12 with the user. A1 and A2 built and merged 2026-12-12 (ARCHITECTURE §37, §37.5); B1, B2 to do. Built in four sessions, each on its own branch and merged on its own (see "Sessions" below). Once built, the design moves into ARCHITECTURE.md (a new section 37 "Staff", and the sections named below), and this file is deleted._
 
 ### Sessions
 
@@ -27,6 +27,18 @@ Read these before A2; ARCHITECTURE §37 has the rest.
 - **`LoginThrottle.reserve`** is used by `/auth/login` and by the password change. `checkAllowed` and `recordFailure` stay for now; A2's `checkPin` uses `reserve`.
 - **The audit labels `PIN_SET` / `PIN_CLEARED`** left `users.yaml` with the user PIN: A2 adds them to `staff.yaml`.
 - **`pos_store_accounts`** has `is_enabled` and a unique `(company_id, user_id, live_key)`.
+
+### A2 as built (2026-12-12): what differs from this file
+
+Read these before B1 and B2; ARCHITECTURE §37.5 has the rest.
+
+- **No `hasPin` field**: only the read-only `pinSetAt` (null: no PIN). A `hasPin` field would have needed a `has_pin` column, and V9 had just become the baseline.
+- **POS role permissions**: `staff.posRole.read` and `staff.posRole.manage`, as user roles have, not the four entity permissions. The list a POS role can name is `GET /staff/pos-permissions`.
+- **The PIN routes**: `POST /staff/employees/{id}/pin {pin}` (`setPin`) and `POST .../clear-pin` (`clearPin`, `409 NO_PIN` without one).
+- **`checkPin(uow, companyId, employeeNo, char[] pin, siteId)`** gives `PosEmployee(id, employeeNo, name, permissions)`. Besides the checks above it requires a POS role that gives something, and past the limit it throws `429 LOGIN_RATE_LIMITED` rather than answering empty. It uses a throttle of the staff module's own with the login settings, keyed per company and staff ID.
+- **A disabled POS role newly named** is the generic `422 posRoleId: DISABLED` (References), not a staff code.
+- **No escalation check on POS roles**: they give nothing in the back office.
+- **POS permission names need three segments** (`PermissionRegistry.NAME`): §33.12's `pos.sale` and `pos.return` can't be declared as written. B2 picks names such as `pos.sale.make`, and section 7's check uses one.
 
 ### Decided after review (2026-12-12)
 - **One employee per user per company:** the unique key is `(company_id, user_id, live_key)`, as `sales_staff` had.

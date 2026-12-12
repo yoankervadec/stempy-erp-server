@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.platform.security;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -26,12 +27,17 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints.A
  * Never rename a permission casually: grants are stored by name, so a rename
  * silently revokes it everywhere. Rename through a Flyway data migration.
  *
+ * A name starting with {@code pos.} is a POS permission (docs/ARCHITECTURE.md
+ * §37.2): only POS roles grant it, never a user role or override; every other
+ * name is a back-office permission.
+ *
  * Lifecycle: declare at startup, freeze(), then read-only and thread-safe.
  */
 public final class PermissionRegistry {
 
   private static final Pattern NAME = Pattern.compile("[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*){2,}");
   private static final String FIELD = ".field.";
+  private static final String POS = "pos.";
 
   /** @param description shown to administrators, e.g. "View products" */
   public record Permission(String name, String description) {
@@ -43,6 +49,8 @@ public final class PermissionRegistry {
 
   private final Map<String, Permission> byName = new LinkedHashMap<>();
   private volatile boolean frozen;
+  private volatile Set<String> backOffice;
+  private volatile Set<String> pos;
 
   public PermissionRegistry declare(String name, String description) {
     if (frozen) {
@@ -128,8 +136,37 @@ public final class PermissionRegistry {
     return last < 0 ? name : name.substring(0, last);
   }
 
+  /** Whether {@code name} is a POS permission: granted by POS roles only. */
+  public static boolean isPos(String name) {
+    return name.startsWith(POS);
+  }
+
   public void freeze() {
+    backOffice = split(false);
+    pos = split(true);
     frozen = true;
+  }
+
+  /** Every declared back-office permission: what user roles and overrides can name. */
+  public Set<String> backOfficeNames() {
+    Set<String> s = backOffice;
+    return s != null ? s : split(false);
+  }
+
+  /** Every declared POS permission: what POS roles can name. */
+  public Set<String> posNames() {
+    Set<String> s = pos;
+    return s != null ? s : split(true);
+  }
+
+  private Set<String> split(boolean posOnes) {
+    Set<String> out = new LinkedHashSet<>();
+    for (String name : byName.keySet()) {
+      if (isPos(name) == posOnes) {
+        out.add(name);
+      }
+    }
+    return Collections.unmodifiableSet(out);
   }
 
   public boolean contains(String name) {

@@ -20,7 +20,7 @@ Update this block with every merge. Each line points at its design.
 
 Everything in "Progress" marked done is merged into `main`; pushed up to the tax admin routes (2026-12-11).
 
-**Desktop asks done 2026-12-12**: Session restore (`GET /auth/session`, §3.4) and Workstations (§36, V11, now V12). PIN sign-in was redesigned with the user the same day: users are app accounts (back office), employees with a PIN and a POS role sign in to the POS. **Next: docs/STAFF_AND_POS_SIGN_IN.md**, in four sessions: A1 done 2026-12-12 (the schema reset to a new baseline, V1 to V13; the `staff` module with employees and commission plans, employees as sales staff; back-office approvals and the user PIN removed, §32.7, §37), then A2 (POS roles, employee PINs), B1 (store accounts), B2 (POS sign-in).
+**Desktop asks done 2026-12-12**: Session restore (`GET /auth/session`, §3.4) and Workstations (§36, V11, now V12). PIN sign-in was redesigned with the user the same day: users are app accounts (back office), employees with a PIN and a POS role sign in to the POS. **Next: docs/STAFF_AND_POS_SIGN_IN.md**, in four sessions: A1 done 2026-12-12 (the schema reset to a new baseline, V1 to V13; the `staff` module with employees and commission plans, employees as sales staff; back-office approvals and the user PIN removed, §32.7, §37), A2 done 2026-12-12 (POS roles, the `pos.*` split, employee PINs, `StaffApi.checkPin`, §37.5), then B1 (store accounts), B2 (POS sign-in).
 
 **The foundation work is done (2026-12-09 to 2026-12-11)**: feature work paused to rebuild the schema and the framework under it before the POS. Its decisions are in the sections they concern: the schema conventions and the frozen baseline (§35), the SYSTEM company, roles per company and cross-company assignment (§16.2, §16.7, §16.15), field permissions and the route test (§16.3, §16.4), events (§9), setup profiles (§34). Feature work resumes with the POS (§33.15).
 
@@ -96,6 +96,7 @@ Everything in "Progress" marked done is merged into `main`; pushed up to the tax
 | Tax admin routes: jurisdictions, categories, rates, groups, rules (V10) | done 2026-12-11 | §19.6 |
 | Workstations: computers, peripherals, pairing, `X-Device-Key` (V11) | done 2026-12-12 | §36 |
 | Staff A1: schema reset (V1 to V13), `staff` module, employees as sales staff, back-office approvals removed | done 2026-12-12 | §37, §32.7, §35.7 |
+| Staff A2: POS roles, the `pos.*` permission split, employee PINs, `StaffApi.checkPin` | done 2026-12-12 | §37.5 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -285,10 +286,10 @@ platform/
 │   ├── SessionAuthenticator.java   Interface: token -> Optional<Principal>. Implemented by modules.users.
 │   ├── CompanyAccess.java          Interface: permissions(user, company), defaultCompany(user), language;
 │   │                               CachedCompanyAccess wraps it (TTL auth.permissions.cacheTtl).
-│   ├── PermissionRegistry.java     Declared permissions; frozen at startup.
+│   ├── PermissionRegistry.java     Declared permissions; frozen at startup. pos.* ones are POS permissions (§37.5).
 │   ├── AuthFilter.java             Bearer token -> RequestContext. No header = anonymous; bad token = 401.
 │   ├── SessionTokens.java          256-bit random tokens; only SHA-256(token) is stored.
-│   ├── PasswordHasher.java         PBKDF2-HMAC-SHA256, 600k iterations, self-describing format, needsRehash() (login, PIN approval).
+│   ├── PasswordHasher.java         PBKDF2-HMAC-SHA256, 600k iterations, self-describing format, needsRehash() (login, employee PINs).
 │   ├── LoginThrottle.java          In-memory lockout per user + IP (move to Redis if replicated).
 │   ├── SystemActor.java            Constants: the SYSTEM user and company (id 1, seeded by V1), for work nobody asked for in person
 │   │                               (scheduled runs, outbox deliveries). Implemented by modules.users, created on first use.
@@ -1215,6 +1216,7 @@ Decisions:
 - **Users and roles are disabled, never deleted.** Both are referenced by `created_by` columns and audit entries everywhere. A role's `code` and a user's `userNo` can't change: the CLI and clients name them.
 - **A member PUT replaces each part it sends** (`isEnabled`, `roles`, `overrides`). Memberships have no `version`: the access lock below serializes writers, and the last write wins.
 - **No escalation** (`AccessChecks`, decided 2026-11-28). (1) A change may only add to someone's permissions what the acting user holds in the request's company, so only a holder of every permission can create or give an `allPermissions` role. (2) No change may give the acting user anything new in any company. This covers editing a role you hold in another company. (3) Changing an existing account (password, name, enabled) needs `users.user.manage` plus every permission the account holds, in every company it belongs to, enabled membership or not: setting someone's password is taking their access. Refused with `403 CANNOT_GRANT` / `CANNOT_MANAGE_USER`.
+- **POS permissions stay out** (since 2026-12-12, §37.5): a role or an override naming a `pos.*` permission is `422 NOT_A_BACK_OFFICE_PERMISSION`, an `allPermissions` role holds none, and `GET /access/permissions` doesn't list them. POS roles give them.
 - **No lockout.** A change may not leave a company where someone held `users.access.manage` with nobody who does (`409 LAST_ACCESS_MANAGER`). A company that never had a manager (a fresh one) isn't blocked. Bootstrap it with `assign-role`.
 - **How the checks run.** The orchestrator takes an `AccessSnapshot` (every active member's effective permissions in the companies concerned) before and after the write, in the same transaction, and compares them. A refusal throws, so nothing is written. One rule, whatever the change was (role, override, membership, account).
 - **One access change at a time.** Each starts by locking every `companies` row (`LockAccessOperation`), so two concurrent changes can't each see the other's manager still in place. This lock is taken before any consistent read, so the snapshot that follows sees what the previous change committed. Companies are few and access changes rare; other writers only take shared locks on those rows (foreign-key checks), briefly.
@@ -3900,12 +3902,12 @@ Other modules use `DevicesApi.workstation(uow, companyId, deviceKey)`: the live 
 
 ## 37. Staff
 
-_Status: designed 2026-12-12 with the user (docs/STAFF_AND_POS_SIGN_IN.md, which holds the rest of the design until it is built). Session A1 built 2026-12-12: employees and commission plans in the `staff` module, employees as sales staff, back-office approvals removed (§32.7), the schema for the rest (POS roles, store accounts, POS sessions). POS roles, employee PINs and POS sign-in come in the next sessions._
+_Status: designed 2026-12-12 with the user (docs/STAFF_AND_POS_SIGN_IN.md, which holds the rest of the design until it is built). Session A1 built 2026-12-12: employees and commission plans in the `staff` module, employees as sales staff, back-office approvals removed (§32.7), the schema for the rest (POS roles, store accounts, POS sessions). Session A2 built 2026-12-12: POS roles, the `pos.*` permission split, employee PINs, `StaffApi.checkPin` and `posPermissions` (§37.5). Store accounts and POS sign-in come in the next sessions._
 
 ### 37.1 The model
 
 - **Users are app accounts**, and user roles are the back office's: they say what can be done there. Head office accounts have no store; a store account (B1) belongs to one store. Both sign in with a password.
-- **Employees are people**, for the POS and for sales: a staff ID and (A2) a PIN, one POS role, a home store and other stores they may work at, and optionally the user account of the same person.
+- **Employees are people**, for the POS and for sales: a staff ID and a PIN, one POS role, a home store and other stores they may work at, and optionally the user account of the same person.
 - In a store, the store account signs the computer in; launching the POS asks for a staff ID and PIN, which open a POS session for that employee on that workstation under the account's session (B2).
 
 ### 37.2 Employees as built (A1)
@@ -3913,9 +3915,9 @@ _Status: designed 2026-12-12 with the user (docs/STAFF_AND_POS_SIGN_IN.md, which
 - **Module** `StaffModule` (`modules/staff/`, menu group "Staff"), in `AllModules` after `PricingModule` and before `SalesModule`: it uses users (the `User` relation), inventory (`InventoryApi.sites`, new, `SiteInfo.isStore`: a store is a `STORE` site) and items (a rate's product or category), and sales uses it.
 - **Employees** (`Employee`, `/staff/employees`, a document like `CommissionPlan`, `staff.employee.*`): `employeeNo` (the former sales staff code's pattern `[A-Z0-9][A-Z0-9_-]{0,19}`, create-only, unique in the company), `name`, `userId` (optional, at most one live employee per user in a company: `uq_employees_company_user`, `422 userId: ALREADY_EXISTS`), `homeSiteId` (required), `commissionPlanId`, `isEnabled`. Lines `stores` (`EmployeeSite`, `employee_sites`): `siteId`, the other stores they may work at.
 - **Rules** (`EmployeeRules`): the home store and each listed one is a `STORE` site (`NOT_A_STORE`, param `kind`), each listed once (`DUPLICATE_STORE`), never the home store (`HOME_STORE_LISTED`). A site of another company is the generic `INVALID_REFERENCE`.
-- **Columns waiting for A2**: `pos_role_id` and `pin_hash` / `pin_set_at` are in `employees` but not fields yet.
+- **Since A2**: `posRoleId` and `pinSetAt` are fields, and the PIN actions are built (§37.5).
 - **Commission plans** moved here unchanged (`CommissionPlan`, `CommissionPlanRate`, `CommissionPlanRules`, `CommissionBasis`, `CommissionEarnedOn`), at `/staff/commission-plans` (`staff.commissionPlan.*`). Commission entries, posting, the reports and reassigning (`sales.salesStaff.reassign`) stay in sales (§33.11), whose `CommissionRepository` (was `SalesStaffRepository`) keeps only the entries and reports.
-- **`StaffApi`**: `employees(uow, companyId, ids)` (live, enabled or not: sales checks), `ownEmployee(uow, companyId, userId)` (the user's own enabled employee: a new invoice's default `salesStaffId`), `commissionPlans(uow, companyId, planIds)` (for posting and reassigning). `checkPin` and `posPermissions` come in A2.
+- **`StaffApi`**: `employees(uow, companyId, ids)` (live, enabled or not: sales checks), `ownEmployee(uow, companyId, userId)` (the user's own enabled employee: a new invoice's default `salesStaffId`), `commissionPlans(uow, companyId, planIds)` (for posting and reassigning). `checkPin` and `posPermissions`: §37.5.
 
 ### 37.3 Schema (V9, V13, and V1's POS session)
 
@@ -3925,5 +3927,34 @@ _Status: designed 2026-12-12 with the user (docs/STAFF_AND_POS_SIGN_IN.md, which
 
 ### 37.4 Tests
 
-`EmployeesMySqlTest` (the document and its stores, the store rules, the staff ID and the user each once in a company and again in another, the permissions); `SalesCommissionsMySqlTest` (employees as sales staff, plans at their new path); the other sales tests seed an employee per user (`TestSeed.employee`, at the company's store `STORE`, `TestSeed.store`).
+`EmployeesMySqlTest` (the document and its stores, the store rules, the staff ID and the user each once in a company and again in another, the PIN actions: audited, hash never shown, the permissions); `PosRolesMySqlTest` (POS roles give POS permissions only; user roles and overrides refuse them and an `allPermissions` user role holds none; `checkPin` at the home store, a listed one and a disabled line, a wrong PIN, no PIN, no role, a disabled role or employee, the throttle; a test module declares two `pos.test.*` permissions); `PermissionRegistryTest` (the split); `SalesCommissionsMySqlTest` (employees as sales staff, plans at their new path); the other sales tests seed an employee per user (`TestSeed.employee`, at the company's store `STORE`, `TestSeed.store`).
 
+### 37.5 POS roles and PINs as built (A2)
+
+- **The split** (`PermissionRegistry.isPos`): a permission whose name starts with `pos.` is a POS permission; every other one is a back-office permission. `backOfficeNames()` and `posNames()` are fixed at `freeze()`.
+  - User roles and member overrides refuse POS permissions: `422 permissions` / `overrides: NOT_A_BACK_OFFICE_PERMISSION` (param `permissions`), checked before `UNKNOWN_PERMISSION`. A setup profile's user role that names one gets a warning, and the permission is left out.
+  - A user's effective permissions are computed over the back-office ones (`EffectivePermissions` is given `backOfficeNames()` by every caller), so an `allPermissions` user role holds no `pos.*`. The same applies to the escalation checks (`RoleService.gives`, `AccessSnapshot`).
+  - `GET /access/permissions` lists back-office permissions only. `GET /staff/pos-permissions` lists the POS ones.
+  - The SYSTEM contexts (scheduler, outbox, setup) still hold every declared permission.
+- **POS roles** (`PosRole`, `/staff/pos-roles`, `staff.posRole.read` / `.manage`): built like user roles (§16.15). Reads are generic. `POST` and `PATCH` are hand-written (`EntityEndpoints.writes`, `PosRoleService`, `PosRoleForms`) and take a `permissions` list in the body. `GET {id}/permissions` shows what the role gives.
+  - Fields: `code` (create-only, `[A-Z][A-Z0-9_]{0,49}`, unique among live roles), `name`, `allPermissions` (every declared POS permission, including ones added later) and `isEnabled`. Disabled, never deleted.
+  - `permissions` names declared POS permissions only: a back-office one is `422 NOT_A_POS_PERMISSION`, an undeclared one `UNKNOWN_PERMISSION`.
+  - Audited as `CREATED` / `UPDATED` on `posRole`, with the permission list as one change.
+  - No escalation check: a POS role gives nothing in the back office, so `staff.posRole.manage` is trusted with every POS permission.
+  - None is seeded.
+- **Employees** gained `posRoleId` (optional, a `PosRole`; a disabled one newly named is the generic `422 DISABLED`, and one already saved stays) and the read-only `pinSetAt` (null: no PIN), in a new `pos` section of the layout.
+  - There is no `hasPin` field. A computed field would have meant a `has_pin` column, so the client reads `pinSetAt != null` instead.
+  - `pin_hash` is no field, so it never leaves the server, not even through the generic writes.
+- **PIN actions** (`EmployeePinService`, `StaffController`, `staff.employee.pin`):
+  - `setPin`, `POST /staff/employees/{id}/pin {pin}`: 4 to 8 digits, else `422 pin: INVALID_PIN` (`REQUIRED` when missing). The PIN is hashed with `PasswordHasher` before the transaction and replaces any earlier PIN. The answer is the employee, sent with `Cache-Control: no-store`.
+  - `clearPin`, `POST .../clear-pin`: needs confirmation, is offered only when the employee has a PIN, and answers `409 NO_PIN` when they have none.
+  - Both move the version and are audited as `PIN_SET` / `PIN_CLEARED` on `employee`, recording only the `pinSetAt` change.
+  - A manager sets the PIN. An employee changing their own PIN comes with the POS screens (§33.15).
+- **`StaffApi`**:
+  - `checkPin(uow, companyId, employeeNo, pin, siteId)` gives a `PosEmployee(id, employeeNo, name, permissions)` when all of these hold: the employee is enabled; their PIN matches; the site is their home store or an enabled line of their `stores`; their POS role is enabled and gives at least one permission. Otherwise it gives nothing, so the result never says which check failed.
+    - The staff ID is matched case aside, after trimming. Without a PIN the check still runs against a dummy hash, so it takes as long either way. A stronger hash replaces the stored one on success (`needsRehash`).
+    - It is throttled per company and staff ID with `LoginThrottle.reserve`, using the login settings (`auth.login.maxFailures`, `auth.login.lockout`), in a throttle of the staff module's own: every check counts until one succeeds, and past the limit it throws `429 LOGIN_RATE_LIMITED`.
+  - `posPermissions(uow, companyId, employeeId)` gives what the role gives now: every declared POS permission for `allPermissions`, otherwise the stored ones still declared. It is empty when the employee or the role is disabled, or there is no role.
+- **For B2:**
+  - Permission names need at least three segments (`PermissionRegistry.NAME`), so §33.12's `pos.sale` and `pos.return` must become e.g. `pos.sale.make` and `pos.return.make` when the POS declares them.
+  - `checkPin` takes the caller's transaction. The hash check runs inside it, as a password check does at login.
