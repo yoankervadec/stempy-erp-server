@@ -1,7 +1,9 @@
 package com.lesconstructionssapete.stempyerpserver.modules.users;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
@@ -40,6 +42,26 @@ public interface UsersApi {
    * that session; an account session's ends its POS sessions.
    */
   void endPosSessions(UnitOfWork uow, String token);
+
+  /**
+   * Ends the live POS sessions opened on these workstations of the company,
+   * in the caller's transaction: devices calls it when a workstation's key
+   * changes (paired again, or unpaired), so no POS session follows the
+   * workstation to another computer.
+   */
+  void endPosSessionsAt(UnitOfWork uow, long companyId, Collection<Long> workstationIds);
+
+  /**
+   * The unrevoked POS session with this token, for GET /pos/session; empty
+   * for an account session's token. Whether it is live is the AuthFilter's
+   * check, made before.
+   */
+  Optional<PosSessionInfo> posSession(UnitOfWork uow, String token);
+
+  /** A POS session as it stands: where and for whom it was opened, and how long it can last. */
+  record PosSessionInfo(long companyId, long employeeId, long workstationId, Instant expiresAt,
+      long idleTimeoutSeconds) {
+  }
 
   /** A POS session just opened: the token exists in clear only here. */
   record PosSession(String token, Instant expiresAt, long idleTimeoutSeconds) {

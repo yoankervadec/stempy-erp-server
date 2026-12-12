@@ -14,6 +14,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi.PosEmployee;
 import com.lesconstructionssapete.stempyerpserver.modules.users.UsersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.users.UsersApi.PosSession;
+import com.lesconstructionssapete.stempyerpserver.modules.users.UsersApi.PosSessionInfo;
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ForbiddenException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.UnauthenticatedException;
@@ -112,8 +114,7 @@ public class PosService implements EmployeeAccess {
         long store = account.siteId();
         String tillKey = "till|" + companyId + "|" + till.id();
         tillThrottle.reserve(tillKey); // counted before the check, so parallel guesses stop at the limit
-        PosEmployee employee = staff.checkPin(uow, companyId, employeeNo, pin, store)
-            .filter(e -> e.permissions().contains(SIGN_IN))
+        PosEmployee employee = staff.checkPin(uow, companyId, employeeNo, pin, store, SIGN_IN)
             .orElseThrow(() -> new UnauthenticatedException("INVALID_CREDENTIALS",
                 "Invalid staff ID or PIN"));
         tillThrottle.release(tillKey); // a success leaves the till's other failures counted
@@ -122,18 +123,30 @@ public class PosService implements EmployeeAccess {
             clientIp, userAgent);
         staff.recordPosSignIn(uow, companyId, employee.id(), till.id(), rc.userId(), rc.requestId(),
             clock.instant());
-        SiteInfo site = inventory.sites(uow, companyId, Set.of(store)).get(store);
         return new PosSignIn(session.token(), session.expiresAt(), session.idleTimeoutSeconds(),
-            new PosSignIn.SignedInEmployee(employee.id(), employee.employeeNo(), employee.name(),
-                new PosSignIn.PosRole(employee.posRole().id(), employee.posRole().code(),
-                    employee.posRole().name())),
-            new PosSignIn.Till(till.id(), till.code()),
-            new PosSignIn.Store(store, site == null ? null : site.code(), site == null ? null : site.name()),
+            signedIn(employee), new PosSignIn.Till(till.id(), till.code()), store(uow, companyId, store),
             companyId);
       });
     } finally {
       PasswordHasher.wipe(pin);
     }
+  }
+
+  /**
+   * GET /pos/session, with a POS session's token (the AuthFilter checked it
+   * just before): who is signed in, where, as it stands now; 401
+   * SESSION_INVALID if it ended in between.
+   */
+  public PosSessionView session(String token) {
+    return uowFactory.executeReadOnly(uow -> {
+      PosSessionInfo s = users.posSession(uow, token).orElseThrow(PosService::sessionInvalid);
+      PairedWorkstation till = devices.workstationById(uow, s.companyId(), s.workstationId())
+          .filter(w -> w.siteId() != null).orElseThrow(PosService::sessionInvalid);
+      PosEmployee employee = staff.posEmployee(uow, s.companyId(), s.employeeId(), till.siteId())
+          .orElseThrow(PosService::sessionInvalid);
+      return new PosSessionView(s.expiresAt(), s.idleTimeoutSeconds(), signedIn(employee),
+          new PosSignIn.Till(till.id(), till.code()), store(uow, s.companyId(), till.siteId()), s.companyId());
+    });
   }
 
   /** POST /pos/sign-out: UsersApi.endPosSessions. */
@@ -145,8 +158,10 @@ public class PosService implements EmployeeAccess {
 
   /**
    * Empty when the workstation is disabled, gone or has no store, the
-   * account is no longer that store's enabled store account, or the employee
-   * may no longer sign in there ({@value #SIGN_IN}, StaffApi.posPermissions).
+   * account is no longer that store's enabled store account or may no longer
+   * work in the company (UsersApi.isActiveMember), or the employee may no
+   * longer sign in there ({@value #SIGN_IN}, StaffApi.posPermissions). The
+   * AuthFilter then ends the session.
    */
   @Override
   public Optional<Set<String>> posPermissions(long userId, long companyId, long employeeId, long workstationId) {
@@ -154,12 +169,27 @@ public class PosService implements EmployeeAccess {
       Optional<Long> store = devices.workstationById(uow, companyId, workstationId)
           .filter(PairedWorkstation::isEnabled).map(PairedWorkstation::siteId);
       if (store.isEmpty() || devices.storeAccount(uow, companyId, userId)
-          .filter(a -> a.isEnabled() && a.siteId() == store.get()).isEmpty()) {
+          .filter(a -> a.isEnabled() && a.siteId() == store.get()).isEmpty()
+          || !users.isActiveMember(uow, companyId, userId)) {
         return Optional.<Set<String>>empty();
       }
       Set<String> permissions = staff.posPermissions(uow, companyId, employeeId, store.get());
       return permissions.contains(SIGN_IN) ? Optional.of(permissions) : Optional.<Set<String>>empty();
     });
+  }
+
+  private static PosSignIn.SignedInEmployee signedIn(PosEmployee e) {
+    return new PosSignIn.SignedInEmployee(e.id(), e.employeeNo(), e.name(),
+        new PosSignIn.PosRole(e.posRole().id(), e.posRole().code(), e.posRole().name()));
+  }
+
+  private PosSignIn.Store store(UnitOfWork uow, long companyId, long siteId) {
+    SiteInfo site = inventory.sites(uow, companyId, Set.of(siteId)).get(siteId);
+    return new PosSignIn.Store(siteId, site == null ? null : site.code(), site == null ? null : site.name());
+  }
+
+  private static UnauthenticatedException sessionInvalid() {
+    return new UnauthenticatedException("SESSION_INVALID", "The session is invalid or has expired");
   }
 
   /** The field's text (null if missing or null); INVALID_TYPE unless a string. */

@@ -9,3 +9,5 @@ error.NOT_A_STORE_ACCOUNT:
   fr: Seul le compte d'un magasin connecte les employés au PDV
 error.STORE_MISMATCH:
   fr: Ce poste ne se trouve pas dans le magasin de ce compte
+error.NO_POS_SESSION:
+  fr: Aucun employé n'est connecté au PDV avec cette session

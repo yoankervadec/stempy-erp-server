@@ -6,7 +6,22 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-12 (latest): POS sign-in
+## 2026-12-12 (latest): POS sign-in, restoring a POS session
+
+Follow-ups to B2 below. Full contract in API_GUIDE §13i, design in ARCHITECTURE §37.6.
+
+- **`GET /pos/session`** (new), with a kept POS token and its `X-Device-Key`: who is signed in and where, the sign-in's
+  answer without the token (`{expiresAt, idleTimeoutSeconds, employee{..., posRole{...}}, workstation{id, code},
+  store{id, code, name}, companyId}`). Use it when the till restarts with a kept POS token, to show the cashier
+  without asking for the PIN again. With an account token: `404 NO_POS_SESSION`.
+- **An ended POS session stays ended.** When the employee may no longer sign in there, the session is ended, not only
+  refused: re-enabling the employee doesn't bring the old token back. Also ended now: when the workstation is
+  disabled (was `403 DEVICE_NOT_PAIRED`, now `401 SESSION_INVALID`), when the account's access to the company is
+  disabled (was `403 COMPANY_ACCESS_DENIED`, now `401 SESSION_INVALID`), and when the workstation is paired again or
+  unpaired. In every case: back to the staff ID and PIN prompt.
+- A wrong `X-Device-Key` is still `403 DEVICE_NOT_PAIRED`, and leaves the session as it was.
+
+## 2026-12-12: POS sign-in
 
 The last part (B2) of the "PIN sign-in" redesign, and what **replaces the roadmap ask "PIN sign-in"**: that ask had a
 user's PIN open a full user session; instead, an employee's staff ID and PIN open a POS session under the store

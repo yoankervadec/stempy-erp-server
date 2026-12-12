@@ -13,6 +13,9 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.operations.Creat
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CreateUserOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.DeletePreferenceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.EndPosSessionsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.EndWorkstationPosSessionsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindPosSessionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.RevokePosSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.OpenPosSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindCredentialOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindLoginCandidateOperation;
@@ -189,11 +192,13 @@ public class UsersModule implements ERPModule {
         new FindCompaniesOperation(access), new FindRolesByCodeOperation(roleRepository), listMembers, updateMember);
 
     serviceRegistry.register(SessionAuthenticator.class,
-        new SessionService(uowFactory, new ResolveSessionOperation(sessions, settings), clock));
+        new SessionService(uowFactory, new ResolveSessionOperation(sessions, settings),
+            new RevokePosSessionOperation(sessions), clock));
     serviceRegistry.register(CompanyAccess.class, companyAccess);
     serviceRegistry.register(UsersApi.class, new UsersApiService(authService, authorization,
         new FindRoleGrantsOperation(accounts), new CheckActiveMemberOperation(accounts),
-        new OpenPosSessionOperation(sessions, settings), new EndPosSessionsOperation(sessions), clock));
+        new OpenPosSessionOperation(sessions, settings), new EndPosSessionsOperation(sessions),
+        new EndWorkstationPosSessionsOperation(sessions), new FindPosSessionOperation(sessions), settings, clock));
     sessionCleanup = new SessionCleanupService(uowFactory, settings, clock,
         new PurgeDeadSessionsOperation(sessions));
 
