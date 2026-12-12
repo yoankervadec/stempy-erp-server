@@ -42,6 +42,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.SchedulerSe
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.internal.PruneRunsJob;
 import com.lesconstructionssapete.stempyerpserver.platform.security.AuthFilter;
 import com.lesconstructionssapete.stempyerpserver.platform.security.CompanyAccess;
+import com.lesconstructionssapete.stempyerpserver.platform.security.EmployeeAccess;
+import com.lesconstructionssapete.stempyerpserver.platform.security.WorkstationKeys;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.CompanySetupSteps;
@@ -74,7 +76,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
  * host.start(uowFactory);                    2. platform services + module services, then 3. event handlers
  * host.services().get(UsersApi.class)        (a CLI command stops here)
  * host.startWebServer(config);               4. health + module routes behind the AuthFilter (session from
- *                                            SessionAuthenticator, company + permissions from CompanyAccess)
+ *                                            SessionAuthenticator, company + permissions from CompanyAccess;
+ *                                            a POS session's computer from WorkstationKeys, its employee's
+ *                                            permissions from EmployeeAccess)
  * host.startScheduler(settings);             5. server mode only: start running jobs (registered in start())
  * host.startOutbox(settings);                6. server mode only: start delivering what async event
  *                                            subscriptions wrote to the outbox (CLI commands still write rows)
@@ -289,7 +293,8 @@ public final class ModuleHost {
     var health = new HealthChecks().add("database",
         () -> uowFactory.executeReadOnly(uow -> Jdbc.queryFirst(uow, "SELECT 1", rs -> rs.getInt(1))));
     var authFilter = new AuthFilter(s.get(SessionAuthenticator.class), s.get(CompanyAccess.class),
-        Clock.systemUTC(), Set.copyOf(systemCompanyPermissions));
+        Clock.systemUTC(), Set.copyOf(systemCompanyPermissions), s.find(WorkstationKeys.class).orElse(null),
+        s.find(EmployeeAccess.class).orElse(null));
     var server = new WebServer(config, new ExceptionMapper(new ErrorTranslator(), messages), authFilter::handle);
     server.start(routes -> {
       HealthRoutes.register(routes, health);

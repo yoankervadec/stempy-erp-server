@@ -110,6 +110,9 @@ audit.action.PIN_SET:
 audit.action.PIN_CLEARED:
   en: PIN cleared
   fr: NIP effacé
+audit.action.POS_SIGNED_IN:
+  en: Signed in to the POS
+  fr: Connexion au PDV
 
 error.INVALID_PIN:
   fr: doit compter de 4 à 8 chiffres

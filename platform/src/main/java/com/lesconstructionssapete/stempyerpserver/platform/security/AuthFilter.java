@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.platform.security;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.HashSet;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -12,6 +13,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.BadRequestExcep
 import com.lesconstructionssapete.stempyerpserver.platform.error.ForbiddenException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.UnauthenticatedException;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SessionAuthenticator.Pos;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SessionAuthenticator.Principal;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContexts;
@@ -42,6 +44,19 @@ import io.javalin.http.Context;
  * answers 403 SYSTEM_COMPANY there, and the caller holds only the permissions
  * of the modules that serve it (and the platform's), so /meta, /home and every
  * permission check show and allow nothing else.
+ *
+ * A POS session (docs/ARCHITECTURE.md §37.6) is checked as soon as its token
+ * resolves, on every route:
+ *
+ * - its X-Device-Key must find its own workstation (WorkstationKeys), else
+ * 403 DEVICE_NOT_PAIRED: a copied token is useless on another computer;
+ * - its employee must still be allowed in the POS there (EmployeeAccess),
+ * else 401 SESSION_INVALID.
+ *
+ * Its company is the session's: another X-Company-Id is 403
+ * COMPANY_ACCESS_DENIED. It holds the account's back-office permissions (none
+ * without a membership: 403 COMPANY_ACCESS_DENIED, as for an account session)
+ * plus the employee's POS permissions.
  */
 public final class AuthFilter {
 
@@ -53,17 +68,29 @@ public final class AuthFilter {
   private final CompanyAccess access;
   private final Clock clock;
   private final Set<String> systemCompanyPermissions;
+  private final WorkstationKeys workstations;
+  private final EmployeeAccess employees;
+
+  /** Without the POS: every POS session is refused (401 SESSION_INVALID). */
+  public AuthFilter(SessionAuthenticator authenticator, CompanyAccess access, Clock clock,
+      Set<String> systemCompanyPermissions) {
+    this(authenticator, access, clock, systemCompanyPermissions, null, null);
+  }
 
   /**
    * @param clock                    what "today" is read from, in the company's time zone (§23.15 C13)
    * @param systemCompanyPermissions what a request in the SYSTEM company may hold, at most
+   * @param workstations             finds a POS session's computer; null: no module pairs any
+   * @param employees                a POS session's employee's permissions; null: no POS
    */
   public AuthFilter(SessionAuthenticator authenticator, CompanyAccess access, Clock clock,
-      Set<String> systemCompanyPermissions) {
+      Set<String> systemCompanyPermissions, WorkstationKeys workstations, EmployeeAccess employees) {
     this.authenticator = Objects.requireNonNull(authenticator, "authenticator");
     this.access = Objects.requireNonNull(access, "access");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.systemCompanyPermissions = Set.copyOf(systemCompanyPermissions);
+    this.workstations = workstations;
+    this.employees = employees;
   }
 
   public void handle(Context ctx) {
@@ -72,8 +99,42 @@ public final class AuthFilter {
       return;
     }
     Principal p = authenticator.authenticate(token.get())
-        .orElseThrow(() -> new UnauthenticatedException("SESSION_INVALID", "The session is invalid or has expired"));
-    RequestContexts.setCaller(ctx, p.userId(), () -> resolve(ctx, p.userId(), p.workDate()));
+        .orElseThrow(AuthFilter::sessionInvalid);
+    if (p.pos() == null) {
+      RequestContexts.setCaller(ctx, p.userId(), () -> resolve(ctx, p.userId(), p.workDate()));
+      return;
+    }
+    Pos pos = p.pos();
+    if (employees == null) {
+      throw sessionInvalid();
+    }
+    String deviceKey = DeviceKeys.fromRequest(ctx).orElse(null);
+    if (workstations == null || deviceKey == null
+        || !workstations.workstationId(pos.companyId(), deviceKey).equals(Optional.of(pos.workstationId()))) {
+      throw new ForbiddenException("DEVICE_NOT_PAIRED",
+          "A POS session works only on its own workstation: send its X-Device-Key");
+    }
+    Set<String> posPermissions = employees.posPermissions(p.userId(), pos.companyId(), pos.employeeId(),
+        pos.workstationId()).orElseThrow(AuthFilter::sessionInvalid);
+    RequestContexts.setPosCaller(ctx, p.userId(), () -> resolvePos(ctx, p, posPermissions));
+  }
+
+  /** A POS session: its own company only, with the account's permissions there plus the employee's. */
+  private RequestContext resolvePos(Context ctx, Principal p, Set<String> posPermissions) {
+    long companyId = p.pos().companyId();
+    if (requestedCompany(ctx).filter(id -> id != companyId).isPresent()) {
+      throw new ForbiddenException("COMPANY_ACCESS_DENIED",
+          "A POS session works only in the company it was opened in (" + companyId + ")");
+    }
+    RequestContext rc = resolve(ctx, p.userId(), p.workDate(), companyId);
+    Set<String> permissions = new HashSet<>(rc.permissions());
+    permissions.addAll(posPermissions);
+    return new RequestContext(rc.requestId(), rc.userId(), companyId, permissions, rc.language(),
+        rc.companyZone(), rc.zone(), rc.today(), rc.chosenWorkDate(), p.pos().employeeId());
+  }
+
+  private static UnauthenticatedException sessionInvalid() {
+    return new UnauthenticatedException("SESSION_INVALID", "The session is invalid or has expired");
   }
 
   private RequestContext resolve(Context ctx, long userId, LocalDate workDate) {
@@ -86,6 +147,10 @@ public final class AuthFilter {
           }
           return fallback.getAsLong();
         });
+    return resolve(ctx, userId, workDate, companyId);
+  }
+
+  private RequestContext resolve(Context ctx, long userId, LocalDate workDate, long companyId) {
     Set<String> permissions = access.permissions(userId, companyId)
         .orElseThrow(() -> new ForbiddenException("COMPANY_ACCESS_DENIED",
             "No access to company " + companyId));

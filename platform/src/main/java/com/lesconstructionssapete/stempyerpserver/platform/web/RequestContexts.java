@@ -31,6 +31,7 @@ public final class RequestContexts {
   private static final String RESOLVER_KEY = "stempy.requestContextResolver";
   private static final String REQUEST_CONTEXT_KEY = "stempy.requestContext";
   private static final String SYSTEM_COMPANY_KEY = "stempy.systemCompany";
+  private static final String POS_SESSION_KEY = "stempy.posSession";
 
   /**
    * Shown when the request id was never set, e.g. the failure happened before
@@ -61,10 +62,28 @@ public final class RequestContexts {
     ctx.attribute(RESOLVER_KEY, resolver);
   }
 
+  /** As above, for a POS session (docs/ARCHITECTURE.md §37.6): see {@link #isPosSession}. */
+  public static void setPosCaller(Context ctx, long userId, Supplier<RequestContext> resolver) {
+    setCaller(ctx, userId, resolver);
+    ctx.attribute(POS_SESSION_KEY, Boolean.TRUE);
+  }
+
+  /**
+   * Whether the request came with a POS session's token, without resolving a
+   * company: for the routes a POS session may not use (a sign-in, a password
+   * change).
+   */
+  public static boolean isPosSession(Context ctx) {
+    return Boolean.TRUE.equals(ctx.attribute(POS_SESSION_KEY));
+  }
+
   /** An already-resolved context, e.g. from a test or development filter. */
   public static void set(Context ctx, RequestContext requestContext) {
     ctx.attribute(USER_ID_KEY, requestContext.userId());
     ctx.attribute(REQUEST_CONTEXT_KEY, requestContext);
+    if (requestContext.employeeId() != null) {
+      ctx.attribute(POS_SESSION_KEY, Boolean.TRUE);
+    }
   }
 
   /** The route serves the SYSTEM company too (Routes.alsoInSystemCompany); set before its handler runs. */

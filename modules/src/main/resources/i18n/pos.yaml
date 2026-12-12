@@ -1,0 +1,11 @@
+# POS: the sign-in (docs/ARCHITECTURE.md §33, §37.6, §23.5). UTF-8.
+# Each key lists its texts by language. error.* are French only: English is the code's own message.
+
+module.pos:
+  en: POS
+  fr: PDV
+
+error.NOT_A_STORE_ACCOUNT:
+  fr: Seul le compte d'un magasin connecte les employés au PDV
+error.STORE_MISMATCH:
+  fr: Ce poste ne se trouve pas dans le magasin de ce compte

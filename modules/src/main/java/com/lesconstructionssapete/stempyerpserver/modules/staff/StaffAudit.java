@@ -7,6 +7,11 @@ public final class StaffAudit {
   public static final String PIN_SET = "PIN_SET";
   /** An employee's PIN cleared, on entity "employee". */
   public static final String PIN_CLEARED = "PIN_CLEARED";
+  /**
+   * An employee signed in to the POS (§37.6), on entity "employee", by the
+   * store account; records the workstation as workstationId.
+   */
+  public static final String POS_SIGNED_IN = "POS_SIGNED_IN";
 
   private StaffAudit() {
   }

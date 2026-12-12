@@ -8,14 +8,18 @@ import java.util.Optional;
  * (which owns the sessions table) and published in the ServiceRegistry; the
  * platform's AuthFilter only depends on this interface.
  *
- * A session identifies a user only: the company is chosen per request (see
- * AuthFilter), and permissions depend on that company (CompanyAccess).
+ * An account session identifies a user only: the company is chosen per
+ * request (see AuthFilter), and permissions depend on that company
+ * (CompanyAccess). A POS session (docs/ARCHITECTURE.md §37.6) also names an
+ * employee signed in at one workstation of one company, under the account's
+ * session.
  */
 public interface SessionAuthenticator {
 
   /**
    * The caller behind {@code token}, or empty if the token is unknown, expired,
-   * idle too long, revoked, or its user is disabled. Called on every
+   * idle too long, revoked, or its user is disabled; for a POS session, also
+   * when the account session it belongs to has ended. Called on every
    * authenticated request.
    */
   Optional<Principal> authenticate(String token);
@@ -23,11 +27,21 @@ public interface SessionAuthenticator {
   /**
    * @param workDate the session's work date (§23.15 C13); null: it follows
    *                 the company's today
+   * @param pos      what a POS session is bound to; null for an account
+   *                 session
    */
-  record Principal(long userId, LocalDate workDate) {
+  record Principal(long userId, LocalDate workDate, Pos pos) {
 
     public Principal(long userId) {
-      this(userId, null);
+      this(userId, null, null);
     }
+
+    public Principal(long userId, LocalDate workDate) {
+      this(userId, workDate, null);
+    }
+  }
+
+  /** A POS session's company, employee and workstation: it works only there, as them, on that computer. */
+  record Pos(long companyId, long employeeId, long workstationId) {
   }
 }

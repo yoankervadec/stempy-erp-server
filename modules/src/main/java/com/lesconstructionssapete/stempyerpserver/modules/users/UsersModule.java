@@ -12,6 +12,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.operations.Creat
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CreateSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CreateUserOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.DeletePreferenceOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.EndPosSessionsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.OpenPosSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindCredentialOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindLoginCandidateOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CheckActiveMemberOperation;
@@ -190,7 +192,8 @@ public class UsersModule implements ERPModule {
         new SessionService(uowFactory, new ResolveSessionOperation(sessions, settings), clock));
     serviceRegistry.register(CompanyAccess.class, companyAccess);
     serviceRegistry.register(UsersApi.class, new UsersApiService(authService, authorization,
-        new FindRoleGrantsOperation(accounts), new CheckActiveMemberOperation(accounts)));
+        new FindRoleGrantsOperation(accounts), new CheckActiveMemberOperation(accounts),
+        new OpenPosSessionOperation(sessions, settings), new EndPosSessionsOperation(sessions), clock));
     sessionCleanup = new SessionCleanupService(uowFactory, settings, clock,
         new PurgeDeadSessionsOperation(sessions));
 

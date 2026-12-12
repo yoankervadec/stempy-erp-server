@@ -102,7 +102,9 @@ audit.action.OVERRIDES_CHANGED:
   fr: Exceptions de permissions modifiées
 
 error.INVALID_CREDENTIALS:
-  fr: Numéro d'utilisateur ou mot de passe invalide
+  fr: "Identifiants invalides : vérifiez le numéro et le mot de passe, ou le NIP"
+error.POS_SESSION:
+  fr: Une session du PDV ne peut pas faire ceci ; utilisez la session du compte
 error.USER_NOT_FOUND:
   fr: "Utilisateur introuvable : {user}"
 error.ROLE_NOT_FOUND:

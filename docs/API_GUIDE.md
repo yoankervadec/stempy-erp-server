@@ -218,7 +218,11 @@ DELETE /auth/me/preferences/list.product
 
 ### `POST /auth/logout`
 
-`204`. Ends this session only (others stay valid). Doesn't need a company. Logging out twice: the second gets `401`.
+`204`. Ends this session only (others stay valid), and the POS sessions opened under it (§13i). Doesn't need a company. Logging out twice: the second gets `401`.
+
+### With a POS session's token
+
+A POS session (§13i) uses these routes too, from its own computer (`X-Device-Key`): `/auth/logout` ends that POS session only, `GET /auth/session` answers with its own `expiresAt` and the POS `idleTimeoutSeconds` (1800), `GET /auth/me` lists the account's permissions plus the employee's `pos.*` ones. `POST /auth/me/password` is `403 POS_SESSION`: change the password with the account's own session.
 
 ---
 
@@ -1589,16 +1593,74 @@ Once paired, send `X-Device-Key: <deviceKey>` on that company's requests.
 
 `GET /devices/workstations/current`: the row this key is paired to, with `_refs` and `_meta`, enabled or not (check `isEnabled`). No permission needed beyond being in the company: it is the caller's own computer. `404 DEVICE_NOT_PAIRED` for no key, an unknown key, or one unpaired, replaced or deleted since: drop the stored key. A key paired in another company finds nothing in this one.
 
-Elsewhere a missing or wrong key is ignored. Routes that will need a device (POS sign-in, the POS) will answer `403 DEVICE_NOT_PAIRED`. The key is the computer's, not a user's: it never signs anyone in by itself.
+Elsewhere a missing or wrong key is ignored, except for the POS: its sign-in, and every request made with a POS session, answer `403 DEVICE_NOT_PAIRED` (§13i). The key is the computer's, not a user's: it never signs anyone in by itself.
 
 ### A workstation's store and store accounts
 
-- **`siteId`** on a workstation: optional, the store it stands in (a `STORE` site of the company, else `422 siteId: NOT_A_STORE`). The POS will only open on a workstation of the store account's store.
+- **`siteId`** on a workstation: optional, the store it stands in (a `STORE` site of the company, else `422 siteId: NOT_A_STORE`). The POS opens only on a workstation of the store account's store (§13i).
 - **Store accounts** (`/devices/store-accounts`, entity routes as in §5, permissions `devices.storeAccount.*`, resource `storeAccount`): the user accounts that belong to one store. Such an account signs in with its password on that store's computers, and employees open POS sessions under it (coming next).
   - **Fields:** `userId` (required), `siteId` (required, a store) and `isEnabled`.
   - **One per user in a company:** `422 userId: ALREADY_EXISTS`; deleting one frees the user.
   - **The user must be able to work in the company:** while the store account is enabled, its user must be enabled, with enabled access to the company (`422 userId: NOT_AN_ACTIVE_MEMBER`). Give the account access (§12) first.
   - A head office account simply has no store account.
+
+## 13i. POS sign-in
+
+In a store, the store account (§13h) signs the computer in with its password; launching the POS then asks for an employee's staff ID and PIN (§13f), which open a **POS session**: that employee, on that workstation, under the account's session (docs/ARCHITECTURE.md §37.6). "Switch cashier" signs out and asks again.
+
+### `POST /pos/sign-in`
+
+Called with the **store account's** token, the computer's `X-Device-Key`, and the company (`X-Company-Id` or the default):
+
+```http
+POST /pos/sign-in
+X-Device-Key: Qm9...
+{ "employeeNo": "C-1", "pin": "1234" }
+```
+
+```json
+{
+  "token": "Zx8...43 characters",
+  "expiresAt": "2026-12-19T15:00:00Z",
+  "idleTimeoutSeconds": 1800,
+  "employee": { "id": 4, "employeeNo": "C-1", "name": "Chloe", "posRole": { "id": 2, "code": "CASHIER", "name": "Cashier" } },
+  "workstation": { "id": 7, "code": "POS-01" },
+  "store": { "id": 3, "code": "MTL", "name": "Montreal" },
+  "companyId": 2
+}
+```
+
+- The token is shown only here (`Cache-Control: no-store`). Keep the account's token too: the POS session runs under it.
+- `employeeNo` is matched case aside. Each sign-in on the same account session replaces the POS session before it.
+- Audited as `POS_SIGNED_IN` on the employee, with the workstation.
+
+Refused, in this order:
+
+| Refused | With |
+| --- | --- |
+| Called with a POS session's token | `403 POS_SESSION` |
+| The account may not work in the company | `403 COMPANY_ACCESS_DENIED` |
+| `employeeNo` or `pin` missing, another field | `422 REQUIRED`, `UNKNOWN_FIELD` |
+| The account is no enabled store account in the company | `403 NOT_A_STORE_ACCOUNT` |
+| No `X-Device-Key`, or not an enabled workstation of the company | `403 DEVICE_NOT_PAIRED` |
+| The workstation has no store, or another store than the account's | `403 STORE_MISMATCH` |
+| 20 failures on this workstation, or 5 for this staff ID on any workstation, in 15 minutes | `429 LOGIN_RATE_LIMITED` |
+| An unknown or disabled employee, no PIN or a wrong one, not allowed at this store, or no POS role giving `pos.sale.make` | `401 INVALID_CREDENTIALS` (nothing says which) |
+
+### Requests with a POS token
+
+Send the POS token as `Authorization: Bearer`, **with the same `X-Device-Key`**, on every request:
+
+- It holds the account's back-office permissions (product and customer lookups...) plus the employee's POS ones (`pos.sale.make`...): see `GET /auth/me` or `/meta`. An account token never holds a `pos.*` permission.
+- Its company is the session's; another `X-Company-Id` is `403 COMPANY_ACCESS_DENIED`.
+- Without the key, or with another computer's: `403 DEVICE_NOT_PAIRED`.
+- It ends (`401 SESSION_INVALID`, sign the employee in again) after 30 minutes without use, when the account session ends, at sign-out, and as soon as the employee may no longer sign in there: disabled, POS role gone, disabled or no longer giving `pos.sale.make`, no longer at that store; or the workstation moved, the store account disabled. Using it keeps the account session alive.
+
+### `POST /pos/sign-out`
+
+`204`, no company needed. With the POS token: ends that POS session. With the account's token: ends the account's POS session, and the account stays signed in. `/auth/logout` with the account's token ends both.
+
+---
 
 ## 14. Optional: a second user and company, to test permissions
 

@@ -168,8 +168,9 @@ public class AuthService {
    * Reads only: it doesn't extend the session beyond what any request does.
    *
    * @param token the caller's session
+   * @param pos   whether it is a POS session: its idle timeout is the POS one
    */
-  public SessionResponse session(long userId, String token) {
+  public SessionResponse session(long userId, String token, boolean pos) {
     record Loaded(Optional<UserProfile> user, Optional<Instant> expiresAt, UserCompanies companies,
         Language language) {
     }
@@ -183,11 +184,12 @@ public class AuthService {
     if (loaded.user().isEmpty() || loaded.expiresAt().isEmpty()) { // ended since the filter looked
       throw new UnauthenticatedException("SESSION_INVALID", "The session is invalid or has expired");
     }
-    return new SessionResponse(loaded.expiresAt().get(), settings.idleTimeout().toSeconds(), loaded.user().get(),
+    return new SessionResponse(loaded.expiresAt().get(),
+        (pos ? settings.posIdleTimeout() : settings.idleTimeout()).toSeconds(), loaded.user().get(),
         loaded.companies().companies(), loaded.companies().defaultCompanyId(), loaded.language().code());
   }
 
-  /** Ends the session; logging out twice is harmless. */
+  /** Ends the session, and an account session's POS sessions; logging out twice is harmless. */
   public void logout(String token) {
     uowFactory.execute(uow -> revokeSession.execute(uow, new RevokeSessionOperation.Input(token, now())));
   }

@@ -20,7 +20,7 @@ Update this block with every merge. Each line points at its design.
 
 Everything in "Progress" marked done is merged into `main`; pushed up to the tax admin routes (2026-12-11).
 
-**Desktop asks done 2026-12-12**: Session restore (`GET /auth/session`, §3.4) and Workstations (§36, V11, now V12). PIN sign-in was redesigned with the user the same day: users are app accounts (back office), employees with a PIN and a POS role sign in to the POS. **Next: docs/STAFF_AND_POS_SIGN_IN.md**, in four sessions: A1 done 2026-12-12 (the schema reset to a new baseline, V1 to V13; the `staff` module with employees and commission plans, employees as sales staff; back-office approvals and the user PIN removed, §32.7, §37), A2 done 2026-12-12 (POS roles, the `pos.*` split, employee PINs, `StaffApi.checkPin`, §37.5), B1 done 2026-12-12 (a workstation's store, store accounts, `WorkstationKeys`, §36.6), then B2 (POS sign-in).
+**Desktop asks done 2026-12-12**: Session restore (`GET /auth/session`, §3.4) and Workstations (§36, V11, now V12). PIN sign-in was redesigned with the user the same day and built in four sessions, all done 2026-12-12: users are app accounts (back office); employees with a PIN and a POS role sign in to the POS. A1: the schema reset to a new baseline (V1 to V13), the `staff` module with employees and commission plans, employees as sales staff, back-office approvals and the user PIN removed (§32.7, §37). A2: POS roles, the `pos.*` split, employee PINs, `StaffApi.checkPin` (§37.5). B1: a workstation's store, store accounts, `WorkstationKeys` (§36.6). B2: the `pos` module, `POST /pos/sign-in` and POS sessions, checked by the `AuthFilter` on every request (§37.6). The design file (`docs/STAFF_AND_POS_SIGN_IN.md`) was folded into §36.6 and §37 and deleted; what it left for later is §37.7. **Next:** the desktop picks up the sign-in (CLIENT_UPDATES), then the POS itself (§33.15).
 
 **The foundation work is done (2026-12-09 to 2026-12-11)**: feature work paused to rebuild the schema and the framework under it before the POS. Its decisions are in the sections they concern: the schema conventions and the frozen baseline (§35), the SYSTEM company, roles per company and cross-company assignment (§16.2, §16.7, §16.15), field permissions and the route test (§16.3, §16.4), events (§9), setup profiles (§34). Feature work resumes with the POS (§33.15).
 
@@ -98,6 +98,7 @@ Everything in "Progress" marked done is merged into `main`; pushed up to the tax
 | Staff A1: schema reset (V1 to V13), `staff` module, employees as sales staff, back-office approvals removed | done 2026-12-12 | §37, §32.7, §35.7 |
 | Staff A2: POS roles, the `pos.*` permission split, employee PINs, `StaffApi.checkPin` | done 2026-12-12 | §37.5 |
 | Staff B1: a workstation's store, store accounts, `WorkstationKeys`; devices after inventory | done 2026-12-12 | §36.6 |
+| Staff B2: the `pos` module, POS sign-in and sign-out, POS sessions in the `AuthFilter`, `EmployeeAccess` | done 2026-12-12 | §37.6 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -286,10 +287,12 @@ platform/
 ├── security/                       Sessions, permissions (§3.4, §16)
 │   ├── SessionAuthenticator.java   Interface: token -> Optional<Principal>. Implemented by modules.users.
 │   ├── WorkstationKeys.java        Interface: device key -> workstation id in a company. Implemented by modules.devices (§36.6).
+│   ├── EmployeeAccess.java         Interface: a POS session's employee -> their POS permissions now. Implemented by modules.pos (§37.6).
 │   ├── CompanyAccess.java          Interface: permissions(user, company), defaultCompany(user), language;
 │   │                               CachedCompanyAccess wraps it (TTL auth.permissions.cacheTtl).
 │   ├── PermissionRegistry.java     Declared permissions; frozen at startup. pos.* ones are POS permissions (§37.5).
 │   ├── AuthFilter.java             Bearer token -> RequestContext. No header = anonymous; bad token = 401.
+│   │                               A POS session: its computer and employee checked on every request (§37.6).
 │   ├── SessionTokens.java          256-bit random tokens; only SHA-256(token) is stored.
 │   ├── PasswordHasher.java         PBKDF2-HMAC-SHA256, 600k iterations, self-describing format, needsRehash() (login, employee PINs).
 │   ├── LoginThrottle.java          In-memory lockout per user + IP (move to Redis if replicated).
@@ -395,6 +398,7 @@ Opaque, server-side sessions (not JWT), chosen so sessions can be revoked instan
 - Every request: `AuthFilter` -> `SessionAuthenticator.authenticate(token)` (an indexed lookup; `last_seen_at` touched at most once a minute).
 - A session ends after `auth.session.idleTimeout` of inactivity or `auth.session.maxLifetime` after login, on logout, or when the password is changed.
 - Failed logins are throttled per user + client IP (`auth.login.maxFailures` within `auth.login.lockout`).
+- A **POS session** (2026-12-12, §37.6) is a second row under an account session: an employee signed in at one workstation. It ends after `auth.posSession.idleTimeout` (30 minutes), and no later than the account session; logging the account out ends it too.
 - A password hash made with a weaker setting than today's (`PasswordHasher.needsRehash`: fewer iterations) is replaced at the next successful login, in the transaction that creates the session (2026-12-11). The new hash is computed before it, like the check. It goes into the same `user_credentials` row (same password, same creator; not audited), and only if that row still holds the old hash, so a password changed meanwhile wins. Raising the iteration count therefore upgrades each account as it logs in.
 
 ---
@@ -471,7 +475,9 @@ modules/
 ├── gl/               general ledger (§22): GeneralLedgerApi; chart of accounts, fiscal years and periods,
 │                     dimensions, journal entries and reversals, trial balance and account ledger
 ├── pricing/          PricingApi: dated prices, price changes, job pricing.apply-price-changes (§32)
+├── staff/            StaffApi: employees, POS roles, PINs, commission plans (§37)
 ├── sales/            sales invoices and credit notes, their setup and PDFs (§28); later quotes, orders
+├── pos/              the POS: for now its sign-in and sign-out, POS sessions, EmployeeAccess (§37.6)
 └── system/
     ├── scheduling/   scheduler admin API under /scheduler (schedules, run now, history; §17.5)
     └── numbering/    numbering admin API under /numbering (series, counters, set-next, history; §21.7)
@@ -3495,7 +3501,7 @@ The stores' registers: selling, taking payments, returning, and handing over wha
 A **session** is one drawer from opening to closing. `pos_sessions`: `register_id`, `status` (`OPEN`, `CLOSED`), `opened_at/by`, `opening_float`, `closed_at/by`, and per counted tender the expected and counted amounts, then over or short. At most one `OPEN` session per register.
 
 - **Open** (`pos.session.open`): the cashier counts the float, by denomination or as a total.
-- **Cashiers**: anyone with `pos.sale` signs in on an open session with their user number and PIN and is switched out the same way. Each transaction records its cashier. The session, and so the drawer, has one accountable person: whoever opens and closes it.
+- **Cashiers** (redesigned 2026-12-12, §37): an employee whose POS role gives `pos.sale.make` signs in with their staff ID and PIN, which opens a POS session on the workstation under the store account's session (§37.6), and is switched out the same way. What they may do in the POS is their POS role's, not a user role's. Each transaction records its cashier. The session, and so the drawer, has one accountable person: whoever opens and closes it.
 - **Cash movements** (`pos_cash_movements`): `DROP` (to the safe, during the day), `PAID_OUT` (petty expense: an expense account and a reason, `pos.cash.paid-out`), `PAID_IN`, `NO_SALE` (the drawer opened without a sale, reason required, `pos.cash.no-sale`). Each is printed on a slip and counted in the session's expected cash.
 - **X report**: the session so far (sales, returns, by tender, by cashier, movements, expected cash). Any time, changes nothing.
 - **Close** (`pos.session.close`): open carts must be completed, suspended to another session or voided. The cashier enters what was counted per counted tender **before seeing what was expected** (a blind count). Then the **Z report**: expected, counted, over or short per tender. Over or short posts to the over/short account. Cash goes from the till account to the safe account (or stays in the till as the next float). Cheques and card totals go to their clearing accounts as counted (§33.5).
@@ -3642,7 +3648,7 @@ Declared by `pos` and `sales`. Limited actions will use the POS approvals (an em
 | --- | --- |
 | `pos.register.manage`, `pos.store.manage` | set up stores and registers, pair a register |
 | `pos.session.open`, `pos.session.close` | open and close a drawer |
-| `pos.sale` | sell on an open session (cashier) |
+| `pos.sale.make` (declared 2026-12-12) | sell on an open session (cashier); signs in to the POS (§37.6) |
 | `pos.transaction.void` | void an open cart |
 | `pos.return`, `pos.return.no-receipt`, `pos.return.late` | returns, without receipt, past the window |
 | `pos.refund.cash-over-limit` | cash refunds above the store's limit |
@@ -3845,7 +3851,7 @@ A fixed set of values is a Java enum, stored as its `name()` in a `VARCHAR(32)`,
 
 - **The baseline** (2026-12-09) replaced the history V1 to V36 with one file per area, `V1__users_and_companies` to `V9__sales` (table in §3.1). Sections written before it may name an old migration (V2 to V36): that means the old history.
 - **Frozen at V9 on 2026-12-11.** Never edit an applied migration: a change to the schema is a new file.
-- **Reset once more on 2026-12-12**, on purpose, for employees and the POS (docs/STAFF_AND_POS_SIGN_IN.md, section 3): the files were edited where their tables are defined (the user PIN left `users`, a POS session's columns joined `user_sessions`, `sales_staff` and the approval columns left sales, a workstation gained its store), `V9__staff` was put before sales, which moved sales, tax admin and workstations to V10 to V12, and `V13__pos` added store accounts. No database held anything of value (the setup profiles are reapplied). The baseline is now V1 to V13: the next change is `V14__...`. `MigrationChecksumsTest` (platform, no database) holds each file's SHA-256 and fails when one changes; a new migration adds its line there. Flyway also validates checksums at startup, so an edited file would stop every database already past it.
+- **Reset once more on 2026-12-12**, on purpose, for employees and the POS (§37): the files were edited where their tables are defined (the user PIN left `users`, a POS session's columns joined `user_sessions`, `sales_staff` and the approval columns left sales, a workstation gained its store), `V9__staff` was put before sales, which moved sales, tax admin and workstations to V10 to V12, and `V13__pos` added store accounts. No database held anything of value (the setup profiles are reapplied). The baseline is now V1 to V13: the next change is `V14__...`. `MigrationChecksumsTest` (platform, no database) holds each file's SHA-256 and fails when one changes; a new migration adds its line there. Flyway also validates checksums at startup, so an edited file would stop every database already past it.
 - **Every migration has a description** (`V5__master_data.sql`), and an applied one is never renamed.
 - The staging database (deployed at the old V23, never used for real) is dropped before the first deploy of the baseline, which can't validate against the old history. A local dev database is dropped and its companies recreated with `create-company` (README).
 
@@ -3895,17 +3901,17 @@ Other modules use `DevicesApi.workstation(uow, companyId, deviceKey)`: the live 
 
 ### 36.6 A workstation's store and store accounts (built 2026-12-12, staff session B1)
 
-Part of the POS sign-in design (§37, docs/STAFF_AND_POS_SIGN_IN.md). No migration: the A1 reset made `workstations.site_id` (V12) and `pos_store_accounts` (V13).
+Part of the POS sign-in design (§37). No migration: the A1 reset made `workstations.site_id` (V12) and `pos_store_accounts` (V13).
 
-- **A workstation's store:** `siteId`, optional (a head office computer has none), a `STORE` site of the company: `422 siteId: NOT_A_STORE`, param `kind`, or the generic `INVALID_REFERENCE`. It is in the card's `general` section and the list. `DevicesApi.PairedWorkstation` carries it (`siteId`, null when none). A POS session will need it to be the store account's store (`STORE_MISMATCH`, B2).
+- **A workstation's store:** `siteId`, optional (a head office computer has none), a `STORE` site of the company: `422 siteId: NOT_A_STORE`, param `kind`, or the generic `INVALID_REFERENCE`. It is in the card's `general` section and the list. `DevicesApi.PairedWorkstation` carries it (`siteId`, null when none). A POS sign-in needs it to be the store account's store (`STORE_MISMATCH`, §37.6).
 - **Store accounts** (`StoreAccount`, `/devices/store-accounts`, the generic entity routes, `devices.storeAccount.*`): a user account that belongs to one store of the company. It signs in with its password on that store's computers, and employees open POS sessions under it.
   - **Fields:** `userId` (required), `siteId` (required, a `STORE` site: `NOT_A_STORE`) and `isEnabled`.
   - **One per user in a company:** `userId` is unique (`ALREADY_EXISTS`). A deleted one frees the user, and the same user may be a store account in another company.
-  - **The account may work in the company:** while the store account is enabled, its user must be enabled, with an enabled membership in the company (`422 userId: NOT_AN_ACTIVE_MEMBER`, through the new `UsersApi.isActiveMember`). A disabled store account isn't checked. The rule runs on every write, so a store account whose user lost access must be fixed or disabled before anything else about it changes. The POS sign-in checks the membership again (B2).
+  - **The account may work in the company:** while the store account is enabled, its user must be enabled, with an enabled membership in the company (`422 userId: NOT_AN_ACTIVE_MEMBER`, through the new `UsersApi.isActiveMember`). A disabled store account isn't checked. The rule runs on every write, so a store account whose user lost access must be fixed or disabled before anything else about it changes. A POS session checks the membership again on every request, through `CompanyAccess` (§37.6).
   - **Why here, not on the membership:** users comes first among the modules and can't check a site.
   - `DevicesApi.storeAccount(uow, companyId, userId)` gives `StoreAccountInfo(id, siteId, isEnabled)`, enabled or not, or nothing for a head office account.
 - **Module order:** `DevicesModule` moved after `InventoryModule` (`InventoryApi.sites`, `SiteInfo.isStore`). Nothing before inventory uses it, and its menu group comes later in `/meta`.
-- **`WorkstationKeys`** (platform, `security`), published by devices (`WorkstationService`), for B2's `AuthFilter`: `workstationId(companyId, deviceKey)` gives the id of the company's live, enabled workstation paired to the key, in a transaction of its own. It touches `lastSeenAt` as `DevicesApi.workstation` does, at most every 5 minutes. Nothing calls it yet.
+- **`WorkstationKeys`** (platform, `security`), published by devices (`WorkstationService`), for the `AuthFilter`: `workstationId(companyId, deviceKey)` gives the id of the company's live, enabled workstation paired to the key, in a transaction of its own. It touches `lastSeenAt` as `DevicesApi.workstation` does, at most every 5 minutes. Since B2 the `AuthFilter` calls it on every request made with a POS session (§37.6).
 - **Tests:** `StoreAccountsMySqlTest` covers:
   - a workstation's store: a warehouse, another company's site, none;
   - the key lookups with the store, through another company and a disabled workstation;
@@ -3914,7 +3920,7 @@ Part of the POS sign-in design (§37, docs/STAFF_AND_POS_SIGN_IN.md). No migrati
 
 ### 36.7 Known gaps and limits
 
-- **`lastSeenAt` is only as fresh as the key checks**: today only `current` (the client calls it at launch and for "This computer"). It becomes a real "last seen" once PIN sign-in and the POS check the key; a check on every request would need a filter in `platform`.
+- **`lastSeenAt` is only as fresh as the key checks**: `current` (the client calls it at launch and for "This computer"), the POS sign-in, and every request made with a POS session (§37.6). A computer used only for the back office is seen at launch.
 - **`clientVersion` is written at pairing only.** An updated client shows its old version until paired again, unless a later ask adds it to `current` or a header.
 - **No throttle on `current`.** A wrong key costs one indexed lookup; guessing a 256-bit key is not a concern.
 - **One confirmation text for `pair`.** The client asked for a second text naming `pairedHost` when the row is paired; an action has one, so it says "a computer already paired to it is unpaired".
@@ -3923,13 +3929,14 @@ Part of the POS sign-in design (§37, docs/STAFF_AND_POS_SIGN_IN.md). No migrati
 
 ## 37. Staff
 
-_Status: designed 2026-12-12 with the user (docs/STAFF_AND_POS_SIGN_IN.md, which holds the rest of the design until it is built). Session A1 built 2026-12-12: employees and commission plans in the `staff` module, employees as sales staff, back-office approvals removed (§32.7), the schema for the rest (POS roles, store accounts, POS sessions). Session A2 built 2026-12-12: POS roles, the `pos.*` permission split, employee PINs, `StaffApi.checkPin` and `posPermissions` (§37.5). Session B1 built 2026-12-12: a workstation's store and store accounts (§36.6). POS sign-in comes in the next session._
+_Status: designed 2026-12-12 with the user, and built in four sessions the same day (the design file, docs/STAFF_AND_POS_SIGN_IN.md, was folded into this section and §36.6, then deleted). Session A1 built 2026-12-12: employees and commission plans in the `staff` module, employees as sales staff, back-office approvals removed (§32.7), the schema for the rest (POS roles, store accounts, POS sessions). Session A2 built 2026-12-12: POS roles, the `pos.*` permission split, employee PINs, `StaffApi.checkPin` and `posPermissions` (§37.5). Session B1 built 2026-12-12: a workstation's store and store accounts (§36.6). Session B2 built 2026-12-12: the POS sign-in (§37.6). What comes later is §37.7._
 
 ### 37.1 The model
 
 - **Users are app accounts**, and user roles are the back office's: they say what can be done there. Head office accounts have no store; a store account (§36.6) belongs to one store. Both sign in with a password.
 - **Employees are people**, for the POS and for sales: a staff ID and a PIN, one POS role, a home store and other stores they may work at, and optionally the user account of the same person.
-- In a store, the store account signs the computer in; launching the POS asks for a staff ID and PIN, which open a POS session for that employee on that workstation under the account's session (B2).
+- In a store, the store account signs the computer in; launching the POS asks for a staff ID and PIN, which open a POS session for that employee on that workstation under the account's session (§37.6). "Switch cashier" ends it and asks again. A head office account never opens the POS.
+- **Permissions:** a permission whose name starts with `pos.` is a POS permission, given only by POS roles; every other one is a back-office permission, given only by user roles (§37.5). An account session holds the account's back-office permissions; a POS session holds those plus the employee's POS permissions. Anything set up in the back office is a back-office permission, even when it serves the POS (`staff.posRole.*`, `staff.employee.*`, `devices.storeAccount.*`).
 
 ### 37.2 Employees as built (A1)
 
@@ -3975,7 +3982,62 @@ _Status: designed 2026-12-12 with the user (docs/STAFF_AND_POS_SIGN_IN.md, which
   - `checkPin(uow, companyId, employeeNo, pin, siteId)` gives a `PosEmployee(id, employeeNo, name, permissions)` when all of these hold: the employee is enabled; their PIN matches; the site is their home store or an enabled line of their `stores`; their POS role is enabled and gives at least one permission. Otherwise it gives nothing, so the result never says which check failed.
     - The staff ID is matched case aside, after trimming. Without a PIN the check still runs against a dummy hash, so it takes as long either way. A stronger hash replaces the stored one on success (`needsRehash`).
     - It is throttled per company and staff ID with `LoginThrottle.reserve`, using the login settings (`auth.login.maxFailures`, `auth.login.lockout`), in a throttle of the staff module's own: every check counts until one succeeds, and past the limit it throws `429 LOGIN_RATE_LIMITED`.
-  - `posPermissions(uow, companyId, employeeId)` gives what the role gives now: every declared POS permission for `allPermissions`, otherwise the stored ones still declared. It is empty when the employee or the role is disabled, or there is no role.
-- **For B2:**
-  - Permission names need at least three segments (`PermissionRegistry.NAME`), so §33.12's `pos.sale` and `pos.return` must become e.g. `pos.sale.make` and `pos.return.make` when the POS declares them.
-  - `checkPin` takes the caller's transaction. The hash check runs inside it, as a password check does at login.
+  - `posPermissions(uow, companyId, employeeId, siteId)` gives what the role gives now: every declared POS permission for `allPermissions`, otherwise the stored ones still declared. It is empty when the employee or the role is disabled, there is no role, or (since B2) they may not work at the site.
+  - Since B2, `PosEmployee` also names the POS role (`PosRoleRef(id, code, name)`), and `recordPosSignIn` writes `POS_SIGNED_IN` on the employee (§37.6).
+- **Permission names need at least three segments** (`PermissionRegistry.NAME`), so §33.12's `pos.sale` is declared as `pos.sale.make` (B2); `pos.return` will be e.g. `pos.return.make` when the POS declares it.
+- **`checkPin` takes the caller's transaction.** The hash check runs inside it, as a password check does at login.
+
+### 37.6 POS sign-in as built (B2)
+
+- **Module** `PosModule` (`modules/pos/`), in `AllModules` after `SalesModule` and before `CompaniesAdminModule`: it uses users (POS sessions), devices (the workstation, the store account), inventory (the store) and staff (the PIN, POS permissions). It declares `pos.sale.make` ("Sell at the POS: sign in to a till"), the first POS permission, and publishes `EmployeeAccess` (`PosService`). It has no entity and no menu group yet.
+- **`POST /pos/sign-in {employeeNo, pin}`**, called with the store account's token, `X-Device-Key` and the company (`X-Company-Id` or the default). Open to any session (`RoutePermissionsMySqlTest`): the route makes its own checks. Refusals, in this order:
+
+  | Refusal | When |
+  |---|---|
+  | `403 POS_SESSION` | called with a POS session's token |
+  | `403 COMPANY_ACCESS_DENIED` | the account may not work in the company (the request's company is resolved through `CompanyAccess`, as on every route; this is the membership check B1 asked for) |
+  | `422` | `employeeNo` or `pin` missing or not a string, another field |
+  | `403 NOT_A_STORE_ACCOUNT` | the account is no enabled store account in the company |
+  | `403 DEVICE_NOT_PAIRED` | no key, or not an enabled workstation of the company |
+  | `403 STORE_MISMATCH` | the workstation has no store, or another store than the account's |
+  | `429 LOGIN_RATE_LIMITED` | 20 failures on this workstation in the login lockout window (`PosModule.TILL_MAX_FAILURES`), or 5 for this staff ID on any workstation (`StaffApi.checkPin`, the login settings) |
+  | `401 INVALID_CREDENTIALS` | an unknown or disabled employee, no PIN or a wrong one, not allowed at that store, no enabled POS role, or one that doesn't give `pos.sale.make`. Nothing says which. |
+
+- **On success**, in one transaction:
+  - `UsersApi.openPosSession` adds a `user_sessions` row: the account as `user_id`, its session as `parent_session_id`, and `pos_company_id`, `employee_id`, `workstation_id`. It expires with the account session (its `expires_at`), and replaces the account session's earlier POS sessions: one employee at a time on a till.
+  - `StaffApi.recordPosSignIn` writes `POS_SIGNED_IN` on the employee's history, by the store account, with `workstationId`.
+  - The key lookup touches the workstation's `lastSeenAt` (at most every 5 minutes).
+  - The answer, sent with `Cache-Control: no-store`: `{token, expiresAt, idleTimeoutSeconds, employee{id, employeeNo, name, posRole{id, code, name}}, workstation{id, code}, store{id, code, name}, companyId}`.
+- **Throttles:** the till's counts every failure on the workstation, whoever it was for; a success gives back only its own attempt (`LoginThrottle.release`, new), so a cashier signing in doesn't wipe someone else's guesses. The staff ID's is `checkPin`'s (§37.5): per company and staff ID, whatever the workstation.
+- **The idle timeout:** `auth.posSession.idleTimeout` (an ISO duration like the other auth settings; default 30 minutes, or the account's idle timeout if that is shorter). Longer than `auth.session.idleTimeout` fails at startup.
+- **Ending a POS session:**
+  - `POST /pos/sign-out` (no company needed): with a POS session's token, ends it; with an account session's, ends that session's POS sessions and keeps the account signed in.
+  - `/auth/logout` with a POS session's token ends it only; with the account's, ends the account session and its POS sessions.
+  - Everything that ends a user's sessions (a password set, a user disabled, the caller's own password change ending their other sessions) ends their POS sessions too: they share the `user_id`.
+  - `POST /auth/me/password` with a POS session's token is `403 POS_SESSION`: it would end the account session the till runs under.
+- **Requests with a POS session (`AuthFilter`):**
+  - `SessionAuthenticator.Principal` gained `pos`, a `Pos(companyId, employeeId, workstationId)`, null for an account session.
+  - As soon as the token resolves, on every route: `X-Device-Key` must find the session's own workstation (`WorkstationKeys`), else `403 DEVICE_NOT_PAIRED`, so a copied token is useless on another computer. Then `EmployeeAccess.posPermissions(userId, companyId, employeeId, workstationId)` must answer, else `401 SESSION_INVALID`. It answers nothing when the employee is disabled or gone, has no enabled POS role or one without `pos.sale.make`, may not work at the workstation's store (home store or an enabled line), the workstation is disabled, gone or has no store, or the account is no longer that store's enabled store account.
+  - The company is the session's: another `X-Company-Id` is `403 COMPANY_ACCESS_DENIED`. The permissions are the account's back-office ones there (`CompanyAccess`; none: `403 COMPANY_ACCESS_DENIED`, as for an account session) plus the employee's POS ones.
+  - `RequestContext.employeeId` is the employee, null outside the POS. `RequestContexts.isPosSession(ctx)` says it without resolving a company (the sign-in and the password change use it).
+  - Nothing of it is cached: a POS request makes three short transactions (the session, the key, the employee) besides the cached `CompanyAccess`, and a change applies on the next request.
+- **The sessions table** (`SessionRepository`):
+  - A POS session is live only while its account session is (`findActive` joins it): not revoked, not expired, not idle.
+  - Using a POS session touches its account session too, so a till in use keeps the account signed in.
+  - Housekeeping (login and `users.purge-expired-sessions`) deletes POS sessions first (dead ones, and any under a dead account session), then the dead account sessions no POS session points at. The parent's foreign key has no cascade, and the baseline is frozen (§35.7).
+- **Session restore (§3.4):** `GET /auth/session` with a POS session's token answers with its own expiry and the POS idle timeout. A kept account token keeps its POS sessions while it lives; a kept POS token works while its account session lives and it wasn't idle too long.
+- **What differs from the design:**
+  - `pos.sale.make`, not `pos.sale` (three segments, §37.5).
+  - `EmployeeAccess` is implemented by `pos`, not `staff`: the check spans the store account and the workstation's store (devices) as well as the employee (staff), the same rules as the sign-in, so they live together.
+  - The setting is `auth.posSession.idleTimeout`, not `auth.posIdleTimeoutMinutes`.
+  - The staff ID's throttle counts on every workstation, not per workstation (it is `checkPin`'s).
+  - Added: a sign-in replaces the account session's earlier POS session; the account's token signs the POS out; `POS_SESSION` on the password change; the per-request check covers the store account and the workstation's store as well as the employee.
+- **Tests:** `PosSignInMySqlTest`: a sign-in and its answer and audit entry; each refusal in order; `INVALID_CREDENTIALS` for every bad credential; a POS token holding the account's permissions plus `pos.sale.make` (an account token never holds it) and failing without the key, with another workstation's key, a disabled workstation, or another company; the session ending when the employee is disabled, loses their POS role or their store (home store moved, store line disabled), the till moves to another store, the store account is disabled, the membership is disabled, after the idle timeout, when the account session is idle or expired, at sign-out with either token, at `/auth/logout` with either token, and when a new sign-in replaces it; dead sessions deleted at login, POS sessions first; both throttles. `BuiltInJobsMySqlTest` purges POS sessions; `LoginThrottleTest` covers `release`; `PosRolesMySqlTest` checks `posPermissions` at a store and the role in `PosEmployee`.
+
+### 37.7 Later, with the POS (§33.15)
+
+- **POS approvals:** an employee's staff ID and PIN, with limits per POS role (the POS version of §32.7's limits).
+- **An employee changing their own PIN** at the till.
+- **Registers point at a workstation** (§33.2). Sales, register sessions and approvals record the employee (`RequestContext.employeeId`) and the workstation.
+- **The rest of §33.12's permissions**, declared under `pos.` with three segments.
+- Kept from the design review: `price_changes.approved_by` (V8) records who approved a price change, a workflow step unrelated to PIN approvals.

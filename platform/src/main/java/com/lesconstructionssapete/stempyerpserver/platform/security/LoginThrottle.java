@@ -97,6 +97,15 @@ public final class LoginThrottle {
     windows.remove(key);
   }
 
+  /**
+   * Gives back the attempt {@link #reserve} counted, when it succeeded,
+   * without clearing the key's other failures: for a key shared by many
+   * people (a till), where one success must not wipe the others' guesses.
+   */
+  public void release(String key) {
+    windows.computeIfPresent(key, (k, w) -> w.failures() <= 1 ? null : new Window(w.failures() - 1, w.start()));
+  }
+
   private boolean expired(Window w) {
     return !clock.instant().isBefore(w.start().plus(window));
   }

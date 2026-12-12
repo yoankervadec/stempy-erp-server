@@ -110,7 +110,7 @@ public class StaffModule implements ERPModule {
     serviceRegistry.register(StaffApi.class, new StaffApiService(new FindEmployeesOperation(repository),
         new FindOwnEmployeeOperation(repository), new LoadCommissionPlansOperation(repository),
         new FindPinCandidateOperation(repository), new UpgradePinHashOperation(repository),
-        new LoadPosGrantOperation(repository), permissions, hasher, pinThrottle));
+        new LoadPosGrantOperation(repository), permissions, hasher, pinThrottle, audit));
   }
 
   @Override

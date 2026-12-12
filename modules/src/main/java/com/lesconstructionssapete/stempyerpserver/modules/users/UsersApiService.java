@@ -1,5 +1,9 @@
 package com.lesconstructionssapete.stempyerpserver.modules.users;
 
+import java.time.Clock;
+
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.EndPosSessionsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.OpenPosSessionOperation;
 import java.util.List;
 
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.CheckActiveMemberOperation;
@@ -14,13 +18,32 @@ final class UsersApiService implements UsersApi {
   private final AuthorizationService authorization;
   private final FindRoleGrantsOperation findRoleGrants;
   private final CheckActiveMemberOperation checkActiveMember;
+  private final OpenPosSessionOperation openPosSession;
+  private final EndPosSessionsOperation endPosSessions;
+  private final Clock clock;
 
   UsersApiService(AuthService auth, AuthorizationService authorization, FindRoleGrantsOperation findRoleGrants,
-      CheckActiveMemberOperation checkActiveMember) {
+      CheckActiveMemberOperation checkActiveMember, OpenPosSessionOperation openPosSession,
+      EndPosSessionsOperation endPosSessions, Clock clock) {
     this.auth = auth;
     this.authorization = authorization;
     this.findRoleGrants = findRoleGrants;
     this.checkActiveMember = checkActiveMember;
+    this.openPosSession = openPosSession;
+    this.endPosSessions = endPosSessions;
+    this.clock = clock;
+  }
+
+  @Override
+  public PosSession openPosSession(UnitOfWork uow, String accountToken, long companyId, long employeeId,
+      long workstationId, String clientIp, String userAgent) {
+    return openPosSession.execute(uow, new OpenPosSessionOperation.Input(accountToken, companyId, employeeId,
+        workstationId, clock.instant(), clientIp, userAgent));
+  }
+
+  @Override
+  public void endPosSessions(UnitOfWork uow, String token) {
+    endPosSessions.execute(uow, new EndPosSessionsOperation.Input(token, clock.instant()));
   }
 
   @Override

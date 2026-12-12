@@ -37,7 +37,8 @@ public class CreateSessionOperation implements Operation<CreateSessionOperation.
 
   @Override
   public Created execute(UnitOfWork uow, Input in) {
-    sessions.deleteDeadForUser(uow, in.user().id(), in.now(), in.now().minus(settings.idleTimeout()));
+    sessions.deleteDeadForUser(uow, in.user().id(), in.now(), in.now().minus(settings.idleTimeout()),
+        in.now().minus(settings.posIdleTimeout()));
 
     String token = SessionTokens.newToken();
     Instant expiresAt = in.now().plus(settings.maxLifetime());

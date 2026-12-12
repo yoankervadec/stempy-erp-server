@@ -32,9 +32,12 @@ import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
  *                    an export, a file's date)
  * @param today       the company's day when the request started
  * @param chosenWorkDate the session's work date; null: it follows today
+ * @param employeeId  the employee signed in to the POS (a POS session,
+ *                    docs/ARCHITECTURE.md §37.6); null outside the POS
  */
 public record RequestContext(String requestId, long userId, long companyId, Set<String> permissions,
-    Language language, ZoneId companyZone, ZoneId zone, LocalDate today, LocalDate chosenWorkDate) {
+    Language language, ZoneId companyZone, ZoneId zone, LocalDate today, LocalDate chosenWorkDate,
+    Long employeeId) {
 
   public RequestContext {
     Objects.requireNonNull(requestId, "requestId");
@@ -43,6 +46,12 @@ public record RequestContext(String requestId, long userId, long companyId, Set<
     Objects.requireNonNull(companyZone, "companyZone");
     Objects.requireNonNull(zone, "zone");
     Objects.requireNonNull(today, "today");
+  }
+
+  /** Outside the POS: an account session, a job, a delivery. */
+  public RequestContext(String requestId, long userId, long companyId, Set<String> permissions,
+      Language language, ZoneId companyZone, ZoneId zone, LocalDate today, LocalDate chosenWorkDate) {
+    this(requestId, userId, companyId, permissions, language, companyZone, zone, today, chosenWorkDate, null);
   }
 
   /**

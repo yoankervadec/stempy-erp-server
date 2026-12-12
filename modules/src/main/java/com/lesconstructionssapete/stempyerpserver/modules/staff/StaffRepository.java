@@ -107,7 +107,9 @@ public class StaffRepository {
   }
 
   /** What an enabled employee's enabled POS role gives: every POS permission, or the stored ones. */
-  public record PosGrant(boolean allPermissions, Set<String> permissions) {
+  /** What an employee's POS role gives, and which role it is. */
+  public record PosGrant(long roleId, String roleCode, String roleName, boolean allPermissions,
+      Set<String> permissions) {
   }
 
   public Optional<LockedEmployee> lockEmployee(UnitOfWork uow, long companyId, long id) {
@@ -148,18 +150,26 @@ public class StaffRepository {
         siteId, siteId, companyId, employeeNo);
   }
 
-  /** Empty when the employee is disabled or gone, or has no POS role, or it is disabled. */
-  public Optional<PosGrant> posGrant(UnitOfWork uow, long companyId, long employeeId) {
-    record Role(long id, boolean all) {
+  /**
+   * Empty when the employee is disabled or gone, or has no POS role, or it is
+   * disabled, or they may not work at the site (their home store, or an
+   * enabled line of their stores).
+   */
+  public Optional<PosGrant> posGrant(UnitOfWork uow, long companyId, long employeeId, long siteId) {
+    record Role(long id, String code, String name, boolean all) {
     }
     return Jdbc.queryFirst(uow, """
-        SELECT r.id, r.all_permissions FROM employees e
+        SELECT r.id, r.code, r.name, r.all_permissions FROM employees e
         JOIN pos_roles r ON r.company_id = e.company_id AND r.id = e.pos_role_id
         WHERE e.company_id = ? AND e.id = ? AND e.is_enabled AND e.deleted_at IS NULL
-          AND r.is_enabled AND r.deleted_at IS NULL""",
-        rs -> new Role(rs.getLong(1), rs.getBoolean(2)), companyId, employeeId)
-        .map(r -> new PosGrant(r.all(), r.all() ? Set.of() : new TreeSet<>(Jdbc.queryList(uow,
-            "SELECT permission FROM pos_role_permissions WHERE company_id = ? AND pos_role_id = ?",
-            rs -> rs.getString(1), companyId, r.id()))));
+          AND r.is_enabled AND r.deleted_at IS NULL
+          AND (e.home_site_id = ? OR EXISTS (SELECT 1 FROM employee_sites s
+            WHERE s.company_id = e.company_id AND s.employee_id = e.id AND s.site_id = ?
+              AND s.is_enabled AND s.deleted_at IS NULL))""",
+        rs -> new Role(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBoolean(4)), companyId, employeeId,
+        siteId, siteId)
+        .map(r -> new PosGrant(r.id(), r.code(), r.name(), r.all(), r.all() ? Set.of() : new TreeSet<>(
+            Jdbc.queryList(uow, "SELECT permission FROM pos_role_permissions WHERE company_id = ? AND pos_role_id = ?",
+                rs -> rs.getString(1), companyId, r.id()))));
   }
 }

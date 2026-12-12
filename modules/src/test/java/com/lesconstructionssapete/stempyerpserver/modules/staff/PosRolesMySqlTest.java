@@ -134,8 +134,8 @@ class PosRolesMySqlTest {
     JsonNode history = ok(200, send("GET", ROLES + "/" + id + "/history", null, admin)).get("data");
     assertTrue(history.get(0).get("changes").has("permissions"), history.toString());
 
-    // what a POS role can name
-    assertEquals(List.of(REFUND, SELL), names(ok(200, send("GET", StaffModule.POS_PERMISSIONS_PATH, null,
+    // what a POS role can name: the pos module's and this test's
+    assertEquals(List.of("pos.sale.make", REFUND, SELL), names(ok(200, send("GET", StaffModule.POS_PERMISSIONS_PATH, null,
         reader)).get("data")));
     // reading isn't changing
     assertEquals(403, send("POST", ROLES, "{\"code\": \"X\", \"name\": \"X\"}", reader).statusCode());
@@ -177,6 +177,7 @@ class PosRolesMySqlTest {
     assertEquals(id, signedIn.id());
     assertEquals("P-1", signedIn.employeeNo());
     assertEquals(Set.of(SELL), signedIn.permissions());
+    assertEquals("TILL_CASHIER", signedIn.posRole().code());
     assertTrue(check("p-1 ", "1234", store2).isPresent(), "a listed store; the staff ID case aside");
     assertFalse(check("P-1", "1234", store3).isPresent(), "a disabled line is no store of theirs");
     assertFalse(check("P-1", "4321", store).isPresent(), "a wrong PIN");
@@ -191,8 +192,10 @@ class PosRolesMySqlTest {
     assertEquals(Set.of(), posPermissions(id));
     ok(200, send("PATCH", ROLES + "/" + cashier, "{\"version\": %d, \"isEnabled\": true, \"allPermissions\": true}"
         .formatted(role.get("version").asLong()), admin));
-    assertEquals(Set.of(SELL, REFUND), check("P-1", "1234", store).orElseThrow().permissions());
-    assertEquals(Set.of(SELL, REFUND), posPermissions(id));
+    Set<String> all = Set.of("pos.sale.make", SELL, REFUND); // every POS permission declared
+    assertEquals(all, check("P-1", "1234", store).orElseThrow().permissions());
+    assertEquals(all, posPermissions(id));
+    assertEquals(Set.of(), posPermissions(id, store3), "not at a store that isn't theirs");
 
     JsonNode employee = ok(200, send("GET", EMPLOYEES + "/" + id, null, admin));
     ok(200, send("PATCH", EMPLOYEES + "/" + id, "{\"version\": %d, \"isEnabled\": false}"
@@ -261,8 +264,13 @@ class PosRolesMySqlTest {
     return stack.uowFactory().execute(uow -> staff.checkPin(uow, ACME, employeeNo, pin.toCharArray(), siteId));
   }
 
+  /** At their home store. */
   private static Set<String> posPermissions(long employeeId) {
-    return stack.uowFactory().executeReadOnly(uow -> staff.posPermissions(uow, ACME, employeeId));
+    return posPermissions(employeeId, store);
+  }
+
+  private static Set<String> posPermissions(long employeeId, long siteId) {
+    return stack.uowFactory().executeReadOnly(uow -> staff.posPermissions(uow, ACME, employeeId, siteId));
   }
 
   private static HttpResponse<String> send(String method, String path, String body, String token) throws Exception {

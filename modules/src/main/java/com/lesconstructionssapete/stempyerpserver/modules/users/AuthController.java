@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.users;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.LoginRequest;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ForbiddenException;
 import com.lesconstructionssapete.stempyerpserver.platform.security.AuthFilter;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonBodies;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContexts;
@@ -23,7 +24,12 @@ import io.javalin.http.Context;
  *                                                time zone (null: follow each company's), this
  *                                                session's work date (null: today), §23.15 C13
  * POST /auth/me/password {"currentPassword","newPassword"} -> 204   (no company needed): ends the
- *                                                caller's other sessions, keeps this one
+ *                                                caller's other sessions, keeps this one; 403
+ *                                                POS_SESSION with a POS session's token
+ *
+ * With a POS session's token (docs/ARCHITECTURE.md §37.6), logout ends that
+ * POS session only, and /auth/session answers with its own expiry and idle
+ * timeout.
  *
  * Login is public. Don't send an Authorization header with it: a stale token
  * is rejected (401 SESSION_INVALID) before login runs.
@@ -53,7 +59,7 @@ public class AuthController {
 
   private void session(Context ctx) {
     long userId = RequestContexts.requireUserId(ctx); // 401 if no valid session; any company is fine
-    ctx.json(auth.session(userId, AuthFilter.bearerToken(ctx).orElseThrow()));
+    ctx.json(auth.session(userId, AuthFilter.bearerToken(ctx).orElseThrow(), RequestContexts.isPosSession(ctx)));
   }
 
   private void logout(Context ctx) {
@@ -68,6 +74,9 @@ public class AuthController {
 
   private void changePassword(Context ctx) {
     long userId = RequestContexts.requireUserId(ctx); // 401 if no valid session; any company is fine
+    if (RequestContexts.isPosSession(ctx)) { // it would end the account session the till runs under
+      throw new ForbiddenException("POS_SESSION", "Change the password with the account's own session");
+    }
     auth.changeOwnPassword(userId, AuthFilter.bearerToken(ctx).orElseThrow(), RequestContexts.requestId(ctx),
         JsonBodies.read(ctx, JsonNode.class));
     ctx.status(204);
