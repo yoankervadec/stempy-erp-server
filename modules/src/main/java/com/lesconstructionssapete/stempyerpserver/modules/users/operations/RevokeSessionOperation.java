@@ -7,7 +7,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.SessionRepositor
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SessionTokens;
 
-/** Logout. Returns true if a live session was ended. */
+/** Logout: the session and, for an account session, its POS sessions. Returns true if a live session was ended. */
 public class RevokeSessionOperation implements Operation<RevokeSessionOperation.Input, Boolean> {
 
   public record Input(String token, Instant now) {

@@ -22,12 +22,19 @@ public interface DevicesApi {
   Optional<PairedWorkstation> workstation(UnitOfWork uow, long companyId, String deviceKey);
 
   /**
+   * The company's live workstation with this id, enabled or not, paired or
+   * not: a POS session's, whose store is checked on each request (§37.6).
+   * Reads only.
+   */
+  Optional<PairedWorkstation> workstationById(UnitOfWork uow, long companyId, long id);
+
+  /**
    * The user's store account in the company, enabled or not; empty when the
    * user is no store's account there (a head office account).
    */
   Optional<StoreAccountInfo> storeAccount(UnitOfWork uow, long companyId, long userId);
 
-  /** A workstation found by its key; siteId null: no store set. */
+  /** A workstation found by its key or id; siteId null: no store set. */
   record PairedWorkstation(long id, long companyId, String code, Long siteId, boolean isEnabled) {
   }
 

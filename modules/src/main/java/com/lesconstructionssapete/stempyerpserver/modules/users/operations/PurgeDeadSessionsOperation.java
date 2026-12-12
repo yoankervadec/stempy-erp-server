@@ -10,10 +10,11 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 public class PurgeDeadSessionsOperation implements Operation<PurgeDeadSessionsOperation.Input, Integer> {
 
   /**
-   * @param idleCutoff sessions not seen since then are dead (now - idle timeout)
-   * @param limit      batch size
+   * @param idleCutoff    sessions not seen since then are dead (now - idle timeout)
+   * @param posIdleCutoff POS sessions not seen since then are dead (now - POS idle timeout)
+   * @param limit         batch size, of account sessions
    */
-  public record Input(Instant now, Instant idleCutoff, int limit) {
+  public record Input(Instant now, Instant idleCutoff, Instant posIdleCutoff, int limit) {
   }
 
   private final SessionRepository sessions;
@@ -24,6 +25,6 @@ public class PurgeDeadSessionsOperation implements Operation<PurgeDeadSessionsOp
 
   @Override
   public Integer execute(UnitOfWork uow, Input in) {
-    return sessions.deleteDead(uow, in.now(), in.idleCutoff(), in.limit());
+    return sessions.deleteDead(uow, in.now(), in.idleCutoff(), in.posIdleCutoff(), in.limit());
   }
 }

@@ -39,7 +39,8 @@ public class SessionCleanupService {
    */
   public int purgeDeadSessions(Runnable checkpoint) {
     Instant now = clock.instant(); // whole seconds, see UsersModule
-    var input = new PurgeDeadSessionsOperation.Input(now, now.minus(settings.idleTimeout()), BATCH);
+    var input = new PurgeDeadSessionsOperation.Input(now, now.minus(settings.idleTimeout()),
+        now.minus(settings.posIdleTimeout()), BATCH);
     int total = 0;
     int deleted;
     do {

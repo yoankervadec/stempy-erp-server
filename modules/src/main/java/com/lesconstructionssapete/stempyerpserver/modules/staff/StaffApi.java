@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.staff;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
@@ -39,14 +40,28 @@ public interface StaffApi {
   Optional<PosEmployee> checkPin(UnitOfWork uow, long companyId, String employeeNo, char[] pin, long siteId);
 
   /**
-   * The POS permissions an employee holds now (every declared POS permission
-   * for an allPermissions role): empty when the employee or their POS role is
-   * disabled, or they have none.
+   * The POS permissions an employee holds now at the site (every declared POS
+   * permission for an allPermissions role): empty when the employee or their
+   * POS role is disabled, they have none, or they may not work there. Checked
+   * on each request of a POS session (§37.6).
    */
-  Set<String> posPermissions(UnitOfWork uow, long companyId, long employeeId);
+  Set<String> posPermissions(UnitOfWork uow, long companyId, long employeeId, long siteId);
 
-  /** An employee signed in to the POS: who they are and what their POS role gives. */
-  record PosEmployee(long id, String employeeNo, String name, Set<String> permissions) {
+  /**
+   * Records on the employee's history that they signed in to the POS
+   * (POS_SIGNED_IN, §37.6), with the workstation.
+   *
+   * @param userId the store account that opened the POS session
+   */
+  void recordPosSignIn(UnitOfWork uow, long companyId, long employeeId, long workstationId, long userId,
+      String requestId, Instant now);
+
+  /** An employee signed in to the POS: who they are, their POS role and what it gives. */
+  record PosEmployee(long id, String employeeNo, String name, PosRoleRef posRole, Set<String> permissions) {
+  }
+
+  /** A POS role, as the POS shows it. */
+  record PosRoleRef(long id, String code, String name) {
   }
 
   /** An employee as sales read them; commissionPlanId null: no plan. */

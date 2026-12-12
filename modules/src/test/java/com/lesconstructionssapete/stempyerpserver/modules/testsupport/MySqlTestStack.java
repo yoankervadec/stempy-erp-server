@@ -237,6 +237,24 @@ public final class MySqlTestStack implements AutoCloseable {
     return HTTP.send(b.build(), HttpResponse.BodyHandlers.ofString());
   }
 
+  /** As send(...), with more headers (X-Device-Key...). */
+  public HttpResponse<String> send(String method, String path, String body, String token, Long companyId,
+      Map<String, String> headers) throws IOException, InterruptedException {
+    HttpRequest.Builder b = HttpRequest.newBuilder(uri(path))
+        .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
+    if (body != null) {
+      b.header("Content-Type", "application/json");
+    }
+    if (token != null) {
+      b.header(AuthFilter.HEADER, "Bearer " + token);
+    }
+    if (companyId != null) {
+      b.header(AuthFilter.COMPANY_HEADER, companyId.toString());
+    }
+    headers.forEach(b::header);
+    return HTTP.send(b.build(), HttpResponse.BodyHandlers.ofString());
+  }
+
   /** As send(...), keeping the answer's bytes (a file: an xlsx export). */
   public HttpResponse<byte[]> sendForBytes(String method, String path, String body, String token)
       throws IOException, InterruptedException {
@@ -481,7 +499,8 @@ public final class MySqlTestStack implements AutoCloseable {
         "auth.session.maxLifetime", a.maxLifetime().toString(),
         "auth.login.maxFailures", Integer.toString(a.maxFailedLogins()),
         "auth.login.lockout", a.lockout().toString(),
-        "auth.permissions.cacheTtl", a.permissionCacheTtl().toString()));
+        "auth.permissions.cacheTtl", a.permissionCacheTtl().toString(),
+        "auth.posSession.idleTimeout", a.posIdleTimeout().toString()));
   }
 
   private static void assumeReachable(Class<?> testClass, DatabaseConfig db) {

@@ -11,6 +11,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.currencies.
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersModule;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsModule;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.units.UnitsModule;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosModule;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingModule;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesModule;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffModule;
@@ -62,6 +63,9 @@ public final class AllModules {
         new StaffModule(hasher, new LoginThrottle(auth.maxFailedLogins(), auth.lockout(), Clock.systemUTC()),
             Clock.systemUTC()),
         new SalesModule(Clock.systemUTC()),
+        // after users, devices, inventory and staff; a till locks after 20 failed sign-ins in the login lockout
+        new PosModule(new LoginThrottle(PosModule.TILL_MAX_FAILURES, auth.lockout(), Clock.systemUTC()),
+            Clock.systemUTC()),
         new CompaniesAdminModule());
   }
 }

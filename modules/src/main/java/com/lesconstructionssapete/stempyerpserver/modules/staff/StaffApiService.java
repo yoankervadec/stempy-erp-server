@@ -1,5 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.staff;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Locale;
@@ -8,19 +9,26 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffRepository.PinCandidate;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffRepository.PosGrant;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.FindEmployeesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.FindOwnEmployeeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.FindPinCandidateOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.LoadCommissionPlansOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.LoadPosGrantOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.UpgradePinHashOperation;
+import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
+import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.security.LoginThrottle;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PasswordHasher;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
 
 /** StaffApi as published. */
 class StaffApiService implements StaffApi {
+
+  /** The employee entity's name (StaffApi.Employee hides the class here). */
+  private static final String EMPLOYEE = com.lesconstructionssapete.stempyerpserver.modules.staff.Employee.DEF.name();
 
   private final FindEmployeesOperation findEmployees;
   private final FindOwnEmployeeOperation findOwnEmployee;
@@ -31,13 +39,14 @@ class StaffApiService implements StaffApi {
   private final PermissionRegistry registry;
   private final PasswordHasher hasher;
   private final LoginThrottle throttle;
+  private final AuditLog audit;
   /** Verified against when there is no PIN to check, so a check takes as long either way. */
   private final String dummyHash;
 
   StaffApiService(FindEmployeesOperation findEmployees, FindOwnEmployeeOperation findOwnEmployee,
       LoadCommissionPlansOperation loadPlans, FindPinCandidateOperation findPinCandidate,
       UpgradePinHashOperation upgradePinHash, LoadPosGrantOperation loadPosGrant, PermissionRegistry registry,
-      PasswordHasher hasher, LoginThrottle throttle) {
+      PasswordHasher hasher, LoginThrottle throttle, AuditLog audit) {
     this.findEmployees = findEmployees;
     this.findOwnEmployee = findOwnEmployee;
     this.loadPlans = loadPlans;
@@ -47,6 +56,7 @@ class StaffApiService implements StaffApi {
     this.registry = registry;
     this.hasher = hasher;
     this.throttle = throttle;
+    this.audit = audit;
     this.dummyHash = hasher.hash("00000000".toCharArray());
   }
 
@@ -80,7 +90,9 @@ class StaffApiService implements StaffApi {
       return Optional.empty();
     }
     PinCandidate employee = found.get();
-    Set<String> permissions = posPermissions(uow, companyId, employee.id());
+    Optional<PosGrant> grant = loadPosGrant.execute(uow, new LoadPosGrantOperation.Input(companyId, employee.id(),
+        siteId));
+    Set<String> permissions = grant.map(this::permissions).orElse(Set.of());
     if (permissions.isEmpty()) {
       return Optional.empty(); // no POS role, a disabled one, or one that gives nothing
     }
@@ -89,17 +101,28 @@ class StaffApiService implements StaffApi {
           hasher.hash(pin)));
     }
     throttle.recordSuccess(throttleKey);
-    return Optional.of(new PosEmployee(employee.id(), employee.employeeNo(), employee.name(), permissions));
+    PosGrant g = grant.get();
+    return Optional.of(new PosEmployee(employee.id(), employee.employeeNo(), employee.name(),
+        new PosRoleRef(g.roleId(), g.roleCode(), g.roleName()), permissions));
   }
 
   @Override
-  public Set<String> posPermissions(UnitOfWork uow, long companyId, long employeeId) {
-    return loadPosGrant.execute(uow, new LoadPosGrantOperation.Input(companyId, employeeId))
-        .map(g -> {
-          Set<String> out = new TreeSet<>(g.allPermissions() ? registry.posNames() : g.permissions());
-          out.retainAll(registry.posNames());
-          return Set.copyOf(out);
-        })
-        .orElse(Set.of());
+  public Set<String> posPermissions(UnitOfWork uow, long companyId, long employeeId, long siteId) {
+    return loadPosGrant.execute(uow, new LoadPosGrantOperation.Input(companyId, employeeId, siteId))
+        .map(this::permissions).orElse(Set.of());
+  }
+
+  @Override
+  public void recordPosSignIn(UnitOfWork uow, long companyId, long employeeId, long workstationId, long userId,
+      String requestId, Instant now) {
+    audit.record(uow, new AuditEntry(EMPLOYEE, employeeId, companyId, StaffAudit.POS_SIGNED_IN, userId, requestId,
+        now, Map.of("workstationId", new FieldChange(null, workstationId))));
+  }
+
+  /** What a grant gives: declared POS permissions only. */
+  private Set<String> permissions(PosGrant g) {
+    Set<String> out = new TreeSet<>(g.allPermissions() ? registry.posNames() : g.permissions());
+    out.retainAll(registry.posNames());
+    return Set.copyOf(out);
   }
 }

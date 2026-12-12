@@ -92,6 +92,22 @@ class LoginThrottleTest {
   }
 
   @Test
+  void aReleasedAttemptLeavesTheOthersCounted() {
+    throttle.reserve("till");
+    throttle.reserve("till"); // succeeded
+    throttle.release("till");
+    throttle.reserve("till");
+    throttle.reserve("till"); // the limit: two failures and this one in flight
+    assertThrows(RateLimitedException.class, () -> throttle.reserve("till"));
+    throttle.release("till");
+    throttle.release("till");
+    throttle.release("till"); // back to none: the key is gone
+    throttle.release("till"); // harmless
+    fail("till", 2);
+    assertDoesNotThrow(() -> throttle.checkAllowed("till"));
+  }
+
+  @Test
   void parallelAttemptsStopAtTheLimit() throws Exception {
     int threads = 32;
     ExecutorService pool = Executors.newFixedThreadPool(threads);

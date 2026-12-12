@@ -161,7 +161,7 @@ class LanguageRoutesMySqlTest {
         null));
 
     assertEquals("INVALID_CREDENTIALS", r.get("code").asText());
-    assertEquals("Numéro d'utilisateur ou mot de passe invalide", r.get("detail").asText());
+    assertEquals("Identifiants invalides : vérifiez le numéro et le mot de passe, ou le NIP", r.get("detail").asText());
   }
 
   private static long count(String sql) throws SQLException {

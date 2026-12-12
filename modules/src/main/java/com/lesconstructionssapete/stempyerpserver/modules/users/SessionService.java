@@ -6,6 +6,7 @@ import java.util.Optional;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.ResolveSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SessionAuthenticator;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SessionAuthenticator.Pos;
 
 /**
  * ORCHESTRATOR behind the platform's AuthFilter: one short transaction per
@@ -34,6 +35,8 @@ public class SessionService implements SessionAuthenticator {
     }
     var now = clock.instant(); // whole seconds, see UsersModule
     return uowFactory.execute(uow -> resolveSession.execute(uow, new ResolveSessionOperation.Input(token, now)))
-        .map(s -> new Principal(s.userId(), s.workDate()));
+        .map(s -> new Principal(s.userId(), s.workDate(), s.isPos()
+            ? new Pos(s.posCompanyId(), s.employeeId(), s.workstationId())
+            : null));
   }
 }

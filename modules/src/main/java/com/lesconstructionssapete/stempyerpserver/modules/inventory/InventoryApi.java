@@ -89,7 +89,8 @@ public interface InventoryApi {
   /**
    * The company's live sites among {@code siteIds}, enabled or not, by id; an
    * unknown or deleted one is absent. Staff (a store employees work at) and
-   * devices (a workstation's store) check that a site is a store.
+   * devices (a workstation's store) check that a site is a store; the POS
+   * sign-in names the store.
    */
   Map<Long, SiteInfo> sites(UnitOfWork uow, long companyId, Collection<Long> siteIds);
 
@@ -99,7 +100,7 @@ public interface InventoryApi {
    * @param kind      the SiteKind's name, for messages
    * @param isStore   kind STORE: sells to customers, a POS store
    */
-  record SiteInfo(long id, String code, String kind, boolean isStore, boolean isEnabled) {
+  record SiteInfo(long id, String code, String name, String kind, boolean isStore, boolean isEnabled) {
   }
 
   /** What a movement is; its sign follows from it, except for a count. */

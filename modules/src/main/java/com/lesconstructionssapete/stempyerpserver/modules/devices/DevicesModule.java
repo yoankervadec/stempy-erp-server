@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.devices;
 import java.time.Clock;
 
 import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.FindStoreAccountOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.FindWorkstationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.FindWorkstationByKeyOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.PairWorkstationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.UnpairWorkstationOperation;
@@ -70,7 +71,8 @@ public class DevicesModule implements ERPModule {
     service = new WorkstationService(serviceRegistry.get(UnitOfWorkFactory.class),
         serviceRegistry.get(PermissionChecker.class), clock, new PairWorkstationOperation(repository, audit),
         new UnpairWorkstationOperation(repository, audit), new FindWorkstationByKeyOperation(repository),
-        new FindStoreAccountOperation(new StoreAccountRepository()), serviceRegistry.get(InventoryApi.class));
+        new FindStoreAccountOperation(new StoreAccountRepository()), new FindWorkstationOperation(repository),
+        serviceRegistry.get(InventoryApi.class));
     serviceRegistry.register(DevicesApi.class, service);
     serviceRegistry.register(WorkstationKeys.class, service);
   }

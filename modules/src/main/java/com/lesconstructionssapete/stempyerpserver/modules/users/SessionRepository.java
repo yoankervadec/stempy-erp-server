@@ -10,9 +10,14 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /**
- * user_sessions. A session identifies a user only; the company is chosen per
- * request. Every time comparison uses an instant bound from Java (never NOW()
- * in SQL), so the rules don't depend on the MySQL session time zone.
+ * user_sessions. An account session identifies a user only; the company is
+ * chosen per request. A POS session (docs/ARCHITECTURE.md §37.6) is a row
+ * under an account session (parent_session_id, same user_id) that also names
+ * a company, an employee and a workstation; it lives only while its parent
+ * does, and ends with it.
+ *
+ * Every time comparison uses an instant bound from Java (never NOW() in SQL),
+ * so the rules don't depend on the MySQL session time zone.
  */
 public class SessionRepository {
 
@@ -20,9 +25,31 @@ public class SessionRepository {
       String clientIp, String userAgent) {
   }
 
-  /** @param workDate the session's work date (§23.15 C13); null: today */
-  public record ActiveSession(long id, long userId, Instant lastSeenAt, LocalDate workDate) {
+  /** A POS session to open under {@code parentId}. */
+  public record NewPosSession(long parentId, long userId, byte[] tokenHash, Instant createdAt, Instant expiresAt,
+      long companyId, long employeeId, long workstationId, String clientIp, String userAgent) {
   }
+
+  /**
+   * @param workDate the session's work date (§23.15 C13); null: today
+   * @param parentId the account session of a POS session; null for an
+   *                 account session, and so are the three after it
+   * @param parentLastSeenAt when the parent was last used; null without one
+   */
+  public record ActiveSession(long id, long userId, Instant lastSeenAt, LocalDate workDate, Long parentId,
+      Long posCompanyId, Long employeeId, Long workstationId, Instant parentLastSeenAt) {
+
+    public boolean isPos() {
+      return parentId != null;
+    }
+  }
+
+  /** A live account session, as a POS session is opened under it. */
+  public record AccountSession(long id, long userId, Instant expiresAt) {
+  }
+
+  /** Dead: revoked, past its lifetime, or idle since the cutoff (the POS one for a POS session). */
+  private static final String DEAD = "(%1$s.revoked_at IS NOT NULL OR %1$s.expires_at <= ? OR %1$s.last_seen_at <= ?)";
 
   public void insert(UnitOfWork uow, NewSession s) {
     Jdbc.update(uow, """
@@ -33,23 +60,54 @@ public class SessionRepository {
         truncate(s.clientIp(), 45), truncate(s.userAgent(), 255));
   }
 
+  public void insertPos(UnitOfWork uow, NewPosSession s) {
+    Jdbc.update(uow, """
+        INSERT INTO user_sessions (company_id, user_id, token_hash, created_at, created_by, last_seen_at, expires_at,
+          client_ip, user_agent, parent_session_id, pos_company_id, employee_id, workstation_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        SystemActor.COMPANY_ID, s.userId(), s.tokenHash(), s.createdAt(), s.userId(), s.createdAt(), s.expiresAt(),
+        truncate(s.clientIp(), 45), truncate(s.userAgent(), 255), s.parentId(), s.companyId(), s.employeeId(),
+        s.workstationId());
+  }
+
   /**
    * The session for this token if it is live: not revoked, not past its
-   * lifetime, used since {@code idleCutoff}, and its user still enabled.
-   * Company access is checked per request (CompanyAccess), not here.
+   * lifetime, used since its idle cutoff ({@code posIdleCutoff} for a POS
+   * session), and its user still enabled; a POS session also needs its
+   * account session live. Company access is checked per request
+   * (CompanyAccess), not here.
    */
-  public Optional<ActiveSession> findActive(UnitOfWork uow, byte[] tokenHash, Instant now, Instant idleCutoff) {
+  public Optional<ActiveSession> findActive(UnitOfWork uow, byte[] tokenHash, Instant now, Instant idleCutoff,
+      Instant posIdleCutoff) {
     return Jdbc.queryFirst(uow, """
-        SELECT s.id, s.user_id, s.last_seen_at, s.work_date
+        SELECT s.id, s.user_id, s.last_seen_at, s.work_date, s.parent_session_id, s.pos_company_id,
+          s.employee_id, s.workstation_id, p.last_seen_at AS parent_last_seen_at
         FROM user_sessions s
         JOIN users u ON u.id = s.user_id
+        LEFT JOIN user_sessions p ON p.id = s.parent_session_id
         WHERE s.token_hash = ?
           AND s.revoked_at IS NULL
           AND s.expires_at > ?
-          AND s.last_seen_at > ?
-          AND u.is_enabled = TRUE AND u.deleted_at IS NULL""",
+          AND s.last_seen_at > IF(s.parent_session_id IS NULL, ?, ?)
+          AND u.is_enabled = TRUE AND u.deleted_at IS NULL
+          AND (s.parent_session_id IS NULL
+            OR (p.revoked_at IS NULL AND p.expires_at > ? AND p.last_seen_at > ?))""",
         rs -> new ActiveSession(rs.getLong("id"), rs.getLong("user_id"), Timestamps.read(rs, "last_seen_at"),
-            rs.getObject("work_date", LocalDate.class)),
+            rs.getObject("work_date", LocalDate.class), rs.getObject("parent_session_id", Long.class),
+            rs.getObject("pos_company_id", Long.class), rs.getObject("employee_id", Long.class),
+            rs.getObject("workstation_id", Long.class), Timestamps.read(rs, "parent_last_seen_at")),
+        tokenHash, now, idleCutoff, posIdleCutoff, now, idleCutoff);
+  }
+
+  /** The live account session (not a POS one) with this token, locked: a POS session is opened under it. */
+  public Optional<AccountSession> findLiveAccountSessionForUpdate(UnitOfWork uow, byte[] tokenHash, Instant now,
+      Instant idleCutoff) {
+    return Jdbc.queryFirst(uow, """
+        SELECT id, user_id, expires_at FROM user_sessions
+        WHERE token_hash = ? AND parent_session_id IS NULL
+          AND revoked_at IS NULL AND expires_at > ? AND last_seen_at > ?
+        FOR UPDATE""",
+        rs -> new AccountSession(rs.getLong("id"), rs.getLong("user_id"), Timestamps.read(rs, "expires_at")),
         tokenHash, now, idleCutoff);
   }
 
@@ -58,6 +116,12 @@ public class SessionRepository {
     return Jdbc.queryFirst(uow,
         "SELECT expires_at FROM user_sessions WHERE token_hash = ? AND revoked_at IS NULL",
         rs -> Timestamps.read(rs, "expires_at"), tokenHash);
+  }
+
+  /** Whether the session with this token is a POS session (false for an unknown token). */
+  public boolean isPos(UnitOfWork uow, byte[] tokenHash) {
+    return Jdbc.queryFirst(uow, "SELECT parent_session_id IS NOT NULL FROM user_sessions WHERE token_hash = ?",
+        rs -> rs.getBoolean(1), tokenHash).orElse(false);
   }
 
   public void touch(UnitOfWork uow, long sessionId, Instant now) {
@@ -70,40 +134,75 @@ public class SessionRepository {
         workDate, tokenHash);
   }
 
+  /** Ends the session with this token and, for an account session, its POS sessions. */
   public int revoke(UnitOfWork uow, byte[] tokenHash, Instant now) {
-    return Jdbc.update(uow,
+    int ended = Jdbc.update(uow,
         "UPDATE user_sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL", now, tokenHash);
+    revokePosSessionsOf(uow, tokenHash, now);
+    return ended;
   }
 
+  /** Ends the live POS sessions under the account session with this token. */
+  public int revokePosSessionsOf(UnitOfWork uow, byte[] parentTokenHash, Instant now) {
+    return Jdbc.update(uow, """
+        UPDATE user_sessions c JOIN user_sessions p ON p.id = c.parent_session_id
+        SET c.revoked_at = ?
+        WHERE p.token_hash = ? AND c.revoked_at IS NULL""", now, parentTokenHash);
+  }
+
+  /** Ends the live POS sessions under this account session. */
+  public int revokePosSessionsOf(UnitOfWork uow, long parentId, Instant now) {
+    return Jdbc.update(uow,
+        "UPDATE user_sessions SET revoked_at = ? WHERE parent_session_id = ? AND revoked_at IS NULL", now, parentId);
+  }
+
+  /** Every session of the user, POS sessions included (they share its user_id). */
   public int revokeAllForUser(UnitOfWork uow, long userId, Instant now) {
     return Jdbc.update(uow,
         "UPDATE user_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL", now, userId);
   }
 
-  /** Revokes every live session of the user but the one with this token. */
+  /** Revokes every live session of the user but the one with this token, and so its POS sessions too. */
   public int revokeOthersForUser(UnitOfWork uow, long userId, byte[] keepTokenHash, Instant now) {
     return Jdbc.update(uow, "UPDATE user_sessions SET revoked_at = ?"
         + " WHERE user_id = ? AND revoked_at IS NULL AND token_hash <> ?", now, userId, keepTokenHash);
   }
 
-  /** Housekeeping at login: drops this user's sessions that can never be used again. */
-  public int deleteDeadForUser(UnitOfWork uow, long userId, Instant now, Instant idleCutoff) {
-    return Jdbc.update(uow, "DELETE FROM user_sessions WHERE user_id = ?"
-        + " AND (revoked_at IS NOT NULL OR expires_at <= ? OR last_seen_at <= ?)", userId, now, idleCutoff);
+  /**
+   * Housekeeping at login: drops this user's sessions that can never be used
+   * again. POS sessions first (a dead one, or any under a dead account
+   * session), since their rows point at their parent's.
+   */
+  public int deleteDeadForUser(UnitOfWork uow, long userId, Instant now, Instant idleCutoff,
+      Instant posIdleCutoff) {
+    int pos = Jdbc.update(uow, "DELETE c FROM user_sessions c JOIN user_sessions p ON p.id = c.parent_session_id"
+        + " WHERE c.user_id = ? AND (" + DEAD.formatted("c") + " OR " + DEAD.formatted("p") + ")",
+        userId, now, posIdleCutoff, now, idleCutoff);
+    return pos + Jdbc.update(uow, "DELETE FROM user_sessions WHERE user_id = ? AND parent_session_id IS NULL"
+        + " AND " + DEAD.formatted("user_sessions") + " AND " + NO_POS_SESSIONS, userId, now, idleCutoff);
   }
 
   /**
-   * Housekeeping for everyone: deletes up to {@code limit} sessions that can
-   * never be used again (revoked, past their lifetime, or idle since
-   * {@code idleCutoff}). Call in a loop until it returns less than the limit.
+   * Housekeeping for everyone: deletes the dead POS sessions, then up to
+   * {@code limit} dead account sessions (revoked, past their lifetime, or
+   * idle since {@code idleCutoff}). Call in a loop until it returns less than
+   * the limit.
    */
-  public int deleteDead(UnitOfWork uow, Instant now, Instant idleCutoff, int limit) {
-    return Jdbc.update(uow, """
-        DELETE FROM user_sessions
-        WHERE revoked_at IS NOT NULL OR expires_at <= ? OR last_seen_at <= ?
-        ORDER BY id
-        LIMIT ?""", now, idleCutoff, limit);
+  public int deleteDead(UnitOfWork uow, Instant now, Instant idleCutoff, Instant posIdleCutoff, int limit) {
+    int pos = Jdbc.update(uow, "DELETE c FROM user_sessions c JOIN user_sessions p ON p.id = c.parent_session_id"
+        + " WHERE " + DEAD.formatted("c") + " OR " + DEAD.formatted("p"), now, posIdleCutoff, now, idleCutoff);
+    return pos + Jdbc.update(uow, "DELETE FROM user_sessions WHERE parent_session_id IS NULL AND "
+        + DEAD.formatted("user_sessions") + " AND " + NO_POS_SESSIONS + " ORDER BY id LIMIT ?",
+        now, idleCutoff, limit);
   }
+
+  /**
+   * An account session no POS session points at any more (one opened since
+   * the POS sessions were deleted keeps it). The derived table lets MySQL
+   * read the table it deletes from.
+   */
+  private static final String NO_POS_SESSIONS = "id NOT IN (SELECT parent_session_id FROM (SELECT parent_session_id"
+      + " FROM user_sessions WHERE parent_session_id IS NOT NULL) AS children)";
 
   private static String truncate(String s, int max) {
     return (s == null || s.length() <= max) ? s : s.substring(0, max);

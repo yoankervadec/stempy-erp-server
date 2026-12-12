@@ -234,11 +234,22 @@ class BuiltInJobsMySqlTest {
               UTC_TIMESTAMP() - INTERVAL 1 MINUTE, NULL),
           (1, ?, UNHEX(SHA2('idle', 256)),    UTC_TIMESTAMP() - INTERVAL 1 DAY, ?, UTC_TIMESTAMP() - INTERVAL 9 HOUR,
               UTC_TIMESTAMP() + INTERVAL 5 DAY, NULL)""", U1, U1, U1, U1, U1, U1, U1, U1));
+    // POS sessions (§37.6): one live, one idle past the POS timeout, one under the idle account session
+    uow.run(u -> Jdbc.update(u, """
+        INSERT INTO user_sessions (company_id, user_id, token_hash, created_at, created_by, last_seen_at, expires_at,
+          parent_session_id, pos_company_id)
+        SELECT 1, p.user_id, UNHEX(SHA2(c.token, 256)), UTC_TIMESTAMP(), p.user_id,
+          UTC_TIMESTAMP() - INTERVAL c.idle_minutes MINUTE, p.expires_at, p.id, 1
+        FROM user_sessions p
+        JOIN (SELECT 'live' AS parent, 'pos-live' AS token, 0 AS idle_minutes
+          UNION ALL SELECT 'live', 'pos-idle', 31
+          UNION ALL SELECT 'idle', 'pos-orphan', 0) c ON p.token_hash = UNHEX(SHA2(c.parent, 256))"""));
 
     RunRow run = runByHand("users.purge-expired-sessions", null);
     assertEquals(RunStatus.SUCCEEDED, run.status(), run.errorMessage());
-    assertEquals("3 session(s) deleted", run.resultSummary());
+    assertEquals("5 session(s) deleted", run.resultSummary());
     assertEquals(1, count("SELECT COUNT(*) FROM user_sessions WHERE token_hash = UNHEX(SHA2('live', 256))"));
-    assertEquals(1, count("SELECT COUNT(*) FROM user_sessions"));
+    assertEquals(1, count("SELECT COUNT(*) FROM user_sessions WHERE token_hash = UNHEX(SHA2('pos-live', 256))"));
+    assertEquals(2, count("SELECT COUNT(*) FROM user_sessions"));
   }
 }

@@ -91,6 +91,17 @@ public class WorkstationRepository {
         keyHash, companyId);
   }
 
+  /** The company's live workstation with this id, paired or not: a POS session's, checked on each request. */
+  public Optional<KeyMatch> findLive(UnitOfWork uow, long companyId, long id) {
+    return Jdbc.queryFirst(uow, """
+        SELECT id, code, site_id, is_enabled, last_seen_at
+        FROM workstations
+        WHERE company_id = ? AND id = ? AND deleted_at IS NULL""",
+        rs -> new KeyMatch(rs.getLong("id"), rs.getString("code"), rs.getObject("site_id", Long.class),
+            rs.getBoolean("is_enabled"), Timestamps.read(rs, "last_seen_at")),
+        companyId, id);
+  }
+
   /** last_seen_at only: not a change of the record (no version, no audit). */
   public void touch(UnitOfWork uow, long companyId, long id, Instant now) {
     Jdbc.update(uow, "UPDATE workstations SET last_seen_at = ? WHERE company_id = ? AND id = ?", now, companyId,

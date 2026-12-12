@@ -96,9 +96,10 @@ public class InventoryRepository {
     params.add(companyId);
     params.addAll(siteIds);
     Map<Long, InventoryApi.SiteInfo> out = new HashMap<>();
-    Jdbc.queryList(uow, "SELECT id, code, kind, is_enabled FROM sites WHERE company_id = ? AND deleted_at IS NULL"
+    Jdbc.queryList(uow, "SELECT id, code, name, kind, is_enabled FROM sites WHERE company_id = ? AND deleted_at IS NULL"
         + " AND id IN (" + String.join(", ", Collections.nCopies(siteIds.size(), "?")) + ")",
-        rs -> new InventoryApi.SiteInfo(rs.getLong("id"), rs.getString("code"), rs.getString("kind"),
+        rs -> new InventoryApi.SiteInfo(rs.getLong("id"), rs.getString("code"), rs.getString("name"),
+            rs.getString("kind"),
             SiteKind.STORE.name().equals(rs.getString("kind")), rs.getBoolean("is_enabled")),
         params.toArray()).forEach(s -> out.put(s.id(), s));
     return out;

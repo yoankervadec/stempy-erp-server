@@ -6,10 +6,37 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-12 (latest): a workstation's store, and store accounts
+## 2026-12-12 (latest): POS sign-in
 
-The third part (B1) of the "PIN sign-in" redesign (`docs/STAFF_AND_POS_SIGN_IN.md`). Full contract in API_GUIDE
-§13h, design in ARCHITECTURE §36.6. Still no PIN sign-in: that is B2.
+The last part (B2) of the "PIN sign-in" redesign, and what **replaces the roadmap ask "PIN sign-in"**: that ask had a
+user's PIN open a full user session; instead, an employee's staff ID and PIN open a POS session under the store
+account's session. Full contract in API_GUIDE §13i (and §4 for the auth routes), design in ARCHITECTURE §37.6. In
+the desktop's `docs/ROADMAP.md`, the ask leaves the "Server asks" table, and item 4's "cashiers switch by PIN" becomes
+"employees sign in to the POS with their staff ID and PIN".
+
+- **`POST /pos/sign-in { "employeeNo", "pin" }`**, with the store account's token, `X-Device-Key` and the company:
+  answers `{token, expiresAt, idleTimeoutSeconds, employee{id, employeeNo, name, posRole{id, code, name}},
+  workstation{id, code}, store{id, code, name}, companyId}` (`Cache-Control: no-store`). Refusals, in order:
+  `403 POS_SESSION`, `403 COMPANY_ACCESS_DENIED`, `422`, `403 NOT_A_STORE_ACCOUNT`, `403 DEVICE_NOT_PAIRED`,
+  `403 STORE_MISMATCH`, `429 LOGIN_RATE_LIMITED`, `401 INVALID_CREDENTIALS` (one message for every bad credential).
+- **Keep both tokens.** Send the POS token with the same `X-Device-Key` on every POS request: without it, or from
+  another computer, `403 DEVICE_NOT_PAIRED`; with another `X-Company-Id`, `403 COMPANY_ACCESS_DENIED`. It holds the
+  account's permissions plus the employee's `pos.*` ones (`GET /auth/me`, `/meta`).
+- **It ends** with `401 SESSION_INVALID` after 30 minutes idle (`idleTimeoutSeconds`), with the account session, and
+  as soon as the employee may no longer sign in there: go back to the staff ID and PIN prompt. Using it keeps the
+  account session alive.
+- **"Switch cashier"**: `POST /pos/sign-out` (`204`) with either token, then sign in again; a new sign-in also
+  replaces the previous one. `/auth/logout` with the account's token ends both.
+- **With a POS token**, `POST /auth/me/password` is `403 POS_SESSION`, and `GET /auth/session` answers with the POS
+  session's expiry and idle timeout.
+- **New permission** `pos.sale.make` (POS roles only, §13f): without it, an employee can't sign in.
+- `INVALID_CREDENTIALS`'s French text now fits a PIN too: "Identifiants invalides : vérifiez le numéro et le mot de
+  passe, ou le NIP".
+
+## 2026-12-12: a workstation's store, and store accounts
+
+The third part (B1) of the "PIN sign-in" redesign (ARCHITECTURE §37). Full contract in API_GUIDE §13h, design in
+ARCHITECTURE §36.6.
 
 - **Workstations** gain `siteId` (a lookup on sites, optional): the store the computer stands in, in the card's
   `general` section and the list. A site that isn't a store is `422 siteId: NOT_A_STORE`.
@@ -22,7 +49,7 @@ The third part (B1) of the "PIN sign-in" redesign (`docs/STAFF_AND_POS_SIGN_IN.m
 
 ## 2026-12-12: POS roles and employee PINs
 
-The second part (A2) of the "PIN sign-in" redesign (`docs/STAFF_AND_POS_SIGN_IN.md`). Full contract in API_GUIDE
+The second part (A2) of the "PIN sign-in" redesign (ARCHITECTURE §37). Full contract in API_GUIDE
 §13f and §12, design in ARCHITECTURE §37.5. Nothing signs in with a PIN yet: the POS sign-in comes in B2.
 
 - **POS roles**: a new resource `posRole` at **`/staff/pos-roles`** (generic reads, `POST` / `PATCH` with a
@@ -45,7 +72,7 @@ The second part (A2) of the "PIN sign-in" redesign (`docs/STAFF_AND_POS_SIGN_IN.
 
 ## 2026-12-12: employees, and no more PIN approvals (breaking)
 
-Replaces the roadmap ask "PIN sign-in" (design in `docs/STAFF_AND_POS_SIGN_IN.md`; this is its first part, A1).
+Replaces the roadmap ask "PIN sign-in" (design in ARCHITECTURE §37; this is its first part, A1).
 Full contract in API_GUIDE §13e and §13f, design in ARCHITECTURE §37 and §32.7.
 
 - **Sales staff are employees.** `/sales/sales-staff` is gone; use **`/staff/employees`** (a document, permissions

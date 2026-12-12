@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.WorkstationRepository.KeyMatch;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.WorkstationRepository.Pairing;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.FindStoreAccountOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.FindWorkstationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.FindWorkstationByKeyOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.PairWorkstationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.UnpairWorkstationOperation;
@@ -63,11 +64,12 @@ public class WorkstationService implements RecordRules, DevicesApi, WorkstationK
   private final UnpairWorkstationOperation unpair;
   private final FindWorkstationByKeyOperation findByKey;
   private final FindStoreAccountOperation findStoreAccount;
+  private final FindWorkstationOperation findWorkstation;
   private final InventoryApi inventory;
 
   public WorkstationService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, Clock clock,
       PairWorkstationOperation pair, UnpairWorkstationOperation unpair, FindWorkstationByKeyOperation findByKey,
-      FindStoreAccountOperation findStoreAccount, InventoryApi inventory) {
+      FindStoreAccountOperation findStoreAccount, FindWorkstationOperation findWorkstation, InventoryApi inventory) {
     this.uowFactory = uowFactory;
     this.permissions = permissions;
     this.clock = clock;
@@ -75,6 +77,7 @@ public class WorkstationService implements RecordRules, DevicesApi, WorkstationK
     this.unpair = unpair;
     this.findByKey = findByKey;
     this.findStoreAccount = findStoreAccount;
+    this.findWorkstation = findWorkstation;
     this.inventory = inventory;
   }
 
@@ -152,6 +155,12 @@ public class WorkstationService implements RecordRules, DevicesApi, WorkstationK
   @Override
   public Optional<PairedWorkstation> workstation(UnitOfWork uow, long companyId, String deviceKey) {
     return findByKey.execute(uow, new FindWorkstationByKeyOperation.Input(companyId, deviceKey, clock.instant()))
+        .map(w -> new PairedWorkstation(w.id(), companyId, w.code(), w.siteId(), w.isEnabled()));
+  }
+
+  @Override
+  public Optional<PairedWorkstation> workstationById(UnitOfWork uow, long companyId, long id) {
+    return findWorkstation.execute(uow, new FindWorkstationOperation.Input(companyId, id))
         .map(w -> new PairedWorkstation(w.id(), companyId, w.code(), w.siteId(), w.isEnabled()));
   }
 
