@@ -6,12 +6,12 @@ import java.util.List;
 import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Product;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.units.UnitOfMeasure;
-import com.lesconstructionssapete.stempyerpserver.modules.users.User;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.SortKey;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.Employee;
 
 /**
  * A sales invoice's line (docs/ARCHITECTURE.md §28.3): a product or free
@@ -63,9 +63,6 @@ public final class SalesInvoiceLine extends StandardEntity {
       l -> l.lineAmount, (l, v) -> l.lineAmount = v).readOnly();
   public static final Field<SalesInvoiceLine, BigDecimal> TAX_AMOUNT = DEF.amount("taxAmount", "tax_amount",
       l -> l.taxAmount, (l, v) -> l.taxAmount = v).readOnly();
-  /** Who approved this line's discount or price, above the limit of whoever saved it (§32.7). */
-  public static final Field<SalesInvoiceLine, Long> APPROVED_BY_USER_ID = DEF.integer("approvedByUserId",
-      "approved_by_user_id", l -> l.approvedByUserId, (l, v) -> l.approvedByUserId = v).readOnly();
 
   /** Who this line is allocated to (§33.11); none: the invoice's. Posting writes the one that applied. */
   public static final Field<SalesInvoiceLine, Long> SALES_STAFF_ID = DEF.integer("salesStaffId", "sales_staff_id",
@@ -75,8 +72,8 @@ public final class SalesInvoiceLine extends StandardEntity {
       () -> SalesInvoice.DEF, "invoice_id");
   public static final Relation<SalesInvoiceLine, Product> PRODUCT_REL = DEF.manyToOne("product",
       () -> Product.DEF, "product_id");
-  public static final Relation<SalesInvoiceLine, SalesStaff> SALES_STAFF_REL = DEF.manyToOne("salesStaff",
-      () -> SalesStaff.DEF, "sales_staff_id");
+  public static final Relation<SalesInvoiceLine, Employee> SALES_STAFF_REL = DEF.manyToOne("salesStaff",
+      () -> Employee.DEF, "sales_staff_id");
   public static final Relation<SalesInvoiceLine, UnitOfMeasure> UNIT_OF_MEASURE_REL = DEF.manyToOne(
       "unitOfMeasure", () -> UnitOfMeasure.DEF, "unit_of_measure_id");
 
@@ -86,7 +83,6 @@ public final class SalesInvoiceLine extends StandardEntity {
     LIST_PRICE.money(INVOICE_REL, SalesInvoice.CURRENCY_ID);
     DISCOUNT_AMOUNT.money(INVOICE_REL, SalesInvoice.CURRENCY_ID).rounded();
     ORDER_DISCOUNT_AMOUNT.money(INVOICE_REL, SalesInvoice.CURRENCY_ID).rounded();
-    APPROVED_BY_USER_ID.references(() -> User.DEF);
     PRICE_OVERRIDE_REASON_CODE.quickEntry(false);
     for (Field<SalesInvoiceLine, BigDecimal> f : List.of(ORDER_DISCOUNT_AMOUNT, LINE_AMOUNT, TAX_AMOUNT)) {
       f.defaultValue(BigDecimal.ZERO);
@@ -110,7 +106,6 @@ public final class SalesInvoiceLine extends StandardEntity {
   private BigDecimal discountAmount;
   private String discountReasonCode;
   private BigDecimal orderDiscountAmount;
-  private Long approvedByUserId;
   private Long salesStaffId;
   private String taxCategoryCode;
   private BigDecimal lineAmount;

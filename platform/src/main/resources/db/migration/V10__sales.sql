@@ -1,83 +1,4 @@
--- Sales: commission plans, sales staff, the sales setup, invoices and credit notes, commissions.
-
-CREATE TABLE `commission_plans` (
-  `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
-  `company_id` BIGINT UNSIGNED NOT NULL,
-  `version` INT UNSIGNED NOT NULL,
-  `code` VARCHAR(20) NOT NULL,
-  `name` VARCHAR(255) NOT NULL,
-  `basis` VARCHAR(32) NOT NULL,
-  `earned_on` VARCHAR(32) NOT NULL,
-  -- for what no line below names
-  `default_rate_percent` DECIMAL(9, 6) NOT NULL,
-  `created_at` DATETIME NOT NULL,
-  `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL,
-  `updated_by` BIGINT UNSIGNED NOT NULL,
-  `deleted_at` DATETIME NULL,
-  `is_enabled` BOOLEAN NOT NULL,
-  `live_key` TINYINT NULL,
-
-  UNIQUE KEY `uq_commission_plans_live` (`company_id`, `code`, `live_key`),
-  UNIQUE KEY `uq_commission_plans_company_id_id` (`company_id`, `id`),
-  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
-  FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
-);
-
--- a rate for a product category or for one product (the product's wins over its category's)
-CREATE TABLE `commission_plan_rates` (
-  `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
-  `company_id` BIGINT UNSIGNED NOT NULL,
-  `version` INT UNSIGNED NOT NULL,
-  `plan_id` BIGINT UNSIGNED NOT NULL,
-  `product_category_id` BIGINT UNSIGNED NULL,
-  `product_id` BIGINT UNSIGNED NULL,
-  `rate_percent` DECIMAL(9, 6) NOT NULL,
-  `created_at` DATETIME NOT NULL,
-  `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL,
-  `updated_by` BIGINT UNSIGNED NOT NULL,
-  `deleted_at` DATETIME NULL,
-  `is_enabled` BOOLEAN NOT NULL,
-  `live_key` TINYINT NULL,
-
-  UNIQUE KEY `uq_commission_plan_rates_category` (`plan_id`, `product_category_id`, `live_key`),
-  UNIQUE KEY `uq_commission_plan_rates_product` (`plan_id`, `product_id`, `live_key`),
-  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`company_id`, `plan_id`) REFERENCES `commission_plans`(`company_id`, `id`),
-  FOREIGN KEY (`company_id`, `product_category_id`) REFERENCES `product_categories`(`company_id`, `id`),
-  FOREIGN KEY (`company_id`, `product_id`) REFERENCES `products`(`company_id`, `id`),
-  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
-  FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
-);
-
-CREATE TABLE `sales_staff` (
-  `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
-  `company_id` BIGINT UNSIGNED NOT NULL,
-  `version` INT UNSIGNED NOT NULL,
-  -- typed or scanned at the register (a badge)
-  `code` VARCHAR(20) NOT NULL,
-  `name` VARCHAR(255) NOT NULL,
-  `user_id` BIGINT UNSIGNED NULL,
-  `commission_plan_id` BIGINT UNSIGNED NULL,
-  `is_enabled` BOOLEAN NOT NULL,
-  `created_at` DATETIME NOT NULL,
-  `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_at` DATETIME NOT NULL,
-  `updated_by` BIGINT UNSIGNED NOT NULL,
-  `deleted_at` DATETIME NULL,
-  `live_key` TINYINT NULL,
-
-  UNIQUE KEY `uq_sales_staff_live` (`company_id`, `code`, `live_key`),
-  UNIQUE KEY `uq_sales_staff_user` (`company_id`, `user_id`, `live_key`),
-  UNIQUE KEY `uq_sales_staff_company_id_id` (`company_id`, `id`),
-  FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`),
-  FOREIGN KEY (`company_id`, `commission_plan_id`) REFERENCES `commission_plans`(`company_id`, `id`),
-  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
-  FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
-);
+-- Sales: the sales setup, invoices and credit notes, commissions. Sales staff are employees (V9__staff.sql).
 
 CREATE TABLE `sales_setup` (
   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
@@ -153,7 +74,6 @@ CREATE TABLE `sales_invoices` (
   `discount_percent` DECIMAL(9, 6) NULL,
   `discount_amount` DECIMAL(19, 4) NULL,
   `discount_reason_code` VARCHAR(20) NULL,
-  `discount_approved_by_user_id` BIGINT UNSIGNED NULL,
   `subtotal` DECIMAL(19, 4) NOT NULL,
   `line_discount_total` DECIMAL(19, 4) NOT NULL,
   `order_discount_total` DECIMAL(19, 4) NOT NULL,
@@ -191,8 +111,7 @@ CREATE TABLE `sales_invoices` (
   KEY `ix_sales_invoices_date` (`company_id`, `invoice_date`),
   KEY `ix_sales_invoices_credited` (`company_id`, `credited_invoice_id`),
   CONSTRAINT `fk_sales_invoices_credited` FOREIGN KEY (`company_id`, `credited_invoice_id`) REFERENCES `sales_invoices`(`company_id`, `id`),
-  CONSTRAINT `fk_sales_invoices_discount_approved_by` FOREIGN KEY (`discount_approved_by_user_id`) REFERENCES `users`(`id`),
-  CONSTRAINT `fk_sales_invoices_sales_staff` FOREIGN KEY (`company_id`, `sales_staff_id`) REFERENCES `sales_staff`(`company_id`, `id`),
+  CONSTRAINT `fk_sales_invoices_sales_staff` FOREIGN KEY (`company_id`, `sales_staff_id`) REFERENCES `employees`(`company_id`, `id`),
   CONSTRAINT `fk_sales_invoices_staff` FOREIGN KEY (`staff_id`) REFERENCES `users`(`id`),
   UNIQUE KEY `uq_sales_invoices_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
@@ -227,7 +146,6 @@ CREATE TABLE `sales_invoice_lines` (
   `tax_category_code` VARCHAR(50) NOT NULL,
   `line_amount` DECIMAL(19, 4) NOT NULL,
   `tax_amount` DECIMAL(19, 4) NOT NULL,
-  `approved_by_user_id` BIGINT UNSIGNED NULL,
   `sales_staff_id` BIGINT UNSIGNED NULL,
   `created_at` DATETIME NOT NULL,
   `created_by` BIGINT UNSIGNED NOT NULL,
@@ -237,8 +155,7 @@ CREATE TABLE `sales_invoice_lines` (
   `live_key` TINYINT NULL,
 
   KEY `ix_sales_invoice_lines_invoice` (`invoice_id`, `line_no`),
-  CONSTRAINT `fk_sales_invoice_lines_approved_by` FOREIGN KEY (`approved_by_user_id`) REFERENCES `users`(`id`),
-  CONSTRAINT `fk_sales_invoice_lines_sales_staff` FOREIGN KEY (`company_id`, `sales_staff_id`) REFERENCES `sales_staff`(`company_id`, `id`),
+  CONSTRAINT `fk_sales_invoice_lines_sales_staff` FOREIGN KEY (`company_id`, `sales_staff_id`) REFERENCES `employees`(`company_id`, `id`),
   UNIQUE KEY `uq_sales_invoice_lines_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`company_id`, `invoice_id`) REFERENCES `sales_invoices`(`company_id`, `id`),
@@ -298,7 +215,7 @@ CREATE TABLE `commission_entries` (
   KEY `ix_commission_entries_staff_date` (`company_id`, `sales_staff_id`, `entry_date`),
   KEY `ix_commission_entries_line` (`company_id`, `line_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
-  FOREIGN KEY (`company_id`, `sales_staff_id`) REFERENCES `sales_staff`(`company_id`, `id`),
+  FOREIGN KEY (`company_id`, `sales_staff_id`) REFERENCES `employees`(`company_id`, `id`),
   FOREIGN KEY (`company_id`, `invoice_id`) REFERENCES `sales_invoices`(`company_id`, `id`),
   FOREIGN KEY (`company_id`, `line_id`) REFERENCES `sales_invoice_lines`(`company_id`, `id`),
   FOREIGN KEY (`company_id`, `commission_plan_id`) REFERENCES `commission_plans`(`company_id`, `id`),

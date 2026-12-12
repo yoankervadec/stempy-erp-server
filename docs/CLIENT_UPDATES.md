@@ -6,7 +6,27 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-12 (latest): workstations
+## 2026-12-12 (latest): employees, and no more PIN approvals (breaking)
+
+Replaces the roadmap ask "PIN sign-in" (design in `docs/STAFF_AND_POS_SIGN_IN.md`; this is its first part, A1).
+Full contract in API_GUIDE §13e and §13f, design in ARCHITECTURE §37 and §32.7.
+
+- **Sales staff are employees.** `/sales/sales-staff` is gone; use **`/staff/employees`** (a document, permissions
+  `staff.employee.*`, new menu group `staff`): `employeeNo` (was `code`), `name`, `userId`, `homeSiteId`
+  (required, a store), `commissionPlanId`, `isEnabled`, and a `stores` collection (`siteId`: other stores they may
+  work at). New refusals: `NOT_A_STORE`, `DUPLICATE_STORE`, `HOME_STORE_LISTED`. `salesStaffId` on invoices, lines,
+  commission entries, the reassign action and the commissions report keeps its name and now names an employee.
+- **Commission plans moved** to `/staff/commission-plans` (permissions `staff.commissionPlan.*`, were
+  `sales.commissionPlan.*`); same fields.
+- **No approval in the back office.** Above the saver's limits a save is `422 OVER_LIMIT` (was
+  `APPROVAL_REQUIRED`), same fields and params: someone whose role allows it saves the document. The `approval`
+  body is gone (`422 approval: UNKNOWN_FIELD`), and so are `INVALID_APPROVAL` and `APPROVER_LIMIT_EXCEEDED`.
+  Drop the PIN dialog of the discount screens.
+- **Fields removed**: the invoice's `discountApprovedByUserId` and the lines' `approvedByUserId`.
+- **`PUT /auth/me/pin` is removed**, with the user's PIN. Employees get a PIN later (set by a manager), and the POS
+  signs them in with their staff ID and PIN.
+
+## 2026-12-12: workstations
 
 Roadmap ask "Workstations" (item 3). Full contract in API_GUIDE §13h, design in ARCHITECTURE §36.
 

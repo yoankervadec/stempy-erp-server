@@ -5,7 +5,6 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindDiscountLimitsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindReasonCodesOperation;
@@ -38,12 +37,6 @@ public class PricingApiService implements PricingApi {
     }
     return Limits.highest(findLimits.execute(uow,
         new FindDiscountLimitsOperation.Input(companyId, roles.stream().map(RoleGrant::roleId).toList())));
-  }
-
-  @Override
-  public Optional<Approver> approver(UnitOfWork uow, long companyId, String userNo, String pin) {
-    return users.approver(uow, companyId, userNo, pin)
-        .map(a -> new Approver(a.userId(), a.userNo(), a.name(), limits(uow, companyId, a.userId())));
   }
 
   @Override

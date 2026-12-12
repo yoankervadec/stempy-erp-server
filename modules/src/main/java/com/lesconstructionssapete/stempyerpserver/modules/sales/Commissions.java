@@ -3,7 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.sales;
 import java.math.BigDecimal;
 import java.util.Currency;
 
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesStaffRepository.PlanRates;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi.PlanRates;
 import com.lesconstructionssapete.stempyerpserver.shared.Money;
 
 /**

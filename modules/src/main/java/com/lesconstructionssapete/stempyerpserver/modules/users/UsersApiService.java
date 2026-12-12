@@ -1,8 +1,8 @@
 package com.lesconstructionssapete.stempyerpserver.modules.users;
 
 import java.util.List;
-import java.util.Optional;
 
+import com.lesconstructionssapete.stempyerpserver.modules.users.operations.FindRoleGrantsOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
@@ -11,22 +11,17 @@ final class UsersApiService implements UsersApi {
 
   private final AuthService auth;
   private final AuthorizationService authorization;
-  private final PinService pins;
+  private final FindRoleGrantsOperation findRoleGrants;
 
-  UsersApiService(AuthService auth, AuthorizationService authorization, PinService pins) {
+  UsersApiService(AuthService auth, AuthorizationService authorization, FindRoleGrantsOperation findRoleGrants) {
     this.auth = auth;
     this.authorization = authorization;
-    this.pins = pins;
-  }
-
-  @Override
-  public Optional<Approver> approver(UnitOfWork uow, long companyId, String userNo, String pin) {
-    return pins.approver(uow, companyId, userNo, pin);
+    this.findRoleGrants = findRoleGrants;
   }
 
   @Override
   public List<RoleGrant> roles(UnitOfWork uow, long companyId, long userId) {
-    return pins.roles(uow, companyId, userId);
+    return findRoleGrants.execute(uow, new FindRoleGrantsOperation.Input(userId, companyId));
   }
 
   @Override

@@ -17,6 +17,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.RateLimitedExce
  * Callers key on user + client IP, so a colleague mistyping their own password
  * can't lock anyone else out from another machine.
  *
+ * Callers reserve an attempt before checking the secret ({@link #reserve}),
+ * so parallel guesses can't all pass the check before the first failure is
+ * counted: each attempt counts as a failure until a success clears the key.
+ *
  * In memory: right for a single server, and a restart clearing the counters is
  * acceptable. Move to Redis/the database if the server is ever replicated.
  */
@@ -51,10 +55,39 @@ public final class LoginThrottle {
     }
   }
 
+  /**
+   * Counts an attempt for this key before its secret is checked, as a failure
+   * until {@link #recordSuccess} clears the key; throws 429 instead, counting
+   * nothing, when the key is locked out. Atomic: of parallel attempts, at most
+   * {@code maxFailures} in a window get through.
+   */
+  public void reserve(String key) {
+    boolean[] refused = { false };
+    windows.compute(key, (k, w) -> {
+      if (w == null || expired(w)) {
+        return new Window(1, clock.instant());
+      }
+      if (w.failures() >= maxFailures) {
+        refused[0] = true;
+        return w;
+      }
+      return new Window(w.failures() + 1, w.start());
+    });
+    if (refused[0]) {
+      throw new RateLimitedException("LOGIN_RATE_LIMITED",
+          "Too many failed login attempts. Try again in a few minutes.");
+    }
+    prune();
+  }
+
   public void recordFailure(String key) {
     windows.compute(key, (k, w) -> (w == null || expired(w))
         ? new Window(1, clock.instant())
         : new Window(w.failures() + 1, w.start()));
+    prune();
+  }
+
+  private void prune() {
     if (windows.size() > PRUNE_THRESHOLD) {
       windows.values().removeIf(this::expired);
     }

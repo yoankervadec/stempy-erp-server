@@ -2,9 +2,6 @@ package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
 import java.math.BigDecimal;
 import java.net.http.HttpResponse;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,14 +16,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
-import com.lesconstructionssapete.stempyerpserver.platform.security.PasswordHasher;
 
 /**
- * Discounts on sales invoices, reason codes, limits per role and approvals
- * by PIN (docs/ARCHITECTURE.md §32.5, §32.7) against MySQL: line and invoice
- * discounts before tax, the invoice's spread over the lines, the refusals,
- * a clerk's limits and a manager's approval (kept, asked again, refused), price
- * overrides, sales below cost, credit notes, PINs and their throttling.
+ * Discounts on sales invoices, reason codes and limits per role
+ * (docs/ARCHITECTURE.md §32.5, §32.7) against MySQL: line and invoice
+ * discounts before tax, the invoice's spread over the lines, the refusals, a
+ * clerk's limits (OVER_LIMIT: a manager saves it, and what was saved stays
+ * while it doesn't grow), price overrides, sales below cost, credit notes.
+ * There is no approval in the back office.
  */
 class SalesDiscountsMySqlTest {
 
@@ -34,14 +31,11 @@ class SalesDiscountsMySqlTest {
   private static final String INVOICES = SalesModule.INVOICES_PATH;
   private static final String DATE = "2026-11-15"; // within the seeded tax rates
   private static long cad, unit;
-  private static final long MANAGER_ID = 4; // U3
 
   private static MySqlTestStack stack;
   private static String admin; // U1: ADMINISTRATOR (every limit)
   private static String clerk; // U2: CLERK, line 10%, invoice 5%, prices down to 5% below list
-  private static String manager; // U3: MANAGER, line 30%, invoice 20%, prices 30%, below cost; PIN 4321
-  private static String reader; // U4: READER, no limits row; PIN 1111
-  private static String other; // U5: MANAGER too; PIN 5555 (the throttling test)
+  private static String manager; // U3: MANAGER, line 30%, invoice 20%, prices 30%, below cost
 
   private static long quebec, bolts, thin;
 
@@ -50,14 +44,12 @@ class SalesDiscountsMySqlTest {
   static void startStack() throws Exception {
     stack = MySqlTestStack.start(SalesDiscountsMySqlTest.class, AuthSettings.defaults(),
         SalesDiscountsMySqlTest::seed);
-    for (String u : List.of("U1", "U2", "U3", "U4", "U5")) {
+    for (String u : List.of("U1", "U2", "U3")) {
       stack.users().setPassword(u, PASSWORD.toCharArray());
     }
     admin = stack.login("U1", PASSWORD);
     clerk = stack.login("U2", PASSWORD);
     manager = stack.login("U3", PASSWORD);
-    reader = stack.login("U4", PASSWORD);
-    other = stack.login("U5", PASSWORD);
 
     cad = stack.idOf("currencies", ACME, "CAD");
     unit = stack.idOf("units_of_measure", ACME, "UN");
@@ -82,10 +74,6 @@ class SalesDiscountsMySqlTest {
     ok(201, send("POST", "/pricing/discount-limits", """
         {"roleId": 12, "maxLineDiscountPercent": "30", "maxDocumentDiscountPercent": "20",
          "mayOverridePrice": true, "maxPriceOverridePercent": "30", "maySellBelowCost": true}""", admin));
-
-    setPin(manager, "4321");
-    setPin(reader, "1111");
-    setPin(other, "5555");
   }
 
   @AfterAll
@@ -98,18 +86,16 @@ class SalesDiscountsMySqlTest {
 
   /** SYSTEM holds id 1 of both tables. */
   private static final long ACME = 2;
-  private static final long U1 = 2, U2 = 3, U3 = 4, U4 = 5, U5 = 6;
+  private static final long U1 = 2, U2 = 3, U3 = 4;
 
   private static void seed(TestSeed seed) throws SQLException {
     seed.company(ACME, "ACME");
-    seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME).user(U3, "U3", "Manager", ACME)
-        .user(U4, "U4", "Reader", ACME).user(U5, "U5", "Other manager", ACME);
-    seed.member(U1, ACME).member(U2, ACME).member(U3, ACME).member(U4, ACME).member(U5, ACME);
+    seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME).user(U3, "U3", "Manager", ACME);
+    seed.member(U1, ACME).member(U2, ACME).member(U3, ACME);
     seed.role(ACME, 11, "CLERK", List.of("sales.invoice.read", "sales.invoice.create", "sales.invoice.update"));
     seed.role(ACME, 12, "MANAGER", List.of("sales.invoice.read", "sales.invoice.create", "sales.invoice.update"));
     seed.role(ACME, 13, "READER", List.of("sales.invoice.read"));
-    seed.administrator(U1, ACME).assign(U2, ACME, 11).assign(U3, ACME, 12).assign(U4, ACME, 13)
-        .assign(U5, ACME, 12);
+    seed.administrator(U1, ACME).assign(U2, ACME, 11).assign(U3, ACME, 12);
   }
 
   // ---- tests ----
@@ -164,7 +150,6 @@ class SalesDiscountsMySqlTest {
     assertAmount("15.25", inv.get("gstAmount")); // taxed on what is left
     assertAmount("30.42", inv.get("qstAmount"));
     assertAmount("350.67", inv.get("total"));
-    assertTrue(bolt.get("approvedByUserId").isNull()); // the administrator's own limit covers it
 
     // a percentage of the invoice instead: 10% of 315
     JsonNode pct = ok(200, send("PATCH", INVOICES + "/" + id(inv), """
@@ -198,67 +183,48 @@ class SalesDiscountsMySqlTest {
     assertEquals(List.of("discountReasonCode:REQUIRED"), errors(send("POST", INVOICES, """
         {"customerId": %d, "invoiceDate": "%s", "discountPercent": "1", "lines": [%s]}"""
         .formatted(quebec, DATE, line(bolts, "1", "")), admin)));
-    // a server-set field is not the client's to send
-    assertEquals(List.of("lines[0].approvedByUserId:READ_ONLY"), errors(send("POST", INVOICES,
-        invoice(line(bolts, "1", "\"approvedByUserId\": " + U1)), admin)));
+    // there is no approval to send with a save (§32.7)
+    assertEquals(List.of("approval:UNKNOWN_FIELD"), errors(send("POST", INVOICES,
+        invoice(line(bolts, "1", "")).replaceFirst("\\{", "{\"approval\": {\"userNo\": \"U3\", \"pin\": \"4321\"}, "),
+        admin)));
   }
 
   @Test
-  void aClerkAboveTheLimitNeedsAManagersPin() throws Exception {
+  void aClerkAboveTheLimitIsRefusedAndSomeoneWhoseRoleAllowsItSavesIt() throws Exception {
     // within the clerk's 10%
-    JsonNode within = ok(201, send("POST", INVOICES, invoice(line(bolts, "2",
+    ok(201, send("POST", INVOICES, invoice(line(bolts, "2",
         "\"discountPercent\": \"10\", \"discountReasonCode\": \"LOYAL\"")), clerk));
-    assertTrue(within.get("lines").get(0).get("approvedByUserId").isNull());
 
     String body = invoice(line(bolts, "2", "\"discountPercent\": \"15\", \"discountReasonCode\": \"LOYAL\""));
     HttpResponse<String> refused = send("POST", INVOICES, body, clerk);
-    assertEquals(List.of("lines[0].discountPercent:APPROVAL_REQUIRED"), errors(refused));
+    assertEquals(List.of("lines[0].discountPercent:OVER_LIMIT"), errors(refused));
     JsonNode params = MySqlTestStack.json(refused).get("errors").get(0).get("params");
     assertEquals("LINE_DISCOUNT", params.get("what").asText());
     assertAmount("15", params.get("value"));
     assertAmount("10", params.get("limit"));
 
-    // a wrong PIN, then someone who may not approve this either
-    assertEquals(List.of("approval:INVALID_APPROVAL", "lines[0].discountPercent:APPROVAL_REQUIRED"),
-        errors(send("POST", INVOICES, withApproval(body, "U3", "9999"), clerk)));
-    assertEquals(List.of("approval:APPROVER_LIMIT_EXCEEDED", "lines[0].discountPercent:APPROVAL_REQUIRED"),
-        errors(send("POST", INVOICES, withApproval(body, "U4", "1111"), clerk)));
-    assertEquals(List.of("approval:INVALID_VALUE", "lines[0].discountPercent:APPROVAL_REQUIRED"),
-        errors(send("POST", INVOICES,
-            body.replaceFirst("\\{", "{\"approval\": \"U3:4321\", "), clerk)));
+    // the manager saves it
+    JsonNode saved = ok(201, send("POST", INVOICES, body, manager));
+    long id = id(saved);
+    long lineId = id(saved.get("lines").get(0));
 
-    // the manager's PIN: saved, and the line says who approved it
-    JsonNode approved = ok(201, send("POST", INVOICES, withApproval(body, "U3", "4321"), clerk));
-    JsonNode line = approved.get("lines").get(0);
-    assertEquals(MANAGER_ID, line.get("approvedByUserId").asLong());
-    long id = id(approved);
-    long lineId = id(line);
-
-    // the approval stays while the discount doesn't grow: another field, more of
-    // the product, a smaller discount
+    // what was saved stays while the discount doesn't grow: the clerk changes
+    // another field, more of the product, a smaller discount
     JsonNode later = ok(200, send("PATCH", INVOICES + "/" + id, """
-        {"version": %d, "customerReference": "PO-1"}""".formatted(version(approved)), clerk));
+        {"version": %d, "customerReference": "PO-1"}""".formatted(version(saved)), clerk));
     later = ok(200, send("PATCH", INVOICES + "/" + id, """
         {"version": %d, "lines": [{"id": %d, "quantity": "5", "discountPercent": "12"}]}"""
         .formatted(version(later), lineId), clerk));
-    assertEquals(MANAGER_ID, later.get("lines").get(0).get("approvedByUserId").asLong());
     assertAmount("440", later.get("lines").get(0).get("lineAmount"));
 
-    // a larger one asks again
-    assertEquals(List.of("lines[0].discountPercent:APPROVAL_REQUIRED"), errors(send("PATCH", INVOICES + "/" + id,
+    // a larger one is checked again: refused to the clerk, the manager's own to save
+    assertEquals(List.of("lines[0].discountPercent:OVER_LIMIT"), errors(send("PATCH", INVOICES + "/" + id,
         """
             {"version": %d, "lines": [{"id": %d, "discountPercent": "16"}]}""".formatted(version(later), lineId),
         clerk)));
-    // the manager saving it themselves needs no PIN, and is not recorded as an
-    // approver
-    JsonNode own = ok(200, send("PATCH", INVOICES + "/" + id, """
+    ok(200, send("PATCH", INVOICES + "/" + id, """
         {"version": %d, "lines": [{"id": %d, "discountPercent": "16"}]}""".formatted(version(later), lineId),
         manager));
-    assertTrue(own.get("lines").get(0).get("approvedByUserId").isNull());
-
-    // the history shows who saved and who approved
-    JsonNode history = ok(200, send("GET", INVOICES + "/" + id + "/history", null, admin));
-    assertTrue(history.toString().contains("\"approvedByUserId\""), history.toString());
   }
 
   @Test
@@ -267,15 +233,17 @@ class SalesDiscountsMySqlTest {
     String discounted = """
         {"customerId": %d, "invoiceDate": "%s", "discountPercent": "8", "discountReasonCode": "LOYAL",
          "lines": [%s]}""".formatted(quebec, DATE, line(bolts, "1", ""));
-    assertEquals(List.of("discountPercent:APPROVAL_REQUIRED"), errors(send("POST", INVOICES, discounted, clerk)));
-    JsonNode approved = ok(201, send("POST", INVOICES, withApproval(discounted, "U3", "4321"), clerk));
-    assertEquals(MANAGER_ID, approved.get("discountApprovedByUserId").asLong());
+    assertEquals(List.of("discountPercent:OVER_LIMIT"), errors(send("POST", INVOICES, discounted, clerk)));
+    JsonNode saved = ok(201, send("POST", INVOICES, discounted, manager));
+    // saved by the manager, it stays when the clerk changes something else
+    ok(200, send("PATCH", INVOICES + "/" + id(saved), """
+        {"version": %d, "customerReference": "PO-2"}""".formatted(version(saved)), clerk));
 
     // a price 3% below the list: within; 10% below: not; above the list: any holder
     // of mayOverridePrice
     ok(201, send("POST", INVOICES, invoice(line(bolts, "1",
         "\"unitPrice\": \"97\", \"priceOverrideReasonCode\": \"MATCH\"")), clerk));
-    assertEquals(List.of("lines[0].unitPrice:APPROVAL_REQUIRED"), errors(send("POST", INVOICES, invoice(line(bolts,
+    assertEquals(List.of("lines[0].unitPrice:OVER_LIMIT"), errors(send("POST", INVOICES, invoice(line(bolts,
         "1", "\"unitPrice\": \"90\", \"priceOverrideReasonCode\": \"MATCH\"")), clerk)));
     ok(201, send("POST", INVOICES, invoice(line(bolts, "1",
         "\"unitPrice\": \"110\", \"priceOverrideReasonCode\": \"MATCH\"")), clerk));
@@ -283,10 +251,9 @@ class SalesDiscountsMySqlTest {
     // 10% off a product that costs 95: within the clerk's discount, but below cost
     String belowCost = invoice(line(thin, "1", "\"discountPercent\": \"10\", \"discountReasonCode\": \"LOYAL\""));
     HttpResponse<String> refused = send("POST", INVOICES, belowCost, clerk);
-    assertEquals(List.of("lines[0].unitPrice:APPROVAL_REQUIRED"), errors(refused));
+    assertEquals(List.of("lines[0].unitPrice:OVER_LIMIT"), errors(refused));
     assertEquals("BELOW_COST", MySqlTestStack.json(refused).get("errors").get(0).get("params").get("what").asText());
-    JsonNode ok = ok(201, send("POST", INVOICES, withApproval(belowCost, "U3", "4321"), clerk));
-    assertEquals(MANAGER_ID, ok.get("lines").get(0).get("approvedByUserId").asLong());
+    ok(201, send("POST", INVOICES, belowCost, manager));
     // at the list price, below cost or not, nothing is asked
     ok(201, send("POST", INVOICES, invoice(line(thin, "1", "")), clerk));
   }
@@ -300,48 +267,6 @@ class SalesDiscountsMySqlTest {
     JsonNode line = note.get("lines").get(0);
     assertTrue(line.get("listPrice").isNull());
     assertAmount("30", line.get("lineAmount"));
-  }
-
-  @Test
-  void aPinIsTheUsersOwnAndGuessingItIsThrottled() throws Exception {
-    assertEquals(List.of("currentPassword:WRONG_PASSWORD"), errors(send("PUT", "/auth/me/pin",
-        "{\"currentPassword\": \"nope\", \"pin\": \"1234\"}", reader)));
-    assertEquals(List.of("pin:INVALID_FORMAT"), errors(send("PUT", "/auth/me/pin",
-        "{\"currentPassword\": \"%s\", \"pin\": \"12a4\"}".formatted(PASSWORD), reader)));
-    assertEquals(List.of("pin:INVALID_FORMAT"), errors(send("PUT", "/auth/me/pin",
-        "{\"currentPassword\": \"%s\", \"pin\": \"123\"}".formatted(PASSWORD), reader)));
-
-    String body = invoice(line(bolts, "1", "\"discountPercent\": \"20\", \"discountReasonCode\": \"LOYAL\""));
-    // five wrong PINs for U5, then even the right one is refused for a while
-    for (int i = 0; i < 5; i++) {
-      assertEquals(List.of("approval:INVALID_APPROVAL", "lines[0].discountPercent:APPROVAL_REQUIRED"),
-          errors(send("POST", INVOICES, withApproval(body, "U5", "000" + i), clerk)));
-    }
-    HttpResponse<String> locked = send("POST", INVOICES, withApproval(body, "U5", "5555"), clerk);
-    assertEquals(429, locked.statusCode(), locked.body());
-    // another approver is not affected
-    ok(201, send("POST", INVOICES, withApproval(body, "U3", "4321"), clerk));
-
-    // a PIN removed no longer approves
-    assertEquals(204, send("PUT", "/auth/me/pin", "{\"currentPassword\": \"%s\", \"pin\": null}"
-        .formatted(PASSWORD), reader).statusCode());
-    assertEquals(List.of("approval:INVALID_APPROVAL", "lines[0].discountPercent:APPROVAL_REQUIRED"),
-        errors(send("POST", INVOICES, withApproval(body, "U4", "1111"), clerk)));
-    setPin(reader, "1111");
-  }
-
-  @Test
-  void aPinHashedWithAWeakerSettingIsUpgradedWhenItApproves() throws Exception {
-    String weak = new PasswordHasher(500).hash("4321".toCharArray());
-    pinHash(MANAGER_ID, weak);
-    String body = invoice(line(bolts, "1", "\"discountPercent\": \"20\", \"discountReasonCode\": \"LOYAL\""));
-
-    ok(201, send("POST", INVOICES, withApproval(body, "U3", "4321"), clerk));
-
-    String upgraded = pinHash(MANAGER_ID, null);
-    assertTrue(upgraded.startsWith("pbkdf2-sha256$1000$"), upgraded); // the test stack's setting
-    assertTrue(MySqlTestStack.FAST_HASHER.verify("4321".toCharArray(), upgraded));
-    ok(201, send("POST", INVOICES, withApproval(body, "U3", "4321"), clerk));
   }
 
   @Test
@@ -361,33 +286,6 @@ class SalesDiscountsMySqlTest {
 
   // ---- helpers ----
 
-  /** Sets a user's PIN hash when given one; answers the stored hash. */
-  private static String pinHash(long userId, String hash) throws SQLException {
-    try (Connection c = stack.dataSource().getConnection()) {
-      if (hash != null) {
-        try (PreparedStatement ps = c.prepareStatement("UPDATE users SET pin_hash = ? WHERE id = ?")) {
-          ps.setString(1, hash);
-          ps.setLong(2, userId);
-          assertEquals(1, ps.executeUpdate());
-        }
-        c.commit();
-      }
-      try (PreparedStatement ps = c.prepareStatement("SELECT pin_hash FROM users WHERE id = ?")) {
-        ps.setLong(1, userId);
-        try (ResultSet rs = ps.executeQuery()) {
-          rs.next();
-          return rs.getString(1);
-        }
-      }
-    }
-  }
-
-  private static void setPin(String token, String pin) throws Exception {
-    HttpResponse<String> r = send("PUT", "/auth/me/pin",
-        "{\"currentPassword\": \"%s\", \"pin\": \"%s\"}".formatted(PASSWORD, pin), token);
-    assertEquals(204, r.statusCode(), r.body());
-  }
-
   private static String invoice(String line) {
     return """
         {"customerId": %d, "invoiceDate": "%s", "lines": [%s]}""".formatted(quebec, DATE, line);
@@ -396,11 +294,6 @@ class SalesDiscountsMySqlTest {
   private static String line(long product, String quantity, String more) {
     return "{\"productId\": %d, \"quantity\": \"%s\"%s}".formatted(product, quantity,
         more.isEmpty() ? "" : ", " + more);
-  }
-
-  private static String withApproval(String body, String userNo, String pin) {
-    return body.replaceFirst("\\{", "{\"approval\": {\"userNo\": \"%s\", \"pin\": \"%s\"}, ".formatted(userNo,
-        pin));
   }
 
   private static long product(String no, String name, String price, String cost, long category) throws Exception {

@@ -4,9 +4,9 @@ import java.time.LocalDate;
 import java.util.List;
 
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesStaffRepository;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesStaffRepository.PostedByStaff;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesStaffRepository.StaffTotals;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.CommissionRepository;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.CommissionRepository.PostedByStaff;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.CommissionRepository.StaffTotals;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /**
@@ -33,9 +33,9 @@ public class LoadCommissionReportOperation implements Operation<LoadCommissionRe
   public record Output(List<StaffTotals> commissions, List<PostedByStaff> byStaff) {
   }
 
-  private final SalesStaffRepository staff;
+  private final CommissionRepository staff;
 
-  public LoadCommissionReportOperation(SalesStaffRepository staff) {
+  public LoadCommissionReportOperation(CommissionRepository staff) {
     this.staff = staff;
   }
 

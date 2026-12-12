@@ -15,6 +15,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.SortKey;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.Employee;
 
 /**
  * A sales invoice's header (docs/ARCHITECTURE.md §28.2). Every amount is
@@ -62,10 +63,6 @@ public final class SalesInvoice extends StandardEntity {
       "discount_amount", i -> i.discountAmount, (i, v) -> i.discountAmount = v).min("0");
   public static final Field<SalesInvoice, String> DISCOUNT_REASON_CODE = DEF.string("discountReasonCode",
       "discount_reason_code", i -> i.discountReasonCode, (i, v) -> i.discountReasonCode = v).maxLength(20);
-  /** Who approved the invoice's discount, above the limit of whoever saved it (§32.7). */
-  public static final Field<SalesInvoice, Long> DISCOUNT_APPROVED_BY_USER_ID = DEF.integer(
-      "discountApprovedByUserId", "discount_approved_by_user_id", i -> i.discountApprovedByUserId,
-      (i, v) -> i.discountApprovedByUserId = v).readOnly();
 
   /** The lines' amounts, after every discount. */
   public static final Field<SalesInvoice, BigDecimal> SUBTOTAL = DEF.amount("subtotal", "subtotal", i -> i.subtotal,
@@ -125,8 +122,8 @@ public final class SalesInvoice extends StandardEntity {
       () -> Currency.DEF, "currency_id");
   public static final Relation<SalesInvoice, SalesInvoice> CREDITED_INVOICE_REL = DEF.manyToOne("creditedInvoice",
       () -> SalesInvoice.DEF, "credited_invoice_id");
-  public static final Relation<SalesInvoice, SalesStaff> SALES_STAFF_REL = DEF.manyToOne("salesStaff",
-      () -> SalesStaff.DEF, "sales_staff_id");
+  public static final Relation<SalesInvoice, Employee> SALES_STAFF_REL = DEF.manyToOne("salesStaff",
+      () -> Employee.DEF, "sales_staff_id");
   public static final Relation<SalesInvoice, SalesInvoiceLine> LINES_REL = DEF.oneToMany("lines",
       () -> SalesInvoiceLine.DEF, "invoice_id");
 
@@ -141,7 +138,6 @@ public final class SalesInvoice extends StandardEntity {
         HST_AMOUNT, QST_AMOUNT, PST_AMOUNT, TAX_TOTAL, TOTAL, CREDITED_TOTAL)) {
       f.defaultValue(BigDecimal.ZERO);
     }
-    DISCOUNT_APPROVED_BY_USER_ID.references(() -> User.DEF);
     for (Field<SalesInvoice, ?> f : List.of(DISCOUNT_PERCENT, DISCOUNT_AMOUNT, DISCOUNT_REASON_CODE)) {
       f.quickEntry(false);
     }
@@ -174,7 +170,6 @@ public final class SalesInvoice extends StandardEntity {
   private BigDecimal discountPercent;
   private BigDecimal discountAmount;
   private String discountReasonCode;
-  private Long discountApprovedByUserId;
   private BigDecimal subtotal;
   private BigDecimal lineDiscountTotal;
   private BigDecimal orderDiscountTotal;

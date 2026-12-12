@@ -21,10 +21,9 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Items
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Price;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.PostingInvoice;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesStaffRepository.StaffRow;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindOwnSalesStaffOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindSalesStaffOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi.Employee;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.RateTotal;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxKind;
@@ -60,7 +59,7 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * reasons and the limits of whoever saves (SalesDiscountRules, §32.5, §32.7);
  * an enabled sales staff member wherever one is newly named (§33.11: a
  * disabled one stays where it was saved, and posting refuses it). A new
- * invoice created without one goes to the user's own sales staff record, if
+ * invoice created without one goes to the user's own employee record, if
  * they have one.
  *
  * <p>
@@ -95,34 +94,31 @@ public class SalesInvoiceService implements DocumentRules {
   private final TaxApi taxes;
   private final FindInvoiceOperation findInvoice;
   private final SalesDiscountRules discounts;
-  private final FindSalesStaffOperation findStaff;
-  private final FindOwnSalesStaffOperation findOwnStaff;
+  private final StaffApi staff;
 
   public SalesInvoiceService(CustomersApi customers, ItemsApi items, PricingApi pricing, TaxApi taxes,
-      CompanyApi company, FindInvoiceOperation findInvoice, FindSalesStaffOperation findStaff,
-      FindOwnSalesStaffOperation findOwnStaff) {
+      CompanyApi company, FindInvoiceOperation findInvoice, StaffApi staff) {
     this.customers = customers;
     this.items = items;
     this.pricing = pricing;
     this.taxes = taxes;
     this.findInvoice = findInvoice;
     this.discounts = new SalesDiscountRules(pricing, company);
-    this.findStaff = findStaff;
-    this.findOwnStaff = findOwnStaff;
+    this.staff = staff;
   }
 
   // ---- record rules ----
 
   /**
    * A new invoice is dated the work date: the session's, else the company's
-   * today (§23.15 C13), and goes to the user's own sales staff record, if any
+   * today (§23.15 C13), and goes to the user's own employee record, if any
    * (§33.11).
    */
   @Override
   public Map<String, Object> defaults(UnitOfWork uow, RequestContext rc) {
     Map<String, Object> out = new HashMap<>();
     out.put(SalesInvoice.INVOICE_DATE.name(), rc.workDate());
-    findOwnStaff.execute(uow, new FindOwnSalesStaffOperation.Input(rc.companyId(), rc.userId()))
+    staff.ownEmployee(uow, rc.companyId(), rc.userId())
         .ifPresent(id -> out.put(SalesInvoice.SALES_STAFF_ID.name(), id));
     return out;
   }
@@ -165,7 +161,7 @@ public class SalesInvoiceService implements DocumentRules {
     fillHeader(draft, customer);
     if (draft.id().isEmpty() && draft.get(SalesInvoice.SALES_STAFF_ID.name()) == null) {
       // a new invoice goes to whoever creates it, when they are sales staff (§33.11)
-      findOwnStaff.execute(uow, new FindOwnSalesStaffOperation.Input(rc.companyId(), rc.userId()))
+      staff.ownEmployee(uow, rc.companyId(), rc.userId())
           .ifPresent(id -> draft.set(SalesInvoice.SALES_STAFF_ID.name(), id));
     }
     Map<Long, ProductInfo> products = products(uow, rc, draft);
@@ -415,13 +411,12 @@ public class SalesInvoiceService implements DocumentRules {
     if (named.isEmpty()) {
       return;
     }
-    Map<Long, StaffRow> staff = findStaff.execute(uow, new FindSalesStaffOperation.Input(rc.companyId(),
-        new LinkedHashSet<>(named.values())));
+    Map<Long, Employee> employees = staff.employees(uow, rc.companyId(), new LinkedHashSet<>(named.values()));
     named.forEach((at, id) -> {
-      StaffRow s = staff.get(id);
-      if (s != null && !s.enabled()) {
-        v.add(at, "SALES_STAFF_DISABLED", "sales staff " + s.code() + " is disabled",
-            Validation.params("code", s.code()));
+      Employee e = employees.get(id);
+      if (e != null && !e.isEnabled()) {
+        v.add(at, "SALES_STAFF_DISABLED", "sales staff " + e.employeeNo() + " is disabled",
+            Validation.params("code", e.employeeNo()));
       }
     });
   }

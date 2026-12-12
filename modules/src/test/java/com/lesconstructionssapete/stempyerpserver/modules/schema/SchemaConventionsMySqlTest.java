@@ -100,8 +100,18 @@ class SchemaConventionsMySqlTest {
   /** Today's violations: rule -> tables. */
   static final Map<String, Set<String>> ALLOWED = Map.of();
 
-  /** The tables a company-scoped row may reference with a single column: SYSTEM owns their rows. */
-  private static final Set<String> SYSTEM_TARGETS = Set.of("users", "companies");
+  /**
+   * The tables a company-scoped row may reference with a single column: SYSTEM owns their rows. A session is the
+   * user's, whatever company each request picks (company_id is always SYSTEM's), so a POS session may point at its
+   * parent session.
+   */
+  private static final Set<String> SYSTEM_TARGETS = Set.of("users", "companies", "user_sessions");
+
+  /**
+   * The column that holds the company a row's references belong to, where it isn't company_id (§35.3, decided
+   * 2026-12-12): a POS session's employee and workstation are pos_company_id's, its company_id being SYSTEM's.
+   */
+  private static final Map<String, String> REFERENCING_COMPANY = Map.of("user_sessions", "pos_company_id");
 
   private static final Set<String> NOT_CHECKED = Set.of("flyway_schema_history");
 
@@ -233,10 +243,11 @@ class SchemaConventionsMySqlTest {
           v.add(FK_ACTION, fk.columns() + " ON UPDATE " + fk.updateRule() + " ON DELETE " + fk.deleteRule());
         }
         if (!SYSTEM_TARGETS.contains(fk.referencedTable())) {
-          int i = fk.columns().indexOf("company_id");
+          String own = REFERENCING_COMPANY.getOrDefault(table, "company_id");
+          int i = fk.columns().indexOf(own);
           if (i < 0 || !fk.referencedColumns().get(i).equals("company_id")) {
             v.add(COMPANY_FK, fk.columns() + " -> " + fk.referencedTable() + fk.referencedColumns()
-                + " doesn't pair company_id with company_id");
+                + " doesn't pair " + own + " with company_id");
           }
         }
       }

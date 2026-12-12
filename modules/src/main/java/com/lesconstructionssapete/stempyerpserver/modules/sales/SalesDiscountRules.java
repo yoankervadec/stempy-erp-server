@@ -13,14 +13,12 @@ import java.util.Set;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
-import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Approver;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Limits;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Reason;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.ReasonKind;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
-import com.lesconstructionssapete.stempyerpserver.platform.web.Approval;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Draft;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.shared.Money;
@@ -41,13 +39,13 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * line or the invoice asks for (a line discount, a price below or above the
  * list price, a discounted or overridden price below the product's cost, an
  * invoice discount, Limits.Kind) is checked against the limits of whoever
- * saves. What is above them is refused with APPROVAL_REQUIRED on its field,
- * unless the request carries a supervisor's approval ({"approval": {userNo,
- * pin}}) whose limits cover it: then the line's approvedByUserId (the
- * invoice's discountApprovedByUserId) records them. An approval stays while
- * what it approved doesn't grow: the same product at a unit price no lower
- * and a discount no larger (in percent); the invoice's discount no larger in
- * percent of the lines. Anything that grows asks again.
+ * saves. What is above them is refused with OVER_LIMIT on its field: someone
+ * whose role allows it must save the invoice (there is no approval in the
+ * back office; the POS will bring its own). What was saved passed the limits
+ * of whoever saved it, so it stays while it doesn't grow: the same product at
+ * a unit price no lower and a discount no larger (in percent); the invoice's
+ * discount no larger in percent of the lines. Anything that grows is checked
+ * again.
  */
 final class SalesDiscountRules {
 
@@ -153,54 +151,26 @@ final class SalesDiscountRules {
     }
   }
 
-  // ---- limits and approvals ----
+  // ---- limits ----
 
   private void checkLimits(UnitOfWork uow, RequestContext rc, Draft draft, Validation v,
       Map<Long, ProductInfo> products) {
     java.util.Currency currency = draft.currency(SalesInvoice.TOTAL.name()).orElseThrow();
     List<Subject> subjects = asks(uow, rc, draft, products, currency);
     if (subjects.stream().allMatch(s -> s.asks().isEmpty())) {
-      subjects.forEach(s -> approve(draft, s, null));
       return;
     }
     Limits mine = pricing.limits(uow, rc.companyId(), rc.userId());
-    List<Subject> pending = new ArrayList<>();
     for (Subject s : subjects) {
-      if (s.asks().isEmpty()) {
-        approve(draft, s, null);
-      } else if (kept(draft, s, currency)) {
-        continue; // approved before, and asks no more than then
-      } else if (covers(mine, s)) {
-        approve(draft, s, null);
-      } else {
-        pending.add(s);
+      if (s.asks().isEmpty() || kept(draft, s, currency)) {
+        continue; // nothing asked, or no more than when it was saved
       }
-    }
-    if (pending.isEmpty()) {
-      return;
-    }
-    Optional<Approval> approval = draft.approval();
-    Optional<Approver> approver = approval.flatMap(a -> pricing.approver(uow, rc.companyId(), a.userNo(), a.pin()));
-    if (approval.isPresent() && approver.isEmpty()) {
-      v.add(Approval.KEY, "INVALID_APPROVAL", "wrong user number or PIN, or that user can't approve here");
-    }
-    boolean notEnough = false;
-    for (Subject s : pending) {
-      if (approver.isPresent() && covers(approver.get().limits(), s)) {
-        approve(draft, s, approver.get().userId());
-        continue;
-      }
-      notEnough |= approver.isPresent();
       for (Ask ask : s.asks()) {
         if (!mine.covers(ask.kind(), ask.value())) {
-          v.add(ask.path(), "APPROVAL_REQUIRED", "is above your limit: a supervisor's approval is needed",
+          v.add(ask.path(), "OVER_LIMIT", "is above your limit: someone whose role allows it must save it",
               params(ask, mine));
         }
       }
-    }
-    if (notEnough) {
-      v.add(Approval.KEY, "APPROVER_LIMIT_EXCEEDED", approver.get().userNo() + " may not approve this either",
-          Validation.params("userNo", approver.get().userNo()));
     }
   }
 
@@ -257,10 +227,10 @@ final class SalesDiscountRules {
     return out;
   }
 
-  /** Whether an approval saved earlier still covers what this line or the invoice asks for. */
+  /** Whether this line or the invoice asks for no more than when it was saved. */
   private static boolean kept(Draft draft, Subject s, java.util.Currency currency) {
     if (s.header()) {
-      if (draft.stored(SalesInvoice.DISCOUNT_APPROVED_BY_USER_ID.name()) == null) {
+      if (draft.id().isEmpty()) {
         return false;
       }
       BigDecimal before = orderDiscountPercent(decimal(draft.stored(SalesInvoice.ORDER_DISCOUNT_TOTAL.name())),
@@ -268,7 +238,7 @@ final class SalesDiscountRules {
       return s.asks().stream().allMatch(a -> a.value().compareTo(before) <= 0);
     }
     int i = s.line();
-    if (draft.stored(LINES, i, SalesInvoiceLine.APPROVED_BY_USER_ID.name()) == null
+    if (draft.stored(LINES, i, SalesInvoiceLine.PRODUCT_ID.name()) == null
         || !Objects.equals(draft.stored(LINES, i, SalesInvoiceLine.PRODUCT_ID.name()),
             draft.get(LINES, i, SalesInvoiceLine.PRODUCT_ID.name()))) {
       return false;
@@ -286,19 +256,6 @@ final class SalesDiscountRules {
     BigDecimal before = SalesDiscounts.percent(storedOff.amount(), storedGross.amount());
     return s.asks().stream().filter(a -> a.kind() == Limits.Kind.LINE_DISCOUNT)
         .allMatch(a -> a.value().compareTo(before) <= 0);
-  }
-
-  private static boolean covers(Limits limits, Subject s) {
-    return s.asks().stream().allMatch(a -> limits.covers(a.kind(), a.value()));
-  }
-
-  /** Records (or, with null, clears) who approved a line or the invoice. */
-  private static void approve(Draft draft, Subject s, Long userId) {
-    if (s.header()) {
-      draft.set(SalesInvoice.DISCOUNT_APPROVED_BY_USER_ID.name(), userId);
-    } else {
-      draft.set(LINES, s.line(), SalesInvoiceLine.APPROVED_BY_USER_ID.name(), userId);
-    }
   }
 
   private static Map<String, Object> params(Ask ask, Limits mine) {

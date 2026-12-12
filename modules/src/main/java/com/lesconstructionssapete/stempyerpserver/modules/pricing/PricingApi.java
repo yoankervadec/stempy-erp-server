@@ -4,7 +4,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.Map;
-import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
@@ -31,22 +30,8 @@ public interface PricingApi {
   /** The user's limits in the company: the highest of their enabled roles' (Limits). */
   Limits limits(UnitOfWork uow, long companyId, long userId);
 
-  /**
-   * The approver with this user number and PIN, with their limits in the
-   * company (§32.7); empty when the user number or the PIN is wrong, or they
-   * may not work in the company. Throttled as logins are.
-   *
-   * @throws com.lesconstructionssapete.stempyerpserver.platform.error.RateLimitedException
-   *         LOGIN_RATE_LIMITED after too many failures for that user number
-   */
-  Optional<Approver> approver(UnitOfWork uow, long companyId, String userNo, String pin);
-
   /** The company's live reason codes among {@code codes}, by code (disabled ones included). */
   Map<String, Reason> reasons(UnitOfWork uow, long companyId, Collection<String> codes);
-
-  /** A supervisor whose PIN was checked, and what they may approve. */
-  record Approver(long userId, String userNo, String name, Limits limits) {
-  }
 
   /** A reason code (§32.5). */
   record Reason(String code, String name, ReasonKind kind, boolean isEnabled) {

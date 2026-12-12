@@ -41,6 +41,7 @@ class SalesCommissionsMySqlTest {
   private static long quebec, american;
   private static long bolts, drill, labour;
   private static long alice, bob, carol, retired;
+  private static long store; // every employee's home store
 
   @BeforeAll
   @SuppressWarnings("unused")
@@ -57,6 +58,7 @@ class SalesCommissionsMySqlTest {
     cad = stack.idOf("currencies", ACME, "CAD");
     usd = stack.idOf("currencies", ACME, "USD");
     unit = stack.idOf("units_of_measure", ACME, "UN");
+    store = stack.idOf("sites", ACME, "STORE");
     // the books: 2026 and the ca-accounts chart and sales setup
     ok(201, send("POST", "/gl/fiscal-years", "{\"startDate\":\"2026-01-01\"}", admin));
     ok(201, send("POST", "/company/exchange-rates",
@@ -74,7 +76,7 @@ class SalesCommissionsMySqlTest {
     labour = product("LAB-H", "Labour hour", "50.0000", services);
 
     // the standard plan: 2% by default, 5% on hardware, 8% on the drill
-    long standard = id(ok(201, send("POST", "/sales/commission-plans", """
+    long standard = id(ok(201, send("POST", "/staff/commission-plans", """
         {"code": "STD", "name": "Standard", "defaultRatePercent": "2",
          "rates": [{"productCategoryId": %d, "ratePercent": "5"}, {"productId": %d, "ratePercent": "8"}]}"""
         .formatted(hardware, drill), admin)));
@@ -103,6 +105,7 @@ class SalesCommissionsMySqlTest {
     seed.member(U1, ACME).member(U2, ACME);
     seed.role(ACME, 11, "SALES_CLERK", List.of("sales.invoice.read", "sales.invoice.create", "sales.invoice.update"));
     seed.administrator(U1, ACME).assign(U2, ACME, 11);
+    seed.store(ACME);
   }
 
   // ---- tests ----
@@ -143,7 +146,7 @@ class SalesCommissionsMySqlTest {
     long dave = staff("DAVE", "Dave", "");
     JsonNode draft = ok(201, send("POST", INVOICES, invoice(DATE, ",\"salesStaffId\": " + dave,
         line(bolts, "1", "")), admin));
-    ok(200, send("PATCH", "/sales/sales-staff/" + dave, "{\"version\": 0, \"isEnabled\": false}", admin));
+    ok(200, send("PATCH", "/staff/employees/" + dave, "{\"version\": 0, \"isEnabled\": false}", admin));
     ok(200, send("PATCH", INVOICES + "/" + id(draft), "{\"version\": %d, \"notes\": \"kept\"}"
         .formatted(draft.get("version").asLong()), admin));
     assertEquals(List.of("lines[0].salesStaffId:SALES_STAFF_DISABLED"), errors(post(id(draft), admin)));
@@ -296,16 +299,17 @@ class SalesCommissionsMySqlTest {
   @Test
   void plansNameEachTargetOnceAndAUserIsSalesStaffOnce() throws Exception {
     assertEquals(List.of("rates[0].productCategoryId:RATE_TARGET_REQUIRED",
-        "rates[1].productCategoryId:RATE_TARGET_REQUIRED"), errors(send("POST", "/sales/commission-plans", """
+        "rates[1].productCategoryId:RATE_TARGET_REQUIRED"), errors(send("POST", "/staff/commission-plans", """
             {"code": "BAD", "name": "Bad", "rates": [{"ratePercent": "1"},
              {"productId": %d, "productCategoryId": 1, "ratePercent": "1"}]}""".formatted(bolts), admin)));
-    assertEquals(List.of("rates[1].productId:DUPLICATE_RATE"), errors(send("POST", "/sales/commission-plans", """
+    assertEquals(List.of("rates[1].productId:DUPLICATE_RATE"), errors(send("POST", "/staff/commission-plans", """
         {"code": "DUP", "name": "Dup", "rates": [{"productId": %d, "ratePercent": "1"},
          {"productId": %d, "ratePercent": "2"}]}""".formatted(bolts, bolts), admin)));
-    assertEquals(List.of("defaultRatePercent:TOO_LARGE"), errors(send("POST", "/sales/commission-plans",
+    assertEquals(List.of("defaultRatePercent:TOO_LARGE"), errors(send("POST", "/staff/commission-plans",
         "{\"code\": \"BIG\", \"name\": \"Big\", \"defaultRatePercent\": \"101\"}", admin)));
-    assertEquals(List.of("userId:ALREADY_EXISTS"), errors(send("POST", "/sales/sales-staff",
-        "{\"code\": \"ALICE2\", \"name\": \"Alice again\", \"userId\": " + U1 + "}", admin)));
+    assertEquals(List.of("userId:ALREADY_EXISTS"), errors(send("POST", "/staff/employees",
+        "{\"employeeNo\": \"ALICE2\", \"name\": \"Alice again\", \"homeSiteId\": " + store + ", \"userId\": "
+            + U1 + "}", admin)));
     // the entries are read-only: no route writes them
     assertEquals(404, send("POST", "/sales/commission-entries", "{}", admin).statusCode());
   }
@@ -349,9 +353,11 @@ class SalesCommissionsMySqlTest {
          "productCategoryId": %d}""".formatted(no, name, price, cad, unit, category), admin)));
   }
 
+  /** An employee at the store: sales staff (§33.11). */
   private static long staff(String code, String name, String more) throws Exception {
-    return id(ok(201, send("POST", "/sales/sales-staff", "{\"code\": \"%s\", \"name\": \"%s\"%s}"
-        .formatted(code, name, more), admin)));
+    return id(ok(201, send("POST", "/staff/employees",
+        "{\"employeeNo\": \"%s\", \"name\": \"%s\", \"homeSiteId\": %d%s}".formatted(code, name, store, more),
+        admin)));
   }
 
   /** A Quebec invoice; {@code header} adds fields (with a leading comma). */
@@ -378,9 +384,9 @@ class SalesCommissionsMySqlTest {
    */
   private static List<String> entries(long invoice) {
     return uow.executeReadOnly(u -> Jdbc.queryList(u, """
-        SELECT s.code, l.line_no, e.kind, e.basis_amount, e.rate_percent, e.commission_amount
+        SELECT s.employee_no, l.line_no, e.kind, e.basis_amount, e.rate_percent, e.commission_amount
         FROM commission_entries e
-        JOIN sales_staff s ON s.id = e.sales_staff_id
+        JOIN employees s ON s.id = e.sales_staff_id
         JOIN sales_invoice_lines l ON l.id = e.line_id
         WHERE e.invoice_id = ? ORDER BY e.id""",
         rs -> String.join(" ", rs.getString(1), String.valueOf(rs.getLong(2)), rs.getString(3),

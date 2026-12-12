@@ -10,6 +10,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.SortKey;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.CommissionPlan;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.Employee;
 
 /**
  * What a sales staff member earned on one line (commission_entries,
@@ -44,8 +46,8 @@ public final class CommissionEntry extends StandardEntity {
   public static final Field<CommissionEntry, BigDecimal> COMMISSION_AMOUNT = DEF.amount("commissionAmount",
       "commission_amount", e -> e.commissionAmount, (e, v) -> e.commissionAmount = v).readOnly();
 
-  public static final Relation<CommissionEntry, SalesStaff> SALES_STAFF_REL = DEF.manyToOne("salesStaff",
-      () -> SalesStaff.DEF, "sales_staff_id");
+  public static final Relation<CommissionEntry, Employee> SALES_STAFF_REL = DEF.manyToOne("salesStaff",
+      () -> Employee.DEF, "sales_staff_id");
   public static final Relation<CommissionEntry, SalesInvoice> INVOICE_REL = DEF.manyToOne("invoice",
       () -> SalesInvoice.DEF, "invoice_id");
   public static final Relation<CommissionEntry, SalesInvoiceLine> LINE_REL = DEF.manyToOne("line",

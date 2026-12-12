@@ -13,10 +13,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pricing.ReasonCode;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyCreditOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CheckCustomerInvoicesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindOwnSalesStaffOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindSalesStaffOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindSetupIdOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCommissionPlansOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCommissionReportOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCustomerActivityOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadInvoiceForPostingOperation;
@@ -26,6 +23,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadS
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.MarkInvoicePostedOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ReassignSalesStaffOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordCommissionsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
@@ -61,8 +59,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  * the document routes and POST /sales/invoices/{id}/post (the "post" action,
  * also on selected drafts at POST /sales/invoices/post/bulk),
  * and the posting setup at /sales/setup, a document whose lines are the
- * revenue accounts per product category. Last in AllModules: it uses the
- * customers, items, tax, company and gl modules' APIs.
+ * revenue accounts per product category. It uses the customers, items, tax,
+ * company, gl, pricing and staff modules' APIs.
  */
 public class SalesModule implements ERPModule {
 
@@ -70,8 +68,6 @@ public class SalesModule implements ERPModule {
   public static final String SETUP_PATH = "/sales/setup";
   static final String INVOICE = "sales.invoice";
   public static final String INVOICES_PATH = "/sales/invoices";
-  static final String SALES_STAFF = "sales.salesStaff";
-  static final String COMMISSION_PLAN = "sales.commissionPlan";
 
   /** Offered on a draft to holders of sales.invoice.post; the confirmation names the total. */
   static final ResourceAction POST = ResourceAction.onRecord("post").post("/post")
@@ -79,7 +75,7 @@ public class SalesModule implements ERPModule {
       .when(row -> !SalesInvoiceService.posted(row));
 
   private final SalesRepository repository = new SalesRepository();
-  private final SalesStaffRepository staffRepository = new SalesStaffRepository();
+  private final CommissionRepository commissionRepository = new CommissionRepository();
   private final Clock clock;
 
   public SalesModule(Clock clock) {
@@ -97,8 +93,6 @@ public class SalesModule implements ERPModule {
     permissions.declareEntity(INVOICE, "sales invoices (drafts: posted ones are never changed or deleted)");
     permissions.declare(SalesPostingService.POST_PERMISSION,
         "Post sales invoices: number them and record them in the general ledger");
-    permissions.declareEntity(SALES_STAFF, "sales staff (who sales are allocated to, for figures and commissions)");
-    permissions.declareEntity(COMMISSION_PLAN, "commission plans and their rates");
     permissions.declare(CommissionService.READ, "See commission entries and the commissions report");
     permissions.declare(CommissionService.REASSIGN,
         "Move a posted invoice's lines to another sales staff member, and their commissions with them");
@@ -123,8 +117,7 @@ public class SalesModule implements ERPModule {
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
     entityRegistry.registerAll(SalesSetup.class, SalesCategoryAccount.class, SalesInvoice.class,
-        SalesInvoiceLine.class, SalesStaff.class, CommissionPlan.class, CommissionPlanRate.class,
-        CommissionEntry.class);
+        SalesInvoiceLine.class, CommissionEntry.class);
   }
 
   /** A profile's sales-setup.json: the setup document, its category lines included. */
@@ -147,11 +140,11 @@ public class SalesModule implements ERPModule {
     PermissionChecker permissions = serviceRegistry.get(PermissionChecker.class);
     AuditLog audit = serviceRegistry.get(AuditLog.class);
     var findInvoice = new FindInvoiceOperation(repository);
-    var findStaff = new FindSalesStaffOperation(staffRepository);
+    StaffApi staff = serviceRegistry.get(StaffApi.class);
     Document invoices = Document.of(SalesInvoice.DEF)
         .collection(SalesInvoice.LINES_REL)
         .rules(new SalesInvoiceService(customers, items, serviceRegistry.get(PricingApi.class), taxes, company,
-            findInvoice, findStaff, new FindOwnSalesStaffOperation(staffRepository)));
+            findInvoice, staff));
     documents.register(routes, INVOICES_PATH, invoices, INVOICE);
 
     // invoices and credit notes post journal entries of these types (§23.15 C12): a Navigate on each, and an
@@ -165,8 +158,7 @@ public class SalesModule implements ERPModule {
     entities.cue(Cue.of("salesInvoicesThisMonth", invoicesOf(InvoiceKind.INVOICE)
         .where(SalesInvoice.STATUS.name(), Operator.EQUALS, Link.value(InvoiceStatus.POSTED.name()))
         .where(SalesInvoice.INVOICE_DATE.name(), Operator.GREATER_THAN_OR_EQUALS, Link.startOfMonth())));
-    var commissions = new CommissionPostingService(findStaff, new LoadCommissionPlansOperation(staffRepository),
-        new RecordCommissionsOperation(staffRepository));
+    var commissions = new CommissionPostingService(staff, new RecordCommissionsOperation(commissionRepository));
     var posting = new SalesPostingService(uowFactory, permissions, customers, items, taxes, company,
         serviceRegistry.get(CurrencyResolver.class), generalLedger, serviceRegistry.get(DocumentNumbers.class),
         serviceRegistry.get(EventBus.class), clock, new LoadInvoiceForPostingOperation(repository),
@@ -179,21 +171,14 @@ public class SalesModule implements ERPModule {
     new SalesStatisticsController(new SalesStatisticsService(uowFactory, permissions, company,
         new LoadSalesStatisticsOperation(repository), new LoadCustomerActivityOperation(repository)), entities)
         .register(routes);
-    // sales staff, commission plans and entries; reassigning a posted invoice; the reports (§33.11)
-    entities.register(routes, "/sales/sales-staff", SalesStaff.DEF, SALES_STAFF);
-    documents.register(routes, "/sales/commission-plans", Document.of(CommissionPlan.DEF)
-        .collection(CommissionPlan.RATES_REL).rules(new CommissionPlanRules()), COMMISSION_PLAN);
-    entities.layout(CommissionPlan.DEF, RecordLayout.of(CommissionPlan.DEF)
-        .section("general", 2, CommissionPlan.CODE, CommissionPlan.NAME, CommissionPlan.BASIS,
-            CommissionPlan.EARNED_ON, CommissionPlan.DEFAULT_RATE_PERCENT)
-        .collection(CommissionPlan.RATES_REL, c -> c
-            .columns(CommissionPlanRate.PRODUCT_CATEGORY_ID, CommissionPlanRate.PRODUCT_ID,
-                CommissionPlanRate.RATE_PERCENT).editable()));
+    // commission entries; reassigning a posted invoice; the reports (§33.11). Sales staff are employees and
+    // their plans the staff module's (StaffApi).
     entities.register(routes, "/sales/commission-entries", CommissionEntry.DEF, "sales.commission", Action.READ);
     new CommissionController(new CommissionService(uowFactory, permissions, items, company,
         serviceRegistry.get(UserDirectory.class), clock, commissions, new LoadInvoiceForPostingOperation(repository),
-        new LoadLineCommissionsOperation(staffRepository), new ReassignSalesStaffOperation(staffRepository, audit),
-        new LoadCommissionReportOperation(staffRepository)), entities, documents, invoices).register(routes);
+        new LoadLineCommissionsOperation(commissionRepository),
+        new ReassignSalesStaffOperation(commissionRepository, audit),
+        new LoadCommissionReportOperation(commissionRepository)), entities, documents, invoices).register(routes);
     // the reason fields pick among the enabled reason codes of their kind (§32.5); SalesDiscountRules checks them
     reasonLookup(entities, SalesInvoice.DEF, SalesInvoice.DISCOUNT_REASON_CODE, ReasonKind.DISCOUNT);
     reasonLookup(entities, SalesInvoiceLine.DEF, SalesInvoiceLine.DISCOUNT_REASON_CODE, ReasonKind.DISCOUNT);
@@ -213,7 +198,7 @@ public class SalesModule implements ERPModule {
             SalesInvoice.BILL_TO_ADDRESS_LINE2, SalesInvoice.BILL_TO_CITY, SalesInvoice.BILL_TO_PROVINCE_CODE,
             SalesInvoice.BILL_TO_POSTAL_CODE, SalesInvoice.BILL_TO_COUNTRY_CODE)
         .section("discount", 2, SalesInvoice.DISCOUNT_PERCENT, SalesInvoice.DISCOUNT_AMOUNT,
-            SalesInvoice.DISCOUNT_REASON_CODE, SalesInvoice.DISCOUNT_APPROVED_BY_USER_ID)
+            SalesInvoice.DISCOUNT_REASON_CODE)
         .section("notes", 1, SalesInvoice.NOTES)
         // what a collapsed section still shows, and what waits behind "Show more" (§23.15 D14)
         .promoted(SalesInvoice.CUSTOMER_ID, SalesInvoice.INVOICE_DATE, SalesInvoice.STATUS)
@@ -226,8 +211,7 @@ public class SalesModule implements ERPModule {
                 SalesInvoiceLine.PRICE_OVERRIDE_REASON_CODE, SalesInvoiceLine.DISCOUNT_PERCENT,
                 SalesInvoiceLine.DISCOUNT_AMOUNT, SalesInvoiceLine.DISCOUNT_REASON_CODE,
                 SalesInvoiceLine.ORDER_DISCOUNT_AMOUNT, SalesInvoiceLine.TAX_CATEGORY_CODE,
-                SalesInvoiceLine.LINE_AMOUNT, SalesInvoiceLine.TAX_AMOUNT, SalesInvoiceLine.SALES_STAFF_ID,
-                SalesInvoiceLine.APPROVED_BY_USER_ID)
+                SalesInvoiceLine.LINE_AMOUNT, SalesInvoiceLine.TAX_AMOUNT, SalesInvoiceLine.SALES_STAFF_ID)
             .footerSum(SalesInvoiceLine.LINE_AMOUNT, SalesInvoiceLine.TAX_AMOUNT)
             .editable())
         .summary(SalesInvoice.LINE_DISCOUNT_TOTAL, SalesInvoice.ORDER_DISCOUNT_TOTAL, SalesInvoice.SUBTOTAL,

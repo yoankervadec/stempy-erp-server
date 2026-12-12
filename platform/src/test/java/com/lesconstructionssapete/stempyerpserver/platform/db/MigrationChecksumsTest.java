@@ -23,7 +23,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Never edit an applied migration (docs/ARCHITECTURE.md §35.7). The baseline
- * froze at V9 on 2026-12-11: each migration's SHA-256 is written here, and an
+ * froze at V9 on 2026-12-11, and was reset once more on 2026-12-12, on
+ * purpose, for employees and the POS (V1 to V13 rewritten, with nothing of
+ * value in any database): each migration's SHA-256 is written here, and an
  * edited file fails this test before Flyway refuses it on a database already
  * past it. A new migration adds its line (its checksum is in the failure
  * message); a line is never changed or removed. Line endings are ignored, as
@@ -34,7 +36,7 @@ class MigrationChecksumsTest {
   private static final Map<String, String> APPLIED = new LinkedHashMap<>();
 
   static {
-    APPLIED.put("V1__users_and_companies.sql", "3750f31f8d086aefde0a96f41ef9990e9f5ff1f29878587b59e7676d40d79434");
+    APPLIED.put("V1__users_and_companies.sql", "782da4ea95a043c20bc6006ad277a49254582bfffbb9edb5eb7f1723f9abb1ce");
     APPLIED.put("V2__access.sql", "6d564cf3d2981b73919ae7216c8cabeb11394f48d9e333584644ea1d805dcbbe");
     APPLIED.put("V3__platform.sql", "1f58872b4493d58b9dfd2e4118dc7ff919eff14ffe66739fb1a783be2f7aaedd");
     APPLIED.put("V4__tax.sql", "5662db164800a127c23c10efba32759dc5d41889094737b4d158ee7dcff823af");
@@ -42,9 +44,11 @@ class MigrationChecksumsTest {
     APPLIED.put("V6__general_ledger.sql", "7128e7a7d6d8ab54f85cee7366b206b57e434f314fa6b9c2b99269f115a636ae");
     APPLIED.put("V7__inventory.sql", "f8778736b987f28fc2a4a2b8361bd96b4a9a70ba05d6344e8189a589c43c1ee0");
     APPLIED.put("V8__pricing.sql", "46dec104c3609d5851d61f0a0c7ee7fb195bc0225265593d742f8ff9af4c22b7");
-    APPLIED.put("V9__sales.sql", "e5c1d41c9fdccac767049bb04f78b0853ad4ded685a1b40eedcb4404ae091b3e");
-    APPLIED.put("V10__tax_admin.sql", "b4861961791a3e8bd0136ec23539990bf8a479de85ac53f39a2566db3ce2b114");
-    APPLIED.put("V11__workstations.sql", "7f35b954f94c107a2742b956d6d04903eac0afda734b24c08bc6fb3f8b95dab8");
+    APPLIED.put("V9__staff.sql", "6ff586c7af2582fc8b8cd8d2205da578dbda4852a4db6830a1a5b847e807b062");
+    APPLIED.put("V10__sales.sql", "2097aeb23810e7ac448535ba01861e1fd6a91845a9faa53a54d7abaf9f455fce");
+    APPLIED.put("V11__tax_admin.sql", "b4861961791a3e8bd0136ec23539990bf8a479de85ac53f39a2566db3ce2b114");
+    APPLIED.put("V12__workstations.sql", "3559dc5b0ae88ee9bc1a02bdf488e26143b836bd7f77533c223133830168a9c7");
+    APPLIED.put("V13__pos.sql", "5a0fd9a9b0230f05a7ee87bbca1c459a16fbd85e75f844d41c27791c1f185120");
   }
 
   @Test

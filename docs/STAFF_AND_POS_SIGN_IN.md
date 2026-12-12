@@ -1,6 +1,37 @@
 # Employees, POS roles and POS sign-in
 
-_Status: designed 2026-12-12 with the user, not built. Built in two sessions, A then B (sections 4 and 5), each on its own branch and merged on its own. Once built, the design moves into ARCHITECTURE.md (a new section 37 "Staff", and the sections named below), and this file is deleted._
+_Status: designed 2026-12-12 with the user. A1 built and merged 2026-12-12 (ARCHITECTURE §37); A2, B1, B2 to do. Built in four sessions, each on its own branch and merged on its own (see "Sessions" below). Once built, the design moves into ARCHITECTURE.md (a new section 37 "Staff", and the sections named below), and this file is deleted._
+
+### Sessions
+
+Section 4 (A) and section 5 (B) are each split in two:
+
+| Session | Branch | Scope |
+|---|---|---|
+| A1 | `feature/staff-schema-and-approvals` | The whole schema reset (section 3), B's tables and columns included, so the baseline resets once. Back-office approvals and the user PIN removed. `LoginThrottle.reserve`. `StaffModule` with employees (no PIN actions yet) and the commission plans moved; employees replace sales staff everywhere in sales. |
+| A2 | `feature/pos-roles` | POS roles, the `pos.*` split (section 2), PIN set and clear on employees, `StaffApi.checkPin` and `posPermissions`. Section 4's docs and the CLIENT_UPDATES breaking entry. |
+| B1 | `feature/store-accounts` | `devices`: a workstation's store, store accounts, the module order, `WorkstationKeys`. No migration: A1 made the tables. |
+| B2 | `feature/pos-sign-in` | `PosModule`, sign-in and sign-out, the POS principal in `AuthFilter`, `EmployeeAccess`, the idle setting. |
+
+### A1 as built (2026-12-12): what differs from this file
+
+Read these before A2; ARCHITECTURE §37 has the rest.
+
+- **`StaffApi.employees(uow, companyId, ids)`** (a batch, enabled or not) instead of `employee(uow, companyId, id)`: posting reads every line's employee at once.
+- **`InventoryApi.sites(uow, companyId, ids)`** is new (`SiteInfo`: code, kind, `isStore`, `isEnabled`; ArchUnit keeps `SiteKind` inside inventory): staff checks `NOT_A_STORE` with it, and B1 can use it for a workstation's store and a store account's site.
+- **`StaffModule` takes no `PasswordHasher` yet**: A2 adds it with the PIN actions. `employees.pos_role_id`, `pin_hash` and `pin_set_at` exist but are not fields yet.
+- **`employee_sites` has `is_enabled`**, as `commission_plan_rates` does (the schema test wants it on a soft-deleted table). `checkPin` (A2) should honour it: a disabled line is not a store they may work at.
+- **"What was saved stays"**: without approvers, `SalesDiscountRules` keeps the old "an approval stays while it doesn't grow" as: a line or the invoice discount that asks no more than when it was stored passes whoever saves. Otherwise a clerk couldn't touch a manager's discounted invoice at all.
+- **`SALES_STAFF_DISABLED`** keeps its code; its `code` param is now the `employeeNo`.
+- **The schema test** treats `user_sessions` as a SYSTEM-owned target (for `parent_session_id`) and pairs `pos_company_id`, not `company_id`, with the employee and workstation keys (`REFERENCING_COMPANY`). No ALLOWED entry.
+- **`LoginThrottle.reserve`** is used by `/auth/login` and by the password change. `checkAllowed` and `recordFailure` stay for now; A2's `checkPin` uses `reserve`.
+- **The audit labels `PIN_SET` / `PIN_CLEARED`** left `users.yaml` with the user PIN: A2 adds them to `staff.yaml`.
+- **`pos_store_accounts`** has `is_enabled` and a unique `(company_id, user_id, live_key)`.
+
+### Decided after review (2026-12-12)
+- **One employee per user per company:** the unique key is `(company_id, user_id, live_key)`, as `sales_staff` had.
+- **`price_changes.approved_by` (V8) stays.** It records who approved a price change, a workflow step unrelated to PIN approvals.
+- **For B2:** check what happens to an open POS session when the account session is restored (`feature/session-restore`). "Ends no later than its parent" must hold there too.
 
 This replaces the desktop's "PIN sign-in" ask (`../stempy-erp-desktop/docs/ROADMAP.md`, Server asks). That ask had a user's PIN open a full user session; this design does not.
 
@@ -58,13 +89,20 @@ The baseline froze at V9 on 2026-12-11 (ARCHITECTURE §35.7, `MigrationChecksums
   - **V9 sales:** `sales_staff` leaves V9. Its foreign keys from the sales tables point at `employees`. The approval columns go: `sales_invoices.discount_approved_by_user_id` and `sales_invoice_lines.approved_by_user_id`.
   - **V11 `workstations`:** add `site_id` (optional, foreign key `(company_id, site_id)` to `sites`).
 - **New files:**
-  - **`V12__staff.sql`:** `employees`, `employee_sites`, `pos_roles`, `pos_role_permissions`, and the commission plan tables moved with their module.
+  - **`V9__staff.sql`:** `employees`, `employee_sites`, `pos_roles`, `pos_role_permissions`, and the commission plan tables moved with their module.
   - **`V13__pos.sql`:** `pos_store_accounts`.
-- **Foreign-key order:** the sales tables reference `employees` and the commission plans, so V12 has to run before V9. Either:
-  - (a) the staff tables go in a file numbered before sales; then V9 and later are renumbered, which is allowed since everything is reset; or
-  - (b) the foreign keys from the sales tables to them are added at the end of V12.
+- **Foreign-key order:** the sales tables reference `employees` and the commission plans, so the staff file runs before sales. Decided: option (a), the staff tables get their own file numbered before sales, and the files after it are renumbered (allowed, since everything is reset):
 
-  Pick when writing it. (a) reads better.
+  | Before | After |
+  |---|---|
+  | V1 to V8 | unchanged |
+  | (new) | `V9__staff.sql` |
+  | `V9__sales.sql` | `V10__sales.sql` |
+  | `V10__tax_admin.sql` | `V11__tax_admin.sql` |
+  | `V11__workstations.sql` | `V12__workstations.sql` |
+  | (new) | `V13__pos.sql` |
+
+  The rest of this file says V9 for sales and V11 for workstations: read V10 and V12.
 - **Conventions still hold** (§35): no column DEFAULTs, `live_key` last in every unique key, `(company_id, id)` unique keys for composite foreign keys. `SchemaConventionsMySqlTest` checks them.
 - **New baseline:** regenerate every line of `MigrationChecksumsTest`, and record the reset date in its Javadoc, in ARCHITECTURE §35.7 and in the "Never edit an applied migration" rule.
 - **Databases:**

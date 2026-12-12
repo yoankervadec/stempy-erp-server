@@ -382,8 +382,7 @@ public final class DocumentEndpoints {
   // ---- the pipeline: parse, merge, calculate, check ----
 
   /** The request's parts: the header's fields, each collection's lines (absent: left out), the version. */
-  private record Parsed(Long version, Map<String, Object> header, Map<String, List<Map<String, Object>>> lines,
-      Approval approval) {
+  private record Parsed(Long version, Map<String, Object> header, Map<String, List<Map<String, Object>>> lines) {
   }
 
   /**
@@ -475,8 +474,7 @@ public final class DocumentEndpoints {
       storedByIndex.put(c.name(), plan.stream().map(LinePlan::stored).toList());
     }
 
-    Draft draft = new Draft(id, merged, lines, storedHeader, storedByIndex, parsed.approval(), document,
-        draftCurrencies(uow, rc));
+    Draft draft = new Draft(id, merged, lines, storedHeader, storedByIndex, document, draftCurrencies(uow, rc));
     DocumentRules rules = document.rules();
     if (rules != null) {
       rules.calculate(uow, rc, draft);
@@ -571,13 +569,8 @@ public final class DocumentEndpoints {
     Long version = null;
     Map<String, Object> fields = new LinkedHashMap<>();
     Map<String, List<Map<String, Object>>> lines = new LinkedHashMap<>();
-    Approval approval = null;
     for (Map.Entry<String, Object> e : body.entrySet()) {
       String key = e.getKey();
-      if (key.equals(Approval.KEY)) {
-        approval = approval(e.getValue(), errors);
-        continue;
-      }
       Optional<Document.Collection> collection = document.collections().stream()
           .filter(c -> c.name().equals(key)).findFirst();
       if (updating && key.equals(versionName)) {
@@ -597,20 +590,7 @@ public final class DocumentEndpoints {
     if (saving && updating && fields.isEmpty() && lines.isEmpty()) {
       errors.add(new FieldError("", "EMPTY_PATCH", "at least one field or collection must be provided"));
     }
-    return new Parsed(version, fields, lines, approval);
-  }
-
-  /** {"userNo": "...", "pin": "..."}, both strings; null (and an error) otherwise, or for null. */
-  private static Approval approval(Object raw, List<FieldError> errors) {
-    if (raw == null) {
-      return null;
-    }
-    if (raw instanceof Map<?, ?> m && m.get("userNo") instanceof String userNo && !userNo.isBlank()
-        && m.get("pin") instanceof String pin && !pin.isEmpty() && m.size() == 2) {
-      return new Approval(userNo.strip(), pin);
-    }
-    errors.add(new FieldError(Approval.KEY, "INVALID_VALUE", "must be {\"userNo\": \"...\", \"pin\": \"...\"}"));
-    return null;
+    return new Parsed(version, fields, lines);
   }
 
   private static List<Map<String, Object>> lines(String name, Object raw, List<FieldError> errors) {

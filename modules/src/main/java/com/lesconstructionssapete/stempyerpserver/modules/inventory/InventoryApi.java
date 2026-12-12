@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -84,6 +85,22 @@ public interface InventoryApi {
    *         NOT_FOUND
    */
   Availability availability(UnitOfWork uow, RequestContext rc, AvailabilityRequest request);
+
+  /**
+   * The company's live sites among {@code siteIds}, enabled or not, by id; an
+   * unknown or deleted one is absent. Staff (a store employees work at) and
+   * devices (a workstation's store) check that a site is a store.
+   */
+  Map<Long, SiteInfo> sites(UnitOfWork uow, long companyId, Collection<Long> siteIds);
+
+  /**
+   * A site as other modules see it (§30.3).
+   *
+   * @param kind      the SiteKind's name, for messages
+   * @param isStore   kind STORE: sells to customers, a POS store
+   */
+  record SiteInfo(long id, String code, String kind, boolean isStore, boolean isEnabled) {
+  }
 
   /** What a movement is; its sign follows from it, except for a count. */
   enum EntryType {

@@ -52,7 +52,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
  * Pricing (docs/ARCHITECTURE.md §32), steps 1 to 3: dated prices, price
  * changes, reason codes and discount limits per role (the discounts
  * themselves are on the documents' lines, checked by their rules through
- * PricingApi.limits and PricingApi.approver).
+ * PricingApi.limits).
  *
  * <pre>
  * QUERY /pricing/prices          GET /pricing/prices/{id}     (read-only: the price history)
@@ -71,7 +71,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
  * never edited. PricingApi gives the price on a date to documents. The job
  * pricing.apply-price-changes applies approved changes once their date comes.
  *
- * Depends on users (UsersApi: approvers' PINs, roles), items (ItemsApi, the Product relation, its creation
+ * Depends on users (UsersApi: roles, for limits), items (ItemsApi, the Product relation, its creation
  * event) and company (the base currency, for margins). Comes after them and
  * before sales, which asks it for prices, in AllModules.
  */

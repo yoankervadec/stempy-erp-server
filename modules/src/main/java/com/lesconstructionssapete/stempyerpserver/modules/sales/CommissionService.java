@@ -19,12 +19,12 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Items
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.PostingInvoice;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.PostingLine;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesStaffRepository.EntryRow;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesStaffRepository.LineCommission;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesStaffRepository.PlanRates;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesStaffRepository.PostedByStaff;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesStaffRepository.StaffRow;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesStaffRepository.StaffTotals;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.CommissionRepository.EntryRow;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.CommissionRepository.LineCommission;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi.PlanRates;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.CommissionRepository.PostedByStaff;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi.Employee;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.CommissionRepository.StaffTotals;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCommissionReportOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadInvoiceForPostingOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadLineCommissionsOperation;
@@ -159,7 +159,7 @@ public class CommissionService {
     if (expectedVersion != null && expectedVersion != invoice.version()) {
       throw new ConflictException("VERSION_CONFLICT", "salesInvoice was changed by someone else; reload and retry");
     }
-    StaffRow target = staff(uow, companyId, salesStaffId);
+    Employee target = staff(uow, companyId, salesStaffId);
     List<PostingLine> lines = lineNo == null ? loaded.lines()
         : List.of(loaded.lines().stream().filter(l -> l.lineNo() == lineNo).findFirst()
             .orElseThrow(() -> ValidationFailedException.field("lineNo", "UNKNOWN_LINE", "the invoice has no line "
@@ -219,13 +219,13 @@ public class CommissionService {
   }
 
   /** The member a reassignment goes to: live (INVALID_REFERENCE) and enabled (SALES_STAFF_DISABLED). */
-  private StaffRow staff(UnitOfWork uow, long companyId, long id) {
-    StaffRow s = recorder.staff(uow, companyId, Set.of(id)).get(id);
+  private Employee staff(UnitOfWork uow, long companyId, long id) {
+    Employee s = recorder.staff(uow, companyId, Set.of(id)).get(id);
     if (s == null) {
       throw ValidationFailedException.field("salesStaffId", "INVALID_REFERENCE", "does not exist");
     }
-    if (!s.enabled()) {
-      throw ValidationFailedException.field("salesStaffId", "SALES_STAFF_DISABLED", "sales staff " + s.code()
+    if (!s.isEnabled()) {
+      throw ValidationFailedException.field("salesStaffId", "SALES_STAFF_DISABLED", "sales staff " + s.employeeNo()
           + " is disabled");
     }
     return s;

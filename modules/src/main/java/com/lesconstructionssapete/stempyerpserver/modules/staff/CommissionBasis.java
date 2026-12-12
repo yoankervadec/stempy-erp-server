@@ -1,4 +1,4 @@
-package com.lesconstructionssapete.stempyerpserver.modules.sales;
+package com.lesconstructionssapete.stempyerpserver.modules.staff;
 
 /**
  * What a commission is a percentage of (docs/ARCHITECTURE.md §33.11). Only
