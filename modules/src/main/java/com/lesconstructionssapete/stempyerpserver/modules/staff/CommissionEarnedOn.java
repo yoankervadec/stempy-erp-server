@@ -1,4 +1,4 @@
-package com.lesconstructionssapete.stempyerpserver.modules.sales;
+package com.lesconstructionssapete.stempyerpserver.modules.staff;
 
 /**
  * When a commission is earned (docs/ARCHITECTURE.md §33.11): when the invoice

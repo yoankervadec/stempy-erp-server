@@ -1,4 +1,4 @@
-package com.lesconstructionssapete.stempyerpserver.modules.sales;
+package com.lesconstructionssapete.stempyerpserver.modules.staff;
 
 import java.math.BigDecimal;
 

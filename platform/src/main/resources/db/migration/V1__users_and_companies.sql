@@ -22,8 +22,6 @@ CREATE TABLE `users` (
   `version` INT UNSIGNED NOT NULL,
   `user_no` VARCHAR(50) NOT NULL,
   `name` VARCHAR(255) NOT NULL,
-  `pin_hash` VARCHAR(255) NULL,
-  `pin_set_at` DATETIME NULL,
   `language` CHAR(2) NULL,
   `time_zone` VARCHAR(50) NULL,
   `is_enabled` BOOLEAN NOT NULL,
@@ -152,12 +150,22 @@ CREATE TABLE `user_sessions` (
   `client_ip` VARCHAR(45) NULL,
   `user_agent` VARCHAR(255) NULL,
   `work_date` DATE NULL,
+  -- A POS session (docs/ARCHITECTURE.md §37): an employee signed in at a till, under the store account's session
+  -- (parent_session_id, whose user_id it shares), in one company, on one workstation. All NULL for an account
+  -- session. The foreign keys to employees and workstations are added where those tables are created.
+  `parent_session_id` BIGINT UNSIGNED NULL,
+  `pos_company_id` BIGINT UNSIGNED NULL,
+  `employee_id` BIGINT UNSIGNED NULL,
+  `workstation_id` BIGINT UNSIGNED NULL,
 
   UNIQUE KEY `uq_user_sessions_token_hash` (`token_hash`),
   KEY `ix_user_sessions_user_id` (`user_id`),
+  KEY `ix_user_sessions_parent` (`parent_session_id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
   FOREIGN KEY (`user_id`) REFERENCES `users`(`id`),
-  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`)
+  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
+  CONSTRAINT `fk_user_sessions_parent` FOREIGN KEY (`parent_session_id`) REFERENCES `user_sessions`(`id`),
+  CONSTRAINT `fk_user_sessions_pos_company` FOREIGN KEY (`pos_company_id`) REFERENCES `companies`(`id`)
 );
 
 CREATE TABLE `user_preferences` (

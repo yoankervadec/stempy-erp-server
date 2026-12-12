@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesStaffRepository;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesStaffRepository.EntryRow;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.CommissionRepository;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.CommissionRepository.EntryRow;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /**
@@ -20,9 +20,9 @@ public class RecordCommissionsOperation implements Operation<RecordCommissionsOp
   public record Input(Map<Long, Long> lineStaff, List<EntryRow> entries, Instant at, long userId) {
   }
 
-  private final SalesStaffRepository staff;
+  private final CommissionRepository staff;
 
-  public RecordCommissionsOperation(SalesStaffRepository staff) {
+  public RecordCommissionsOperation(CommissionRepository staff) {
     this.staff = staff;
   }
 

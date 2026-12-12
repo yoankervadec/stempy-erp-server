@@ -46,7 +46,6 @@ public final class Draft {
   private final Map<String, List<Map<String, Object>>> collections;
   private final Map<String, Object> storedHeader;
   private final Map<String, List<Map<String, Object>>> storedLines;
-  private final Approval approval;
   private final Map<String, Object> computedHeader = new LinkedHashMap<>();
   private final Map<String, List<Map<String, Object>>> computedLines = new LinkedHashMap<>();
   private final List<FieldError> warnings = new ArrayList<>();
@@ -56,8 +55,8 @@ public final class Draft {
    * @param storedLines  per collection, each draft line as stored, in the draft's order (empty for a new line)
    */
   Draft(Long id, Map<String, Object> header, Map<String, List<Map<String, Object>>> collections,
-      Map<String, Object> storedHeader, Map<String, List<Map<String, Object>>> storedLines, Approval approval,
-      Document document, Currencies currencies) {
+      Map<String, Object> storedHeader, Map<String, List<Map<String, Object>>> storedLines, Document document,
+      Currencies currencies) {
     this.id = id;
     this.document = document;
     this.currencies = currencies;
@@ -65,7 +64,6 @@ public final class Draft {
     this.collections = collections;
     this.storedHeader = storedHeader;
     this.storedLines = storedLines;
-    this.approval = approval;
     collections.forEach((name, lines) -> {
       List<Map<String, Object>> computed = new ArrayList<>();
       lines.forEach(l -> computed.add(new LinkedHashMap<>()));
@@ -76,11 +74,6 @@ public final class Draft {
   /** Empty for a new document. */
   public Optional<Long> id() {
     return Optional.ofNullable(id);
-  }
-
-  /** The supervisor's approval sent with the request (§32.7), if any. */
-  public Optional<Approval> approval() {
-    return Optional.ofNullable(approval);
   }
 
   /** A header value as stored before this request; null for a new document. */

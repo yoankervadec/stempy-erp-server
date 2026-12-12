@@ -6,8 +6,8 @@ import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesInvoice;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesStaffRepository;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesStaffRepository.EntryRow;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.CommissionRepository;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.CommissionRepository.EntryRow;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -32,10 +32,10 @@ public class ReassignSalesStaffOperation implements Operation<ReassignSalesStaff
       List<EntryRow> entries, Map<String, FieldChange> changes, Instant at, long userId, String requestId) {
   }
 
-  private final SalesStaffRepository staff;
+  private final CommissionRepository staff;
   private final AuditLog audit;
 
-  public ReassignSalesStaffOperation(SalesStaffRepository staff, AuditLog audit) {
+  public ReassignSalesStaffOperation(CommissionRepository staff, AuditLog audit) {
     this.staff = staff;
     this.audit = audit;
   }

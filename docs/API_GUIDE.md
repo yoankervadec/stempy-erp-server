@@ -195,19 +195,6 @@ POST /auth/me/password
 
 An administrator sets someone else's password with `POST /access/users/{id}/password` (§12).
 
-### `PUT /auth/me/pin`
-
-Set your own PIN: 4 to 8 digits, used to approve what is above someone else's limit (a discount, §13e) and later to switch cashiers at a register. Signed in is enough.
-
-```http
-PUT /auth/me/pin
-{ "currentPassword": "the one you have", "pin": "4321" }
-204
-```
-
-- `"pin": null` removes it. `422 pin: INVALID_FORMAT` for anything but 4 to 8 digits; `422 currentPassword: WRONG_PASSWORD`, throttled like a password change.
-- Audited as `PIN_SET` or `PIN_CLEARED` on your user, never the PIN.
-
 ### `GET /auth/me/preferences`, `PUT` / `DELETE /auth/me/preferences/{key}`
 
 Your own preferences: JSON values under keys the client chooses (layout choices: list columns, sort, filter views, menu). Signed in is enough; they are yours in every company, so `X-Company-Id` is ignored (docs/ARCHITECTURE.md §27).
@@ -1422,7 +1409,7 @@ POST /pricing/price-changes/{id}/adjust-prices
 
 A sales invoice line takes the product's price **on the invoice date**: a backdated invoice gets the price of that day.
 
-## 13e. Discounts, reason codes, limits and approvals
+## 13e. Discounts, reason codes and limits
 
 **Reason codes** (`/pricing/reason-codes`, entity routes, permissions `pricing.reasonCode.*`): `code` (upper case, create-only), `name`, `kind` (`DISCOUNT`, `PRICE_OVERRIDE`, `RETURN`, `PAID_OUT`, `NO_SALE`, `VOID`, `PRICE_ADJUSTMENT`), `isEnabled`.
 
@@ -1450,26 +1437,31 @@ POST /sales/invoices
 - Refusals: `DISCOUNT_PERCENT_AND_AMOUNT`, `NOTHING_TO_DISCOUNT`, `DISCOUNT_EXCEEDS_AMOUNT`, `REQUIRED` on a missing reason, `UNKNOWN_REASON_CODE` (not an enabled code of that kind).
 - Credit notes take discounts too, without limits and without a list price.
 
-**Above your limit**: the save is refused with `422 APPROVAL_REQUIRED` on the field that asks too much (`lines[0].discountPercent`, `lines[0].unitPrice` for a price below the list or below cost, `discountPercent` for the invoice), with `params` `what` (`LINE_DISCOUNT`, `PRICE_OVERRIDE`, `BELOW_COST`, `DOCUMENT_DISCOUNT`), `value` and `limit` in percent. Ask a supervisor for their user number and PIN and **send the same request again** with:
+**Above your limit**: the save is refused with `422 OVER_LIMIT` on the field that asks too much (`lines[0].discountPercent`, `lines[0].unitPrice` for a price below the list or below cost, `discountPercent` for the invoice), with `params` `what` (`LINE_DISCOUNT`, `PRICE_OVERRIDE`, `BELOW_COST`, `DOCUMENT_DISCOUNT`), `value` and `limit` in percent (no figures for `BELOW_COST`).
 
-```json
-{ "approval": { "userNo": "U3", "pin": "4321" }, "customerId": 7, "lines": [ ... ] }
-```
-
-- Saved: the line's `approvedByUserId` (the invoice's `discountApprovedByUserId`) is the supervisor. The approval stays on later saves as long as the discount doesn't grow (more units at the same percentage are fine); more asks again.
-- `422 approval: INVALID_APPROVAL`: wrong user number or PIN, or that user can't work in this company. `422 approval: APPROVER_LIMIT_EXCEEDED`: their limit doesn't cover it either. After 5 wrong PINs for one user number in 15 minutes, `429 LOGIN_RATE_LIMITED`.
-- `POST .../calculate` with the same body reports `APPROVAL_REQUIRED` in its `errors`, so the client can ask for the PIN before saving.
+- There is **no approval** in the back office: someone whose role allows it saves the invoice (or a role's limits are raised). A body with `approval` is `422 approval: UNKNOWN_FIELD`. Approvals by PIN come with the POS, for employees.
+- What was saved stays on later saves by anyone as long as it doesn't grow: the same product at a unit price no lower and a discount no larger in percent (more units at the same percentage are fine); the invoice's discount no larger in percent. More is checked again against the saver's limits.
+- `POST .../calculate` with the same body reports `OVER_LIMIT` in its `errors`, so the client can say so before saving.
 
 ## 13f. Sales staff and commissions
 
-Every sales invoice and credit note records two people (docs/ARCHITECTURE.md §33.11): `staffId`, the user who posted it (read-only, set by posting), and `salesStaffId`, the sales staff member the sale is allocated to, for sales figures and commissions.
+Every sales invoice and credit note records two people (docs/ARCHITECTURE.md §33.11): `staffId`, the user who posted it (read-only, set by posting), and `salesStaffId`, the **employee** the sale is allocated to, for sales figures and commissions.
 
-**Sales staff** (`/sales/sales-staff`, entity routes, permissions `sales.salesStaff.*`): `code` (upper case, create-only), `name`, `userId` (optional, one record per user), `commissionPlanId` (optional), `isEnabled`.
-
-**Commission plans** (`/sales/commission-plans`, a document like the sales setup, permissions `sales.commissionPlan.*`):
+**Employees** (`/staff/employees`, a document, permissions `staff.employee.*`, menu group `staff`):
 
 ```json
-POST /sales/commission-plans
+POST /staff/employees
+{ "employeeNo": "E-100", "name": "Alice", "userId": 3, "homeSiteId": 1, "commissionPlanId": 2,
+  "stores": [ { "siteId": 4 } ] }
+```
+
+- `employeeNo`: the staff ID, upper case, create-only, once per company. `userId`: optional, the same person's user account, one employee per user in a company. `homeSiteId`: required, a store. `stores`: the other stores they may work at. `commissionPlanId`: optional; without one, their sales count and earn nothing.
+- Refusals: `homeSiteId` or `stores[i].siteId: NOT_A_STORE` (a warehouse), `stores[i].siteId: DUPLICATE_STORE`, `HOME_STORE_LISTED`; `employeeNo` or `userId: ALREADY_EXISTS`.
+
+**Commission plans** (`/staff/commission-plans`, a document like the sales setup, permissions `staff.commissionPlan.*`):
+
+```json
+POST /staff/commission-plans
 { "code": "STD", "name": "Standard", "defaultRatePercent": "2",
   "rates": [ { "productCategoryId": 3, "ratePercent": "5" }, { "productId": 12, "ratePercent": "8" } ] }
 ```
@@ -1478,8 +1470,8 @@ A line earns its product's rate, else its category's, else the default. `basis` 
 
 **On an invoice** (§13): header `salesStaffId`, and on each line `salesStaffId` (null: the invoice's).
 
-- A new invoice saved without `salesStaffId` goes to the creator's own sales staff record, if they have one (`GET /sales/invoices/new` shows it).
-- Naming a disabled member: `422 SALES_STAFF_DISABLED` on that field. One already saved may stay on the draft.
+- A new invoice saved without `salesStaffId` goes to the creator's own enabled employee, if they have one (`GET /sales/invoices/new` shows it).
+- Naming a disabled employee: `422 SALES_STAFF_DISABLED` on that field. One already saved may stay on the draft.
 - **Posting** needs an enabled member on every line, its own or the invoice's: `422 lines[i].salesStaffId: SALES_STAFF_REQUIRED` or `SALES_STAFF_DISABLED`. Posting writes the member on each line and one commission entry per line, in the base currency. A credit note's entries are negative.
 
 **Moving a posted document** to another member (`sales.salesStaff.reassign`; the record action `reassignSalesStaff` in `_meta.actions`):
@@ -1571,7 +1563,7 @@ Once paired, send `X-Device-Key: <deviceKey>` on that company's requests.
 
 `GET /devices/workstations/current`: the row this key is paired to, with `_refs` and `_meta`, enabled or not (check `isEnabled`). No permission needed beyond being in the company: it is the caller's own computer. `404 DEVICE_NOT_PAIRED` for no key, an unknown key, or one unpaired, replaced or deleted since: drop the stored key. A key paired in another company finds nothing in this one.
 
-Elsewhere a missing or wrong key is ignored. Routes that will need a device (PIN sign-in, the POS) will answer `403 DEVICE_NOT_PAIRED`. The key is the computer's, not a user's: it never signs anyone in by itself.
+Elsewhere a missing or wrong key is ignored. Routes that will need a device (POS sign-in, the POS) will answer `403 DEVICE_NOT_PAIRED`. The key is the computer's, not a user's: it never signs anyone in by itself.
 
 ## 14. Optional: a second user and company, to test permissions
 

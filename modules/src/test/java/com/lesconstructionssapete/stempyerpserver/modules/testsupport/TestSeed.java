@@ -186,6 +186,27 @@ public final class TestSeed {
         "description", description}, more));
   }
 
+  /** The company's store "STORE" (a STORE site), made on first use: employees' home store. */
+  public long store(long companyId) throws SQLException {
+    try {
+      return idOf("sites", companyId, "STORE");
+    } catch (IllegalStateException none) {
+      insert("sites", "company_id", companyId, "code", "STORE", "name", "Store", "kind", "STORE",
+          "country_code", "CA");
+      return idOf("sites", companyId, "STORE");
+    }
+  }
+
+  /**
+   * An employee of the company (§37), at its store "STORE" (made on first
+   * use); userId null: no user account. Their sales go to them (§33.11).
+   */
+  public TestSeed employee(long companyId, String employeeNo, String name, Long userId, Object... more)
+      throws SQLException {
+    return insert("employees", concat(new Object[] {"company_id", companyId, "employee_no", employeeNo, "name", name,
+        "user_id", userId, "home_site_id", store(companyId)}, more));
+  }
+
   /** The id of the company's row with this code (tax tables, currencies, units, roles...). */
   public long idOf(String table, long companyId, String code) throws SQLException {
     return idOf(st.getConnection(), table, "code", companyId, code);

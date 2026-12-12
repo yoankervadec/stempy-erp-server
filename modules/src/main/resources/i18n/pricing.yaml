@@ -304,12 +304,8 @@ error.NOT_APPROVED_YET:
   fr: Les étiquettes s'impriment une fois le changement approuvé, et jamais pour un changement annulé
 error.UNKNOWN_REASON_CODE:
   fr: "Aucun code de motif actif {code} de ce type"
-error.APPROVAL_REQUIRED:
-  fr: "Au-delà de votre limite : l'approbation d'un superviseur est requise"
-error.INVALID_APPROVAL:
-  fr: "Numéro d'utilisateur ou NIP erroné, ou cet utilisateur ne peut pas approuver ici"
-error.APPROVER_LIMIT_EXCEEDED:
-  fr: "{userNo} ne peut pas approuver ceci non plus"
+error.OVER_LIMIT:
+  fr: "Au-delà de votre limite : une personne dont le rôle le permet doit l'enregistrer"
 error.CONFLICTING_CHANGE:
   fr: "Le changement de prix {changeNo} modifie déjà {productNo} à cette date : annulez-le ou choisissez une autre date"
 

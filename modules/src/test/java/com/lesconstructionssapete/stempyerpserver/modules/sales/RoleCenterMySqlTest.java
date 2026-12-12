@@ -85,10 +85,8 @@ class RoleCenterMySqlTest {
     seed.companyWith(ACME, "ACME", TestSeed.WITH_ACCOUNTS);
     seed.user(U1, "U1", "Admin", ACME).user(U2, "U2", "Clerk", ACME).user(U3, "U3", "Reader", ACME);
     seed.member(U1, ACME).member(U2, ACME).member(U3, ACME);
-    // each user is sales staff: their new invoices go to them (§33.11)
-    seed.insert("sales_staff", "company_id", ACME, "code", "S1", "name", "Staff 1", "user_id", U1);
-    seed.insert("sales_staff", "company_id", ACME, "code", "S2", "name", "Staff 2", "user_id", U2);
-    seed.insert("sales_staff", "company_id", ACME, "code", "S3", "name", "Staff 3", "user_id", U3);
+    // each user is an employee: their new invoices go to them (§33.11)
+    seed.employee(ACME, "S1", "Staff 1", U1).employee(ACME, "S2", "Staff 2", U2).employee(ACME, "S3", "Staff 3", U3);
     seed.role(ACME, 11, "SALES_CLERK", List.of("sales.invoice.read", "sales.invoice.create", "sales.invoice.update"));
     seed.role(ACME, 12, "READER", List.of("masterdata.product.read"));
     seed.administrator(U1, ACME).assign(U2, ACME, 11).assign(U3, ACME, 12);

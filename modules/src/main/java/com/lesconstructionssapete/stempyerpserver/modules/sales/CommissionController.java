@@ -17,6 +17,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContexts;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestParams;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceAction;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.Employee;
 
 /**
  * The routes of commissions (docs/ARCHITECTURE.md §33.11): reassigning a
@@ -30,7 +31,7 @@ final class CommissionController {
   /** Offered on posted invoices and credit notes to holders of sales.salesStaff.reassign. */
   static final ResourceAction REASSIGN = ResourceAction.onRecord("reassignSalesStaff").post("/reassign-sales-staff")
       .permission(CommissionService.REASSIGN)
-      .param(ActionParam.reference("salesStaffId", () -> SalesStaff.DEF).required())
+      .param(ActionParam.reference("salesStaffId", () -> Employee.DEF).required())
       .param(ActionParam.integer("lineNo").min("1"))
       .when(SalesInvoiceService::posted);
 
@@ -73,7 +74,7 @@ final class CommissionController {
         .permission(CommissionService.READ)
         .param(ActionParam.date("from").required())
         .param(ActionParam.date("to").required().defaultWorkDate())
-        .param(ActionParam.reference("salesStaffId", () -> SalesStaff.DEF))
+        .param(ActionParam.reference("salesStaffId", () -> Employee.DEF))
         .rows("rows")
         .rowDrillDown(Link.toList(CommissionEntry.DEF.name())
             .where(CommissionEntry.SALES_STAFF_ID.name(), Operator.EQUALS, Link.row("salesStaffId"))

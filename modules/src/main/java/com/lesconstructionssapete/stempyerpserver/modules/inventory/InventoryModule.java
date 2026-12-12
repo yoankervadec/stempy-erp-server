@@ -7,6 +7,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindCompanyPolicyOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindOnHandOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindSetupIdOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindSitesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LinkJournalEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LoadAvailabilityOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LoadPostingSetupOperation;
@@ -120,7 +121,7 @@ public class InventoryModule implements ERPModule {
         new WriteMovementOperation(ledger), findCompanyPolicy, new LinkJournalEntryOperation(ledger));
     availability = new AvailabilityService(serviceRegistry.get(UnitOfWorkFactory.class),
         serviceRegistry.get(PermissionChecker.class), items, new LoadAvailabilityOperation(repository));
-    inventory = new InventoryApiService(posting, availability);
+    inventory = new InventoryApiService(posting, availability, new FindSitesOperation(repository));
     serviceRegistry.register(InventoryApi.class, inventory);
     var inUse = new ProductInUseOperation(ledger);
     var hasEntries = new ProductHasEntriesOperation(ledger);

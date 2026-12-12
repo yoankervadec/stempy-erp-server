@@ -20,12 +20,12 @@ Update this block with every merge. Each line points at its design.
 
 Everything in "Progress" marked done is merged into `main`; pushed up to the tax admin routes (2026-12-11).
 
-**Desktop asks done 2026-12-12**: Session restore (`GET /auth/session`, §3.4) and Workstations (§36, V11). PIN sign-in was redesigned with the user the same day: users are app accounts (back office), employees with a PIN and a POS role sign in to the POS. **Next: docs/STAFF_AND_POS_SIGN_IN.md**, session A first (it starts with a schema reset), then session B.
+**Desktop asks done 2026-12-12**: Session restore (`GET /auth/session`, §3.4) and Workstations (§36, V11, now V12). PIN sign-in was redesigned with the user the same day: users are app accounts (back office), employees with a PIN and a POS role sign in to the POS. **Next: docs/STAFF_AND_POS_SIGN_IN.md**, in four sessions: A1 done 2026-12-12 (the schema reset to a new baseline, V1 to V13; the `staff` module with employees and commission plans, employees as sales staff; back-office approvals and the user PIN removed, §32.7, §37), then A2 (POS roles, employee PINs), B1 (store accounts), B2 (POS sign-in).
 
 **The foundation work is done (2026-12-09 to 2026-12-11)**: feature work paused to rebuild the schema and the framework under it before the POS. Its decisions are in the sections they concern: the schema conventions and the frozen baseline (§35), the SYSTEM company, roles per company and cross-company assignment (§16.2, §16.7, §16.15), field permissions and the route test (§16.3, §16.4), events (§9), setup profiles (§34). Feature work resumes with the POS (§33.15).
 
 **Operations (no code)**
-- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). Its database is dropped before the next deploy: the 2026-12-09 baseline won't validate against the old history (§35.7). Then create the first company with `create-company` (README).
+- **Staging deploy:** `feat/deployment` was merged unfinished on 2026-12-03 (AWS trouble at the time); check `./deploy.sh push` end to end (DEPLOYMENT.md). Its database is dropped before the next deploy: the baseline (reset again 2026-12-12) won't validate against the old history (§35.7). Then create the first company with `create-company` (README).
 - **Turn PDFs on in staging:** move the VM to t4g.medium, set `COMPOSE_PROFILES=pdf` in the server's `.env`, push (DEPLOYMENT.md section 9). Until then every PDF is `503 PDF_UNAVAILABLE`.
 - **Desktop client:** `docs/CLIENT_UPDATES.md` lists what it has to pick up (screen fields and per-row `_meta`, the scheduler's and number series' screens, the `like` operator, report `currencyField` and `lookup`, removing `presentation`, list and report exports, PDF previews, `can.print`, the company's print fields and logo tab).
 
@@ -95,6 +95,7 @@ Everything in "Progress" marked done is merged into `main`; pushed up to the tax
 | Foundation: route and field permissions, events, decimal types, setup profiles; baseline frozen at V9 | done 2026-12-11 | §16.3, §16.4, §9, §35.6, §34, §35.7 |
 | Tax admin routes: jurisdictions, categories, rates, groups, rules (V10) | done 2026-12-11 | §19.6 |
 | Workstations: computers, peripherals, pairing, `X-Device-Key` (V11) | done 2026-12-12 | §36 |
+| Staff A1: schema reset (V1 to V13), `staff` module, employees as sales staff, back-office approvals removed | done 2026-12-12 | §37, §32.7, §35.7 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -102,15 +103,15 @@ Everything in "Progress" marked done is merged into `main`; pushed up to the tax
 
 Each section also ends with its own "Known gaps and limits": §5.4, §16.15, §17.9, §18.8, §19.5, §20.8, §21.11, §22.11, §23.14, §24.4, §25.6, §26.4, §27.4, §28.11.
 
-- **Login throttling** keys failures on user + client IP. Behind Caddy the IP is now the real one (`server.behindProxy=true`, taken from `X-Forwarded-For`). Still missing: a per-user cap independent of IP, and recording the failure before the hash check so parallel attempts can't exceed the limit.
+- **Login throttling** keys failures on user + client IP. Behind Caddy the IP is now the real one (`server.behindProxy=true`, taken from `X-Forwarded-For`). Since 2026-12-12 an attempt is counted before the hash check (`LoginThrottle.reserve`), so parallel attempts stop at the limit. Still missing: a per-user cap independent of IP.
 - **Only with several instances** (listed 2026-12-11; nothing needed while there is one). The scheduler and the outbox already share the database safely (leases, `SKIP LOCKED`, tested with two instances), and so do sessions and idempotency keys (MySQL). Two things are per instance:
-  - **The login throttle** (`LoginThrottle`, in memory): each instance counts its own failures, so N instances allow N times the attempts. Its keys (user and IP for a login, `password-change|<user>`, `pin|<userNo>`) name a user, never a company: users are install-wide (the SYSTEM company's rows, §35.3), so a shared store keys them install-wide too.
+  - **The login throttle** (`LoginThrottle`, in memory): each instance counts its own failures, so N instances allow N times the attempts. Its keys (user and IP for a login, `password-change|<user>`) name a user, never a company: users are install-wide (the SYSTEM company's rows, §35.3), so a shared store keys them install-wide too.
   - **The permission cache** (`CachedCompanyAccess`): a change made on one instance reaches the others after `auth.permissions.cacheTtl`. The SYSTEM company widens what one change touches: a cross-company `assign-role` or `copy-access` (§16.15) changes one user in several companies, and an install administrator's grants in SYSTEM decide what they may do in every company. `invalidateUser` already drops all of a user's companies, so a shared invalidation needs only per-user and "all" signals, no per-company one. The command line is already "another instance": `assign-role` (the first install administrator's `assign-role ADMIN SYSTEM ADMINISTRATOR` included) and `set-password` reach a running server only after the TTL; `create-company` needs nothing, since a new company has no members.
 - **Hand-written GL lookups by id** filter on `company_id` in SQL, so another company's row is never returned or changed. A locking read can still wait on another company's locked row with that id (InnoDB locks the row before checking the condition); harmless, and short.
 - **Smaller ones:** a query body's unknown top-level keys are ignored (`QuerySpecParser`: `orderBy` instead of `sort` gives an unsorted list, no error); one query per dimension set in the account ledger and the journal entry view; no upper bound on `offset`; no security headers (`X-Content-Type-Options`, `Cache-Control`); a CORS preflight skips `RequestIdFilter.after` (the request id stays in that thread's MDC); `/health/ready` hits the database on every call; period close/reopen take no `version` (the same-status check stops a double close).
 
 **Rules to remember** (not gaps, but easy to break; the schema's in §35):
-- **Never edit an applied migration** (§35.7): the baseline froze at V9 on 2026-12-11, and `MigrationChecksumsTest` fails on an edited file. A schema change is a new `V10__...` and up.
+- **Never edit an applied migration** (§35.7): the baseline froze at V9 on 2026-12-11 and was reset once more, on purpose, on 2026-12-12 (V1 to V13); `MigrationChecksumsTest` fails on an edited file. A schema change is a new `V14__...` and up.
 - **The database keeps keys, `NOT NULL` and indexes** (§35.1): no `CHECK`, column `DEFAULT`, `ON UPDATE`, cascade, `ENUM` or generated column. Values, ranges and cross-column rules live in field validation and the `*Rules` / services, each with a test.
 - **Every table has `company_id` and `created_by` `NOT NULL`** (§35.2, §35.3), and references between company-scoped tables are composite (`(company_id, x_id)`). Install-wide rows are the SYSTEM company's (id 1).
 - **Soft-deleted tables have `live_key`, ending every unique key, and `is_enabled`** (§35.5).
@@ -343,11 +344,11 @@ platform/src/main/resources/
 └── db/migration/                 Flyway, versioned; never edit an applied migration (§35.7).
 ```
 
-The baseline (2026-12-09) replaced the history V1 to V36 with one file per area, and froze at V9 on 2026-12-11 (§35.7): the next change is `V10`. Where a section below names one of the old migrations (V2 to V36), it means that history, not these files.
+The baseline (2026-12-09) replaced the history V1 to V36 with one file per area, froze at V9 on 2026-12-11, and was reset once more on 2026-12-12 for employees and the POS (§35.7): the next change is `V14`. Where a section below names one of the old migrations (V2 to V36), it means that history, not these files.
 
 | Migration | Tables | Section |
 | --- | --- | --- |
-| V1 | users, currencies, companies, company_logos, user_credentials, user_sessions, user_preferences | §3.4, §24.2, §25.2 |
+| V1 | users, currencies, companies, company_logos, user_credentials, user_sessions (with a POS session's columns, §37), user_preferences | §3.4, §24.2, §25.2 |
 | V2 | roles, role_permissions, user_companies, user_company_roles, user_permission_overrides (roles per company, §16.2); the SYSTEM company's `ADMINISTRATOR` role | §16.6 |
 | V3 | audit_log, idempotency_keys, outbox, scheduled_jobs, scheduled_job_runs, number_series, number_series_counters | §17.3, §18.3, §20.3, §21.6 |
 | V4 | tax_jurisdictions, tax_categories, tax_rates, tax_groups, tax_group_lines, tax_rules (empty) | §19.3 |
@@ -355,9 +356,11 @@ The baseline (2026-12-09) replaced the history V1 to V36 with one file per area,
 | V6 | the `gl_*` tables | §22.8 |
 | V7 | sites, locations, product_sites, the `inventory_*` tables | §30.11 |
 | V8 | product_prices, price_changes, price_change_lines, reason_codes, discount_limits | §32.9 |
-| V9 | commission_plans, commission_plan_rates, sales_staff, sales_setup, sales_category_accounts, the `sales_invoice*` tables, commission_entries | §28.8, §33.11 |
-| V10 | the tax tables' standard columns (version, updated_*, soft delete on rates, groups, lines, rules) | §19.6 |
-| V11 | workstations | §36.3 |
+| V9 | commission_plans, commission_plan_rates, pos_roles, pos_role_permissions, employees, employee_sites | §37 |
+| V10 | sales_setup, sales_category_accounts, the `sales_invoice*` tables, commission_entries | §28.8, §33.11 |
+| V11 | the tax tables' standard columns (version, updated_*, soft delete on rates, groups, lines, rules) | §19.6 |
+| V12 | workstations (with their store) | §36.3 |
+| V13 | pos_store_accounts | §37 |
 
 All migrations live in `platform`, including tables owned by business modules: one linear Flyway history. Revisit only if modules ever need to ship independently. A legacy MySQL dump can sit beside them as `old_schema.tmp.sql` (git-ignored via `*.tmp.*`).
 
@@ -378,6 +381,7 @@ All migrations live in `platform`, including tables owned by business modules: o
 | `ItemsModule` | `ItemsApi` (§4.5) |
 | `CustomersModule` | `CustomersApi` (§26) |
 | `GlModule` | `GeneralLedgerApi` (§22.7) |
+| `StaffModule` | `StaffApi` (§37) |
 
 ### 3.4 Authentication model
 
@@ -3304,7 +3308,7 @@ Sending the delivery to the 3PL (the order's address, date, items, weights) is a
 
 ## 32. Prices, discounts and promotions
 
-_Status: designed 2026-12-06; steps 1 and 2 built 2026-12-06 (V31: dated prices, price changes, their fill actions and shelf labels); step 3 built 2026-12-06 (V33: discounts on sales invoices, reason codes, limits per role, approvals by PIN). Decided with the user 2026-12-06: one price across the company (no price per store); price changes are prepared ahead and take effect on a date; the price history is kept and the POS can sell at a past price (a manager function), both to honour an old price and to refund a later drop (price adjustment); discounts and promotions with limits per role. Shared by sales invoices, sales orders and the POS (§33)._
+_Status: designed 2026-12-06; steps 1 and 2 built 2026-12-06 (V31: dated prices, price changes, their fill actions and shelf labels); step 3 built 2026-12-06 (V33: discounts on sales invoices, reason codes, limits per role, approvals by PIN; the approvals and user PINs removed from the back office 2026-12-12, §32.7). Decided with the user 2026-12-06: one price across the company (no price per store); price changes are prepared ahead and take effect on a date; the price history is kept and the POS can sell at a past price (a manager function), both to honour an old price and to refund a later drop (price adjustment); discounts and promotions with limits per role. Shared by sales invoices, sales orders and the POS (§33)._
 
 What a product sells for on a given day, and what may be taken off it. Module `modules/pricing`, publishing `PricingApi`, after items and before sales in `AllModules`.
 
@@ -3383,9 +3387,9 @@ Built in layers. The first is enough for most retail; each later kind is a new `
 
 `discount_limits`, one row per role (each company's, like its roles, §16.2): `maxLineDiscountPercent`, `maxDocumentDiscountPercent`, `mayOverridePrice`, `maxPriceOverridePercent` (below the list price), `maySellBelowCost`, `mayUseHistoricalPrice`, `mayAdjustPrice`. A user's limit is the highest of their roles in the company. No row: no discount at all.
 
-- A change within the user's limit is accepted. One above it is refused with `422 APPROVAL_REQUIRED` (params: what, the limit, the value asked).
-- **Approval**: the same request again with `approval: {userNo, pin}` of a user whose limit covers it in this company. The server checks that user's PIN (throttled as logins, §3.4) and limit, records them in `approvedByUserId`, and audits the action with both users. This is the client's planned "manager override" (§23.15 E): one mechanism for every limited action, discounts and POS actions alike (§33.12).
-- Back office documents use the same limits: a sales invoice with a 30% discount needs the same approval as at the register.
+- A change within the user's limit is accepted. One above it is refused with `422 OVER_LIMIT` (params: what, the limit, the value asked).
+- **No approval in the back office** (decided with the user 2026-12-12, replacing the approvals by PIN built 2026-12-06): someone whose role allows it must save the document. What was saved stays on later saves by anyone while it doesn't grow (§32.9 step 3); more is checked again against the saver's limits.
+- **POS approvals** come with the POS: an employee's staff ID and PIN, with limits per POS role (§37, §33.15). The user PIN, `PUT /auth/me/pin` and the `approval` request body are gone.
 
 ### 32.8 Tables
 
@@ -3397,7 +3401,7 @@ Built in layers. The first is enough for most retail; each later kind is a new `
 | `reason_codes` | §32.5 |
 | `discount_limits` | §32.7 (one row per role, in the role's company) |
 | `product_barcodes` | `product_id`, `barcode` (unique in the company), `quantity` (a case of 6 scans as 6), `is_primary`. Needed by the POS (§33.4); kept with items, not pricing. Built 2026-12-06 (V32), below |
-| User PINs | `users.pin_hash` (PBKDF2, as passwords), set by the user; 4 to 8 digits; used only to approve and to switch cashiers at a register |
+| Employee PINs | `employees.pin_hash` (§37); the users' PINs were removed 2026-12-12 |
 
 **Product barcodes as built (2026-12-06, V32)**, in the items module:
 
@@ -3432,7 +3436,7 @@ Built in layers. The first is enough for most retail; each later kind is a new `
    - Tests: `PricingMySqlTest` (adding a category, adjusting prices, shelf labels rendered through Gotenberg, and: a new product's first price and the price no longer patched, a draft's columns and warnings, a draft counting approved changes, approval of a future change and its locks, approval today applying at once with the history and prices by date, a same-day correction, a past date and a conflicting change, cancelling, the job applying only what came due, an invoice taking the price on its date, another company, permissions); `PriceMathTest` (endings in each direction, a percentage); `Code128Test` (the symbol table, the check symbol, every test string read back by ZXing); `PdfFormatsTest` (a unit price's decimals).
 3. Discounts on sales lines, reason codes, limits and approvals with user PINs. **Done 2026-12-06 (V33).**
 
-   **As built (step 3):**
+   **As built (step 3):** _Changed 2026-12-12 (§32.7): the approvals by PIN, the user PINs (`PinService`, `PUT /auth/me/pin`), `Approval`, `Draft.approval()`, `PricingApi.approver` and the `approvedByUserId` / `discountApprovedByUserId` fields are gone. Above the saver's limits a save is `422 OVER_LIMIT` (was `APPROVAL_REQUIRED`), on the same fields with the same params. "An approval stays" below became "what was saved stays": a line or the invoice that asks no more than it did when stored passes whoever saves. The rest stands; the bullets on PINs and approvers are history._
    - **Reason codes** (`ReasonCode`, `/pricing/reason-codes`, generic entity routes, `pricing.reasonCode.*`): `code` (`[A-Z0-9][A-Z0-9_]{0,19}`, create-only, unique among live ones: `422 code: ALREADY_EXISTS`), `name`, `kind` (`ReasonKind`: `DISCOUNT`, `PRICE_OVERRIDE`, `RETURN`, `PAID_OUT`, `NO_SALE`, `VOID`, `PRICE_ADJUSTMENT`), `isEnabled`. Documents keep the code, as they keep a tax category's; a disabled code is refused on a save, so a draft saved with it must change it.
    - **Limits** (`DiscountLimit`, `/pricing/discount-limits`, `pricing.discountLimit.*`, each company's like its roles): `roleId` (create-only, one live row per role), `maxLineDiscountPercent`, `maxDocumentDiscountPercent`, `mayOverridePrice`, `maxPriceOverridePercent` (below the list; above it needs only `mayOverridePrice`), `maySellBelowCost`, and for the POS `mayUseHistoricalPrice`, `mayAdjustPrice` (stored, not used yet). `PricingApi.limits(uow, companyId, userId)`: the highest of the user's **enabled** roles in the company through an enabled membership (each percentage's maximum, each permission if any role gives it), `Limits.NONE` without a row. **A role with `allPermissions` gives every limit** (decided here: the administrator is never refused). The types are `PricingApi.Limits` and `PricingApi.ReasonKind`, nested in the API so other modules may use them (ArchUnit).
    - **PINs** (`users.pin_hash`, `pin_set_at`; `PinService` in users): `PUT /auth/me/pin {"currentPassword", "pin"}` (4 to 8 digits, or `null` to remove it; `422 currentPassword: WRONG_PASSWORD`, throttled with the password change; `pin: INVALID_FORMAT`), audited `PIN_SET` / `PIN_CLEARED`. Hashed as passwords are, and upgraded the same way: a PIN hash with a weaker setting is replaced when it next approves, in that save's transaction (one more hash, once). Not a change of the account: no version bump. No administrator reset yet: a disabled user can't approve anyway.
@@ -3467,7 +3471,7 @@ The stores' registers: selling, taking payments, returning, and handing over wha
 - **Payments as a customer ledger.** Deposits, store credit and, later, sales on account all need to know what a customer paid and what it was applied to. This is the "payments and receivables" of §28.11, built minimally here (§33.6).
 - **Cards: the terminal handles the card, we keep the result.** No card number ever reaches the server or the client, which keeps the POS out of most of PCI DSS. First standalone (the cashier keys the amount on the terminal and records the approval), then semi-integrated through the provider's cloud API, which fits a server that is always reachable (§33.5).
 - **Cash is rounded to $0.05** (Canada has no pennies since 2013). Only the cash part of a payment is rounded, and the difference posts to a rounding account. Cards and the documents themselves stay exact.
-- **One mechanism for limits** (§32.7): an action above the user's limit is refused with `APPROVAL_REQUIRED` and repeated with a supervisor's PIN.
+- **One mechanism for limits** (§32.7): an action above the limit is refused (`OVER_LIMIT` in the back office); at the POS it is approved with an employee's staff ID and PIN, with limits per POS role (§37, to come).
 - **Screens in the desktop client** (decided), written for the register: fast, keyboard and scanner first, not the server-driven forms. They call `/pos/...` routes. The server declares the permissions, texts and value lists in `/meta` as usual.
 
 ### 33.2 Stores and registers
@@ -3607,7 +3611,7 @@ Every sales document (invoices, credit notes, orders, POS transactions) records 
 
 So a cashier finalizes a sale for a salesperson who helped the customer on the floor: the cashier is `staffId`, the salesperson `salesStaffId`, and the commission goes to the salesperson. One order can also credit two sales staff, line by line. Closes §28.11's "no salesperson".
 
-- **`sales_staff`** (`/sales/sales-staff`): `code` (what is typed or scanned at the register, e.g. from a badge), `name`, `user_id` (optional: sales staff usually are users, but an outside rep may not be), `store_id` (home store), `commission_plan_id`, `is_enabled`.
+- **Sales staff are employees** (since 2026-12-12, §37; they were `sales_staff`, `/sales/sales-staff`): the staff ID typed or scanned at the register (a badge), the name, the user account if any (an outside rep may have none), the home store, the commission plan. `salesStaffId` keeps its name and points at an employee.
 - **Defaults for `salesStaffId`**: the order's, for an order picked up; else the cashier's own sales staff record if they have one; else the store's default. The register asks for it when none applies.
 - **Changing the allocation** after posting (a sale credited to the wrong person) is `sales.sales-staff.reassign`: it moves the commission entries (a negative and a positive), audited, and never touches the posted document's amounts.
 - **`commission_plans`**: `basis` (`NET_SALES`, excluding tax and fees; or `MARGIN`, the net sales less their cost), `earned_on` (`INVOICED`, default; or `PAID`), rates by product category or product (a fee category at 0%).
@@ -3616,8 +3620,8 @@ So a cashier finalizes a sale for a salesperson who helped the customer on the f
 
 **As built (2026-12-06, V34)**, on sales invoices and credit notes (orders and the POS reuse it when they come):
 
-- **Sales staff** (`SalesStaff`, `/sales/sales-staff`, generic entity routes, `sales.salesStaff.*`): `code` (`[A-Z0-9][A-Z0-9_-]{0,19}`, create-only, unique), `name`, `userId` (optional, at most one live record per user: `422 userId: ALREADY_EXISTS`), `commissionPlanId` (optional: without one, sales count and earn nothing), `isEnabled`. `store_id` (home store) waits for `pos_stores`.
-- **Commission plans** (`CommissionPlan`, `/sales/commission-plans`, a document with its `rates`, `sales.commissionPlan.*`): `code`, `name`, `basis` (`CommissionBasis`: `NET_SALES` only), `earnedOn` (`CommissionEarnedOn`: `INVOICED` only), `defaultRatePercent` (0 to 100, 4 decimals); each rate (`CommissionPlanRate`) names a `productCategoryId` **or** a `productId` (`RATE_TARGET_REQUIRED`), each once per plan (`DUPLICATE_RATE`), with `ratePercent`. A line's rate: its product's, else its category's, else the default (`Commissions.rate`, pure).
+- **Sales staff** are employees since 2026-12-12 (`Employee`, `/staff/employees`, `staff.employee.*`, §37); `SalesStaff` and `/sales/sales-staff` are gone. Sales read them through `StaffApi` (`employees`, `ownEmployee`), and `SALES_STAFF_DISABLED` names the `employeeNo` in its `code` param.
+- **Commission plans** (`CommissionPlan`, `/staff/commission-plans` since 2026-12-12, in the `staff` module; were `/sales/commission-plans`; a document with its `rates`, `staff.commissionPlan.*`): `code`, `name`, `basis` (`CommissionBasis`: `NET_SALES` only), `earnedOn` (`CommissionEarnedOn`: `INVOICED` only), `defaultRatePercent` (0 to 100, 4 decimals); each rate (`CommissionPlanRate`) names a `productCategoryId` **or** a `productId` (`RATE_TARGET_REQUIRED`), each once per plan (`DUPLICATE_RATE`), with `ratePercent`. A line's rate: its product's, else its category's, else the default (`Commissions.rate`, pure).
 - **On the invoice**: header `salesStaffId` (editable on a draft) and `staffId` (read-only: the user who posted it; written by posting as `posted_by`). Lines `salesStaffId`: null means "the invoice's"; posting writes on each line the member that applied, so a posted line always names one. A **new** invoice saved without `salesStaffId` gets the creator's own enabled sales staff record, if any (`calculate`, only when the document has no id); `GET /sales/invoices/new` shows it too. A member **newly named** (header or line) must be enabled (`SALES_STAFF_DISABLED`, `code`); one already saved stays. An unknown id is the generic `INVALID_REFERENCE`.
 - **Posting** (`CommissionPostingService`, called by `SalesPostingService`): every line needs an enabled member, its own or the invoice's: `422 lines[i].salesStaffId: SALES_STAFF_REQUIRED` / `SALES_STAFF_DISABLED`, checked with the other refusals before anything is written. Then one `commission_entries` row per line (`CommissionEntry`, kind `POSTING`): the member, the plan, the basis = the line's `lineAmount` converted at the posting's rate and rounded to the base currency **line by line** (so a foreign invoice's bases may differ from the GL's revenue by a cent), the rate, and the commission = basis x rate, rounded. A credit note's basis and commission are negative: a claw-back at the member's rate when it posts (not the rate of the credited invoice: credit note lines are not linked to the invoice's).
 - **Reassigning** a posted invoice or credit note (`POST /sales/invoices/{id}/reassign-sales-staff {"salesStaffId", "lineNo"?, "version"?}`, the record action `reassignSalesStaff`, `sales.salesStaff.reassign`, `CommissionService`): one line, or every line and the header. For each line, what it earned the other members (net, by member) is reversed and the new member earns the same basis at their plan's rate today (kind `REASSIGNMENT`, dated the document's date so the period's figures move); a line with no entries (posted before V34) earns from its amount at the invoice's rate. The amounts never change; the invoice's version moves on; audited `SALES_STAFF_REASSIGNED` with the fields that moved. Refusals: `409 NOT_POSTED` on a draft, `409 VERSION_CONFLICT` (with `current`), `422 salesStaffId: REQUIRED` / `INVALID_REFERENCE` / `SALES_STAFF_DISABLED`, `422 lineNo: UNKNOWN_LINE`. Moving to the member who already has it changes nothing.
@@ -3628,7 +3632,7 @@ So a cashier finalizes a sale for a salesperson who helped the customer on the f
 
 ### 33.12 Permissions
 
-Declared by `pos` and `sales`. Limited actions use §32.7's approval by PIN:
+Declared by `pos` and `sales`. Limited actions will use the POS approvals (an employee's staff ID and PIN, §32.7, §37):
 
 | Permission | Allows |
 | --- | --- |
@@ -3836,9 +3840,10 @@ A fixed set of values is a Java enum, stored as its `name()` in a `VARCHAR(32)`,
 ### 35.7 Migrations
 
 - **The baseline** (2026-12-09) replaced the history V1 to V36 with one file per area, `V1__users_and_companies` to `V9__sales` (table in §3.1). Sections written before it may name an old migration (V2 to V36): that means the old history.
-- **Frozen at V9 on 2026-12-11.** Never edit an applied migration, V1 to V9 included: a change to the schema is a new file, `V10__...` and up. `MigrationChecksumsTest` (platform, no database) holds each file's SHA-256 and fails when one changes; a new migration adds its line there. Flyway also validates checksums at startup, so an edited file would stop every database already past it.
+- **Frozen at V9 on 2026-12-11.** Never edit an applied migration: a change to the schema is a new file.
+- **Reset once more on 2026-12-12**, on purpose, for employees and the POS (docs/STAFF_AND_POS_SIGN_IN.md, section 3): the files were edited where their tables are defined (the user PIN left `users`, a POS session's columns joined `user_sessions`, `sales_staff` and the approval columns left sales, a workstation gained its store), `V9__staff` was put before sales, which moved sales, tax admin and workstations to V10 to V12, and `V13__pos` added store accounts. No database held anything of value (the setup profiles are reapplied). The baseline is now V1 to V13: the next change is `V14__...`. `MigrationChecksumsTest` (platform, no database) holds each file's SHA-256 and fails when one changes; a new migration adds its line there. Flyway also validates checksums at startup, so an edited file would stop every database already past it.
 - **Every migration has a description** (`V5__master_data.sql`), and an applied one is never renamed.
-- The staging database (deployed at the old V23, never used for real) is dropped before the first deploy of the baseline, which can't validate against the old history.
+- The staging database (deployed at the old V23, never used for real) is dropped before the first deploy of the baseline, which can't validate against the old history. A local dev database is dropped and its companies recreated with `create-company` (README).
 
 ### 35.8 The check
 
@@ -3890,3 +3895,35 @@ Other modules use `DevicesApi.workstation(uow, companyId, deviceKey)`: the live 
 - **`clientVersion` is written at pairing only.** An updated client shows its old version until paired again, unless a later ask adds it to `current` or a header.
 - **No throttle on `current`.** A wrong key costs one indexed lookup; guessing a 256-bit key is not a concern.
 - **One confirmation text for `pair`.** The client asked for a second text naming `pairedHost` when the row is paired; an action has one, so it says "a computer already paired to it is unpaired".
+
+---
+
+## 37. Staff
+
+_Status: designed 2026-12-12 with the user (docs/STAFF_AND_POS_SIGN_IN.md, which holds the rest of the design until it is built). Session A1 built 2026-12-12: employees and commission plans in the `staff` module, employees as sales staff, back-office approvals removed (§32.7), the schema for the rest (POS roles, store accounts, POS sessions). POS roles, employee PINs and POS sign-in come in the next sessions._
+
+### 37.1 The model
+
+- **Users are app accounts**, and user roles are the back office's: they say what can be done there. Head office accounts have no store; a store account (B1) belongs to one store. Both sign in with a password.
+- **Employees are people**, for the POS and for sales: a staff ID and (A2) a PIN, one POS role, a home store and other stores they may work at, and optionally the user account of the same person.
+- In a store, the store account signs the computer in; launching the POS asks for a staff ID and PIN, which open a POS session for that employee on that workstation under the account's session (B2).
+
+### 37.2 Employees as built (A1)
+
+- **Module** `StaffModule` (`modules/staff/`, menu group "Staff"), in `AllModules` after `PricingModule` and before `SalesModule`: it uses users (the `User` relation), inventory (`InventoryApi.sites`, new, `SiteInfo.isStore`: a store is a `STORE` site) and items (a rate's product or category), and sales uses it.
+- **Employees** (`Employee`, `/staff/employees`, a document like `CommissionPlan`, `staff.employee.*`): `employeeNo` (the former sales staff code's pattern `[A-Z0-9][A-Z0-9_-]{0,19}`, create-only, unique in the company), `name`, `userId` (optional, at most one live employee per user in a company: `uq_employees_company_user`, `422 userId: ALREADY_EXISTS`), `homeSiteId` (required), `commissionPlanId`, `isEnabled`. Lines `stores` (`EmployeeSite`, `employee_sites`): `siteId`, the other stores they may work at.
+- **Rules** (`EmployeeRules`): the home store and each listed one is a `STORE` site (`NOT_A_STORE`, param `kind`), each listed once (`DUPLICATE_STORE`), never the home store (`HOME_STORE_LISTED`). A site of another company is the generic `INVALID_REFERENCE`.
+- **Columns waiting for A2**: `pos_role_id` and `pin_hash` / `pin_set_at` are in `employees` but not fields yet.
+- **Commission plans** moved here unchanged (`CommissionPlan`, `CommissionPlanRate`, `CommissionPlanRules`, `CommissionBasis`, `CommissionEarnedOn`), at `/staff/commission-plans` (`staff.commissionPlan.*`). Commission entries, posting, the reports and reassigning (`sales.salesStaff.reassign`) stay in sales (§33.11), whose `CommissionRepository` (was `SalesStaffRepository`) keeps only the entries and reports.
+- **`StaffApi`**: `employees(uow, companyId, ids)` (live, enabled or not: sales checks), `ownEmployee(uow, companyId, userId)` (the user's own enabled employee: a new invoice's default `salesStaffId`), `commissionPlans(uow, companyId, planIds)` (for posting and reassigning). `checkPin` and `posPermissions` come in A2.
+
+### 37.3 Schema (V9, V13, and V1's POS session)
+
+- `employees`, `employee_sites`, `pos_roles`, `pos_role_permissions` and the commission plan tables are `V9__staff.sql`, before sales, whose `sales_staff_id` columns point at `employees`.
+- `user_sessions` (V1) has `parent_session_id`, `pos_company_id`, `employee_id`, `workstation_id`, all NULL on an account session. A session row's `company_id` is always SYSTEM's, so a POS session's company is `pos_company_id`, paired with `employee_id` and `workstation_id` in their composite foreign keys (added by V9 and V12). `SchemaConventionsMySqlTest` knows it (`REFERENCING_COMPANY`), and treats `user_sessions` as a SYSTEM-owned target, for `parent_session_id`.
+- `workstations.site_id` (V12) and `pos_store_accounts` (V13) wait for B1.
+
+### 37.4 Tests
+
+`EmployeesMySqlTest` (the document and its stores, the store rules, the staff ID and the user each once in a company and again in another, the permissions); `SalesCommissionsMySqlTest` (employees as sales staff, plans at their new path); the other sales tests seed an employee per user (`TestSeed.employee`, at the company's store `STORE`, `TestSeed.store`).
+

@@ -8,7 +8,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesStaffRepository.PlanRates;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi.PlanRates;
 import com.lesconstructionssapete.stempyerpserver.shared.Money;
 
 /** The arithmetic of commissions (§33.11): a line's rate under a plan, its basis, what it earns. */

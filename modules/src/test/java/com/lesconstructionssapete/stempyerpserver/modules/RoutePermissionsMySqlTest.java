@@ -43,7 +43,6 @@ class RoutePermissionsMySqlTest {
       Map.entry("GET /auth/me", "the caller's own account; lists the permissions they hold"),
       Map.entry("PATCH /auth/me", "the caller's own account"),
       Map.entry("POST /auth/me/password", "the caller's own password, the current one required"),
-      Map.entry("PUT /auth/me/pin", "the caller's own PIN, the password required"),
       Map.entry("GET /auth/me/preferences", "the caller's own preferences"),
       Map.entry("PUT /auth/me/preferences/{key}", "the caller's own preferences"),
       Map.entry("DELETE /auth/me/preferences/{key}", "the caller's own preferences"),

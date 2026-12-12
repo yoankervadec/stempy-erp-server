@@ -90,6 +90,20 @@ public class InventoryRepository {
         rs -> new SiteRow(rs.getLong("id"), rs.getString("code"), rs.getBoolean("is_enabled")), companyId);
   }
 
+  /** The company's live sites among these ids, as InventoryApi gives them. */
+  public Map<Long, InventoryApi.SiteInfo> sitesById(UnitOfWork uow, long companyId, Collection<Long> siteIds) {
+    List<Object> params = new ArrayList<>();
+    params.add(companyId);
+    params.addAll(siteIds);
+    Map<Long, InventoryApi.SiteInfo> out = new HashMap<>();
+    Jdbc.queryList(uow, "SELECT id, code, kind, is_enabled FROM sites WHERE company_id = ? AND deleted_at IS NULL"
+        + " AND id IN (" + String.join(", ", Collections.nCopies(siteIds.size(), "?")) + ")",
+        rs -> new InventoryApi.SiteInfo(rs.getLong("id"), rs.getString("code"), rs.getString("kind"),
+            SiteKind.STORE.name().equals(rs.getString("kind")), rs.getBoolean("is_enabled")),
+        params.toArray()).forEach(s -> out.put(s.id(), s));
+    return out;
+  }
+
   /** What each product has at each site that holds a balance of it; a site with none is absent. */
   public List<SiteStock> siteStock(UnitOfWork uow, long companyId, Collection<Long> productIds) {
     if (productIds.isEmpty()) {

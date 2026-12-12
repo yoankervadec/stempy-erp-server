@@ -146,10 +146,8 @@ class SalesInvoicePostingMySqlTest {
     seed.member(U1, ACME).member(U2, ACME);
     seed.role(ACME, 11, "SALES_CLERK", List.of("sales.invoice.read", "sales.invoice.create", "sales.invoice.update"));
     seed.administrator(U1, ACME).assign(U2, ACME, 11);
-    // each user is sales staff: their new invoices go to them (§33.11)
-    seed.st().execute(
-        "INSERT INTO sales_staff (company_id, code, name, user_id, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES "
-            + "(2, 'S1', 'Staff 1', 2, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 'S2', 'Staff 2', 3, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
+    // each user is an employee: their new invoices go to them (§33.11)
+    seed.employee(ACME, "S1", "Staff 1", U1).employee(ACME, "S2", "Staff 2", U2);
   }
 
   // ---- helpers ----

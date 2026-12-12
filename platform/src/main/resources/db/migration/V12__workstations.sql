@@ -13,6 +13,8 @@ CREATE TABLE `workstations` (
   `version` INT UNSIGNED NOT NULL,
   `code` VARCHAR(20) NOT NULL,
   `description` VARCHAR(255) NULL,
+  -- the store it stands in (a STORE site); a till's store account must be that store's
+  `site_id` BIGINT UNSIGNED NULL,
   -- peripherals, each optional; the client drives them
   `receipt_printer_address` VARCHAR(255) NULL,
   `receipt_printer_width` VARCHAR(16) NULL,
@@ -43,6 +45,12 @@ CREATE TABLE `workstations` (
   KEY `ix_workstations_install_id` (`company_id`, `install_id`),
   UNIQUE KEY `uq_workstations_company_id_id` (`company_id`, `id`),
   FOREIGN KEY (`company_id`) REFERENCES `companies`(`id`),
+  FOREIGN KEY (`company_id`, `site_id`) REFERENCES `sites`(`company_id`, `id`),
   FOREIGN KEY (`created_by`) REFERENCES `users`(`id`),
   FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`)
 );
+
+-- A POS session's workstation (user_sessions, V1).
+ALTER TABLE `user_sessions`
+  ADD CONSTRAINT `fk_user_sessions_workstation` FOREIGN KEY (`pos_company_id`, `workstation_id`)
+    REFERENCES `workstations`(`company_id`, `id`);

@@ -213,25 +213,7 @@ public class UserAccountRepository {
         new UserFields(rs.getString("user_no"), rs.getString("name"), rs.getBoolean("is_enabled")));
   }
 
-  // ---- PINs and approvers (§32.7) ----
-
-  /**
-   * Who may approve in a company: {@code active} folds the user enabled and
-   * not deleted, an enabled membership of the company and the company
-   * enabled. {@code pinHash} null: no PIN set.
-   */
-  public record ApproverCandidate(long id, String userNo, String name, String pinHash, boolean active) {
-    @Override
-    public String toString() {
-      return "ApproverCandidate[id=" + id + ", userNo=" + userNo + "]";
-    }
-  }
-
-  /** Sets (or, with null, clears) a user's PIN. Not a change of the account: no version bump. */
-  public int setPin(UnitOfWork uow, long userId, String pinHash, Instant now) {
-    return Jdbc.update(uow, "UPDATE users SET pin_hash = ?, pin_set_at = ? WHERE id = ? AND deleted_at IS NULL",
-        pinHash, pinHash == null ? null : now, userId);
-  }
+  // ---- hashes ----
 
   /**
    * Replaces a credential's hash with a stronger one of the same password
@@ -243,25 +225,6 @@ public class UserAccountRepository {
     return Jdbc.update(uow, """
         UPDATE user_credentials SET password_hash = ?
          WHERE id = ? AND password_hash = ? AND deleted_at IS NULL""", newHash, credentialId, oldHash) == 1;
-  }
-
-  /** The same for a PIN: pin_set_at doesn't move, the PIN is the same. */
-  public boolean upgradePinHash(UnitOfWork uow, long userId, String oldHash, String newHash) {
-    return Jdbc.update(uow, "UPDATE users SET pin_hash = ? WHERE id = ? AND pin_hash = ? AND deleted_at IS NULL",
-        newHash, userId, oldHash) == 1;
-  }
-
-  public Optional<ApproverCandidate> findApprover(UnitOfWork uow, String userNo, long companyId) {
-    return Jdbc.queryFirst(uow, """
-        SELECT u.id, u.user_no, u.name, u.pin_hash,
-               (u.is_enabled AND u.deleted_at IS NULL AND EXISTS (
-                  SELECT 1 FROM user_companies uc JOIN companies c ON c.id = uc.company_id
-                  WHERE uc.user_id = u.id AND uc.company_id = ? AND uc.is_enabled AND c.is_enabled)) AS active
-        FROM users u
-        WHERE u.user_no = ? AND u.deleted_at IS NULL""",
-        rs -> new ApproverCandidate(rs.getLong("id"), rs.getString("user_no"), rs.getString("name"),
-            rs.getString("pin_hash"), rs.getBoolean("active")),
-        companyId, userNo);
   }
 
   /** The user's enabled roles in the company, through an enabled membership. */

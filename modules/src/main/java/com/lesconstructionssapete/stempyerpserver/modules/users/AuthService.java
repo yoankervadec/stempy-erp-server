@@ -125,7 +125,7 @@ public class AuthService {
         .required("password", request.password()).maxLength("password", request.password(), MAX_PASSWORD_LENGTH)
         .throwIfInvalid();
     String throttleKey = userNo.toLowerCase(Locale.ROOT) + "|" + clientIp;
-    throttle.checkAllowed(throttleKey);
+    throttle.reserve(throttleKey); // counted before the check, so parallel guesses stop at the limit
 
     UserProfile user;
     LoginCandidate found;
@@ -137,9 +137,6 @@ public class AuthService {
       found = candidate.orElseThrow();
       // A hash made with a weaker setting than today's: hash again now, while the password is known.
       upgraded = hasher.needsRehash(found.passwordHash()) ? hasher.hash(password) : null;
-    } catch (UnauthenticatedException e) {
-      throttle.recordFailure(throttleKey);
-      throw e;
     } finally {
       PasswordHasher.wipe(password);
     }
@@ -150,8 +147,8 @@ public class AuthService {
     }
     Started started = uowFactory.execute(uow -> {
       if (upgraded != null) {
-        upgradeHash.execute(uow, new UpgradeHashOperation.Input(UpgradeHashOperation.Secret.PASSWORD,
-            found.credentialId(), found.passwordHash(), upgraded));
+        upgradeHash.execute(uow, new UpgradeHashOperation.Input(found.credentialId(), found.passwordHash(),
+            upgraded));
       }
       var session = createSession.execute(uow, new CreateSessionOperation.Input(user, now, clientIp, userAgent));
       UserCompanies companies = listCompanies.execute(uow, user.id());
@@ -348,13 +345,12 @@ public class AuthService {
           .lengthBetween("newPassword", next, MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH)
           .throwIfInvalid();
       String throttleKey = "password-change|" + userId;
-      throttle.checkAllowed(throttleKey);
+      throttle.reserve(throttleKey);
 
       Optional<Credential> credential = uowFactory.executeReadOnly(uow -> findCredential.execute(uow, userId));
       boolean matches = credential.filter(Credential::isEnabled)
           .map(c -> hasher.verify(current, c.passwordHash())).orElse(false); // no connection held here
       if (!matches) {
-        throttle.recordFailure(throttleKey);
         throw ValidationFailedException.field("currentPassword", "WRONG_PASSWORD", "is not your current password");
       }
       throttle.recordSuccess(throttleKey);

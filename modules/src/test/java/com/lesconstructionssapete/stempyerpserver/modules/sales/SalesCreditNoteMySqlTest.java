@@ -111,10 +111,8 @@ class SalesCreditNoteMySqlTest {
     seed.user(U1, "U1", "Admin", ACME);
     seed.member(U1, ACME);
     seed.administrator(U1, ACME);
-    // each user is sales staff: their new invoices go to them (§33.11)
-    seed.st().execute(
-        "INSERT INTO sales_staff (company_id, code, name, user_id, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES "
-            + "(2, 'S1', 'Staff 1', 2, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
+    // each user is an employee: their new invoices go to them (§33.11)
+    seed.employee(ACME, "S1", "Staff 1", U1);
   }
 
   // ---- helpers ----
