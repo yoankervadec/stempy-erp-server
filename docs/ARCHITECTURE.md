@@ -20,7 +20,7 @@ Update this block with every merge. Each line points at its design.
 
 Everything in "Progress" marked done is merged into `main`; pushed up to the tax admin routes (2026-12-11).
 
-**Desktop asks done 2026-12-12**: Session restore (`GET /auth/session`, §3.4) and Workstations (§36, V11). Next: PIN sign-in, which needs `DevicesApi` (done) and registers (POS) or an interim check; still to decide with the user: a PIN session limited to the workstation's company, with a shorter idle timeout.
+**Desktop asks done 2026-12-12**: Session restore (`GET /auth/session`, §3.4) and Workstations (§36, V11). PIN sign-in was redesigned with the user the same day: users are app accounts (back office), employees with a PIN and a POS role sign in to the POS. **Next: docs/STAFF_AND_POS_SIGN_IN.md**, session A first (it starts with a schema reset), then session B.
 
 **The foundation work is done (2026-12-09 to 2026-12-11)**: feature work paused to rebuild the schema and the framework under it before the POS. Its decisions are in the sections they concern: the schema conventions and the frozen baseline (§35), the SYSTEM company, roles per company and cross-company assignment (§16.2, §16.7, §16.15), field permissions and the route test (§16.3, §16.4), events (§9), setup profiles (§34). Feature work resumes with the POS (§33.15).
 
