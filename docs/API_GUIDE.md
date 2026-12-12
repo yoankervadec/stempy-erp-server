@@ -1682,7 +1682,7 @@ With an account token: `404 NO_POS_SESSION`. A POS token that has ended: `401 SE
 
 ## 14. Optional: a second user and company, to test permissions
 
-Create the second company as an install administrator (§12b), or with the CLI as in the README's "Create a first company and user". Its `ADMINISTRATOR` role comes from the `base` profile (roles are per company):
+Create the second company as an install administrator (§12b), or with the CLI as in the README's "First startup". Its `ADMINISTRATOR` role comes from the `base` profile (roles are per company):
 
 ```bash
 java -jar app/target/stempy-erp-server.jar create-company code=DEMO "description=Demo" baseCurrencyCode=CAD \
