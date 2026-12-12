@@ -127,6 +127,8 @@ error.SAME_COMPANY:
   fr: ne peut pas inclure l'entreprise copiée
 error.NOT_A_MEMBER:
   fr: "Cet utilisateur n'est pas membre de l'entreprise {company}"
+error.NOT_A_BACK_OFFICE_PERMISSION:
+  fr: "Les permissions du PDV sont données par les rôles au PDV : {permissions}"
 error.UNKNOWN_PERMISSION:
   fr: "Permission inconnue : {permissions}"
 error.WRONG_PASSWORD:

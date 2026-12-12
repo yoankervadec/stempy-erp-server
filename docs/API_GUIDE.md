@@ -1067,7 +1067,7 @@ In `/meta`, the `member` screen describes these fields (`fields.member`): `isEna
 | To change another user's account (password, name, enabled) you need `users.user.manage` and everything they hold, in every company they belong to: whoever sets the password gets their access. | `403 CANNOT_MANAGE_USER` |
 | A company that has someone who can manage access (`users.access.manage`) can't be left with nobody: not by disabling them, their membership or their role, nor by a `DENY`. | `409 LAST_ACCESS_MANAGER` |
 
-Other codes: `ROLE_NOT_FOUND` and `UNKNOWN_PERMISSION` (422, on `roles` / `overrides` / `permissions`), `INVALID_VALUE` (an override that isn't `GRANT` or `DENY`), `ALREADY_EXISTS`, `RESERVED_USER`, `VERSION_CONFLICT` (409), `USER_NOT_FOUND` (404, `PUT /access/members/{userId}` for an unknown user).
+Other codes: `ROLE_NOT_FOUND` and `UNKNOWN_PERMISSION` (422, on `roles` / `overrides` / `permissions`), `NOT_A_BACK_OFFICE_PERMISSION` (422, on `permissions` / `overrides`: a `pos.*` permission, which only POS roles give, §13f; an `allPermissions` role holds none, and `GET /access/permissions` doesn't list them), `INVALID_VALUE` (an override that isn't `GRANT` or `DENY`), `ALREADY_EXISTS`, `RESERVED_USER`, `VERSION_CONFLICT` (409), `USER_NOT_FOUND` (404, `PUT /access/members/{userId}` for an unknown user).
 
 **Across companies.** For someone who works in several companies, without switching `X-Company-Id` for each:
 
@@ -1443,7 +1443,7 @@ POST /sales/invoices
 - What was saved stays on later saves by anyone as long as it doesn't grow: the same product at a unit price no lower and a discount no larger in percent (more units at the same percentage are fine); the invoice's discount no larger in percent. More is checked again against the saver's limits.
 - `POST .../calculate` with the same body reports `OVER_LIMIT` in its `errors`, so the client can say so before saving.
 
-## 13f. Sales staff and commissions
+## 13f. Employees, POS roles, sales staff and commissions
 
 Every sales invoice and credit note records two people (docs/ARCHITECTURE.md §33.11): `staffId`, the user who posted it (read-only, set by posting), and `salesStaffId`, the **employee** the sale is allocated to, for sales figures and commissions.
 
@@ -1457,6 +1457,32 @@ POST /staff/employees
 
 - `employeeNo`: the staff ID, upper case, create-only, once per company. `userId`: optional, the same person's user account, one employee per user in a company. `homeSiteId`: required, a store. `stores`: the other stores they may work at. `commissionPlanId`: optional; without one, their sales count and earn nothing.
 - Refusals: `homeSiteId` or `stores[i].siteId: NOT_A_STORE` (a warehouse), `stores[i].siteId: DUPLICATE_STORE`, `HOME_STORE_LISTED`; `employeeNo` or `userId: ALREADY_EXISTS`.
+
+**POS roles** (`/staff/pos-roles`, permissions `staff.posRole.read` / `staff.posRole.manage`) say what an employee may do in the POS. They work like user roles (§12), with POS permissions only:
+
+| Method | Path | Body | Permission | Answer |
+| --- | --- | --- | --- | --- |
+| `QUERY` / `GET` | `/staff/pos-roles`, `/staff/pos-roles/{id}`, `.../history` | generic | `staff.posRole.read` | as any resource |
+| `GET` | `/staff/pos-roles/{id}/permissions` | – | `staff.posRole.read` | `200 { posRoleId, code, version, allPermissions, permissions: [{ name, description, declared, group }] }` |
+| `GET` | `/staff/pos-permissions` | – | `staff.posRole.read` | `200 { data: [{ name, description, declared, group }] }`: what a POS role can name |
+| `POST` | `/staff/pos-roles` | `code`, `name`, `allPermissions`?, `isEnabled`?, `permissions`? | `staff.posRole.manage` | `201` the role |
+| `PATCH` | `/staff/pos-roles/{id}` | `version`, and any of `name`, `allPermissions`, `isEnabled`, `permissions` (the whole new list) | `staff.posRole.manage` | `200` the role |
+
+- **`code`**: upper case, create-only, once per company.
+- **`allPermissions`**: every POS permission, including ones added later.
+- **Refusals:** a back-office permission in `permissions` is `422 NOT_A_POS_PERMISSION`, an unknown one `UNKNOWN_PERMISSION`; `ALREADY_EXISTS`, `VERSION_CONFLICT`.
+- **Disabled, never deleted:** a disabled POS role gives nothing.
+- **None is seeded.** No POS permission is declared yet: the POS will declare them (`pos.*`), so `/staff/pos-permissions` is empty for now.
+- **User roles and overrides refuse `pos.*`** (`422 NOT_A_BACK_OFFICE_PERMISSION`, §12).
+
+**An employee's POS role and PIN:**
+
+- `posRoleId`: optional; without one, no POS. A disabled role can't be newly chosen (`422 posRoleId: DISABLED`).
+- `pinSetAt`: read only; `null` means no PIN. The PIN and its hash are never shown.
+- **`setPin`**, a record action (`staff.employee.pin`): `POST /staff/employees/{id}/pin { "pin": "482913" }`. The PIN is 4 to 8 digits, as a string, else `422 pin: INVALID_PIN`. It replaces any earlier PIN, and the answer is the employee, sent with `Cache-Control: no-store`.
+- **`clearPin`** (`staff.employee.pin`, needs confirmation, offered only when the employee has a PIN): `POST /staff/employees/{id}/clear-pin`. The answer is the employee, or `409 NO_PIN`.
+- **History:** both actions move the `version` and show in the history as `PIN_SET` / `PIN_CLEARED`, with the `pinSetAt` change only.
+- **Who sets it:** a manager. An employee changing their own PIN comes with the POS screens.
 
 **Commission plans** (`/staff/commission-plans`, a document like the sales setup, permissions `staff.commissionPlan.*`):
 

@@ -76,12 +76,13 @@ public class RoleService {
     this.updateRole = updateRole;
   }
 
-  /** Every declared permission, by name: what roles and overrides can name. */
+  /** Every declared back-office permission, by name: what roles and overrides can name (not pos.*). */
   public List<PermissionView> declaredPermissions(RequestContext rc) {
     if (!permissions.has(rc, READ)) {
       permissions.require(rc, MembershipService.READ);
     }
     return registry.all().stream()
+        .filter(p -> !PermissionRegistry.isPos(p.name()))
         .map(p -> view(p.name(), p.description(), true))
         .sorted(Comparator.comparing(PermissionView::name))
         .toList();
@@ -143,6 +144,8 @@ public class RoleService {
       for (JsonNode p : listed) {
         if (p.isTextual() && !declared.contains(p.textValue())) {
           ctx.warn("role " + row.path("code").asText() + ": no module declares permission " + p.textValue());
+        } else if (p.isTextual() && PermissionRegistry.isPos(p.textValue())) {
+          ctx.warn("role " + row.path("code").asText() + ": " + p.textValue() + " is a POS permission, left out");
         } else {
           kept.add(p);
         }
@@ -179,13 +182,13 @@ public class RoleService {
     cache.invalidateAll();
   }
 
-  /** What holding the role gives: nothing when disabled, every declared permission when allPermissions. */
+  /** What holding the role gives: nothing when disabled, every back-office permission when allPermissions. */
   private Set<String> gives(RoleFields role, Set<String> stored) {
     if (!role.isEnabled()) {
       return Set.of();
     }
-    Set<String> out = new HashSet<>(role.allPermissions() ? registry.names() : stored);
-    out.retainAll(registry.names());
+    Set<String> out = new HashSet<>(role.allPermissions() ? registry.backOfficeNames() : stored);
+    out.retainAll(registry.backOfficeNames());
     return out;
   }
 

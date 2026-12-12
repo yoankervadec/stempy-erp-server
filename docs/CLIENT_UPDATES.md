@@ -6,7 +6,30 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-12 (latest): employees, and no more PIN approvals (breaking)
+## 2026-12-12 (latest): POS roles and employee PINs
+
+The second part (A2) of the "PIN sign-in" redesign (`docs/STAFF_AND_POS_SIGN_IN.md`). Full contract in API_GUIDE
+§13f and §12, design in ARCHITECTURE §37.5. Nothing signs in with a PIN yet: the POS sign-in comes in B2.
+
+- **POS roles**: a new resource `posRole` at **`/staff/pos-roles`** (generic reads, `POST` / `PATCH` with a
+  `permissions` list in the body, `GET {id}/permissions`), permissions `staff.posRole.read` / `.manage`. Fields:
+  `code`, `name`, `allPermissions`, `isEnabled`. The role editor builds its list from **`GET /staff/pos-permissions`**
+  and uses a custom `permissions` tab, as the user role card does. Refusals: `NOT_A_POS_PERMISSION`,
+  `UNKNOWN_PERMISSION`.
+- **POS permissions are kept apart** (breaking, but no POS permission is declared yet, so nothing changes today):
+  a permission whose name starts with `pos.` is given only by POS roles. User roles and overrides refuse one with
+  `422 NOT_A_BACK_OFFICE_PERMISSION`, an `allPermissions` user role doesn't hold it, and `GET /access/permissions`
+  no longer lists it.
+- **Employees** gain `posRoleId` (a lookup on POS roles) and the read-only `pinSetAt` (`null`: no PIN), in a new
+  `pos` section of the card. Show "has a PIN" as `pinSetAt != null`.
+- **PIN actions** in the employee's `_meta.actions` (permission `staff.employee.pin`):
+  - `setPin`: `POST /staff/employees/{id}/pin { "pin": "1234" }`. Its `pin` param is `secret`: mask it. Allowed
+    values are 4 to 8 digits, sent as a string (`422 pin: INVALID_PIN`).
+  - `clearPin`: `POST .../clear-pin`, needs confirmation, offered only when the employee has a PIN
+    (`409 NO_PIN` otherwise).
+  - Both answer with the employee and add `PIN_SET` / `PIN_CLEARED` to its history.
+
+## 2026-12-12: employees, and no more PIN approvals (breaking)
 
 Replaces the roadmap ask "PIN sign-in" (design in `docs/STAFF_AND_POS_SIGN_IN.md`; this is its first part, A1).
 Full contract in API_GUIDE §13e and §13f, design in ARCHITECTURE §37 and §32.7.
@@ -23,8 +46,8 @@ Full contract in API_GUIDE §13e and §13f, design in ARCHITECTURE §37 and §32
   body is gone (`422 approval: UNKNOWN_FIELD`), and so are `INVALID_APPROVAL` and `APPROVER_LIMIT_EXCEEDED`.
   Drop the PIN dialog of the discount screens.
 - **Fields removed**: the invoice's `discountApprovedByUserId` and the lines' `approvedByUserId`.
-- **`PUT /auth/me/pin` is removed**, with the user's PIN. Employees get a PIN later (set by a manager), and the POS
-  signs them in with their staff ID and PIN.
+- **`PUT /auth/me/pin` is removed**, with the user's PIN. Employees get a PIN (set by a manager, see the entry above),
+  and the POS signs them in with their staff ID and PIN.
 
 ## 2026-12-12: workstations
 

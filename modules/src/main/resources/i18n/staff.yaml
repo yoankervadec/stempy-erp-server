@@ -1,4 +1,4 @@
-# Staff: employees and commission plans (docs/ARCHITECTURE.md §37, §33.11, §23.5). UTF-8.
+# Staff: employees, POS roles and commission plans (docs/ARCHITECTURE.md §37, §33.11, §23.5). UTF-8.
 # Each key lists its texts by language. error.* are French only: English is the code's own message.
 
 module.staff:
@@ -23,6 +23,12 @@ employee.field.userId:
 employee.field.homeSiteId:
   en: Home store
   fr: Magasin principal
+employee.field.posRoleId:
+  en: POS role
+  fr: Rôle au PDV
+employee.field.pinSetAt:
+  en: PIN set on
+  fr: NIP défini le
 employee.field.commissionPlanId:
   en: Commission plan
   fr: Régime de commissions
@@ -32,6 +38,21 @@ employee.field.isEnabled:
 employee.section.general:
   en: General
   fr: Général
+employee.section.pos:
+  en: Point of sale
+  fr: Point de vente
+employee.action.setPin:
+  en: Set PIN
+  fr: Définir le NIP
+employee.action.setPin.param.pin:
+  en: New PIN (4 to 8 digits)
+  fr: Nouveau NIP (4 à 8 chiffres)
+employee.action.clearPin:
+  en: Clear PIN
+  fr: Effacer le NIP
+employee.action.clearPin.confirm:
+  en: "Clear the PIN of {employeeNo}? They can no longer sign in to the POS until a new one is set."
+  fr: "Effacer le NIP de {employeeNo} ? La personne ne pourra plus ouvrir de session au PDV avant qu'un nouveau NIP soit défini."
 employee.collection.stores:
   en: Other stores
   fr: Autres magasins
@@ -52,6 +73,50 @@ employeeSite.field.isEnabled:
   en: Enabled
   fr: Actif
 
+posRole:
+  en: POS roles
+  fr: Rôles au PDV
+posRole.one:
+  en: POS role
+  fr: Rôle au PDV
+posRole.field.code:
+  en: Code
+  fr: Code
+posRole.field.name:
+  en: Name
+  fr: Nom
+posRole.field.allPermissions:
+  en: All POS permissions
+  fr: Toutes les permissions du PDV
+posRole.field.isEnabled:
+  en: Enabled
+  fr: Actif
+posRole.section.general:
+  en: General
+  fr: Général
+posRole.tab.permissions:
+  en: Permissions
+  fr: Permissions
+posRole.tab.permissions.permission:
+  en: Permission
+  fr: Permission
+posRole.tab.permissions.description:
+  en: Description
+  fr: Description
+
+audit.action.PIN_SET:
+  en: PIN set
+  fr: NIP défini
+audit.action.PIN_CLEARED:
+  en: PIN cleared
+  fr: NIP effacé
+
+error.INVALID_PIN:
+  fr: doit compter de 4 à 8 chiffres
+error.NO_PIN:
+  fr: "Cet employé n'a pas de NIP"
+error.NOT_A_POS_PERMISSION:
+  fr: "Un rôle au PDV ne donne que des permissions du PDV (pos.*) : {permissions}"
 error.NOT_A_STORE:
   fr: "N'est pas un magasin"
 error.DUPLICATE_STORE:

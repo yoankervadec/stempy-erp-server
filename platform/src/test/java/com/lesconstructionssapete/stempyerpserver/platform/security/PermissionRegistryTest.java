@@ -61,4 +61,16 @@ class PermissionRegistryTest {
     assertEquals("PERMISSION_DENIED", e.code());
     assertThrows(IllegalStateException.class, () -> checker.require(rc, "a.b.typo"));
   }
+
+  @Test
+  void posPermissionsAreKeptApartFromBackOfficeOnes() {
+    var r = new PermissionRegistry().declare("sales.invoice.read", "x").declare("pos.sale.make", "y")
+        .declare("possible.thing.read", "z");
+    assertTrue(PermissionRegistry.isPos("pos.sale.make"));
+    assertEquals(java.util.Set.of("pos.sale.make"), r.posNames());
+    assertEquals(java.util.Set.of("sales.invoice.read", "possible.thing.read"), r.backOfficeNames());
+    r.freeze();
+    assertEquals(java.util.Set.of("pos.sale.make"), r.posNames());
+    assertEquals(java.util.Set.of("sales.invoice.read", "possible.thing.read"), r.backOfficeNames());
+  }
 }

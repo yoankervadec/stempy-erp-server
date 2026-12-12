@@ -22,6 +22,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
 import com.lesconstructionssapete.stempyerpserver.modules.users.UsersModule;
 import com.lesconstructionssapete.stempyerpserver.platform.config.Settings;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
+import com.lesconstructionssapete.stempyerpserver.platform.security.LoginThrottle;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PasswordHasher;
 
 /**
@@ -42,8 +43,9 @@ public final class AllModules {
    *                 cheap one
    */
   public static List<ERPModule> create(Settings settings, PasswordHasher hasher) {
+    AuthSettings auth = AuthSettings.from(settings);
     return List.of(
-        new UsersModule(AuthSettings.from(settings), hasher, Clock.systemUTC()),
+        new UsersModule(auth, hasher, Clock.systemUTC()),
         new TaxModule(Clock.systemUTC()),
         new CurrenciesModule(),
         new UnitsModule(),
@@ -56,7 +58,9 @@ public final class AllModules {
         new GlModule(Clock.systemUTC()),
         new InventoryModule(Clock.systemUTC()),
         new PricingModule(Clock.systemUTC()),
-        new StaffModule(),
+        // PIN checks are throttled as logins are (auth.login.maxFailures, auth.login.lockout)
+        new StaffModule(hasher, new LoginThrottle(auth.maxFailedLogins(), auth.lockout(), Clock.systemUTC()),
+            Clock.systemUTC()),
         new SalesModule(Clock.systemUTC()),
         new CompaniesAdminModule());
   }

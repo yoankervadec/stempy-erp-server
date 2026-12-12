@@ -31,7 +31,7 @@ public class SnapshotAccessOperation implements Operation<SnapshotAccessOperatio
 
   @Override
   public AccessSnapshot execute(UnitOfWork uow, Input in) {
-    Set<String> declared = registry.names();
+    Set<String> declared = registry.backOfficeNames();
     Map<Long, Map<Long, Set<String>>> out = new HashMap<>();
     for (long company : in.companyIds()) {
       Map<Long, Set<String>> members = new HashMap<>();

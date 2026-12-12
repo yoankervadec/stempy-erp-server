@@ -15,6 +15,10 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.AccessRepository
  * effective = granted - DENY overrides            DENY beats everything, admins included
  *             restricted to declared permissions  stale names from old releases are ignored
  * </pre>
+ *
+ * Callers pass the back-office permissions as {@code declared}
+ * (PermissionRegistry.backOfficeNames): a user never holds a pos.* one, even
+ * through an all_permissions role (docs/ARCHITECTURE.md §37.2).
  */
 public final class EffectivePermissions {
 
