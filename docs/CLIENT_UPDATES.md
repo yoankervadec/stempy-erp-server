@@ -6,7 +6,28 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-12 (latest): session restore
+## 2026-12-12 (latest): workstations
+
+Roadmap ask "Workstations" (item 3). Full contract in API_GUIDE §13h, design in ARCHITECTURE §36.
+
+- **Resource `workstation`** at `/devices/workstations`, in `/meta` like any resource (list, card, history), in a new
+  `devices` menu group; permissions `devices.workstation.*` and `devices.workstation.pair`.
+- **Peripheral fields**: `receiptPrinterAddress`, `receiptPrinterWidth` (`MM_58` / `MM_80`), `cashDrawer` (`NONE` /
+  `RECEIPT_PRINTER`), `customerDisplay`, `paymentTerminalAddress`, `paymentTerminalId`, `labelPrinterAddress`.
+  **Read only**: `paired`, `pairedAt`, `pairedHost`, `pairedPlatform`, `clientVersion`, `lastSeenAt`.
+- **`pair` action** (override): `POST .../{id}/pair { version, installId, host, platform, clientVersion }` answers
+  `{ deviceKey, workstation }`; the key is shown once. `_meta.actions` has `pair` with no `params`. Its `confirm` text
+  is one text for both cases ("A computer already paired to it is unpaired"), not a second one naming `pairedHost`:
+  an action has one confirmation text.
+- **`unpair` action** (ordinary, no body): `POST .../{id}/unpair`, offered on paired rows only; `409 NOT_PAIRED`.
+- **`X-Device-Key`** header on that company's requests once paired (allowed by CORS). `GET .../current`: the paired
+  row with `_meta`, or `404 DEVICE_NOT_PAIRED` (drop the key). It needs no `devices` permission.
+- Error codes: `DEVICE_NOT_PAIRED` (404 here; 403 on the routes that will require a device), `NOT_PAIRED` (409),
+  `INVALID_PORT` (422, on an address field), `VERSION_CONFLICT` (409, a stale `version` in the pair body).
+- `lastSeenAt` is written when the server checks the key (`current` today, PIN sign-in later), at most every 5
+  minutes; `clientVersion` is written at pairing only.
+
+## 2026-12-12: session restore
 
 Roadmap ask "Session restore" (item 4, "Stay signed in"). Full contract in API_GUIDE §4.
 

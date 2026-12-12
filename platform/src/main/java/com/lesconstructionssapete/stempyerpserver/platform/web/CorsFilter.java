@@ -26,8 +26,8 @@ final class CorsFilter {
 
   static final String ALLOW_METHODS = "GET, POST, PUT, PATCH, DELETE, QUERY";
   /** Request headers the API reads. */
-  static final String ALLOW_HEADERS = "Authorization, Content-Type, X-Company-Id, Idempotency-Key, Accept-Language,"
-      + " If-None-Match, X-Request-Id";
+  static final String ALLOW_HEADERS = "Authorization, Content-Type, X-Company-Id, X-Device-Key, Idempotency-Key,"
+      + " Accept-Language, If-None-Match, X-Request-Id";
   static final String EXPOSE_HEADERS = "ETag, Location, X-Request-Id, Idempotent-Replayed, Content-Disposition, "
       + EntityEndpoints.SKIPPED_HEADER;
   /** Seconds a browser may reuse a preflight answer. */
