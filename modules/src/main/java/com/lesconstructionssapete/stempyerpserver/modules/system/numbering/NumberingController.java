@@ -26,6 +26,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  * POST   /numbering/series/{id}/counters/set-next   { params?, nextNumber }: move a counter up
  * GET    /numbering/series/{id}/counters            counters with their next number as printed
  * QUERY  /numbering/counters                        every counter (generic, read only)
+ * GET    /numbering/counters/{id}                   one counter (generic, also /new, /history)
  * GET    /numbering/document-types                  what can be numbered, and with which parameters
  * </pre>
  *
@@ -65,7 +66,6 @@ public class NumberingController {
     entities.declareWrite(NumberSeries.DEF, EntityEndpoints.Action.DELETE, NumberingService.MANAGE);
     entities.rules(NumberSeries.DEF, service);
     entities.register(routes, COUNTERS_PATH, NumberSeriesCounter.DEF, "numbering.series", Action.READ);
-    entities.registerQuery(routes, COUNTERS_PATH, NumberSeriesCounter.DEF, "numbering.series");
     entities.action(NumberSeries.DEF, setNext(service));
     entities.layout(NumberSeries.DEF, RecordLayout.of(NumberSeries.DEF)
         .section("general", 2, NumberSeries.DOCUMENT_TYPE, NumberSeries.CODE, NumberSeries.DESCRIPTION)
