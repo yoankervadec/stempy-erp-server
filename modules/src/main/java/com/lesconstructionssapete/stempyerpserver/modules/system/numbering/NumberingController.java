@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.system.numbering;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ActionParam;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
+import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints.Action;
 import com.lesconstructionssapete.stempyerpserver.platform.web.JsonBodies;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordLayout;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
@@ -38,7 +39,8 @@ public class NumberingController {
 
   /**
    * The counter of a series without parameters (the only kind today): its
-   * next number. A series with parameters doesn't offer it (canSetNextWithoutParams).
+   * next number. A series with parameters doesn't offer it
+   * (canSetNextWithoutParams).
    */
   static ResourceAction setNext(NumberingService service) {
     return ResourceAction.onRecord("setNext").post("/counters/set-next").permission(NumberingService.MANAGE)
@@ -56,11 +58,13 @@ public class NumberingController {
 
   public void register(Routes routes) {
     entities.register(routes, PATH, NumberSeries.DEF, "numbering.series", EntityEndpoints.Action.READ);
-    // Same path and body shape as the generic writes, so the generic form serves them (§23.3).
+    // Same path and body shape as the generic writes, so the generic form serves
+    // them (§23.3).
     entities.writes(routes, PATH, NumberSeries.DEF, NumberingService.MANAGE, service::createSeries,
         service::updateSeries);
     entities.declareWrite(NumberSeries.DEF, EntityEndpoints.Action.DELETE, NumberingService.MANAGE);
     entities.rules(NumberSeries.DEF, service);
+    entities.register(routes, COUNTERS_PATH, NumberSeriesCounter.DEF, "numbering.series", Action.READ);
     entities.registerQuery(routes, COUNTERS_PATH, NumberSeriesCounter.DEF, "numbering.series");
     entities.action(NumberSeries.DEF, setNext(service));
     entities.layout(NumberSeries.DEF, RecordLayout.of(NumberSeries.DEF)
