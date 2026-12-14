@@ -168,13 +168,15 @@ public class WorkstationService implements RecordRules, DevicesApi, WorkstationK
   @Override
   public Optional<PairedWorkstation> workstation(UnitOfWork uow, long companyId, String deviceKey) {
     return findByKey.execute(uow, new FindWorkstationByKeyOperation.Input(companyId, deviceKey, clock.instant()))
-        .map(w -> new PairedWorkstation(w.id(), companyId, w.code(), w.siteId(), w.isEnabled()));
+        .map(w -> new PairedWorkstation(w.id(), companyId, w.code(), w.siteId(), w.isEnabled(),
+            w.cashDrawerWired()));
   }
 
   @Override
   public Optional<PairedWorkstation> workstationById(UnitOfWork uow, long companyId, long id) {
     return findWorkstation.execute(uow, new FindWorkstationOperation.Input(companyId, id))
-        .map(w -> new PairedWorkstation(w.id(), companyId, w.code(), w.siteId(), w.isEnabled()));
+        .map(w -> new PairedWorkstation(w.id(), companyId, w.code(), w.siteId(), w.isEnabled(),
+            w.cashDrawerWired()));
   }
 
   @Override

@@ -1729,6 +1729,32 @@ The back office side of the POS (docs/ARCHITECTURE.md §33.2, §33.5, §33.15 st
   - `workstationId` is optional (a register without one is set up but sells nowhere), one register per workstation (`ALREADY_EXISTS`), and the workstation stands in the store's site (`422 workstationId: WORKSTATION_OF_ANOTHER_STORE`, `params.code`; §13h).
   - With a cash drawer, `cashAccountId` is required (`422 cashAccountId: CASH_ACCOUNT_REQUIRED`) and takes postings. The `pos` profile's till is account 1015; several registers may share it or have one each.
 
+## 13k. POS drawer sessions
+
+The drawer at the till (docs/ARCHITECTURE.md §33.3, §33.15 step 4b). Every `/pos/drawer` route takes a POS session's token (§13i) and the workstation's `X-Device-Key`; it works on the register standing on that workstation (`409 NOT_A_REGISTER`, `params.code`, when none), with the signed-in employee. `403 POS_SESSION_REQUIRED` with a user's token, `403 DEVICE_NOT_PAIRED` without a paired workstation. The permission is checked before the body is read. Amounts are numbers or strings with at most 2 decimals, answered as `"150.00"`.
+
+| Route | Permission | Body | Answer |
+| --- | --- | --- | --- |
+| `GET /pos/drawer` | `pos.sale.make` | | the drawer |
+| `POST /pos/drawer/open` | `pos.session.open` | `{openingFloat}` | `200` the drawer |
+| `POST /pos/drawer/drops` | `pos.cash.drop` | `{amount, note}` | `201` the movement |
+| `POST /pos/drawer/paid-ins` | `pos.cash.paidIn` | `{amount, accountId, note}` | `201` the movement |
+| `POST /pos/drawer/paid-outs` | `pos.cash.paidOut` | `{amount, accountId, reasonCode, note}` | `201` the movement |
+| `POST /pos/drawer/no-sales` | `pos.cash.noSale` | `{reasonCode, note}` | `201` the movement |
+| `GET /pos/drawer/x-report` | `pos.report.read` | | the X report |
+| `POST /pos/drawer/close` | `pos.session.close` | `{counts, closingFloat}` | `200` the Z report |
+| `GET /pos/drawer/last-report` | `pos.report.read` | | the last Z report (`404 NO_CLOSED_SESSION`) |
+| `GET /pos/sessions/{id}/report` | `posAdmin.session.read` | | any session's X or Z report (back office) |
+
+- **The drawer**: `{register: {id, code, name}, hasCashDrawer, store: {id, code, name}, session, lastClosingFloat, warnings}`. `session` is the open one, `{id, sessionNo, businessDate, openedAt, openedBy: {id, employeeNo, name}, openingFloat}`, or null. `lastClosingFloat` is what the last session left in the drawer, the float to count. `sessionNo` reads `REG-N` (the register's code and its Nth session).
+- **A count** (a float, a tender at the close) is `{"amount": "150.00"}` or `{"denominations": [{"value": "20.00", "count": 5}, ...]}`, never both (`422 AMOUNT_OR_DENOMINATIONS`; `DUPLICATE_DENOMINATION`). Denominations are kept and summed.
+- **Open**: `openingFloat` optional (none: 0); none at all on a register without a cash drawer (`422 openingFloat: NO_CASH_DRAWER`). `409 SESSION_ALREADY_OPEN`, `REGISTER_DISABLED`, `STORE_DISABLED`, `WORKSTATION_OF_ANOTHER_STORE`. A float other than `lastClosingFloat` posts the difference between the till and the safe. Warning `register: CASH_DRAWER_NOT_WIRED` when the workstation's `cashDrawer` is `NONE` (§13h): the drawer opens by hand.
+- **Movements** need an open session (`409 NO_OPEN_SESSION`) on a register with a drawer (`409 NO_CASH_DRAWER`); `amount` above 0 (`MUST_BE_POSITIVE`). A paid out names an enabled reason code of type `PAID_OUT` (§13, reason codes) and the expense account; a paid in the account the cash comes from, not the till (`TILL_ACCOUNT`); a no sale an enabled `NO_SALE` reason code. `422 UNKNOWN_REASON_CODE`, `INVALID_REFERENCE`, `HEADING_ACCOUNT`, `ACCOUNT_DISABLED`. Each but a no sale posts its journal entry at once. Answer: `{id, sessionId, movementNo ("REG-N/M"), kind, amount, accountId, reasonCode, note, employee, createdAt, journalEntryId}`. With an `Idempotency-Key`, a retry answers the first movement, `201` with `Idempotent-Replayed: true`.
+- **Close** (a blind count: the client shows no expected amount before it): `counts`, one per enabled tender type with `isCounted`, cash only on a register with a drawer: `[{tenderTypeId, amount | denominations}]` (`422 counts: COUNT_MISSING`, `params.codes`; `counts[i].tenderTypeId: NOT_COUNTED`, `DUPLICATE_TENDER`). `closingFloat`, the cash left in the drawer for the next session: required with a drawer, at most the cash counted (`MORE_THAN_COUNTED`). Posts one entry: each tender's over or short against the over/short account, and the cash counted less the closing float from the till to the safe. A closed session never reopens.
+- **Reports**: `{report: "X" | "Z", sessionId, sessionNo, status, register, store, businessDate, openedAt, openedBy, closedAt, closedBy, openingFloat, floatFromSafe, movements, totals: {drops, dropTotal, paidIns, paidInTotal, paidOuts, paidOutTotal, noSales}, tenders: [{tenderTypeId, code, name, kind, expected, counted, overShort}], cashExpected, cashCounted, cashOverShort, closingFloat, cashToSafe, openingJournalEntryId, closingJournalEntryId}`. On an X report `counted`, `overShort` and the cash figures past `cashExpected` are null. Until sales come (step 4d), the expected cash is the float plus paid ins less paid outs and drops, and every other tender is expected at 0.
+- `409 POS_SETUP_INCOMPLETE` (`params.missing`: `cashAccountId`, `safeAccountId`, `overShortAccountId`) when a posting needs an account the register or the POS setup (§13j) lacks.
+- **Back office**: `/pos/sessions` (`posSession`) and `/pos/cash-movements` (`posCashMovement`), read-only entity routes (§5) under `posAdmin.session.read`. While a session is open, a register's `workstationId`, `hasCashDrawer` and `cashAccountId` are locked; a register that ever had a session can't be deleted (`409 RECORD_LOCKED`), disable it.
+
 ## 14. Optional: a second user and company, to test permissions
 
 Create the second company as an install administrator (§12b), or with the CLI as in the README's "First startup". Its `ADMINISTRATOR` role comes from the `base` profile (roles are per company):

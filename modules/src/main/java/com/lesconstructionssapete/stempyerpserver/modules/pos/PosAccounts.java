@@ -18,10 +18,22 @@ final class PosAccounts {
 
   static void checkPostable(GeneralLedgerApi gl, UnitOfWork uow, long companyId, Map<String, Object> record,
       String field, Validation v) {
-    if (!(record.get(field) instanceof Long id)) {
-      return;
+    if (record.get(field) instanceof Long id) {
+      checkPostable(gl, uow, companyId, field, id, false, v);
     }
-    gl.account(uow, companyId, id).ifPresent(a -> {
+  }
+
+  /**
+   * The same checks on one account id; mustExist: an unknown one is
+   * INVALID_REFERENCE (a generic write's foreign key checks it otherwise).
+   */
+  static void checkPostable(GeneralLedgerApi gl, UnitOfWork uow, long companyId, String field, long id,
+      boolean mustExist, Validation v) {
+    var account = gl.account(uow, companyId, id);
+    if (account.isEmpty() && mustExist) {
+      v.add(field, "INVALID_REFERENCE", "no such account");
+    }
+    account.ifPresent(a -> {
       if (a.isHeading()) {
         v.add(field, "HEADING_ACCOUNT", "account " + a.accountNo() + " is a heading: it takes no postings",
             Validation.params("accountNo", a.accountNo()));
