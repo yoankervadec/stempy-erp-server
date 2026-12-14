@@ -22,6 +22,8 @@ Everything in "Progress" marked done is merged into `main`; pushed up to the tax
 
 **POS plan (2026-12-14)**: the first store is a sawmill's counter, the POS stays general. §33.15 is reordered and its step 4 split into six branches (4a to 4f); units with conversions, sales on account, quotes and tax exemption come before gift cards and layaways; the units and the register catalog are §33.17. Inventory step 6 done the same day (§30.11 step 6, V14): invoices and credit notes move stock and post COGS, one location per invoice. 4a (POS setup, V15) built the same day: stores, registers, tender types, the POS accounts and the `pos` profile (§33.15 step 4a, as built). **Next:** 4b (drawer sessions); the units' design before 4c. The desktop picks up the sign-in meanwhile.
 
+**Sales documents redesigned (2026-12-14, with the user, before anything of it was built)**: the POS makes a cash and carry sale (posted at once, no order) or a **customer order**, which now holds the documents that do the work instead of being one: **one sales order per source location** (the sale; it reserves and posts) and, for a pickup, **transfer orders** to the pickup store, received into its `HOLD` location so a sale is costed at the transfer's cost (§33.8). Customer orders are taken at the POS only; the back office makes sales orders and transfers of its own. The deposit is on the customer order and optional. Every completed POS transaction and every sales posting, back office included, writes a **sales register** entry (§28.12). Posted documents move to their own tables, sales invoices included (§35.9). New step 3b (posted invoices and the register) before 4d; steps 9 and 10 rewritten (§33.15).
+
 **Desktop asks done 2026-12-12**: Session restore (`GET /auth/session`, §3.4) and Workstations (§36, V11, now V12). PIN sign-in was redesigned with the user the same day and built in four sessions, all done 2026-12-12: users are app accounts (back office); employees with a PIN and a POS role sign in to the POS. A1: the schema reset to a new baseline (V1 to V13), the `staff` module with employees and commission plans, employees as sales staff, back-office approvals and the user PIN removed (§32.7, §37). A2: POS roles, the `pos.*` split, employee PINs, `StaffApi.checkPin` (§37.5). B1: a workstation's store, store accounts, `WorkstationKeys` (§36.6). B2: the `pos` module, `POST /pos/sign-in` and POS sessions, checked by the `AuthFilter` on every request (§37.6). The design file (`docs/STAFF_AND_POS_SIGN_IN.md`) was folded into §36.6 and §37 and deleted; what it left for later is §37.7. **Next:** the desktop picks up the sign-in (CLIENT_UPDATES), then the POS itself (§33.15).
 
 **The foundation work is done (2026-12-09 to 2026-12-11)**: feature work paused to rebuild the schema and the framework under it before the POS. Its decisions are in the sections they concern: the schema conventions and the frozen baseline (§35), the SYSTEM company, roles per company and cross-company assignment (§16.2, §16.7, §16.15), field permissions and the route test (§16.3, §16.4), events (§9), setup profiles (§34). Feature work resumes with the POS (§33.15).
@@ -103,6 +105,7 @@ Everything in "Progress" marked done is merged into `main`; pushed up to the tax
 | Staff B2: the `pos` module, POS sign-in and sign-out, POS sessions in the `AuthFilter`, `EmployeeAccess` | done 2026-12-12 | §37.6 |
 | Inventory step 6: sales invoices and credit notes move stock and post COGS, one location per invoice (V14) | done 2026-12-14 | §30.11 |
 | POS 4a: POS setup, tender types, stores, registers, the `pos` profile (V15) | done 2026-12-14 | §33.15 |
+| Sales documents redesign: customer orders holding sales and transfer orders, the sales register, posted tables | designed 2026-12-14 | §33.8, §28.12, §35.9 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -2865,6 +2868,28 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 - **A database check that fails is a 500** (Status: open gaps); it showed once, on a first draft of `chk_sales_invoices_credited`.
 - **Posting a large invoice holds two gapless counters** (the invoice's and the entry's) until commit: posting is serialised per company. Fine at this size.
 
+### 28.12 Posted invoices and the sales register
+
+_Status: decided with the user 2026-12-14, not built; §33.15 step 3b, before the POS completes sales (4d)._
+
+**Posted invoices in their own tables** (the rule: §35.9). Cash and carry adds a posted invoice per sale, so this is the table that grows fastest; drafts stay few.
+
+- `sales_invoices` and `sales_invoice_lines` hold drafts only. Posting moves the invoice to `posted_sales_invoices` and `posted_sales_invoice_lines`, **keeping its id and its lines' ids**, and deletes the draft rows, in the posting transaction. `sales_invoice_line_taxes` (written at posting) points at the posted lines. Status: a draft is `DRAFT`; a posted one `POSTED` or `CANCELLED`.
+- Credit notes stay invoices with a `kind`, in both pairs of tables (§28.7).
+- **Routes**: `/sales/invoices` the drafts (the document routes and the `post` action, as today); `/sales/posted-invoices` read-only (`QUERY`, `GET`, history, PDF, `reassignSalesStaff`). Each is its own resource in `/meta`. Posting answers the posted invoice.
+- What still changes on a posted row: `credited_total` and `CANCELLED` (§28.7), the sales staff on reassignment (§33.11), each with a version bump and an audit entry.
+- References: a credit note's `creditedInvoiceId` and `creditedLineId` point at the posted tables (foreign keys: always posted). Commission entries, inventory entries and GL entries name the invoice by its id, which doesn't change. The customers' usage check (§26.4) reads both tables.
+- **Created and posted in one call** (a POS sale, a sales order's posting, §33.8): written straight into the posted tables, with no draft row.
+- Migration: the posted rows of today's table are moved (no database holds anything of value, §35.7). The client gets a new resource (CLIENT_UPDATES at build).
+
+**The sales register** (the user's "transaction register"): what a customer sees as one transaction, in one place, with everything it posted.
+
+- **One entry per**: completed POS transaction (§33.4: a cash and carry sale, a pickup, a deposit, a return, any mix of them); sales order posted outside the POS (a delivery invoiced in the back office, §33.8); back-office invoice or credit note posted. Written in the same database transaction as what it records. **Append-only**: a correction is a new entry (a return, a post-void, a credit note).
+- `sales_register_entries`: `entry_date`, `created_at/by`, `source_type` (`POS_TRANSACTION`, `SALES_ORDER`, `SALES_INVOICE`), `source_id`, `source_no` (the receipt number, the order's or the invoice's), `customer_id`, `customer_order_id` and `customer_order_no` (when there is one, §33.8), `site_id`, `staff_id`, and the amounts in the base currency, converted as the GL entry was: `gross_amount` (lines before discounts), `discount_amount` (line and document discounts), `net_amount` (before tax), `tax_amount`, `total`, `deposit_taken`, `deposit_applied`, `paid_amount` (tenders taken less refunded), `change_given`, `cash_rounding`, `on_account` (left owing, §33.6).
+- `sales_register_links`: what the entry posted, by `kind` (`INVOICE`, `CREDIT_NOTE`, `GL_ENTRY`, `CUSTOMER_LEDGER_ENTRY`, `STORED_VALUE_ENTRY`), the target's id and number. The sales entries are the invoices' and credit notes' GL entries; the payment entries are the tenders' GL entry and the customer ledger entries.
+- **Owned by `sales`** (`SalesApi.register`), since the back office writes it too. The POS calls it at completion. Sales has no foreign key into `pos` tables (pos depends on sales): the POS's own details (register, session, cashier, tenders) stay on `pos_transactions` and `pos_payments`, found from `source_id`. `customer_order_id` and the links carry no foreign key either (§35.9).
+- **Read**: `/sales/register` (`QUERY`, `GET`, `sales.register.read`), filtered by date, site, customer, customer order and source; each link opens its document (Navigate, §23.15 C12). The POS's electronic journal (§33.14) is the same entries seen from `pos_transactions` (per store, register, session, cashier).
+
 ---
 
 ## 29. PDF documents and printing
@@ -3054,9 +3079,10 @@ Lead times and restock dates are **not** on the product: they differ from one si
 
 `sites`: `code`, `name`, `kind` (`STORE`, `WAREHOUSE`), address, `default_location_id` (where a sale or receipt at this site goes when the line names no location), standard columns.
 
-`locations`: `site_id`, `code` (unique in the company, so a code alone names a place), `name`, `purpose` (`STOCK`, `DISPLAY`, `DEFECTIVE`, `RECEIVING`, `IN_TRANSIT`), `is_sellable` (counts in the site's availability), `negative_policy` (null: the company's), standard columns.
+`locations`: `site_id`, `code` (unique in the company, so a code alone names a place), `name`, `purpose` (`STOCK`, `DISPLAY`, `DEFECTIVE`, `RECEIVING`, `IN_TRANSIT`; `HOLD` planned 2026-12-14, below), `is_sellable` (counts in the site's availability), `negative_policy` (null: the company's), standard columns.
 
 - Defaults by purpose: `STOCK` and `DISPLAY` sellable, `DEFECTIVE` and `IN_TRANSIT` not, `DEFECTIVE` blocks negative stock. The user may change them.
+- **Hold** (planned 2026-12-14, with transfers, step 7): a store's `HOLD` location keeps what was set aside for customer orders and layaways (§33.8, §33.9): not sellable, blocks negative stock. Transfers for a customer order are received into it, and the order's sales order posts out of it at the transfer's cost (§30.7). A store gets one when its first such transfer needs it.
 - **In transit** (step 7, not in V28): one `IN_TRANSIT` location per company, under no site (`site_id` NULL, the one exception), created when the first transfer between sites needs it. A transfer between sites ships into it and receives out of it, so stock on the road is neither on two shelves nor nowhere, and the destination sees it as incoming (§30.6).
 - A floor model moved to `DISPLAY`, or a returned item moved to `DEFECTIVE`, is a transfer between two locations of the site (§30.8), carrying its cost.
 
@@ -3096,7 +3122,7 @@ Per (product, location): `available = on_hand - reserved`. Per site: the sum ove
 
 - `reserve`, `release` and `consume` lock the balance row and move `reserved` in the same transaction as the reservation row. A reservation beyond what is available is refused (`409 INSUFFICIENT_STOCK`) unless it is placed **against incoming supply** (a backorder for a customer, on the PO or transfer that will bring it), in which case it doesn't touch `reserved` until that supply is received, then moves onto the receiving location.
 - Posting the source document consumes its reservations in the same transaction; deleting the source releases them. An `expires_at` in the past is released by a scheduled job (`inventory.reservations.expire`, §17).
-- Which documents reserve: sales orders (a module still to write, after this one), POS holds and layaways, transfer orders (shipping side). Draft sales invoices do not reserve.
+- Which documents reserve (redesigned 2026-12-14, §33.8): sales orders (one source location each, so each line reserves there), transfer orders (shipping side; on receipt into a `HOLD` location the reservation moves to the sales order waiting for it), POS holds. A layaway or a customer order reserves through its sales orders and transfers, never on its own. Draft sales invoices do not reserve.
 
 `GET /inventory/availability?productIds=...&siteId=...` (and the same as an `InventoryApi` call for the POS and the FactBoxes): per product and site, on hand, reserved, available, incoming, and the ETA (§30.6) when available is below what was asked (`quantity`, default 1).
 
@@ -3120,6 +3146,7 @@ Before purchasing, only 2 and 3 exist, plus transfers in transit once step 7 of 
 - **Returns** (a credit note linked to its invoice, a reversal): at the cost of the entry they undo (`applies_to_entry_id`), not today's average, so a return nets the sale to zero. An unlinked return comes in at the current average.
 - **Stock below zero**: the outgoing entry is costed at the average or fallback as above (the part still on hand at what value is left) and marked `costed_while_negative`. The hole has a value too: negative, at what it was sold at. Stock coming in to fill it clears that value exactly, and the difference between what the hole was valued at and what the filling stock cost is an `ADJUSTMENT` value entry on the incoming entry (signed: below zero when the stock cost more than it was sold at), which goes to COGS (§30.9). So the average isn't skewed by sales costed at an estimate, the balance always equals its value entries, and zero stock is at zero value. Decided while building step 2 (2026-12-05): "its cost enters the average as is" would have left a value at zero quantity. The marked entries stay for a finer cost adjustment per sale (§30.12).
 - **Rounding**: each value entry is `round(quantity x unit cost)` in the base currency (half up); the average keeps 6 decimals. When an outgoing movement empties the location exactly, it takes the remaining `value` rather than `quantity x average`, so a balance at zero quantity is at zero value; while stock is left, an outgoing movement never takes more than the value left (rounding each sale up can't value stock below zero).
+- **Out of a `HOLD` location** (planned 2026-12-14, with transfers, step 7): a sales order line posting out of the pickup store's `HOLD` location names the transfer-in entry it takes (`cost_from_entry_id`, from the reservation that moved with it) and leaves at that entry's cost, at most its quantity less what was already taken from it, not at the location's average. So a sale sourced at a warehouse and picked up at a store is costed at the warehouse's cost, and goods set aside for different orders don't blend. The balance's value and average follow from what is left, as after a return.
 - **Write-down**: moving an item to `DEFECTIVE` keeps its cost; a separate revaluation (a value entry with no quantity, an inventory journal line of type `REVALUATION`) writes it down.
 
 ### 30.8 Documents
@@ -3128,9 +3155,9 @@ All of them are documents on the platform as built (`DocumentEndpoints`, §23.8)
 
 1. **Inventory journal** (`inventory.journal`, `IJ-{SEQ:6}`): lines of product, location, quantity (signed), unit cost (incoming lines), type (`OPENING`, `ADJUSTMENT`, `REVALUATION`), reason code. Opening balances and corrections.
 2. **Physical count** (`inventory.count`, `PC-{SEQ:6}`): for a site or location and a product filter, `snapshot` fills each line's expected quantity; the counter enters counted quantities; posting writes the differences as `COUNT` entries at the average. Movements posted between the snapshot and the posting are taken into account (the expected quantity is recomputed at posting from the ledger up to the snapshot's entry id plus what moved since).
-3. **Transfer** (`inventory.transfer`, `TR-{SEQ:6}`): from location, to location. Within a site, `post` moves it at once. Between sites, `ship` moves it into `IN_TRANSIT` with an expected arrival date, `receive` moves it out at the destination; a short receipt leaves the rest in transit.
-4. **Sales invoices and credit notes** (§28): **one location per invoice** (decided with the user 2026-12-14, replacing a site on the header and a location per line): the header's `locationId`, from which every `INVENTORY` line leaves (or, on a credit note, to which it comes back). Invoices will mostly come from customer orders (§33.8); an order sourced from several locations is invoiced once per location. A new invoice takes the sales setup's default location. Posting moves the stock and adds COGS to the invoice's journal entry (§30.9). As built: §30.11 step 6.
-5. **POS sales**: through `InventoryApi.post` at the register's store, its default location.
+3. **Transfer order** (`inventory.transfer`, `TR-{SEQ:6}`): from location, to location. Within a site, `post` moves it at once. Between sites, `ship` moves it into `IN_TRANSIT` with an expected arrival date, `receive` moves it out at the destination; a short receipt leaves the rest in transit. Made in the back office, or by a customer order (§33.8), whose number it then carries. Fully received (or closed), it moves to `posted_transfer_orders` (§35.9).
+4. **Sales invoices and credit notes** (§28): **one location per invoice** (decided with the user 2026-12-14, replacing a site on the header and a location per line): the header's `locationId`, from which every `INVENTORY` line leaves (or, on a credit note, to which it comes back). Invoices will mostly come from sales orders (§33.8), each of one source location, so a sales order's location is its invoice's (the pickup store's `HOLD` location when a transfer brought the goods there). A new invoice takes the sales setup's default location. Posting moves the stock and adds COGS to the invoice's journal entry (§30.9). As built: §30.11 step 6.
+5. **POS sales**: cash and carry posts an invoice at the register's store, its default location (§33.4); orders go through sales orders (§33.8).
 6. **Purchase receipts**: with purchasing (§30.12).
 
 ### 30.9 GL
@@ -3220,7 +3247,7 @@ All of them are documents on the platform as built (`DocumentEndpoints`, §23.8)
    - **The older sales tests** sell `NON_INVENTORY` products: stock is not what they test.
    - Tests: `SalesStockMySqlTest` (a sale at the average and its COGS in the invoice's entry, the line's entry and cost; no location needed without inventory lines; the location warning then refusal with no number used; a negative inventory line, a location that doesn't sell or is disabled, a credited line on an invoice; a blocking location refusing with nothing written; an incomplete inventory setup before any number; a return at the cost it left at after the average moved, applied to the sale's entry; what remains per line, two lines together, a money-only credit not counting; a return to the defective shelf; an unlinked return at the average; the link's refusals; the setup's default location).
    - **Not built:** `NEGATIVE_STOCK` warnings at posting aren't shown (the answer is the document); availability warnings while editing an invoice; `MARGIN` commissions (they can now read `cost_amount`).
-7. Transfers (within a site, then between sites through in transit), and the ETA's projected balance on transfers.
+7. Transfer orders (within a site, then between sites through in transit), and the ETA's projected balance on transfers. With them (2026-12-14): the `HOLD` purpose, receipts into it for customer orders, a sale out of it at the transfer's cost (§30.3, §30.7), posted transfer orders in their own tables (§35.9).
 8. Physical counts.
 9. FactBoxes and lists: availability per site on the product, the ledger as a drill-down (Navigate, §23.15 C12).
 
@@ -3484,15 +3511,16 @@ Built in layers. The first is enough for most retail; each later kind is a new `
 
 ## 33. Point of sale
 
-_Status: designed 2026-12-06; step 2 of §33.15 built 2026-12-06 (V33 discounts, V34 staff, sales staff and commissions on sales invoices), the POS itself not yet. Decided with the user 2026-12-06: always online, never offline; screens in the existing desktop client; cash and carry sales and customer orders (pickup at any store, or delivery), sourced from one or more locations, with transfers to the pickup store; tenders cash, cheque, card, gift card, store credit; returns and refunds; staff and sales staff on every sales document, and commissions; layaways; no serial numbers or warranties for now; one price across the company (§32). Decided 2026-12-14: sales on account supported; the build order reordered for a sawmill first, the POS kept general (§33.15). Open: financing, cash in US dollars, the card provider (§33.16)._
+_Status: designed 2026-12-06; step 2 of §33.15 built 2026-12-06 (V33 discounts, V34 staff, sales staff and commissions on sales invoices), the POS itself not yet. Decided with the user 2026-12-06: always online, never offline; screens in the existing desktop client; cash and carry sales and customer orders (pickup at any store, or delivery), sourced from one or more locations, with transfers to the pickup store; tenders cash, cheque, card, gift card, store credit; returns and refunds; staff and sales staff on every sales document, and commissions; layaways; no serial numbers or warranties for now; one price across the company (§32). Decided 2026-12-14: sales on account supported; the build order reordered for a sawmill first, the POS kept general (§33.15); the sales documents redesigned (customer orders holding sales orders and transfer orders, §33.8; the sales register and posted tables, §28.12, §35.9). Open: financing, cash in US dollars, the card provider (§33.16)._
 
-The stores' registers: selling, taking payments, returning, and handing over what customers ordered. Module `modules/pos`, after sales in `AllModules`. Customer orders are a `sales` document (§33.8), since the back office takes them too.
+The stores' registers: selling, taking payments, returning, and handing over what customers ordered. Module `modules/pos`, after sales in `AllModules`. Customer orders are the POS's (only the register takes them, §33.8); the sales orders and transfer orders behind them are `sales` and `inventory` documents, which the back office also makes on their own.
 
 ### 33.1 Decisions this design rests on
 
 - **Always online** (decided). The server is the only truth: the register calls it for every step, nothing is kept or replayed on the register. A cart lives on the server (§33.4), so a crashed client loses nothing. A network outage stops the registers. The fallback is procedural: the card terminal in standalone mode, and paper slips keyed in afterwards (§33.16).
 - **The POS has no revenue logic of its own.** Completing a sale creates and posts an ordinary sales invoice, and a return a credit note, in the same transaction (§28, and inventory step 6 for the stock). Revenue, tax, cost of goods sold, statistics, Navigate and commissions then have one source. The POS owns what the back office doesn't have: registers, sessions, the cash drawer, tenders and receipts.
-- **Customer orders are sales orders**, shared with the back office. A payment on an order is a **deposit**, a liability. Revenue and stock leave when the goods do, through an invoice for what was picked up or delivered.
+- **A sale is a cash and carry sale or a customer order** (redesigned with the user 2026-12-14). Cash and carry posts at once, with no order. A customer order holds one **sales order per source location**, which reserves and posts, and for a pickup the **transfer orders** that bring the goods to the pickup store (§33.8). A payment on a customer order is a **deposit**, a liability, and is optional. Revenue and stock leave when the goods do, through an invoice for what was picked up or delivered.
+- **A sales register** (§28.12) records every completed transaction and every sales posting, back office included: the customer order if any, the amounts (paid, net, tax, discount...), and what it posted.
 - **A walk-in customer per store.** A cash and carry sale needs no customer: its invoice is to the store's walk-in customer (a customer like any other, flagged `isWalkIn`). Orders, layaways, store credit and delivery need a real customer.
 - **Payments as a customer ledger.** Deposits, store credit and, later, sales on account all need to know what a customer paid and what it was applied to. This is the "payments and receivables" of §28.11, built minimally here (§33.6).
 - **Cards: the terminal handles the card, we keep the result.** No card number ever reaches the server or the client, which keeps the POS out of most of PCI DSS. First standalone (the cashier keys the amount on the terminal and records the approval), then semi-integrated through the provider's cloud API, which fits a server that is always reachable (§33.5).
@@ -3532,11 +3560,11 @@ A **session** is one drawer from opening to closing. `pos_sessions`: `register_i
 
 | Activity | Creates |
 | --- | --- |
-| Products taken now (cash and carry) | a posted sales invoice, stock out at the store's default location |
+| Products taken now (cash and carry) | a posted sales invoice (no sales order), stock out at the store's default location |
 | Products brought back (§33.10) | a posted credit note, stock back at its original cost |
-| A new order, or changes to one (§33.8) | a sales order, its reservations, a deposit |
-| Picking up ready order lines | an invoice for them, with the order's deposits applied |
-| A payment on an order or layaway | a deposit on it |
+| A new customer order, or changes to one (§33.8) | the customer order, its sales orders and transfer orders and their reservations; a deposit if one is taken |
+| Picking up ready order lines | each sales order concerned posted for them (an invoice each), the customer order's deposits applied |
+| A payment on a customer order or layaway | a deposit on it |
 | Selling or reloading a gift card (§33.7) | a gift card entry (a liability, no tax) |
 | A price adjustment (§33.10) | a posted credit note without stock |
 
@@ -3546,6 +3574,7 @@ A **session** is one drawer from opening to closing. `pos_sessions`: `register_i
 - **Suspend and resume**: a suspended cart waits for this store's next sessions (a customer who went back to the floor). Voiding an open cart (`pos.transaction.void`, reason) keeps it, audited. Nothing was posted, so nothing is reversed.
 - **Holds**: a line may be held until a time (`holdUntil`). That reserves the stock (inventory step 5, `expires_at`) while the cart is suspended. The expiry job releases it.
 - **Complete** (`POST /pos/transactions/{id}/complete`, `Idempotency-Key`, §22.1): refused unless the payments cover the total (`BALANCE_DUE`, or `CHANGE_NOT_ALLOWED` when a non-cash tender overpays). Then, in one transaction: lock, the receipt number, the documents above through `SalesApi` and `InventoryApi`, the gift card and customer ledger entries, the tenders' GL entry (§33.13), and `COMPLETED`. A retry after a timeout replays the result, so a second click never charges twice.
+- **The sales register**: completing writes one register entry (§28.12): the customer order when there is one, the amounts, the invoices, GL entries and customer ledger entries it posted.
 - **Post-void**: undoing a completed receipt is a return of the whole receipt (reason `VOID`, approval), not a deletion. Everything posted stays and is reversed by documents.
 
 ### 33.5 Tenders and payments
@@ -3562,11 +3591,11 @@ A **session** is one drawer from opening to closing. `pos_sessions`: `register_i
 
 ### 33.6 The customer ledger (minimal receivables)
 
-`customer_ledger_entries`: `customer_id`, `entry_date`, `entry_type` (`INVOICE`, `CREDIT_NOTE`, `PAYMENT`, `DEPOSIT`, `REFUND`), `amount` (signed: what the customer owes is positive), `open_amount`, the document (`source_type`, `source_id`, `source_no`), `order_id` (a deposit's order), `applied_to_entry_id`.
+`customer_ledger_entries`: `customer_id`, `entry_date`, `entry_type` (`INVOICE`, `CREDIT_NOTE`, `PAYMENT`, `DEPOSIT`, `REFUND`), `amount` (signed: what the customer owes is positive), `open_amount`, the document (`source_type`, `source_id`, `source_no`), `customer_order_id` (a deposit's customer order, §33.8; no foreign key, §35.9), `applied_to_entry_id`.
 
 - A cash and carry sale writes the invoice and its payment, applied to each other: nothing stays open.
-- A deposit stays open on its order until an invoice from that order applies it.
-- **Moving money between orders** (the "voucher" of the first idea): `POST /sales/orders/{id}/deposits/transfer {toOrderId, amount}` (`sales.order.transfer-deposit`), for the same customer or with approval for another. Changing an order doesn't need it: the order is edited and its deposit stays.
+- A deposit stays open on its customer order until the invoices of its sales orders apply it: each, as it posts, takes from the order's open deposits up to its total, oldest first (proposed 2026-12-14).
+- **Moving money between customer orders** (the "voucher" of the first idea): `POST /pos/customer-orders/{id}/deposits/transfer {toOrderId, amount}` (`pos.customerOrder.transferDeposit`), for the same customer or with approval for another. Changing an order doesn't need it: the order is edited and its deposit stays.
 - The full receivables (customer balances, statements, ageing, payments in the back office, sales on account) are §28.11's and come later on this table.
 
 ### 33.7 Gift cards and store credit
@@ -3584,30 +3613,60 @@ One model, stored-value accounts, with two kinds:
 - Balance check at the register (`pos.gift-card.read`); blocking a lost card registered to a customer; `ADJUST` only with `pos.gift-card.adjust` and a reason.
 - Unspent balances (breakage) are accounted as the accountant says (§33.16).
 
-### 33.8 Customer orders (`sales` module, `/sales/orders`)
+### 33.8 Customer orders, sales orders and transfer orders
 
-A sales order, taken at the register or in the back office.
+_Redesigned with the user 2026-12-14, before any of it was built: the customer order is what the customer sees, and holds the documents that do the work instead of being one. Replaces "customer orders are sales orders, one document whose lines each name a source"._
+
+| Document | Module, routes | Made by | Holds | Posted table (§35.9) |
+| --- | --- | --- | --- | --- |
+| **Customer order** | `pos`, `/pos/customer-orders` | the POS only | what the customer ordered, pickup or delivery, the deposit | `posted_customer_orders` once each of its sales orders and transfer orders is posted or closed and its deposits are applied or refunded |
+| **Sales order** | `sales`, `/sales/orders` | a customer order, or the back office | the lines of **one source location**, reserved there; the sale itself | each posting (a pickup, a delivery) posts an invoice for what leaves; fully posted or closed: `posted_sales_orders` |
+| **Transfer order** | `inventory`, `/inventory/transfers` (§30.8) | a customer order (pickup), or the back office | goods on their way to the pickup store's `HOLD` location | fully received or closed: `posted_transfer_orders` |
+
+**The customer order** (`pos_customer_orders`, `CO-{SEQ:6}`):
 
 - **Header**: `orderNo`, `customerId` (required), `storeId` (where it was taken), `staffId`, `salesStaffId` (§33.11), `kind` (`ORDER`, `LAYAWAY`), `fulfillment` (`PICKUP`, `DELIVERY`, §31.4), `pickupSiteId` (any `STORE` site; default the taking store's), the delivery address and `deliveryDate`, `status` (`OPEN`, `PARTLY_READY`, `READY`, `PARTLY_FULFILLED`, `FULFILLED`, `CANCELLED`), totals, `depositTotal` (read-only, from the ledger, §33.6), `balanceDue`.
-- **Lines**: the sales line fields with §32.5's pricing, plus `sourceLocationId`, `promisedDate` (the ETA when the order was taken, §30.6), and quantities `ordered`, `reserved`, `ready`, `fulfilled`, `cancelled`.
-- **Sourcing per line**: the default source is the pickup site's (or for a delivery, the store's) default location when available. Otherwise `calculate` proposes the site with stock nearest by replenishment (§30.13), and the user may choose any location. One order may draw from several locations. Each line reserves at its source (inventory step 5), or against incoming supply as a backorder.
-- **Transfers**: a pickup line sourced at another site needs a transfer to the pickup site (inventory step 7). The order creates the transfer orders, one per source site, and the line becomes `ready` when the transfer is received at the pickup site, its reservation moving with it. A line sourced at the pickup site is ready as soon as it is reserved there.
+- **Lines**: the sales line fields with §32.5's pricing, `sourceLocationId`, `promisedDate` (the ETA when the order was taken, §30.6), quantities `ordered`, `ready`, `fulfilled`, `cancelled`, and the sales order line (and transfer order line) that carries it.
+- **Taken and changed at the register only** (decided 2026-12-14), through a POS transaction's `ORDER` lines (§33.4). The back office reads customer orders (`posAdmin.customerOrder.read`) and posts their sales orders when a delivery is confirmed, but doesn't change them: a change goes through the customer order, so its sales orders and transfers stay in step.
+
+**Sourcing, and the documents it makes**:
+
+- Each line has a source location. Default: the pickup site's default location (for a delivery, the taking store's) when available there; otherwise `calculate` proposes the site with stock nearest by replenishment (§30.13). The user may choose any location.
+- **One sales order per source location** (decided 2026-12-14: each source's sales and cost stay apart). Lines with the same source share it.
+- **Pickup, source a sellable location of the pickup site**: the sales order posts from that location. No transfer. The line is ready once reserved.
+- **Pickup, source at another site, or a location of the pickup site that isn't sellable** (a back stockroom; decided 2026-12-14: whether a location is sellable decides): a transfer order per source location, to the pickup store's `HOLD` location (§30.3). That source's sales order then posts from `HOLD`, at the transfer's cost (§30.7), so the invoice's one location (§30.8) is `HOLD`. The line is ready when the transfer is received.
+- **Delivery**: each sales order posts from its source location. No transfer.
+- **Reservations**: a sales order reserves at its source; a transfer order on its shipping side, and on receipt into `HOLD` the reservation moves to the sales order line waiting for it. Short of stock, a line reserves against incoming supply as a backorder (§30.5).
+- **Re-sourcing** a line moves it to another sales order (created when needed; one left empty is closed), its reservation released and taken again, its transfer line cancelled. A line whose transfer has shipped can't be re-sourced.
+
+**Deposits** (on the customer order, §33.6):
+
+- **Optional** (decided 2026-12-14). A store's `minimumDepositPercent`, when set, is the least taken unless approved; when it isn't set, no deposit is needed.
+- When a sales order posts, its invoice takes from the customer order's open deposits up to its total, oldest first; the rest is paid at the register (a pickup), paid before delivery as a payment on the order, or left on account (§33.15 step 7).
+- An order that ends overpaid is refunded, turned into store credit, or its deposit transferred (§33.6).
+
+**Fulfilling**:
+
 - **Ready for pickup**: when the order (or the part the customer accepts to take first) is ready, the customer is notified (email through the outbox, §18; SMS later).
-- **Pickup** happens at the register: a transaction picks the ready lines, the balance is paid, and an invoice is posted for them with the deposits applied. A partial pickup invoices only what leaves.
-- **Delivery**: the lines go to the 3PL (§31.5) from their sources. On delivery confirmation, or when the 3PL takes the goods (a setup choice, §33.16), the lines are invoiced.
-- **Changes**: an open order is edited (lines added, cancelled, re-sourced, re-priced within the user's limits). Cancelling a line releases its reservation. An order that ends overpaid is refunded, turned into store credit, or its deposit transferred (§33.6).
-- **Deposits**: at least the store's `minimum_deposit_percent` of the total, unless approved.
-- **Cancelling the order** (`sales.order.cancel`, reason): releases everything, refunds or credits the deposits. It is not a return: nothing was invoiced.
+- **Pickup** at the register: a transaction picks the ready lines and the balance is paid; each sales order concerned posts for them (an invoice each), the deposits applied, and the transaction's sales register entry lists them all (§28.12). A partial pickup posts only what leaves; the sales orders stay open for the rest.
+- **Delivery**: the lines go to the 3PL (§31.5) from their sources. On delivery confirmation, or when the 3PL takes the goods (a setup choice, §33.16), each sales order is posted in the back office (`sales.salesOrder.post`), each posting writing its sales register entry with the customer order.
+
+**Changes and cancelling**:
+
+- An open customer order is edited at the register: lines added, cancelled, re-sourced, re-priced within the employee's limits. Its sales orders and transfer orders follow. Cancelling a line releases its reservation and cancels its transfer line if not shipped.
+- **Cancelling the order** (`pos.customerOrder.cancel`, reason): closes its sales orders and transfers, releases everything, refunds or credits the deposits. It is not a return: nothing was invoiced.
+
+**Sales orders without a customer order** (the back office, `sales.salesOrder.*`): a customer, one source location, lines with §32.5's pricing, reserved at the source, posted (in parts or at once) into invoices. No deposit: deposits belong to customer orders. A back-office sales order's posting writes its sales register entry like any other (§28.12).
 
 ### 33.9 Layaways
 
-An order of kind `LAYAWAY`: picked up at the taking store, the goods set aside (reserved at the store) until paid in full.
+A customer order of kind `LAYAWAY` (§33.8): picked up at the taking store, the goods set aside (reserved by its sales orders, or received into the store's `HOLD` location by its transfers) until paid in full.
 
 - A first deposit of at least the store's minimum, then payments at the register whenever the customer comes. An optional schedule of due dates.
 - `expiresOn`: after it, the layaway appears on a list (a cue, §23.15 D15) for a manager to extend or cancel. Nothing is cancelled automatically.
 - **Pickup only when `balanceDue` is zero.** Then the invoice, as any pickup.
 - **Cancellation**: the payments refunded, less a cancellation fee (a fee product, §31) when the store's policy has one. Provincial consumer protection rules on layaway fees are to check before setting it (§33.16).
-- Physically setting the goods aside may also move them to a location of the store with purpose `HOLD` (a new purpose: not sellable, no negative stock). The reservation is what counts; the move only tells staff where they are.
+- Physically setting the goods aside may also move them to the store's `HOLD` location (§30.3; not sellable, no negative stock), with a transfer within the site. The reservation is what counts; the move only tells staff where they are.
 
 ### 33.10 Returns, refunds and price adjustments
 
@@ -3673,7 +3732,10 @@ Declared by `pos` and `sales`. Limited actions will use the POS approvals (an em
 | `pos.price.historical`, `pos.price.adjust` | a past price; a price adjustment |
 | `pos.cash.paid-out`, `pos.cash.no-sale` | drawer movements |
 | `pos.gift-card.read`, `.manage`, `.adjust` | balances; import and block; adjust |
-| `sales.order.*`, `.cancel`, `.transfer-deposit`, `.deposit-override` | orders and layaways |
+| `pos.customerOrder.make`, `.cancel`, `.transferDeposit`, `.depositOverride` | customer orders and layaways, at the register only (§33.8) |
+| `posAdmin.customerOrder.read` | customer orders in the back office, read-only |
+| `sales.salesOrder.*`, `.post` | sales orders in the back office, and posting a customer order's (a delivery) |
+| `sales.register.read` | the sales register (§28.12) |
 | `pos.report.read` | X and Z reports, sessions, the electronic journal |
 
 Discounts, price overrides and sales below cost are not permissions but limits per role (§32.7).
@@ -3687,7 +3749,7 @@ All in the company's base currency, with the store's dimension value (§33.2):
 | Cash and carry sale | tender accounts (till, card clearing, cheques, gift card liability) | revenue and taxes (the invoice, §28.5); COGS / inventory (inventory step 6) |
 | Return | revenue and taxes; inventory / COGS | tender accounts, or store credit liability |
 | Deposit on an order or layaway | tender accounts | customer deposits (liability) |
-| Order picked up or delivered | customer deposits, and tenders for the balance | revenue and taxes; COGS / inventory |
+| A sales order posted (picked up or delivered) | customer deposits, and tenders for the balance | revenue and taxes; COGS / inventory |
 | Gift card sold | tender accounts | gift cards outstanding (liability) |
 | Paid out | the expense account | till |
 | Session close | safe (cash dropped and counted), over/short | till |
@@ -3699,7 +3761,7 @@ The invoice posts its own entry (as today). The POS posts one entry per complete
 
 - A receipt model (JSON) per completed transaction, printed by the client on the thermal printer (§29's step 9), in the customer's language: store, register, staff (the cashier), sales staff, lines with discounts and the approval marks, taxes with the registration numbers, tenders and change, the receipt number as a barcode, the return policy text.
 - **Gift receipt**: the same without prices. **Reprint**: marked "COPY". **Email** through the outbox, later.
-- The **electronic journal**: every completed and voided transaction, searchable per store, register, session and cashier (`pos.report.read`).
+- The **electronic journal**: every completed and voided transaction, with its sales register entry (§28.12), searchable per store, register, session and cashier (`pos.report.read`).
 
 ### 33.15 Implementation order
 
@@ -3708,6 +3770,7 @@ Each step is usable on its own. Prices come first because back office sales need
 1. **Prices** (§32.9 steps 1 to 2): dated prices, price changes, shelf labels. Product barcodes.
 2. **Discounts, limits and approvals** (§32.9 step 3) and **staff and sales staff** on sales invoices (`staffId`, `salesStaffId`, §33.11), with commission plans and entries. **Done 2026-12-06 (V33, V34).**
 3. **Inventory step 6**: sales invoices and credit notes move stock and post COGS. **Done 2026-12-14 (V14, §30.11 step 6).**
+   - **3b Posted invoices and the sales register** (added 2026-12-14, §28.12): posted invoices and credit notes in their own tables with `/sales/posted-invoices`; the sales register, written by every back-office posting. Before 4d, which writes both; may come before or after 4b.
 4. **POS core**, in six branches, each merged on its own (split 2026-12-14). The server step lands before its screen; the desktop picks up the sign-in (§37.6) meanwhile.
    - **4a Setup**: `pos_stores`, `pos_registers` on workstations (§33.2, §36), `tender_types`, the walk-in customer per store, the POS accounts, the rest of the `pos.*` permissions (§33.12). A `pos` setup profile (§34, requires `ca-accounts`): the POS GL accounts (till, safe, card clearing, undeposited cheques, over/short, rounding, customer deposits), tender types (cash, cheque, debit, Visa, Mastercard) and two POS roles (cashier, supervisor). Stores and registers depend on the site, so no profile gives them.
      **As built (2026-12-14, V15).** Four resources under `posAdmin.*` permissions (§33.12; the plan's `pos.store.manage` and `pos.register.manage` would have been POS-role-only, §37.5):
@@ -3721,7 +3784,7 @@ Each step is usable on its own. Prices come first because back office sales need
      - **The register at the till** (decided 2026-12-14): a session opens on the register of the request's workstation (`X-Device-Key`, then `pos_registers.workstation_id`); none is `409 NOT_A_REGISTER`. Opening re-checks what 4a checked only when the register was saved, since devices can't see pos and a workstation's change isn't re-checked there: the register and its store enabled, the workstation enabled, paired and still at the store's site (`WORKSTATION_OF_ANOTHER_STORE`).
      - **Two drawer settings**: the workstation's `cashDrawer` says how the drawer is wired, the register's `hasCashDrawer` whether the till takes and counts cash. Both are kept; a register with a drawer on a workstation wired to `NONE` gets a warning on the register (and opening its session says so), not a refusal: the drawer may be opened by hand.
    - **4c Cart**: `pos_transactions` as a document, lines by barcode or search, `calculate`, suspend, resume, void; no money yet. Lines carry their sales unit from the start (§33.17). The **register catalog** and scan coalescing (§33.17).
-   - **4d Pay and complete**: cash with the $0.05 rounding, cheque, card (standalone, §33.5); `complete` creates and posts the invoice, moves the stock, posts the tenders' entry (one per transaction, decided 2026-12-14, §33.13) and writes the customer ledger, under an `Idempotency-Key`.
+   - **4d Pay and complete**: cash with the $0.05 rounding, cheque, card (standalone, §33.5); `complete` creates the invoice straight into the posted tables (§28.12), moves the stock, posts the tenders' entry (one per transaction, decided 2026-12-14, §33.13), writes the customer ledger and the sales register entry, under an `Idempotency-Key`.
    - **4e Receipt**: the receipt model (JSON), the electronic journal, reprints marked "COPY" (§33.14). The client prints ESC/POS over TCP and kicks the drawer. Buy the real printer and drawer before this step.
    - **4f Approvals at the till**: staff ID and PIN, limits per POS role; an employee changing their own PIN (§37.7).
    - **Acceptance test for 4d and 4e**: a "day in the store" end-to-end test (open, sell in cash, cheque and card, paid out, drop, close): the Z report, the invoices, the tenders' GL entries and the stock ledger agree to the cent.
@@ -3729,8 +3792,8 @@ Each step is usable on its own. Prices come first because back office sales need
 6. **Units with conversions** (§33.17), built: products, prices, sales lines, the cart and inventory.
 7. **Sales on account and the minimal receivables**: the `ON_ACCOUNT` tender, credit limits per customer, customer balances and statements, payments on account at the register and in the back office (§33.6, §28.11).
 8. **Tax-exempt customers and sales**: an exemption on the customer or the sale, with its certificate number kept on the invoice (for example a First Nations status card); in the tax engine (§19).
-9. **Inventory step 5 (reservations)**, then **quotes** that become orders, then **customer orders** picked up at the taking store or delivered from it: deposits, the deposit transfer, pickup and partial invoicing, holds.
-10. **Inventory step 7 (transfers)**: pickup at another store, lines sourced from several locations, the ready notification.
+9. **Inventory step 5 (reservations)**, then **sales orders** (back office: one source location, reservations, posting in parts into invoices, posted sales orders), then **quotes** that become customer orders, then **customer orders** at the register sourced from the sellable locations of the taking store, picked up there or delivered: one sales order per source location from the start, optional deposits, the deposit transfer, pickup and partial posting, holds, posted customer orders (§33.8).
+10. **Inventory step 7 (transfer orders)** and the `HOLD` location (§30.3, §30.7): pickup at another store, sources at other sites or at locations that aren't sellable, transfer orders made by the customer order, the ready notification.
 11. **Gift cards and store credit**, **layaways**, **sale price promotions** (§32.9 step 4), **fees** (§31.6 steps 2 to 4), the **semi-integrated card terminal** (once the provider is chosen).
 12. Later promotions (§32.6), financing.
 
@@ -3742,7 +3805,7 @@ Each step is usable on its own. Prices come first because back office sales need
 - **Card provider**: not chosen yet (2026-12-14). Cards are standalone until then (§33.5 stage 1).
 - **Quebec mandatory billing (SRS)**: as far as we know it covers restaurants, bars and some other sectors, not general retail. To confirm with the accountant, with the tax on deposits and breakage below.
 - **Outage procedure**: paper slips and the terminal in standalone mode, then keyed in. Keyed in as ordinary transactions dated that day, or with a "late entry" flag on the session?
-- **Delivery from several sources**: does each source ship to the customer on its own (several deliveries, several fees, §31.7), or is everything first moved to one site and delivered once?
+- **Delivery from several sources**: each source has its own sales order (§33.8). Does each ship to the customer on its own (several deliveries, several fees, §31.7), or is everything first moved to one site and delivered once (then transfer orders, as a pickup)? And may a delivery be sourced from a location that isn't sellable?
 - **When a delivery is invoiced**: when the 3PL takes the goods, or on its delivery confirmation.
 - **Commissions**: basis (sales or margin), earned when invoiced or paid, splits within a single line. Built for now (V34): net sales, earned when invoiced, one member per line; `basis` and `earned_on` are columns, so margin and paid can be added without a migration of the plans.
 - **Tax on deposits, and unspent gift card balances (breakage)**: to confirm with the accountant.
@@ -3916,6 +3979,16 @@ A fixed set of values is a Java enum, stored as its `name()` in a `VARCHAR(32)`,
 ### 35.8 The check
 
 `SchemaConventionsMySqlTest` (modules) reads `information_schema` on the migrated test database, one rule per convention: `COMPANY_ID`, `COMPANY_FK`, `CREATED_BY`, `UPDATED_BY`, `CHECK`, `DEFAULT`, `ON_UPDATE`, `FK_ACTION`, `ENUM`, `GENERATED`, `TIMESTAMP`, `IS_ENABLED`, `LIVE_KEY`, `UNIQUE` (each entity's `unique()` fields against the table's unique keys), `DECIMAL` (each column against the four types, each decimal field's column against its kind). `ALLOWED` lists accepted violations, one entry per rule and table; it is empty, and an entry that stops being a violation fails the test, so the list only shrinks.
+
+### 35.9 Posted documents in their own tables
+
+_Decided with the user 2026-12-14, so the lists of open work stay fast however much history piles up. Not built: first with sales invoices (§28.12, §33.15 step 3b)._
+
+- **A document that is done moves** from its active tables to `posted_<table>` (header and lines), in the transaction that finishes it, and its active rows are deleted. Done means: an invoice or credit note posted; a sales order fully posted or closed; a transfer order fully received or closed; a customer order whose sales orders and transfers are all done and whose deposits are applied or refunded (§33.8); cancelled ones too. The active tables hold only open work.
+- **It keeps its id**, and its lines theirs: the posted table's `id` is not `AUTO_INCREMENT`, it takes the active row's. GL entries, inventory entries, commission entries and audit rows name a document by its id, so none of them changes. MySQL 8 persists the `AUTO_INCREMENT` counter, so an id that left the active table is never given again; a test checks it across a restart.
+- **References**: a row that only ever points at a done document has a foreign key to the posted table (a credit note's invoice). A reference to a document that may still move (a sales order's customer order, an invoice's sales order, a register entry's or a deposit's customer order) holds the id and copies the number, with no foreign key; the check (§35.8) knows these columns by name.
+- **Posted tables** have no `deleted_at`, `is_enabled` or `live_key` (never deleted; their numbers' unique keys end without it). They keep `version` and `updated_at/by` for the few things that still change, which each document lists (an invoice's `creditedTotal` and `CANCELLED`, §28.12), each audited.
+- **Routes**: the active and the posted tables are two resources (`/sales/invoices` and `/sales/posted-invoices`), the posted one read-only but for its record actions.
 
 ---
 
