@@ -1,0 +1,38 @@
+// The common tenders (docs/ARCHITECTURE.md §33.5). Cash posts to the register's till; each card brand is a
+// tender type of its own, so the processor's statement matches per brand. Flags left out follow the kind.
+[
+  {
+    "code": "CASH",
+    "name": { "fr": "Comptant", "en": "Cash" },
+    "kind": "CASH",
+    "sortOrder": 10
+  },
+  {
+    "code": "DEBIT",
+    "name": { "fr": "Débit", "en": "Debit" },
+    "kind": "CARD",
+    "glAccountId": "1030",
+    "sortOrder": 20
+  },
+  {
+    "code": "VISA",
+    "name": { "fr": "Visa", "en": "Visa" },
+    "kind": "CARD",
+    "glAccountId": "1030",
+    "sortOrder": 30
+  },
+  {
+    "code": "MC",
+    "name": { "fr": "Mastercard", "en": "Mastercard" },
+    "kind": "CARD",
+    "glAccountId": "1030",
+    "sortOrder": 40
+  },
+  {
+    "code": "CHEQUE",
+    "name": { "fr": "Chèque", "en": "Cheque" },
+    "kind": "CHEQUE",
+    "glAccountId": "1040",
+    "sortOrder": 50
+  }
+]

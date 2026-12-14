@@ -1095,7 +1095,7 @@ Changes made through these routes apply on the user's next request. Changes made
 
 Install administration (docs/ARCHITECTURE.md §34): requests in the **SYSTEM company** (`X-Company-Id: 1`) only. Anywhere else these routes answer `403 SYSTEM_COMPANY_REQUIRED`, whatever your roles hold there. In the SYSTEM company you need `system.company.create` (create) or `system.company.setUp` (add profiles); either lists the profiles.
 
-A company starts from **setup profiles**: data shipped with the server that fills it. `base` is always applied (the `ADMINISTRATOR` role with every permission, units of measure, the base currency); today the others are `ca-tax` (Canadian sales taxes) and `ca-accounts` (a small chart of accounts with the sales and inventory posting setup).
+A company starts from **setup profiles**: data shipped with the server that fills it. `base` is always applied (the `ADMINISTRATOR` role with every permission, units of measure, the base currency); today the others are `ca-tax` (Canadian sales taxes), `ca-accounts` (a small chart of accounts with the sales and inventory posting setup) and `pos` (the POS accounts, setup, tender types and the CASHIER and SUPERVISOR POS roles; it requires `ca-accounts`, applied first).
 
 ```http
 GET  /system/setup-profiles
@@ -1704,6 +1704,30 @@ With an account token: `404 NO_POS_SESSION`. A POS token that has ended: `401 SE
 `204`, no company needed. With the POS token: ends that POS session. With the account's token: ends the account's POS session, and the account stays signed in. `/auth/logout` with the account's token ends both.
 
 ---
+
+## 13j. POS setup: tender types, stores and registers
+
+The back office side of the POS (docs/ARCHITECTURE.md §33.2, §33.5, §33.15 step 4a). Entity routes (§5), each with its resource in `/meta`. Permissions are `posAdmin.*`, not `pos.*`: `pos.*` ones belong to POS roles only (§13f) and a user role can't hold them. The `pos` profile (§12b) gives the accounts, the setup and five tender types; stores and registers are set up by hand.
+
+| Path | Resource | Permissions |
+| --- | --- | --- |
+| `/pos/setup` | `posSetup` | `posAdmin.setup.*` |
+| `/pos/tender-types` | `tenderType` | `posAdmin.tenderType.*` |
+| `/pos/stores` | `posStore` | `posAdmin.store.*` |
+| `/pos/registers` | `posRegister` | `posAdmin.register.*` |
+
+- **POS setup** (one per company; a second `POST` is `409 POS_SETUP_EXISTS`, change the one there): `safeAccountId`, `overShortAccountId`, `roundingAccountId`, `depositsAccountId`, each optional. An account named takes postings: `422 HEADING_ACCOUNT`, `ACCOUNT_DISABLED`.
+- **Tender types**: `code` (20, unique, capitals, digits, `_` and `-`), `name`, `kind` (`CASH`, `CHEQUE`, `CARD`, `GIFT_CARD`, `STORE_CREDIT`; fixed once created), `glAccountId`, `isCounted`, `opensDrawer`, `givesChange`, `mayRefund`, `sortOrder` (the payment buttons' order, default 0), `isEnabled`.
+  - Flags left out on create follow the kind: cash is counted, opens the drawer and gives change; a cheque is counted and opens the drawer; a card is counted; gift cards and store credit are none of these. Every kind may refund.
+  - `422 givesChange: CHANGE_ONLY_CASH`. Cash posts to the register's till: `422 glAccountId: CASH_HAS_NO_ACCOUNT` when one is named. Every other kind needs its account: `422 glAccountId: ACCOUNT_REQUIRED`, and the account checks above.
+  - One tender type per card brand (DEBIT, VISA, MC), so the closing report matches the processor's statement.
+- **Stores**: `code`, `name`, `siteId`, `walkInCustomerId` (required: who a sale without a customer is invoiced to), `defaultSalesStaffId`, `returnDays` (default 30), `priceAdjustmentDays` (default 14), `minimumDepositPercent`, `maxCashRefund` (none: no limit), `receiptHeaderFr`, `receiptHeaderEn`, `receiptFooterFr`, `receiptFooterEn` (500 each, multi-line), `glDimensionValueId`, `isEnabled`.
+  - `siteId` is fixed once created, one store per site (`422 siteId: ALREADY_EXISTS`). It must be a store (`NOT_A_STORE`) with a default location, where the registers' stock leaves from (`SITE_WITHOUT_DEFAULT_LOCATION`, with `params.code`): set the site's `defaultLocationId` first (§5).
+  - `422 walkInCustomerId: CUSTOMER_DISABLED`, `defaultSalesStaffId: SALES_STAFF_DISABLED`.
+  - A store's walk-in customer can't be deleted (`409`, `_meta.can.delete` false); disable it or change the store.
+- **Registers**: `code` (capitals, digits, `_`, `-`), `name`, `storeId` (fixed once created), `workstationId`, `hasCashDrawer` (default true), `cashAccountId` (the till), `isEnabled`.
+  - `workstationId` is optional (a register without one is set up but sells nowhere), one register per workstation (`ALREADY_EXISTS`), and the workstation stands in the store's site (`422 workstationId: WORKSTATION_OF_ANOTHER_STORE`, `params.code`; §13h).
+  - With a cash drawer, `cashAccountId` is required (`422 cashAccountId: CASH_ACCOUNT_REQUIRED`) and takes postings. The `pos` profile's till is account 1015; several registers may share it or have one each.
 
 ## 14. Optional: a second user and company, to test permissions
 

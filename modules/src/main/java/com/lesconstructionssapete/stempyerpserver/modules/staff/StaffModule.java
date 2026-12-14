@@ -23,6 +23,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.LoginThrottl
 import com.lesconstructionssapete.stempyerpserver.platform.security.PasswordHasher;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.CompanySetupSteps;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupStep;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
@@ -58,6 +60,7 @@ public class StaffModule implements ERPModule {
   public static final String POS_PERMISSIONS_PATH = "/staff/pos-permissions";
   static final String COMMISSION_PLAN = "staff.commissionPlan";
   public static final String COMMISSION_PLANS_PATH = "/staff/commission-plans";
+  static final String POS_ROLES_SETUP = "pos-roles";
 
   private final StaffRepository repository = new StaffRepository();
   private final PosRoleRepository posRoles = new PosRoleRepository();
@@ -111,6 +114,12 @@ public class StaffModule implements ERPModule {
         new FindOwnEmployeeOperation(repository), new LoadCommissionPlansOperation(repository),
         new FindPinCandidateOperation(repository), new UpgradePinHashOperation(repository),
         new LoadPosGrantOperation(repository), permissions, hasher, pinThrottle, audit));
+  }
+
+  /** A profile's pos-roles.json: POS roles with their POS permissions, by code. */
+  @Override
+  public void registerSetupSteps(CompanySetupSteps steps, ServiceRegistry serviceRegistry) {
+    steps.register(SetupStep.of(POS_ROLES_SETUP, posRoleService::existingForSetup, posRoleService::createForSetup));
   }
 
   @Override

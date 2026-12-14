@@ -6,7 +6,20 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-14 (latest): sales invoices move stock
+## 2026-12-14 (latest): POS setup screens
+
+POS step 4a. Full contract in API_GUIDE §13j, design in ARCHITECTURE §33.15 step 4a. Four new resources, all generic
+entity screens with their layouts in `/meta`, nothing custom:
+
+- **`posSetup`** at `/pos/setup`: one record per company (open the existing one, like the sales setup).
+- **`tenderType`** at `/pos/tender-types`: list sorted by `sortOrder`; `kind` is fixed after create.
+- **`posStore`** at `/pos/stores` and **`posRegister`** at `/pos/registers`. A register's `workstationId` would be
+  easier as a lookup filtered to the store's site; today the server answers `WORKSTATION_OF_ANOTHER_STORE`.
+- Permissions are `posAdmin.*` (user roles), not `pos.*` (POS roles): a navigation group "POS setup" in the back
+  office.
+- The `pos` setup profile now appears in the create-company and apply-profiles screens (it pulls in `ca-accounts`).
+
+## 2026-12-14: sales invoices move stock
 
 Inventory step 6. Full contract in API_GUIDE §13 (Drafts, Posting, Credit notes), design in ARCHITECTURE §30.11 step 6.
 Nothing to change for the client to keep working: every new field is in `/meta` and the layouts already. What to

@@ -116,6 +116,22 @@ class CompanySetupMySqlTest {
   }
 
   @Test
+  void thePosProfileSetsUpThePosOnTheChartOfAccounts() {
+    CompanySetupApi.Result r = setup.create(company("POSCO"), List.of("pos"), SystemActor.USER_ID);
+    long id = r.companyId();
+
+    assertEquals(List.of("base", "ca-accounts", "pos"), r.profiles(), "pos requires ca-accounts");
+    assertEquals(List.of(), r.warnings());
+    assertEquals(19, count("SELECT COUNT(*) FROM gl_accounts WHERE company_id = ?", id));
+    assertEquals(1, count("SELECT COUNT(*) FROM pos_setup WHERE company_id = ?", id));
+    assertEquals(5, count("SELECT COUNT(*) FROM tender_types WHERE company_id = ?", id));
+    assertEquals(1, count("SELECT COUNT(*) FROM pos_roles WHERE company_id = ? AND code = 'SUPERVISOR'"
+        + " AND all_permissions", id));
+    assertEquals(1, count("SELECT COUNT(*) FROM pos_role_permissions p JOIN pos_roles r ON r.id = p.pos_role_id"
+        + " WHERE r.company_id = ? AND r.code = 'CASHIER' AND p.permission = 'pos.sale.make'", id));
+  }
+
+  @Test
   void eachProfileStandsAlone() {
     long base = setup.create(company("BASEONLY", "baseCurrencyCode", "USD", "defaultLanguage", "fr"), List.of(),
         SystemActor.USER_ID).companyId();

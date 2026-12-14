@@ -104,7 +104,7 @@ class CompaniesAdminRoutesMySqlTest {
     assertTrue(data.get(0).get("alwaysApplied").asBoolean());
     List<String> names = new ArrayList<>();
     data.forEach(p -> names.add(p.get("name").asText()));
-    assertEquals(List.of("base", "ca-tax", "ca-accounts"), names);
+    assertEquals(List.of("base", "ca-tax", "ca-accounts", "pos"), names);
     JsonNode tax = data.get(1);
     assertTrue(tax.get("description").asText().length() > 0);
     assertEquals("[]", tax.get("requires").toString());
