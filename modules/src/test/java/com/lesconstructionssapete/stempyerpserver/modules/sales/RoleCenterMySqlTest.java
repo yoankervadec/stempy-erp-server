@@ -63,8 +63,9 @@ class RoleCenterMySqlTest {
     quebec = ok(201, send("POST", "/masterdata/customers", """
         {"name": "Quebec client", "currencyId": %d, "countryCode": "CA", "provinceCode": "QC",
          "postalCode": "H2X 1Y4"}""".formatted(cad), admin)).get("id").asLong();
+    // stock is not what this test is about: SalesStockMySqlTest moves it (§30.8)
     bolts = ok(201, send("POST", "/masterdata/products", """
-        {"productNo": "BOLT", "name": "Bolts", "unitAmount": "100.0000", "currencyId": %d, "unitOfMeasureId": %d,
+        {"type": "NON_INVENTORY", "productNo": "BOLT", "name": "Bolts", "unitAmount": "100.0000", "currencyId": %d, "unitOfMeasureId": %d,
          "productCategoryId": %d}""".formatted(cad, stack.idOf("units_of_measure", ACME, "UN"), hardware), admin))
         .get("id").asLong();
   }

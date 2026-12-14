@@ -103,6 +103,34 @@ public interface InventoryApi {
   record SiteInfo(long id, String code, String name, String kind, boolean isStore, boolean isEnabled) {
   }
 
+  /**
+   * The company's live locations among {@code locationIds}, enabled or not, by
+   * id; an unknown or deleted one is absent. Sales checks the location an
+   * invoice's stock leaves from (§30.8).
+   */
+  Map<Long, LocationInfo> locations(UnitOfWork uow, long companyId, Collection<Long> locationIds);
+
+  /**
+   * A location as other modules see it (§30.3).
+   *
+   * @param purpose    the LocationPurpose's name (STOCK, DISPLAY, DEFECTIVE, ...)
+   * @param isSellable counts in its site's availability: stock may be sold from it
+   */
+  record LocationInfo(long id, String code, long siteId, String purpose, boolean isSellable, boolean isEnabled) {
+  }
+
+  /**
+   * The accounts stock of each product category posts to (§30.9): the
+   * category's in the inventory setup, else the setup's. Every category asked
+   * is in the answer; an account is null where neither sets one (or there is
+   * no setup), which the caller reports as INVENTORY_SETUP_INCOMPLETE.
+   */
+  Map<Long, StockAccounts> stockAccounts(UnitOfWork uow, long companyId, Collection<Long> productCategoryIds);
+
+  /** @param cogsAccountId cost of goods sold */
+  record StockAccounts(Long inventoryAccountId, Long cogsAccountId) {
+  }
+
   /** What a movement is; its sign follows from it, except for a count. */
   enum EntryType {
     /** Opening balance: incoming, at the cost given. */

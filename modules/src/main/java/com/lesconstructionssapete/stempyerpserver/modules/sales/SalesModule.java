@@ -5,16 +5,19 @@ import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
-import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.ReasonKind;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.ReasonCode;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyCreditOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CheckCustomerInvoicesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindDefaultLocationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindSetupIdOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCommissionReportOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCreditedLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCustomerActivityOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadInvoiceForPostingOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadLineCommissionsOperation;
@@ -23,6 +26,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadS
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.MarkInvoicePostedOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ReassignSalesStaffOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordCommissionsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordLineStockOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
@@ -47,8 +51,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.setup.EntitySetupStep
 import com.lesconstructionssapete.stempyerpserver.platform.web.Cue;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
-import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints.Action;
+import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Link;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordLayout;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceAction;
@@ -141,10 +145,12 @@ public class SalesModule implements ERPModule {
     AuditLog audit = serviceRegistry.get(AuditLog.class);
     var findInvoice = new FindInvoiceOperation(repository);
     StaffApi staff = serviceRegistry.get(StaffApi.class);
+    InventoryApi inventory = serviceRegistry.get(InventoryApi.class);
     Document invoices = Document.of(SalesInvoice.DEF)
         .collection(SalesInvoice.LINES_REL)
         .rules(new SalesInvoiceService(customers, items, serviceRegistry.get(PricingApi.class), taxes, company,
-            findInvoice, staff));
+            findInvoice, staff, inventory, new FindDefaultLocationOperation(repository),
+            new LoadCreditedLinesOperation(repository)));
     documents.register(routes, INVOICES_PATH, invoices, INVOICE);
 
     // invoices and credit notes post journal entries of these types (§23.15 C12): a Navigate on each, and an
@@ -163,7 +169,9 @@ public class SalesModule implements ERPModule {
         serviceRegistry.get(CurrencyResolver.class), generalLedger, serviceRegistry.get(DocumentNumbers.class),
         serviceRegistry.get(EventBus.class), clock, new LoadInvoiceForPostingOperation(repository),
         new LoadPostingSetupOperation(repository), new MarkInvoicePostedOperation(repository, audit), findInvoice,
-        new ApplyCreditOperation(repository, audit), commissions);
+        new ApplyCreditOperation(repository, audit), commissions,
+        new SalesStockService(inventory, new LoadCreditedLinesOperation(repository),
+            new RecordLineStockOperation(repository)));
     // posting (§28.5): the action, POST /sales/invoices/{id}/post answering with the posted invoice, and on
     // selected drafts POST /sales/invoices/post/bulk (§23.15 B8)
     documents.posting(routes, INVOICES_PATH, invoices, POST, posting::post);
@@ -190,7 +198,8 @@ public class SalesModule implements ERPModule {
     entities.layout(SalesInvoice.DEF, RecordLayout.of(SalesInvoice.DEF)
         .section("general", 2, SalesInvoice.KIND, SalesInvoice.CUSTOMER_ID, SalesInvoice.CREDITED_INVOICE_ID,
             SalesInvoice.CUSTOMER_REFERENCE, SalesInvoice.INVOICE_DATE, SalesInvoice.DUE_DATE,
-            SalesInvoice.CURRENCY_ID, SalesInvoice.PLACE_OF_SUPPLY, SalesInvoice.SALES_STAFF_ID)
+            SalesInvoice.CURRENCY_ID, SalesInvoice.PLACE_OF_SUPPLY, SalesInvoice.LOCATION_ID,
+            SalesInvoice.SALES_STAFF_ID)
         .section("posting", 2, SalesInvoice.INVOICE_NO, SalesInvoice.STATUS, SalesInvoice.POSTED_AT,
             SalesInvoice.POSTED_BY, SalesInvoice.STAFF_ID, SalesInvoice.EXCHANGE_RATE, SalesInvoice.JOURNAL_ENTRY_ID,
             SalesInvoice.CREDITED_TOTAL)
@@ -211,7 +220,8 @@ public class SalesModule implements ERPModule {
                 SalesInvoiceLine.PRICE_OVERRIDE_REASON_CODE, SalesInvoiceLine.DISCOUNT_PERCENT,
                 SalesInvoiceLine.DISCOUNT_AMOUNT, SalesInvoiceLine.DISCOUNT_REASON_CODE,
                 SalesInvoiceLine.ORDER_DISCOUNT_AMOUNT, SalesInvoiceLine.TAX_CATEGORY_CODE,
-                SalesInvoiceLine.LINE_AMOUNT, SalesInvoiceLine.TAX_AMOUNT, SalesInvoiceLine.SALES_STAFF_ID)
+                SalesInvoiceLine.LINE_AMOUNT, SalesInvoiceLine.TAX_AMOUNT, SalesInvoiceLine.SALES_STAFF_ID,
+                SalesInvoiceLine.CREDITED_LINE_ID, SalesInvoiceLine.RETURN_TO_STOCK, SalesInvoiceLine.COST_AMOUNT)
             .footerSum(SalesInvoiceLine.LINE_AMOUNT, SalesInvoiceLine.TAX_AMOUNT)
             .editable())
         .summary(SalesInvoice.LINE_DISCOUNT_TOTAL, SalesInvoice.ORDER_DISCOUNT_TOTAL, SalesInvoice.SUBTOTAL,
@@ -220,11 +230,12 @@ public class SalesModule implements ERPModule {
 
     documents.register(routes, SETUP_PATH, Document.of(SalesSetup.DEF)
         .collection(SalesSetup.CATEGORY_ACCOUNTS_REL)
-        .rules(new SalesSetupService(generalLedger, new FindSetupIdOperation(repository))), SETUP);
+        .rules(new SalesSetupService(generalLedger, new FindSetupIdOperation(repository), inventory)), SETUP);
     entities.layout(SalesSetup.DEF, RecordLayout.of(SalesSetup.DEF)
         .section("accounts", 2, SalesSetup.RECEIVABLES_ACCOUNT_ID, SalesSetup.REVENUE_ACCOUNT_ID)
         .section("taxes", 2, SalesSetup.GST_ACCOUNT_ID, SalesSetup.HST_ACCOUNT_ID, SalesSetup.QST_ACCOUNT_ID,
             SalesSetup.PST_ACCOUNT_ID)
+        .section("stock", 2, SalesSetup.DEFAULT_LOCATION_ID)
         .collection(SalesSetup.CATEGORY_ACCOUNTS_REL, c -> c
             .columns(SalesCategoryAccount.PRODUCT_CATEGORY_ID, SalesCategoryAccount.REVENUE_ACCOUNT_ID).editable()));
   }

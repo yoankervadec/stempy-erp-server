@@ -62,7 +62,8 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * SalesInvoicePosted. Anything refused rolls back everything, the number
  * included. Each line must go to an enabled sales staff member (its own, else
  * the invoice's), and earns them a commission entry (§33.11); the invoice
- * records who posted it as its staff.
+ * records who posted it as its staff. Its inventory lines move stock and
+ * post their cost in the same entry (SalesStockService, §30.8).
  *
  * <p>
  * A credit note (§28.7) posts the same way with its own series (CN-000001)
@@ -95,12 +96,13 @@ public class SalesPostingService {
   private final FindInvoiceOperation findInvoice;
   private final ApplyCreditOperation applyCredit;
   private final CommissionPostingService commissions;
+  private final SalesStockService stock;
 
   public SalesPostingService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, CustomersApi customers,
       ItemsApi items, TaxApi taxes, CompanyApi company, CurrencyResolver currencies, GeneralLedgerApi generalLedger,
       DocumentNumbers numbers, EventBus eventBus, Clock clock, LoadInvoiceForPostingOperation loadInvoice,
       LoadPostingSetupOperation loadSetup, MarkInvoicePostedOperation markPosted, FindInvoiceOperation findInvoice,
-      ApplyCreditOperation applyCredit, CommissionPostingService commissions) {
+      ApplyCreditOperation applyCredit, CommissionPostingService commissions, SalesStockService stock) {
     this.uowFactory = uowFactory;
     this.permissions = permissions;
     this.customers = customers;
@@ -118,6 +120,7 @@ public class SalesPostingService {
     this.findInvoice = findInvoice;
     this.applyCredit = applyCredit;
     this.commissions = commissions;
+    this.stock = stock;
   }
 
   /**
@@ -238,6 +241,8 @@ public class SalesPostingService {
           "The sales setup lacks the accounts this invoice posts to: " + String.join(", ", missing))
           .param("missing", List.copyOf(missing));
     }
+    // the stock (§30.8): what moves, checked, and its accounts, before any number is taken
+    SalesStockService.Plan stockPlan = stock.plan(uow, companyId, invoice, lines, products, credited);
 
     // 4. the rate, the number (gapless: last before the entry), the entry
     // a credit note of an invoice converts at the invoice's rate: a full credit cancels it in receivables
@@ -246,10 +251,12 @@ public class SalesPostingService {
     Currency base = company.baseCurrency(uow, companyId);
     String documentType = creditNote ? CREDIT_NOTE_TYPE : DOCUMENT_TYPE;
     String invoiceNo = numbers.next(uow, NumberRequest.of(companyId, documentType));
+    SalesStockService.Moved moved = stock.move(uow, rc, stockPlan, invoice.invoiceDate(), documentType, invoiceId,
+        invoiceNo);
     String description = (creditNote ? "Credit note " : "Invoice ") + invoiceNo + " - " + customer.name();
     var journal = InvoiceJournal.build(new InvoiceJournal.Input(invoice.invoiceDate(),
         description.length() > 255 ? description.substring(0, 255) : description, documentType, invoiceId,
-        invoiceNo, receivables, credits, base, rate, creditNote));
+        invoiceNo, receivables, credits, base, rate, creditNote, moved.stockByAccount()));
     JournalEntryRef entry;
     try {
       entry = generalLedger.post(uow, rc, journal.entry());
@@ -260,6 +267,7 @@ public class SalesPostingService {
           "The general ledger refused the invoice's entry (" + String.join(", ", problems)
               + "): check the sales setup's accounts").param("problems", problems);
     }
+    stock.record(uow, companyId, moved, entry.id());
 
     // 5. the posting itself
     Instant now = clock.instant();

@@ -508,3 +508,39 @@ error.SALES_STAFF_DISABLED:
   fr: "Le représentant {code} est inactif"
 error.NOT_POSTED:
   fr: Le représentant d'un brouillon se change en le modifiant
+
+# ---- stock: invoices and credit notes move it (docs/ARCHITECTURE.md §30.8) ----
+
+salesSetup.field.defaultLocationId:
+  en: Default location
+  fr: Emplacement par défaut
+salesSetup.section.stock:
+  en: Stock
+  fr: Stocks
+salesInvoice.field.locationId:
+  en: Location
+  fr: Emplacement
+salesInvoiceLine.field.creditedLineId:
+  en: Credited line
+  fr: Ligne créditée
+salesInvoiceLine.field.returnToStock:
+  en: Return to stock
+  fr: Retour en stock
+salesInvoiceLine.field.inventoryEntryId:
+  en: Inventory entry
+  fr: Écriture de stock
+salesInvoiceLine.field.costAmount:
+  en: Cost
+  fr: Coût
+error.LOCATION_REQUIRED:
+  fr: L'emplacement du stock est requis pour valider
+error.LOCATION_NOT_SELLABLE:
+  fr: "L'emplacement {code} ne vend pas : choisissez un emplacement de vente"
+error.RETURN_EXCEEDS_SOLD:
+  fr: Il ne reste que {remaining} à retourner sur la ligne {lineNo}
+error.NOT_A_LINE_OF_THE_INVOICE:
+  fr: La ligne créditée n'est pas une ligne de la facture créditée
+error.CREDITED_INVOICE_REQUIRED:
+  fr: Indiquez d'abord la facture que cette note de crédit crédite
+error.CREDITED_LINE_OTHER_PRODUCT:
+  fr: La ligne {lineNo} de la facture est un autre produit

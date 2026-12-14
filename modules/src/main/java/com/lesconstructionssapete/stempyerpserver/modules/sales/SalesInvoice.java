@@ -7,6 +7,7 @@ import java.util.List;
 
 import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.JournalEntry;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.Location;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.currencies.Currency;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.Customer;
 import com.lesconstructionssapete.stempyerpserver.modules.users.User;
@@ -48,6 +49,14 @@ public final class SalesInvoice extends StandardEntity {
   /** Where the supply is made, as the tax rules name it: "CA-QC". */
   public static final Field<SalesInvoice, String> PLACE_OF_SUPPLY = DEF.string("placeOfSupply", "place_of_supply",
       i -> i.placeOfSupply, (i, v) -> i.placeOfSupply = v).pattern("CA-[A-Z]{2}").maxLength(10);
+  /**
+   * Where the invoice's stock leaves from, or a credit note's comes back to
+   * (§30.8): one location for every inventory line. A new invoice takes the
+   * sales setup's default, a credit note its invoice's. Required to post an
+   * invoice with inventory lines.
+   */
+  public static final Field<SalesInvoice, Long> LOCATION_ID = DEF.integer("locationId", "location_id",
+      i -> i.locationId, (i, v) -> i.locationId = v);
   public static final Field<SalesInvoice, String> CUSTOMER_REFERENCE = DEF.string("customerReference",
       "customer_reference", i -> i.customerReference, (i, v) -> i.customerReference = v).maxLength(50);
   /** Who the sale is allocated to (§33.11): each line's, when the line names no one. Required to post. */
@@ -124,6 +133,8 @@ public final class SalesInvoice extends StandardEntity {
       () -> SalesInvoice.DEF, "credited_invoice_id");
   public static final Relation<SalesInvoice, Employee> SALES_STAFF_REL = DEF.manyToOne("salesStaff",
       () -> Employee.DEF, "sales_staff_id");
+  public static final Relation<SalesInvoice, Location> LOCATION_REL = DEF.manyToOne("location",
+      () -> Location.DEF, "location_id");
   public static final Relation<SalesInvoice, SalesInvoiceLine> LINES_REL = DEF.oneToMany("lines",
       () -> SalesInvoiceLine.DEF, "invoice_id");
 
@@ -164,6 +175,7 @@ public final class SalesInvoice extends StandardEntity {
   private LocalDate invoiceDate;
   private LocalDate dueDate;
   private String placeOfSupply;
+  private Long locationId;
   private String customerReference;
   private Long salesStaffId;
   private String notes;

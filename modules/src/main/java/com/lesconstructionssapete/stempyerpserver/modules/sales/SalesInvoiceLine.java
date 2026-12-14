@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Product;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.units.UnitOfMeasure;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
@@ -31,6 +32,20 @@ public final class SalesInvoiceLine extends StandardEntity {
       (l, v) -> l.lineNo = v).readOnly();
   public static final Field<SalesInvoiceLine, Long> PRODUCT_ID = DEF.integer("productId", "product_id",
       l -> l.productId, (l, v) -> l.productId = v);
+  /**
+   * On a credit note of an invoice: the invoice line it credits. Its product,
+   * description, unit, tax category and net price are the default; stock comes
+   * back at the cost it left at (§30.7).
+   */
+  public static final Field<SalesInvoiceLine, Long> CREDITED_LINE_ID = DEF.integer("creditedLineId",
+      "credited_line_id", l -> l.creditedLineId, (l, v) -> l.creditedLineId = v);
+  /**
+   * On a credit note: an inventory line brings its goods back to the credit
+   * note's location; unchecked, it credits money only (a price adjustment).
+   * Ignored on an invoice.
+   */
+  public static final Field<SalesInvoiceLine, Boolean> RETURN_TO_STOCK = DEF.bool("returnToStock",
+      "return_to_stock", l -> l.returnToStock, (l, v) -> l.returnToStock = v);
   public static final Field<SalesInvoiceLine, String> DESCRIPTION = DEF.string("description", "description",
       l -> l.description, (l, v) -> l.description = v).required().maxLength(255);
   public static final Field<SalesInvoiceLine, BigDecimal> QUANTITY = DEF.quantity("quantity", "quantity",
@@ -68,12 +83,20 @@ public final class SalesInvoiceLine extends StandardEntity {
   public static final Field<SalesInvoiceLine, Long> SALES_STAFF_ID = DEF.integer("salesStaffId", "sales_staff_id",
       l -> l.salesStaffId, (l, v) -> l.salesStaffId = v);
 
+  // set at posting (§30.8): the line's stock entry and its cost in the base currency
+  public static final Field<SalesInvoiceLine, Long> INVENTORY_ENTRY_ID = DEF.integer("inventoryEntryId",
+      "inventory_entry_id", l -> l.inventoryEntryId, (l, v) -> l.inventoryEntryId = v).readOnly();
+  public static final Field<SalesInvoiceLine, BigDecimal> COST_AMOUNT = DEF.amount("costAmount", "cost_amount",
+      l -> l.costAmount, (l, v) -> l.costAmount = v).readOnly().readPermission(ItemsApi.COST_READ);
+
   public static final Relation<SalesInvoiceLine, SalesInvoice> INVOICE_REL = DEF.manyToOne("invoice",
       () -> SalesInvoice.DEF, "invoice_id");
   public static final Relation<SalesInvoiceLine, Product> PRODUCT_REL = DEF.manyToOne("product",
       () -> Product.DEF, "product_id");
   public static final Relation<SalesInvoiceLine, Employee> SALES_STAFF_REL = DEF.manyToOne("salesStaff",
       () -> Employee.DEF, "sales_staff_id");
+  public static final Relation<SalesInvoiceLine, SalesInvoiceLine> CREDITED_LINE_REL = DEF.manyToOne(
+      "creditedLine", () -> SalesInvoiceLine.DEF, "credited_line_id");
   public static final Relation<SalesInvoiceLine, UnitOfMeasure> UNIT_OF_MEASURE_REL = DEF.manyToOne(
       "unitOfMeasure", () -> UnitOfMeasure.DEF, "unit_of_measure_id");
 
@@ -84,6 +107,10 @@ public final class SalesInvoiceLine extends StandardEntity {
     DISCOUNT_AMOUNT.money(INVOICE_REL, SalesInvoice.CURRENCY_ID).rounded();
     ORDER_DISCOUNT_AMOUNT.money(INVOICE_REL, SalesInvoice.CURRENCY_ID).rounded();
     PRICE_OVERRIDE_REASON_CODE.quickEntry(false);
+    COST_AMOUNT.money().rounded(); // the base currency
+    RETURN_TO_STOCK.defaultValue(Boolean.TRUE);
+    CREDITED_LINE_ID.quickEntry(false); // only on a credit note
+    RETURN_TO_STOCK.quickEntry(false);
     for (Field<SalesInvoiceLine, BigDecimal> f : List.of(ORDER_DISCOUNT_AMOUNT, LINE_AMOUNT, TAX_AMOUNT)) {
       f.defaultValue(BigDecimal.ZERO);
     }
@@ -96,6 +123,10 @@ public final class SalesInvoiceLine extends StandardEntity {
   private Long invoiceId;
   private Long lineNo;
   private Long productId;
+  private Long creditedLineId;
+  private Boolean returnToStock;
+  private Long inventoryEntryId;
+  private BigDecimal costAmount;
   private String description;
   private BigDecimal quantity;
   private Long unitOfMeasureId;

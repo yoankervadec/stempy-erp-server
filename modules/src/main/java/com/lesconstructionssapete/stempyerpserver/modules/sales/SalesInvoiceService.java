@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Currency;
@@ -14,14 +15,19 @@ import java.util.Optional;
 import java.util.Set;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.LocationInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi.CustomerInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Price;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.CreditedLine;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.PostingInvoice;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindDefaultLocationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCreditedLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi.Employee;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
@@ -70,6 +76,16 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * crediting more than remains to credit is a warning (an error at posting).
  *
  * <p>
+ * Stock (§30.8): a new invoice leaves from the sales setup's default
+ * location, a credit note comes back to its invoice's. A credit note line
+ * naming the invoice line it credits (creditedLineId) takes that line's
+ * product, description, unit, tax category and net unit price when left out.
+ * An inventory line's quantity must be above zero (stock comes back through a
+ * credit note); a location newly named must be enabled, and sellable on an
+ * invoice. No location while lines move stock, and a return of more than
+ * remains on the invoice line, are warnings (errors at posting).
+ *
+ * <p>
  * A field is only filled when the draft has no value for it: leave it out of
  * the request to get the default (sending it as null is READ_ONLY, since the
  * server sets it).
@@ -95,9 +111,13 @@ public class SalesInvoiceService implements DocumentRules {
   private final FindInvoiceOperation findInvoice;
   private final SalesDiscountRules discounts;
   private final StaffApi staff;
+  private final InventoryApi inventory;
+  private final FindDefaultLocationOperation findDefaultLocation;
+  private final LoadCreditedLinesOperation loadCreditedLines;
 
   public SalesInvoiceService(CustomersApi customers, ItemsApi items, PricingApi pricing, TaxApi taxes,
-      CompanyApi company, FindInvoiceOperation findInvoice, StaffApi staff) {
+      CompanyApi company, FindInvoiceOperation findInvoice, StaffApi staff, InventoryApi inventory,
+      FindDefaultLocationOperation findDefaultLocation, LoadCreditedLinesOperation loadCreditedLines) {
     this.customers = customers;
     this.items = items;
     this.pricing = pricing;
@@ -105,19 +125,24 @@ public class SalesInvoiceService implements DocumentRules {
     this.findInvoice = findInvoice;
     this.discounts = new SalesDiscountRules(pricing, company);
     this.staff = staff;
+    this.inventory = inventory;
+    this.findDefaultLocation = findDefaultLocation;
+    this.loadCreditedLines = loadCreditedLines;
   }
 
   // ---- record rules ----
 
   /**
    * A new invoice is dated the work date: the session's, else the company's
-   * today (§23.15 C13), and goes to the user's own employee record, if any
-   * (§33.11).
+   * today (§23.15 C13), goes to the user's own employee record, if any
+   * (§33.11), and leaves from the sales setup's default location (§30.8).
    */
   @Override
   public Map<String, Object> defaults(UnitOfWork uow, RequestContext rc) {
     Map<String, Object> out = new HashMap<>();
     out.put(SalesInvoice.INVOICE_DATE.name(), rc.workDate());
+    findDefaultLocation.execute(uow, rc.companyId())
+        .ifPresent(id -> out.put(SalesInvoice.LOCATION_ID.name(), id));
     staff.ownEmployee(uow, rc.companyId(), rc.userId())
         .ifPresent(id -> out.put(SalesInvoice.SALES_STAFF_ID.name(), id));
     return out;
@@ -156,7 +181,15 @@ public class SalesInvoiceService implements DocumentRules {
       fillHeader(draft, SalesInvoice.CUSTOMER_ID.name(), inv.customerId());
       fillHeader(draft, SalesInvoice.CURRENCY_ID.name(), inv.currencyId());
       fillHeader(draft, SalesInvoice.PLACE_OF_SUPPLY.name(), inv.placeOfSupply());
+      fillHeader(draft, SalesInvoice.LOCATION_ID.name(), inv.locationId());
     });
+    if (draft.id().isEmpty() && credited.isEmpty() && draft.get(SalesInvoice.LOCATION_ID.name()) == null) {
+      // a new document leaves from the setup's default location (§30.8)
+      findDefaultLocation.execute(uow, rc.companyId())
+          .ifPresent(id -> draft.set(SalesInvoice.LOCATION_ID.name(), id));
+    }
+    Map<Long, CreditedLine> creditedLines = creditedLines(uow, rc, draft, credited);
+    fillCreditedLines(draft, creditedLines);
     Optional<CustomerInfo> customer = customer(uow, rc, draft);
     fillHeader(draft, customer);
     if (draft.id().isEmpty() && draft.get(SalesInvoice.SALES_STAFF_ID.name()) == null) {
@@ -174,6 +207,7 @@ public class SalesInvoiceService implements DocumentRules {
       draft.set(LINES, i, SalesInvoiceLine.LINE_NO.name(), (long) i + 1);
       fillLine(draft, i, products, prices, creditNote);
     }
+    stockWarnings(draft, products, creditNote, creditedLines);
 
     Optional<Currency> currency = draft.currency(SalesInvoice.TOTAL.name());
     if (currency.isEmpty()) {
@@ -246,6 +280,67 @@ public class SalesInvoiceService implements DocumentRules {
                 "remaining", Money.of(remaining, currency.get())));
       }
     });
+  }
+
+  /**
+   * A credit note line naming the invoice line it credits takes that line's
+   * product, description, unit, tax category and net unit price (its amount
+   * over its quantity, after every discount) when left out.
+   */
+  private static void fillCreditedLines(Draft draft, Map<Long, CreditedLine> credited) {
+    for (int i = 0; i < draft.size(LINES); i++) {
+      if (!(draft.get(LINES, i, SalesInvoiceLine.CREDITED_LINE_ID.name()) instanceof Long id)
+          || !credited.containsKey(id)) {
+        continue;
+      }
+      CreditedLine c = credited.get(id);
+      fill(draft, i, SalesInvoiceLine.PRODUCT_ID.name(), c.productId());
+      fill(draft, i, SalesInvoiceLine.DESCRIPTION.name(), c.description());
+      fill(draft, i, SalesInvoiceLine.UNIT_OF_MEASURE_ID.name(), c.unitOfMeasureId());
+      fill(draft, i, SalesInvoiceLine.TAX_CATEGORY_CODE.name(), c.taxCategoryCode());
+      if (c.quantity().signum() != 0) {
+        fill(draft, i, SalesInvoiceLine.UNIT_PRICE.name(),
+            c.lineAmount().divide(c.quantity(), 4, RoundingMode.HALF_UP));
+      }
+    }
+  }
+
+  /**
+   * What posting would refuse about the stock, as warnings while editing: no
+   * location while lines move stock, a return of more than remains on the
+   * invoice line (§30.8).
+   */
+  private static void stockWarnings(Draft draft, Map<Long, ProductInfo> products, boolean creditNote,
+      Map<Long, CreditedLine> credited) {
+    boolean moves = false;
+    Map<Long, BigDecimal> returning = new HashMap<>();
+    for (int i = 0; i < draft.size(LINES); i++) {
+      ProductInfo p = draft.get(LINES, i, SalesInvoiceLine.PRODUCT_ID.name()) instanceof Long id
+          ? products.get(id) : null;
+      BigDecimal quantity = draft.decimal(LINES, i, SalesInvoiceLine.QUANTITY.name());
+      if (!SalesStockService.movesStock(p, creditNote, returnToStock(draft, i), quantity)) {
+        continue;
+      }
+      moves = true;
+      if (draft.get(LINES, i, SalesInvoiceLine.CREDITED_LINE_ID.name()) instanceof Long id
+          && credited.get(id) instanceof CreditedLine c && p.id() == (c.productId() == null ? -1 : c.productId())) {
+        BigDecimal remaining = c.quantity().subtract(c.returned());
+        if (returning.merge(id, quantity, BigDecimal::add).compareTo(remaining) > 0) {
+          draft.warn(LINES + "[" + i + "]." + SalesInvoiceLine.QUANTITY.name(), "RETURN_EXCEEDS_SOLD", "only "
+              + remaining.stripTrailingZeros().toPlainString() + " of line " + c.lineNo()
+              + " remain to bring back", Map.of("lineNo", c.lineNo(), "remaining", remaining));
+        }
+      }
+    }
+    if (moves && draft.get(SalesInvoice.LOCATION_ID.name()) == null) {
+      draft.warn(SalesInvoice.LOCATION_ID.name(), "LOCATION_REQUIRED", "the location the stock "
+          + (creditNote ? "comes back to" : "leaves from") + " is needed to post", Map.of());
+    }
+  }
+
+  /** A line's returnToStock: true unless it says false (an invoice's lines always move their stock). */
+  private static boolean returnToStock(Draft draft, int i) {
+    return !Boolean.FALSE.equals(draft.get(LINES, i, SalesInvoiceLine.RETURN_TO_STOCK.name()));
   }
 
   /** A line's quantity x unit price, rounded; null while either is missing. */
@@ -387,8 +482,60 @@ public class SalesInvoiceService implements DocumentRules {
             "no enabled tax category " + code, Validation.params("code", code));
       }
     }
-    discounts.validate(uow, rc, draft, v, products(uow, rc, draft), isCreditNote(draft));
+    Map<Long, ProductInfo> products = products(uow, rc, draft);
+    discounts.validate(uow, rc, draft, v, products, isCreditNote(draft));
     checkSalesStaff(uow, rc, draft, v);
+    checkStock(uow, rc, draft, v, products);
+  }
+
+  /**
+   * The stock rules a save checks (§30.8): an inventory line's quantity above
+   * zero; a credited line only on a credit note of an invoice, a line of that
+   * invoice, of the same product; a location newly named enabled, and
+   * sellable on an invoice (one already saved may stay: posting checks it).
+   */
+  private void checkStock(UnitOfWork uow, RequestContext rc, Draft draft, Validation v,
+      Map<Long, ProductInfo> products) {
+    boolean creditNote = isCreditNote(draft);
+    Optional<PostingInvoice> credited = credited(uow, rc, draft);
+    Map<Long, CreditedLine> creditedLines = creditedLines(uow, rc, draft, credited);
+    String creditedField = SalesInvoiceLine.CREDITED_LINE_ID.name();
+    for (int i = 0; i < draft.size(LINES); i++) {
+      String at = LINES + "[" + i + "].";
+      ProductInfo p = draft.get(LINES, i, SalesInvoiceLine.PRODUCT_ID.name()) instanceof Long id
+          ? products.get(id) : null;
+      BigDecimal quantity = draft.decimal(LINES, i, SalesInvoiceLine.QUANTITY.name());
+      if (SalesStockService.movesStock(p, creditNote, returnToStock(draft, i), quantity) && quantity.signum() < 0) {
+        v.add(at + SalesInvoiceLine.QUANTITY.name(), "MUST_BE_POSITIVE", "an inventory product's quantity must "
+            + "be above zero: take stock back with a credit note");
+      }
+      if (!(draft.get(LINES, i, creditedField) instanceof Long lineId)) {
+        continue;
+      }
+      if (!creditNote) {
+        v.add(at + creditedField, "NOT_A_CREDIT_NOTE", "only a credit note credits an invoice line");
+      } else if (draft.get(SalesInvoice.CREDITED_INVOICE_ID.name()) == null) {
+        v.add(at + creditedField, "CREDITED_INVOICE_REQUIRED", "name the invoice this credit note credits first");
+      } else if (credited.isPresent() && !creditedLines.containsKey(lineId)) {
+        v.add(at + creditedField, "NOT_A_LINE_OF_THE_INVOICE", "the line credited isn't a line of the credited "
+            + "invoice");
+      } else if (creditedLines.get(lineId) instanceof CreditedLine c && p != null
+          && !Long.valueOf(p.id()).equals(c.productId())) {
+        v.add(at + creditedField, "CREDITED_LINE_OTHER_PRODUCT", "line " + c.lineNo() + " of the invoice is another product",
+            Validation.params("lineNo", c.lineNo()));
+      }
+    }
+    String locationField = SalesInvoice.LOCATION_ID.name();
+    if (draft.get(locationField) instanceof Long id && !id.equals(draft.stored(locationField))) {
+      LocationInfo location = inventory.locations(uow, rc.companyId(), List.of(id)).get(id);
+      if (location != null && !location.isEnabled()) {
+        v.add(locationField, "LOCATION_DISABLED", "location " + location.code() + " is disabled",
+            Validation.params("code", location.code()));
+      } else if (location != null && !creditNote && !location.isSellable()) {
+        v.add(locationField, "LOCATION_NOT_SELLABLE", "location " + location.code() + " doesn't sell",
+            Validation.params("code", location.code()));
+      }
+    }
   }
 
   /**
@@ -450,6 +597,18 @@ public class SalesInvoiceService implements DocumentRules {
     return isCreditNote(draft) && draft.get(SalesInvoice.CREDITED_INVOICE_ID.name()) instanceof Long id
         ? findInvoice.execute(uow, new FindInvoiceOperation.Input(rc.companyId(), id, false))
         : Optional.empty();
+  }
+
+  /** The lines of the invoice a credit note credits, by id; none when the draft names none. */
+  private Map<Long, CreditedLine> creditedLines(UnitOfWork uow, RequestContext rc, Draft draft,
+      Optional<PostingInvoice> credited) {
+    boolean any = false;
+    for (int i = 0; i < draft.size(LINES) && !any; i++) {
+      any = draft.get(LINES, i, SalesInvoiceLine.CREDITED_LINE_ID.name()) instanceof Long;
+    }
+    return any && credited.isPresent()
+        ? loadCreditedLines.execute(uow, new LoadCreditedLinesOperation.Input(rc.companyId(), credited.get().id()))
+        : Map.of();
   }
 
   private Optional<CustomerInfo> customer(UnitOfWork uow, RequestContext rc, Draft draft) {

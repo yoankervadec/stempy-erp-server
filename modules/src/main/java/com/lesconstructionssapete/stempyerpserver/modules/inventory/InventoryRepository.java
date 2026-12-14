@@ -28,6 +28,23 @@ public class InventoryRepository {
         id, companyId);
   }
 
+  /** The company's live locations among these ids, by id; an unknown one is absent. */
+  public Map<Long, InventoryApi.LocationInfo> locationsById(UnitOfWork uow, long companyId,
+      Collection<Long> locationIds) {
+    List<Object> params = new ArrayList<>();
+    params.add(companyId);
+    params.addAll(locationIds);
+    Map<Long, InventoryApi.LocationInfo> out = new HashMap<>();
+    Jdbc.queryList(uow, """
+        SELECT id, code, site_id, purpose, is_sellable, is_enabled FROM locations
+        WHERE company_id = ? AND deleted_at IS NULL AND id IN (""" + String.join(", ",
+        Collections.nCopies(locationIds.size(), "?")) + ")",
+        rs -> new InventoryApi.LocationInfo(rs.getLong("id"), rs.getString("code"), rs.getLong("site_id"),
+            rs.getString("purpose"), rs.getBoolean("is_sellable"), rs.getBoolean("is_enabled")),
+        params.toArray()).forEach(l -> out.put(l.id(), l));
+    return out;
+  }
+
   /**
    * Whether something live still points at the site: one of its locations, or
    * a product's replenishment at it or from it.

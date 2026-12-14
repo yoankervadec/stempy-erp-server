@@ -278,6 +278,6 @@ class FieldPermissionsMySqlTest {
     Set<String> fields = new TreeSet<>();
     cost.get("fields").forEach(f -> fields.add(f.asText()));
     assertEquals(Set.of("product.unitCost", "priceChangeLine.unitCost", "priceChangeLine.marginPercent",
-        "inventoryJournalLine.unitCost"), fields);
+        "inventoryJournalLine.unitCost", "salesInvoiceLine.costAmount"), fields);
   }
 }

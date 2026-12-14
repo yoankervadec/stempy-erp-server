@@ -348,8 +348,9 @@ class SalesCommissionsMySqlTest {
   }
 
   private static long product(String no, String name, String price, long category) throws Exception {
+    // stock is not what this test is about: SalesStockMySqlTest moves it (§30.8)
     return id(ok(201, send("POST", "/masterdata/products", """
-        {"productNo": "%s", "name": "%s", "unitAmount": "%s", "currencyId": %d, "unitOfMeasureId": %d,
+        {"type": "NON_INVENTORY", "productNo": "%s", "name": "%s", "unitAmount": "%s", "currencyId": %d, "unitOfMeasureId": %d,
          "productCategoryId": %d}""".formatted(no, name, price, cad, unit, category), admin)));
   }
 
