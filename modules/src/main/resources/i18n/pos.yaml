@@ -177,3 +177,166 @@ error.WORKSTATION_OF_ANOTHER_STORE:
   fr: Le poste {code} ne se trouve pas dans le magasin de cette caisse
 error.CASH_ACCOUNT_REQUIRED:
   fr: Une caisse avec un tiroir-caisse indique le compte de son fonds de caisse
+
+# ---- drawer sessions (§33.3, §33.15 step 4b) ----
+
+enum.SessionStatus.OPEN:
+  en: Open
+  fr: Ouverte
+enum.SessionStatus.CLOSED:
+  en: Closed
+  fr: Fermée
+enum.CashMovementKind.DROP:
+  en: Drop to the safe
+  fr: Dépôt au coffre
+enum.CashMovementKind.PAID_IN:
+  en: Paid in
+  fr: Entrée de fonds
+enum.CashMovementKind.PAID_OUT:
+  en: Paid out
+  fr: Sortie de fonds
+enum.CashMovementKind.NO_SALE:
+  en: No sale
+  fr: Ouverture sans vente
+
+posSession:
+  en: Drawer sessions
+  fr: Sessions de caisse
+posSession.one:
+  en: Drawer session
+  fr: Session de caisse
+posSession.section.general:
+  en: General
+  fr: Général
+posSession.section.opening:
+  en: Opening
+  fr: Ouverture
+posSession.section.closing:
+  en: Closing
+  fr: Fermeture
+posSession.field.registerId:
+  en: Register
+  fr: Caisse
+posSession.field.sessionNo:
+  en: Session no.
+  fr: No de session
+posSession.field.status:
+  en: Status
+  fr: Statut
+posSession.field.workstationId:
+  en: Workstation
+  fr: Poste de travail
+posSession.field.businessDate:
+  en: Business date
+  fr: Date d'affaires
+posSession.field.openedAt:
+  en: Opened at
+  fr: Ouverte le
+posSession.field.openedByEmployeeId:
+  en: Opened by
+  fr: Ouverte par
+posSession.field.openingFloat:
+  en: Opening float
+  fr: Fonds de caisse d'ouverture
+posSession.field.openingCount:
+  en: Opening count
+  fr: Décompte d'ouverture
+posSession.field.floatFromSafe:
+  en: Float from the safe
+  fr: Fonds pris au coffre
+posSession.field.openingJournalEntryId:
+  en: Opening entry
+  fr: Écriture d'ouverture
+posSession.field.closedAt:
+  en: Closed at
+  fr: Fermée le
+posSession.field.closedByEmployeeId:
+  en: Closed by
+  fr: Fermée par
+posSession.field.cashExpected:
+  en: Cash expected
+  fr: Comptant attendu
+posSession.field.cashCounted:
+  en: Cash counted
+  fr: Comptant compté
+posSession.field.cashOverShort:
+  en: Cash over or short
+  fr: Écart de caisse
+posSession.field.closingFloat:
+  en: Float left in the drawer
+  fr: Fonds laissé dans le tiroir
+posSession.field.closingJournalEntryId:
+  en: Closing entry
+  fr: Écriture de fermeture
+
+posCashMovement:
+  en: Cash movements
+  fr: Mouvements de caisse
+posCashMovement.one:
+  en: Cash movement
+  fr: Mouvement de caisse
+posCashMovement.section.general:
+  en: General
+  fr: Général
+posCashMovement.field.sessionId:
+  en: Session
+  fr: Session
+posCashMovement.field.movementNo:
+  en: "No."
+  fr: "No"
+posCashMovement.field.kind:
+  en: Kind
+  fr: Type
+posCashMovement.field.amount:
+  en: Amount
+  fr: Montant
+posCashMovement.field.glAccountId:
+  en: Account
+  fr: Compte
+posCashMovement.field.reasonCode:
+  en: Reason
+  fr: Motif
+posCashMovement.field.note:
+  en: Note
+  fr: Note
+posCashMovement.field.employeeId:
+  en: Employee
+  fr: Employé
+posCashMovement.field.journalEntryId:
+  en: Journal entry
+  fr: Écriture
+
+error.POS_SESSION_REQUIRED:
+  fr: Connectez-vous d'abord au PDV avec un numéro d'employé et un NIP
+error.NOT_A_REGISTER:
+  fr: Le poste {code} n'est la caisse d'aucun magasin
+error.REGISTER_DISABLED:
+  fr: Cette caisse est désactivée
+error.STORE_DISABLED:
+  fr: Ce magasin est désactivé
+error.SESSION_ALREADY_OPEN:
+  fr: "Cette caisse a déjà une session ouverte : fermez-la d'abord"
+error.NO_OPEN_SESSION:
+  fr: "Cette caisse n'a pas de session ouverte : ouvrez-la d'abord"
+error.NO_CASH_DRAWER:
+  fr: Cette caisse ne prend pas de comptant
+error.NO_CLOSED_SESSION:
+  fr: Cette caisse n'a encore fermé aucune session
+error.POS_SETUP_INCOMPLETE:
+  fr: "Il manque à la configuration du PDV ou à la caisse les comptes où ceci est porté : {missing}"
+error.AMOUNT_OR_DENOMINATIONS:
+  fr: Indiquez un montant ou un décompte par coupure, pas les deux
+error.DUPLICATE_DENOMINATION:
+  fr: Cette coupure est déjà inscrite
+error.DUPLICATE_TENDER:
+  fr: Ce mode de paiement est compté deux fois
+error.NOT_COUNTED:
+  fr: Ce mode de paiement n'est pas compté à la fermeture de cette caisse
+error.COUNT_MISSING:
+  fr: "Comptez chaque mode de paiement : {codes}"
+error.MORE_THAN_COUNTED:
+  fr: Le fonds laissé dépasse le comptant compté
+error.TILL_ACCOUNT:
+  fr: C'est le compte du fonds de cette caisse
+error.CASH_DRAWER_NOT_WIRED:
+  fr: "Le poste {code} n'a pas de tiroir-caisse configuré : ouvrez-le à la main"

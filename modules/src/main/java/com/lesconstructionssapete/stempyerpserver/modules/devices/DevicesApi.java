@@ -34,8 +34,12 @@ public interface DevicesApi {
    */
   Optional<StoreAccountInfo> storeAccount(UnitOfWork uow, long companyId, long userId);
 
-  /** A workstation found by its key or id; siteId null: no store set. */
-  record PairedWorkstation(long id, long companyId, String code, Long siteId, boolean isEnabled) {
+  /**
+   * A workstation found by its key or id; siteId null: no store set.
+   * cashDrawerWired: a cash drawer is set up on it (cashDrawer isn't NONE).
+   */
+  record PairedWorkstation(long id, long companyId, String code, Long siteId, boolean isEnabled,
+      boolean cashDrawerWired) {
   }
 
   /** A store account: the store (a STORE site) its user belongs to. */

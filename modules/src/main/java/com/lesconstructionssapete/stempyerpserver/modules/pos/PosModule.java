@@ -9,21 +9,37 @@ import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.CheckWalkInCustomerOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindPosSetupIdOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.CloseSessionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindLastClosedSessionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindMovementOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOpenSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindStoreSiteOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindTillOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LinkJournalEntryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCountedTendersOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionAccountsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.OpenSessionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordCashMovementOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RegisterHasSessionsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi;
 import com.lesconstructionssapete.stempyerpserver.modules.users.UsersApi;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.idempotency.Idempotency;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.security.EmployeeAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.security.LoginThrottle;
+import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.CompanySetupSteps;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.EntitySetupStep;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
+import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints.Action;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordLayout;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
@@ -37,10 +53,14 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  * Publishes EmployeeAccess, used by the platform's AuthFilter on each request
  * made with a POS session.
  *
- * Uses users (POS sessions), gl (the accounts), customers (a store's walk-in
- * customer), devices (the workstation, the store account), inventory (the
- * store) and staff (the PIN, POS permissions, a store's sales staff), so it
- * comes after them in AllModules.
+ * Drawer sessions at the till (§33.15 step 4b, /pos/drawer: PosDrawerService),
+ * read in the back office at /pos/sessions and /pos/cash-movements.
+ *
+ * Uses users (POS sessions), gl (the accounts, the session entries),
+ * customers (a store's walk-in customer), devices (the workstation, the store
+ * account), inventory (the store), pricing (reason codes) and staff (the PIN,
+ * POS permissions, a store's sales staff), so it comes after them in
+ * AllModules.
  */
 public class PosModule implements ERPModule {
 
@@ -55,12 +75,15 @@ public class PosModule implements ERPModule {
   public static final String TENDER_TYPES_PATH = "/pos/tender-types";
   public static final String STORES_PATH = "/pos/stores";
   public static final String REGISTERS_PATH = "/pos/registers";
+  public static final String CASH_MOVEMENTS_PATH = "/pos/cash-movements";
 
   private final PosSetupRepository setupRepository = new PosSetupRepository();
+  private final PosSessionRepository sessionRepository = new PosSessionRepository();
 
   private final LoginThrottle tillThrottle;
   private final Clock clock;
   private PosService service; // built in registerServices, used by registerRoutes
+  private PosDrawerService drawer; // likewise
 
   /**
    * @param tillThrottle failed sign-ins per workstation (TILL_MAX_FAILURES in
@@ -83,12 +106,22 @@ public class PosModule implements ERPModule {
         .declareEntity(SETUP, "the POS setup (the accounts the POS posts to)")
         .declareEntity(TENDER_TYPE, "tender types (how customers pay at the POS)")
         .declareEntity(STORE, "POS stores (a store site's POS policies)")
-        .declareEntity(REGISTER, "POS registers (a store's tills and their workstations)");
+        .declareEntity(REGISTER, "POS registers (a store's tills and their workstations)")
+        .declareEntity(PosDrawerController.SESSION_ADMIN, "drawer sessions, their cash movements and reports",
+            Action.READ)
+        .declare(PosDrawerController.OPEN, "Open a register's drawer session, counting the float")
+        .declare(PosDrawerController.CLOSE, "Close a register's drawer session with a blind count")
+        .declare(PosDrawerController.DROP, "Drop cash from the drawer to the safe")
+        .declare(PosDrawerController.PAID_IN, "Put cash in the drawer from elsewhere (paid in)")
+        .declare(PosDrawerController.PAID_OUT, "Pay a petty expense out of the drawer (paid out)")
+        .declare(PosDrawerController.NO_SALE, "Open the drawer without a sale")
+        .declare(PosDrawerController.REPORT, "See the drawer's X report and print the last Z report");
   }
 
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
-    entityRegistry.registerAll(PosSetup.class, TenderType.class, PosStore.class, PosRegister.class);
+    entityRegistry.registerAll(PosSetup.class, TenderType.class, PosStore.class, PosRegister.class,
+        PosSession.class, PosCashMovement.class);
   }
 
   /**
@@ -109,6 +142,15 @@ public class PosModule implements ERPModule {
         serviceRegistry.get(DevicesApi.class), serviceRegistry.get(InventoryApi.class),
         serviceRegistry.get(StaffApi.class), tillThrottle, clock);
     serviceRegistry.register(EmployeeAccess.class, service);
+    drawer = new PosDrawerService(serviceRegistry.get(UnitOfWorkFactory.class), serviceRegistry.get(DevicesApi.class),
+        serviceRegistry.get(GeneralLedgerApi.class), serviceRegistry.get(PricingApi.class),
+        serviceRegistry.get(StaffApi.class), serviceRegistry.get(Idempotency.class), clock,
+        new FindTillOperation(sessionRepository), new FindOpenSessionOperation(sessionRepository),
+        new FindLastClosedSessionOperation(sessionRepository), new OpenSessionOperation(sessionRepository),
+        new RecordCashMovementOperation(sessionRepository), new LinkJournalEntryOperation(sessionRepository),
+        new LoadCountedTendersOperation(sessionRepository), new LoadSessionAccountsOperation(sessionRepository),
+        new CloseSessionOperation(sessionRepository), new LoadSessionOperation(sessionRepository),
+        new FindMovementOperation(sessionRepository));
     var walkIn = new CheckWalkInCustomerOperation(setupRepository);
     serviceRegistry.get(CustomersApi.class).addUsageCheck((uow, companyId, customerId) ->
         walkIn.execute(uow, new CheckWalkInCustomerOperation.Input(companyId, customerId)));
@@ -117,6 +159,7 @@ public class PosModule implements ERPModule {
   @Override
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
     new PosController(service).register(routes);
+    new PosDrawerController(drawer, serviceRegistry.get(PermissionChecker.class)).register(routes);
 
     EntityEndpoints entities = serviceRegistry.get(EntityEndpoints.class);
     GeneralLedgerApi generalLedger = serviceRegistry.get(GeneralLedgerApi.class);
@@ -148,10 +191,29 @@ public class PosModule implements ERPModule {
 
     entities.register(routes, REGISTERS_PATH, PosRegister.DEF, REGISTER);
     entities.rules(PosRegister.DEF, new PosRegisterService(serviceRegistry.get(DevicesApi.class), generalLedger,
-        new FindStoreSiteOperation(setupRepository)));
+        new FindStoreSiteOperation(setupRepository), new RegisterHasSessionsOperation(sessionRepository),
+        new FindOpenSessionOperation(sessionRepository)));
     entities.layout(PosRegister.DEF, RecordLayout.of(PosRegister.DEF)
         .section("general", 2, PosRegister.CODE, PosRegister.NAME, PosRegister.STORE_ID,
             PosRegister.WORKSTATION_ID, PosRegister.IS_ENABLED)
         .section("cash", 2, PosRegister.HAS_CASH_DRAWER, PosRegister.CASH_ACCOUNT_ID));
+
+    // drawer sessions in the back office (§33.3): read-only, written by the till's routes
+    entities.register(routes, PosDrawerController.SESSIONS_PATH, PosSession.DEF, PosDrawerController.SESSION_ADMIN,
+        Action.READ);
+    entities.layout(PosSession.DEF, RecordLayout.of(PosSession.DEF)
+        .section("general", 2, PosSession.REGISTER_ID, PosSession.SESSION_NO, PosSession.STATUS,
+            PosSession.BUSINESS_DATE, PosSession.WORKSTATION_ID)
+        .section("opening", 2, PosSession.OPENED_AT, PosSession.OPENED_BY_EMPLOYEE_ID, PosSession.OPENING_FLOAT,
+            PosSession.FLOAT_FROM_SAFE, PosSession.OPENING_JOURNAL_ENTRY_ID)
+        .section("closing", 2, PosSession.CLOSED_AT, PosSession.CLOSED_BY_EMPLOYEE_ID, PosSession.CASH_EXPECTED,
+            PosSession.CASH_COUNTED, PosSession.CASH_OVER_SHORT, PosSession.CLOSING_FLOAT,
+            PosSession.CLOSING_JOURNAL_ENTRY_ID));
+    entities.register(routes, CASH_MOVEMENTS_PATH, PosCashMovement.DEF, PosDrawerController.SESSION_ADMIN,
+        Action.READ);
+    entities.layout(PosCashMovement.DEF, RecordLayout.of(PosCashMovement.DEF)
+        .section("general", 2, PosCashMovement.SESSION_ID, PosCashMovement.MOVEMENT_NO, PosCashMovement.KIND,
+            PosCashMovement.AMOUNT, PosCashMovement.GL_ACCOUNT_ID, PosCashMovement.REASON_CODE,
+            PosCashMovement.EMPLOYEE_ID, PosCashMovement.JOURNAL_ENTRY_ID, PosCashMovement.NOTE));
   }
 }

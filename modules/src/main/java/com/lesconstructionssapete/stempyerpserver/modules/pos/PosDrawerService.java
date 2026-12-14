@@ -1,0 +1,487 @@
+package com.lesconstructionssapete.stempyerpserver.modules.pos;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.lesconstructionssapete.stempyerpserver.modules.devices.DevicesApi;
+import com.lesconstructionssapete.stempyerpserver.modules.devices.DevicesApi.PairedWorkstation;
+import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
+import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi.JournalEntryRequest;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.DrawerViews.DrawerState;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.DrawerViews.MovementView;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.DrawerViews.Report;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.CountedTender;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.SessionAccounts;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.StoredMovement;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.StoredSession;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.TillRegister;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.CloseSessionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindLastClosedSessionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindMovementOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOpenSessionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindTillOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LinkJournalEntryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCountedTendersOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionAccountsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionOperation.SessionData;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.OpenSessionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordCashMovementOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Reason;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.ReasonKind;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi.Employee;
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
+import com.lesconstructionssapete.stempyerpserver.platform.error.FieldError;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ForbiddenException;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
+import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
+import com.lesconstructionssapete.stempyerpserver.platform.idempotency.Idempotency;
+import com.lesconstructionssapete.stempyerpserver.platform.idempotency.IdempotencyKey;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
+
+/**
+ * ORCHESTRATOR of the drawer sessions (docs/ARCHITECTURE.md §33.3, §33.15
+ * step 4b): the till's register, opening its drawer with a float, cash
+ * movements, the X report, the blind-count close and its Z report, and the
+ * journal entries they post (§33.13). The caller (PosDrawerController)
+ * checked the permission.
+ *
+ * Every till route works on the register of the request's workstation (its
+ * X-Device-Key, which the AuthFilter matched to the POS session), with the
+ * POS session's employee: 403 POS_SESSION_REQUIRED without one, 409
+ * NOT_A_REGISTER when no register stands on the workstation.
+ *
+ * Dates: entries are dated the company's today (RequestContext.today), not a
+ * chosen work date: a till posts the day it is.
+ */
+public class PosDrawerService {
+
+  /** The idempotency scope of the cash movements. */
+  static final String MOVEMENT_SCOPE = "pos.cash-movement";
+
+  private final UnitOfWorkFactory uowFactory;
+  private final DevicesApi devices;
+  private final GeneralLedgerApi generalLedger;
+  private final PricingApi pricing;
+  private final StaffApi staff;
+  private final Idempotency idempotency;
+  private final Clock clock;
+  private final FindTillOperation findTill;
+  private final FindOpenSessionOperation findOpenSession;
+  private final FindLastClosedSessionOperation findLastClosed;
+  private final OpenSessionOperation openSession;
+  private final RecordCashMovementOperation recordMovement;
+  private final LinkJournalEntryOperation linkEntry;
+  private final LoadCountedTendersOperation loadCountedTenders;
+  private final LoadSessionAccountsOperation loadAccounts;
+  private final CloseSessionOperation closeSession;
+  private final LoadSessionOperation loadSession;
+  private final FindMovementOperation findMovement;
+
+  public PosDrawerService(UnitOfWorkFactory uowFactory, DevicesApi devices, GeneralLedgerApi generalLedger,
+      PricingApi pricing, StaffApi staff, Idempotency idempotency, Clock clock, FindTillOperation findTill,
+      FindOpenSessionOperation findOpenSession, FindLastClosedSessionOperation findLastClosed,
+      OpenSessionOperation openSession, RecordCashMovementOperation recordMovement,
+      LinkJournalEntryOperation linkEntry, LoadCountedTendersOperation loadCountedTenders,
+      LoadSessionAccountsOperation loadAccounts, CloseSessionOperation closeSession,
+      LoadSessionOperation loadSession, FindMovementOperation findMovement) {
+    this.uowFactory = uowFactory;
+    this.devices = devices;
+    this.generalLedger = generalLedger;
+    this.pricing = pricing;
+    this.staff = staff;
+    this.idempotency = idempotency;
+    this.clock = clock;
+    this.findTill = findTill;
+    this.findOpenSession = findOpenSession;
+    this.findLastClosed = findLastClosed;
+    this.openSession = openSession;
+    this.recordMovement = recordMovement;
+    this.linkEntry = linkEntry;
+    this.loadCountedTenders = loadCountedTenders;
+    this.loadAccounts = loadAccounts;
+    this.closeSession = closeSession;
+    this.loadSession = loadSession;
+    this.findMovement = findMovement;
+  }
+
+  /** A movement and whether it replays an earlier request with the same Idempotency-Key. */
+  public record Recorded(MovementView movement, boolean replayed) {
+  }
+
+  private record Till(PairedWorkstation workstation, TillRegister register) {
+  }
+
+  // ---- the till ----
+
+  /** GET /pos/drawer: the till's register, its open session if any, the float the last one left. */
+  public DrawerState state(RequestContext rc, String deviceKey) {
+    return uowFactory.execute(uow -> {
+      Till till = till(uow, rc, deviceKey, false);
+      return state(uow, rc, till, findOpenSession.execute(uow, new FindOpenSessionOperation.Input(rc.companyId(),
+          till.register().id(), false)), List.of());
+    });
+  }
+
+  /**
+   * POST /pos/drawer/open {openingFloat}: opens the register's drawer. The
+   * register and its store must be enabled and the workstation at the
+   * store's site (409 REGISTER_DISABLED, STORE_DISABLED,
+   * WORKSTATION_OF_ANOTHER_STORE: what 4a checked only when the register was
+   * saved), with no session open (409 SESSION_ALREADY_OPEN). A register
+   * without a cash drawer opens with no float (422 openingFloat:
+   * NO_CASH_DRAWER). A float other than what the last session left posts the
+   * difference between the till and the safe. A drawer the workstation
+   * doesn't drive is a warning (CASH_DRAWER_NOT_WIRED).
+   */
+  public DrawerState open(RequestContext rc, String deviceKey, JsonNode body) {
+    DrawerForms.Open form = DrawerForms.open(body);
+    return uowFactory.execute(uow -> {
+      Till till = till(uow, rc, deviceKey, true);
+      TillRegister register = till.register();
+      if (!register.isEnabled()) {
+        throw new ConflictException("REGISTER_DISABLED", "Register " + register.code() + " is disabled");
+      }
+      if (!register.storeIsEnabled()) {
+        throw new ConflictException("STORE_DISABLED", "Store " + register.storeCode() + " is disabled");
+      }
+      if (till.workstation().siteId() == null || till.workstation().siteId() != register.storeSiteId()) {
+        throw (ConflictException) new ConflictException("WORKSTATION_OF_ANOTHER_STORE", "Workstation "
+            + till.workstation().code() + " isn't at this register's store")
+            .param("code", till.workstation().code());
+      }
+      if (findOpenSession.execute(uow, new FindOpenSessionOperation.Input(rc.companyId(), register.id(), false))
+          .isPresent()) {
+        throw new ConflictException("SESSION_ALREADY_OPEN", "Register " + register.code()
+            + " already has an open drawer session: close it first");
+      }
+      BigDecimal openingFloat = form.openingFloat() == null ? zero() : form.openingFloat().amount();
+      if (!register.hasCashDrawer() && openingFloat.signum() != 0) {
+        Validation.check().add("openingFloat", "NO_CASH_DRAWER", "this register takes no cash").throwIfInvalid();
+      }
+      BigDecimal left = register.hasCashDrawer() ? findLastClosed.execute(uow,
+          new FindLastClosedSessionOperation.Input(rc.companyId(), register.id()))
+          .map(StoredSession::closingFloat).filter(f -> f != null).orElse(zero()) : zero();
+      BigDecimal fromSafe = openingFloat.subtract(left);
+      SessionAccounts accounts = loadAccounts.execute(uow, new LoadSessionAccountsOperation.Input(rc.companyId()));
+      if (fromSafe.signum() != 0) {
+        requireAccounts(register, accounts, true, false);
+      }
+      Instant now = clock.instant();
+      var opened = openSession.execute(uow, new OpenSessionOperation.Input(rc.companyId(), register.id(),
+          till.workstation().id(), rc.today(), now, employee(rc), openingFloat,
+          form.openingFloat() == null || form.openingFloat().denominations() == null ? null
+              : form.openingFloat().denominations().toString(),
+          fromSafe, rc.userId()));
+      String sessionNo = SessionJournal.sessionNo(register.code(), opened.sessionNo());
+      Optional<JournalEntryRequest> entry = SessionJournal.opening(rc.today(), opened.id(), sessionNo, fromSafe,
+          register.cashAccountId() == null ? 0 : register.cashAccountId(), accounts.safeAccountId());
+      if (entry.isPresent()) {
+        long entryId = generalLedger.post(uow, rc, entry.get()).id();
+        linkEntry.execute(uow, new LinkJournalEntryOperation.Input(rc.companyId(),
+            LinkJournalEntryOperation.Target.SESSION_OPENING, opened.id(), entryId));
+      }
+      List<FieldError> warnings = new ArrayList<>();
+      if (register.hasCashDrawer() && !till.workstation().cashDrawerWired()) {
+        warnings.add(new FieldError("register", "CASH_DRAWER_NOT_WIRED", "workstation "
+            + till.workstation().code() + " has no cash drawer set up: open it by hand",
+            Validation.params("code", till.workstation().code())));
+      }
+      return state(uow, rc, till, findOpenSession.execute(uow, new FindOpenSessionOperation.Input(
+          rc.companyId(), register.id(), false)), warnings);
+    });
+  }
+
+  /**
+   * POST /pos/drawer/drops, /paid-ins, /paid-outs, /no-sales: a movement of
+   * the open session (409 NO_OPEN_SESSION), on a register with a drawer (409
+   * NO_CASH_DRAWER). A paid out names an enabled PAID_OUT reason code and a
+   * postable account, a paid in a postable account other than the till, a no
+   * sale an enabled NO_SALE reason code (422 UNKNOWN_REASON_CODE,
+   * INVALID_REFERENCE, HEADING_ACCOUNT, ACCOUNT_DISABLED, TILL_ACCOUNT). Each
+   * but a no sale posts its entry at once. With an Idempotency-Key, a retry
+   * of the same request answers the first movement instead of a second one.
+   */
+  public Recorded movement(RequestContext rc, String deviceKey, CashMovementKind kind, JsonNode body,
+      String idempotencyHeader) {
+    DrawerForms.Movement form = DrawerForms.movement(body, kind);
+    IdempotencyKey key = IdempotencyKey.fromHeader(rc.companyId(), rc.userId(), MOVEMENT_SCOPE + "." + kind.name(),
+        idempotencyHeader);
+    String hash = Idempotency.hash(body);
+    return uowFactory.execute(uow -> {
+      if (key != null) {
+        Optional<String> done = idempotency.begin(uow, key, hash);
+        if (done.isPresent()) {
+          return new Recorded(movementView(uow, rc, Long.parseLong(done.get())), true);
+        }
+      }
+      Till till = till(uow, rc, deviceKey, false);
+      TillRegister register = till.register();
+      StoredSession session = openSession(uow, rc, register, true);
+      if (!register.hasCashDrawer()) {
+        throw new ConflictException("NO_CASH_DRAWER", "Register " + register.code() + " has no cash drawer");
+      }
+      Validation v = Validation.check();
+      if (form.reasonCode() != null) {
+        ReasonKind wanted = kind == CashMovementKind.PAID_OUT ? ReasonKind.PAID_OUT : ReasonKind.NO_SALE;
+        Reason reason = pricing.reasons(uow, rc.companyId(), Set.of(form.reasonCode())).get(form.reasonCode());
+        if (reason == null || !reason.isEnabled() || reason.kind() != wanted) {
+          v.add("reasonCode", "UNKNOWN_REASON_CODE", "no enabled " + wanted + " reason code " + form.reasonCode(),
+              Validation.params("code", form.reasonCode(), "kind", wanted.name()));
+        }
+      }
+      if (form.accountId() != null) {
+        if (form.accountId().equals(register.cashAccountId())) {
+          v.add("accountId", "TILL_ACCOUNT", "is the register's till account");
+        } else {
+          PosAccounts.checkPostable(generalLedger, uow, rc.companyId(), "accountId", form.accountId(), true, v);
+        }
+      }
+      v.throwIfInvalid();
+      SessionAccounts accounts = loadAccounts.execute(uow, new LoadSessionAccountsOperation.Input(rc.companyId()));
+      if (kind != CashMovementKind.NO_SALE) {
+        requireAccounts(register, accounts, kind == CashMovementKind.DROP, false);
+      }
+      StoredMovement movement = recordMovement.execute(uow, new RecordCashMovementOperation.Input(rc.companyId(),
+          session.id(), kind, kind == CashMovementKind.NO_SALE ? zero() : form.amount(), form.accountId(),
+          form.reasonCode(), form.note(), employee(rc), clock.instant(), rc.userId()));
+      String no = SessionJournal.movementNo(SessionJournal.sessionNo(register.code(), session.sessionNo()),
+          movement.movementNo());
+      Optional<JournalEntryRequest> entry = SessionJournal.movement(rc.today(), movement.id(), no, kind,
+          movement.amount(), register.cashAccountId() == null ? 0 : register.cashAccountId(),
+          kind == CashMovementKind.DROP ? accounts.safeAccountId() : form.accountId());
+      if (entry.isPresent()) {
+        long entryId = generalLedger.post(uow, rc, entry.get()).id();
+        linkEntry.execute(uow, new LinkJournalEntryOperation.Input(rc.companyId(),
+            LinkJournalEntryOperation.Target.CASH_MOVEMENT, movement.id(), entryId));
+      }
+      if (key != null) {
+        idempotency.complete(uow, key, String.valueOf(movement.id()));
+      }
+      return new Recorded(movementView(uow, rc, movement.id()), false);
+    });
+  }
+
+  /** GET /pos/drawer/x-report: the open session so far (409 NO_OPEN_SESSION). Changes nothing. */
+  public Report xReport(RequestContext rc, String deviceKey) {
+    return uowFactory.execute(uow -> {
+      Till till = till(uow, rc, deviceKey, false);
+      return report(uow, rc, openSession(uow, rc, till.register(), false).id());
+    });
+  }
+
+  /**
+   * POST /pos/drawer/close {counts, closingFloat}: the blind count, then the
+   * Z report. One count per enabled counted tender type, cash only with a
+   * drawer (422 counts: COUNT_MISSING, counts[i].tenderTypeId: NOT_COUNTED);
+   * closingFloat, what stays in the drawer, is required with a drawer and at
+   * most the cash counted (MORE_THAN_COUNTED). Posts each tender's over or
+   * short, and the cash counted less the closing float from the till to the
+   * safe; a closed session never reopens.
+   */
+  public Report close(RequestContext rc, String deviceKey, JsonNode body) {
+    DrawerForms.Close form = DrawerForms.close(body);
+    return uowFactory.execute(uow -> {
+      Till till = till(uow, rc, deviceKey, false);
+      TillRegister register = till.register();
+      StoredSession session = openSession(uow, rc, register, true);
+      List<CountedTender> tenders = loadCountedTenders.execute(uow,
+          new LoadCountedTendersOperation.Input(rc.companyId())).stream()
+          .filter(t -> t.kind() != TenderKind.CASH || register.hasCashDrawer()).toList();
+      Map<Long, CountedTender> byId = new LinkedHashMap<>();
+      tenders.forEach(t -> byId.put(t.id(), t));
+
+      Validation v = Validation.check();
+      Map<Long, DrawerForms.Count> counted = new HashMap<>();
+      for (int i = 0; i < form.counts().size(); i++) {
+        DrawerForms.CountedTender c = form.counts().get(i);
+        if (!byId.containsKey(c.tenderTypeId())) {
+          v.add("counts[" + i + "].tenderTypeId", "NOT_COUNTED",
+              "isn't an enabled tender type counted at this register's close");
+        } else {
+          counted.put(c.tenderTypeId(), c.count());
+        }
+      }
+      List<String> missing = tenders.stream().filter(t -> !counted.containsKey(t.id())).map(CountedTender::code)
+          .toList();
+      if (!missing.isEmpty() && v.isValid()) {
+        v.add("counts", "COUNT_MISSING", "count every tender type: " + String.join(", ", missing),
+            Validation.params("codes", missing));
+      }
+      BigDecimal expectedCash = DrawerViews.expectedCash(session.openingFloat(), movements(uow, rc, session));
+      BigDecimal cashCounted = zero();
+      for (CountedTender t : tenders) {
+        if (t.kind() == TenderKind.CASH && counted.containsKey(t.id())) {
+          cashCounted = cashCounted.add(counted.get(t.id()).amount());
+        }
+      }
+      BigDecimal closingFloat = form.closingFloat();
+      if (register.hasCashDrawer()) {
+        if (closingFloat == null) {
+          v.add("closingFloat", "REQUIRED", "is required: the cash left in the drawer for the next session");
+        } else if (v.isValid() && closingFloat.compareTo(cashCounted) > 0) {
+          v.add("closingFloat", "MORE_THAN_COUNTED", "is more than the cash counted");
+        }
+      } else if (closingFloat != null && closingFloat.signum() != 0) {
+        v.add("closingFloat", "NO_CASH_DRAWER", "this register takes no cash");
+      }
+      v.throwIfInvalid();
+
+      // expected per tender: the cash on the first cash tender type; the others take payments from step 4d
+      List<CloseSessionOperation.Count> counts = new ArrayList<>();
+      List<SessionJournal.Difference> differences = new ArrayList<>();
+      boolean cashTaken = false;
+      for (CountedTender t : tenders) {
+        BigDecimal expected = zero();
+        if (t.kind() == TenderKind.CASH && !cashTaken) {
+          expected = expectedCash;
+          cashTaken = true;
+        }
+        DrawerForms.Count c = counted.get(t.id());
+        BigDecimal overShort = c.amount().subtract(expected);
+        counts.add(new CloseSessionOperation.Count(t.id(), expected, c.amount(), overShort,
+            c.denominations() == null ? null : c.denominations().toString()));
+        if (overShort.signum() != 0) {
+          Long account = t.kind() == TenderKind.CASH ? register.cashAccountId() : t.glAccountId();
+          differences.add(new SessionJournal.Difference(account == null ? 0 : account, t.code(), overShort));
+        }
+      }
+      BigDecimal toSafe = register.hasCashDrawer() ? cashCounted.subtract(closingFloat) : zero();
+      SessionAccounts accounts = loadAccounts.execute(uow, new LoadSessionAccountsOperation.Input(rc.companyId()));
+      if (!differences.isEmpty() || toSafe.signum() > 0) {
+        requireAccounts(register, accounts, toSafe.signum() > 0, !differences.isEmpty());
+      }
+      String sessionNo = SessionJournal.sessionNo(register.code(), session.sessionNo());
+      Long entryId = SessionJournal.closing(rc.today(), session.id(), sessionNo, differences,
+          accounts.overShortAccountId(), toSafe, register.cashAccountId(), accounts.safeAccountId())
+          .map(e -> generalLedger.post(uow, rc, e).id()).orElse(null);
+      boolean cash = register.hasCashDrawer();
+      closeSession.execute(uow, new CloseSessionOperation.Input(rc.companyId(), session.id(), clock.instant(),
+          employee(rc), counts, cash ? expectedCash : null, cash ? cashCounted : null,
+          cash ? cashCounted.subtract(expectedCash) : null, cash ? closingFloat : null, entryId, rc.userId()));
+      return report(uow, rc, session.id());
+    });
+  }
+
+  /** GET /pos/drawer/last-report: the register's last Z report, to print again (404 NO_CLOSED_SESSION). */
+  public Report lastReport(RequestContext rc, String deviceKey) {
+    return uowFactory.execute(uow -> {
+      Till till = till(uow, rc, deviceKey, false);
+      StoredSession last = findLastClosed.execute(uow, new FindLastClosedSessionOperation.Input(rc.companyId(),
+          till.register().id())).orElseThrow(() -> new ResourceNotFoundException("NO_CLOSED_SESSION",
+              "This register has no closed session yet"));
+      return report(uow, rc, last.id());
+    });
+  }
+
+  // ---- the back office ----
+
+  /** GET /pos/sessions/{id}/report: any session's X or Z report (404 NOT_FOUND). */
+  public Report report(RequestContext rc, long sessionId) {
+    return uowFactory.executeReadOnly(uow -> report(uow, rc, sessionId));
+  }
+
+  // ---- helpers ----
+
+  private Till till(UnitOfWork uow, RequestContext rc, String deviceKey, boolean lock) {
+    employee(rc);
+    PairedWorkstation workstation = (deviceKey == null ? Optional.<PairedWorkstation>empty()
+        : devices.workstation(uow, rc.companyId(), deviceKey))
+        .orElseThrow(() -> new ForbiddenException("DEVICE_NOT_PAIRED",
+            "This computer is not paired to a workstation of this company"));
+    TillRegister register = findTill.execute(uow, new FindTillOperation.Input(rc.companyId(), workstation.id(),
+        lock)).orElseThrow(() -> (ConflictException) new ConflictException("NOT_A_REGISTER", "Workstation "
+            + workstation.code() + " is no register's").param("code", workstation.code()));
+    return new Till(workstation, register);
+  }
+
+  private static long employee(RequestContext rc) {
+    if (rc.employeeId() == null) {
+      throw new ForbiddenException("POS_SESSION_REQUIRED", "Sign in to the POS with a staff ID and PIN first");
+    }
+    return rc.employeeId();
+  }
+
+  private StoredSession openSession(UnitOfWork uow, RequestContext rc, TillRegister register, boolean lock) {
+    return findOpenSession.execute(uow, new FindOpenSessionOperation.Input(rc.companyId(), register.id(), lock))
+        .orElseThrow(() -> new ConflictException("NO_OPEN_SESSION", "Register " + register.code()
+            + " has no open drawer session: open it first"));
+  }
+
+  private List<StoredMovement> movements(UnitOfWork uow, RequestContext rc, StoredSession session) {
+    return loadSession.execute(uow, new LoadSessionOperation.Input(rc.companyId(), session.id())).orElseThrow()
+        .movements();
+  }
+
+  /** 409 POS_SETUP_INCOMPLETE (param missing) when an account these postings need isn't set. */
+  private static void requireAccounts(TillRegister register, SessionAccounts accounts, boolean safe,
+      boolean overShort) {
+    List<String> missing = new ArrayList<>();
+    if (register.cashAccountId() == null) {
+      missing.add("cashAccountId");
+    }
+    if (safe && accounts.safeAccountId() == null) {
+      missing.add("safeAccountId");
+    }
+    if (overShort && accounts.overShortAccountId() == null) {
+      missing.add("overShortAccountId");
+    }
+    if (!missing.isEmpty()) {
+      throw (ConflictException) new ConflictException("POS_SETUP_INCOMPLETE",
+          "The POS setup or the register lacks the accounts this posts to: " + String.join(", ", missing))
+          .param("missing", List.copyOf(missing));
+    }
+  }
+
+  private DrawerState state(UnitOfWork uow, RequestContext rc, Till till, Optional<StoredSession> open,
+      List<FieldError> warnings) {
+    TillRegister register = till.register();
+    BigDecimal left = register.hasCashDrawer() ? findLastClosed.execute(uow,
+        new FindLastClosedSessionOperation.Input(rc.companyId(), register.id()))
+        .map(StoredSession::closingFloat).filter(f -> f != null).map(DrawerViews::money).orElse(zero()) : null;
+    Map<Long, Employee> employees = open.isEmpty() ? Map.of()
+        : staff.employees(uow, rc.companyId(), Set.of(open.get().openedByEmployeeId()));
+    return new DrawerState(DrawerViews.register(register), register.hasCashDrawer(), DrawerViews.store(register),
+        open.map(s -> DrawerViews.summary(s, register, employees)).orElse(null), left, List.copyOf(warnings));
+  }
+
+  private MovementView movementView(UnitOfWork uow, RequestContext rc, long movementId) {
+    StoredMovement m = findMovement.execute(uow, new FindMovementOperation.Input(rc.companyId(), movementId))
+        .orElseThrow();
+    SessionData d = loadSession.execute(uow, new LoadSessionOperation.Input(rc.companyId(), m.sessionId()))
+        .orElseThrow();
+    return DrawerViews.movement(m, d.session(), d.register(), staff.employees(uow, rc.companyId(),
+        Set.of(m.employeeId())));
+  }
+
+  private Report report(UnitOfWork uow, RequestContext rc, long sessionId) {
+    SessionData d = loadSession.execute(uow, new LoadSessionOperation.Input(rc.companyId(), sessionId))
+        .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "Session not found"));
+    Set<Long> ids = new HashSet<>();
+    ids.add(d.session().openedByEmployeeId());
+    if (d.session().closedByEmployeeId() != null) {
+      ids.add(d.session().closedByEmployeeId());
+    }
+    d.movements().forEach(m -> ids.add(m.employeeId()));
+    return DrawerViews.report(d.session(), d.register(), d.movements(), d.counts(), d.tenders(),
+        staff.employees(uow, rc.companyId(), ids));
+  }
+
+  private static BigDecimal zero() {
+    return BigDecimal.ZERO.setScale(2);
+  }
+}

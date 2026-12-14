@@ -1,0 +1,192 @@
+package com.lesconstructionssapete.stempyerpserver.modules.pos;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.CountedTender;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.StoredCount;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.StoredMovement;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.StoredSession;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.TillRegister;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi.Employee;
+import com.lesconstructionssapete.stempyerpserver.platform.error.FieldError;
+
+/**
+ * What the drawer routes answer (docs/ARCHITECTURE.md §33.3), and how they
+ * are built from what is stored. Pure. Amounts in the base currency, with 2
+ * decimals.
+ */
+final class DrawerViews {
+
+  private DrawerViews() {
+  }
+
+  record Ref(long id, String code, String name) {
+  }
+
+  record EmployeeRef(long id, String employeeNo, String name) {
+  }
+
+  /** An open session, as GET /pos/drawer shows it. */
+  record SessionSummary(long id, String sessionNo, LocalDate businessDate, Instant openedAt, EmployeeRef openedBy,
+      BigDecimal openingFloat) {
+  }
+
+  /**
+   * GET /pos/drawer, and POST /pos/drawer/open's answer: the till's register,
+   * its open session (null: none), and what the last session left in the
+   * drawer (the float to count).
+   */
+  record DrawerState(Ref register, boolean hasCashDrawer, Ref store, SessionSummary session,
+      BigDecimal lastClosingFloat, List<FieldError> warnings) {
+  }
+
+  record MovementView(long id, long sessionId, String movementNo, CashMovementKind kind, BigDecimal amount,
+      Long accountId, String reasonCode, String note, EmployeeRef employee, Instant createdAt,
+      Long journalEntryId) {
+  }
+
+  record Totals(int drops, BigDecimal dropTotal, int paidIns, BigDecimal paidInTotal, int paidOuts,
+      BigDecimal paidOutTotal, int noSales) {
+  }
+
+  /** A counted tender: counted and overShort null on an X report. */
+  record TenderLine(long tenderTypeId, String code, String name, TenderKind kind, BigDecimal expected,
+      BigDecimal counted, BigDecimal overShort) {
+  }
+
+  /**
+   * An X report (an open session so far, report "X") or a Z report (a closed
+   * one, "Z"). The cash figures past cashExpected are null on an X report.
+   */
+  record Report(String report, long sessionId, String sessionNo, SessionStatus status, Ref register, Ref store,
+      LocalDate businessDate, Instant openedAt, EmployeeRef openedBy, Instant closedAt, EmployeeRef closedBy,
+      BigDecimal openingFloat, BigDecimal floatFromSafe, List<MovementView> movements, Totals totals,
+      List<TenderLine> tenders, BigDecimal cashExpected, BigDecimal cashCounted, BigDecimal cashOverShort,
+      BigDecimal closingFloat, BigDecimal cashToSafe, Long openingJournalEntryId, Long closingJournalEntryId) {
+  }
+
+  // ---- building ----
+
+  static BigDecimal money(BigDecimal amount) {
+    return amount == null ? null : amount.setScale(2, RoundingMode.HALF_UP);
+  }
+
+  static EmployeeRef employee(Map<Long, Employee> employees, Long id) {
+    if (id == null) {
+      return null;
+    }
+    Employee e = employees.get(id);
+    return e == null ? new EmployeeRef(id, null, null) : new EmployeeRef(id, e.employeeNo(), e.name());
+  }
+
+  static Ref register(TillRegister r) {
+    return new Ref(r.id(), r.code(), r.name());
+  }
+
+  static Ref store(TillRegister r) {
+    return new Ref(r.storeId(), r.storeCode(), r.storeName());
+  }
+
+  static SessionSummary summary(StoredSession s, TillRegister r, Map<Long, Employee> employees) {
+    return new SessionSummary(s.id(), SessionJournal.sessionNo(r.code(), s.sessionNo()), s.businessDate(),
+        s.openedAt(), employee(employees, s.openedByEmployeeId()), money(s.openingFloat()));
+  }
+
+  static MovementView movement(StoredMovement m, StoredSession s, TillRegister r, Map<Long, Employee> employees) {
+    return new MovementView(m.id(), s.id(), SessionJournal.movementNo(SessionJournal.sessionNo(r.code(),
+        s.sessionNo()), m.movementNo()), m.kind(), money(m.amount()), m.glAccountId(), m.reasonCode(), m.note(),
+        employee(employees, m.employeeId()), m.createdAt(), m.journalEntryId());
+  }
+
+  /**
+   * The cash the drawer should hold now: the opening float, plus what was
+   * paid in, less what was paid out or dropped. Sales add to it from §33.15
+   * step 4d.
+   */
+  static BigDecimal expectedCash(BigDecimal openingFloat, List<StoredMovement> movements) {
+    BigDecimal cash = openingFloat;
+    for (StoredMovement m : movements) {
+      cash = switch (m.kind()) {
+        case PAID_IN -> cash.add(m.amount());
+        case PAID_OUT, DROP -> cash.subtract(m.amount());
+        case NO_SALE -> cash;
+      };
+    }
+    return money(cash);
+  }
+
+  /**
+   * The report of a session: X while it is open, Z once closed. For an open
+   * session, {@code tenders} are the tender types counted now, each expected
+   * at 0 but cash (one cash tender type takes the expected cash).
+   */
+  static Report report(StoredSession s, TillRegister r, List<StoredMovement> movements, List<StoredCount> counts,
+      List<CountedTender> tenders, Map<Long, Employee> employees) {
+    boolean closed = s.status() == SessionStatus.CLOSED;
+    String no = SessionJournal.sessionNo(r.code(), s.sessionNo());
+    List<MovementView> views = movements.stream().map(m -> movement(m, s, r, employees)).toList();
+    Totals totals = totals(movements);
+    List<TenderLine> lines = new ArrayList<>();
+    if (closed) {
+      Map<Long, CountedTender> byId = new java.util.HashMap<>();
+      tenders.forEach(t -> byId.put(t.id(), t));
+      for (StoredCount c : counts) {
+        CountedTender t = byId.get(c.tenderTypeId());
+        lines.add(new TenderLine(c.tenderTypeId(), t == null ? null : t.code(), t == null ? null : t.name(),
+            t == null ? null : t.kind(), money(c.expected()), money(c.counted()), money(c.overShort())));
+      }
+    } else {
+      BigDecimal cash = expectedCash(s.openingFloat(), movements);
+      boolean cashTaken = false;
+      for (CountedTender t : tenders) {
+        if (t.kind() == TenderKind.CASH && !r.hasCashDrawer()) {
+          continue;
+        }
+        BigDecimal expected = BigDecimal.ZERO.setScale(2);
+        if (t.kind() == TenderKind.CASH && !cashTaken) {
+          expected = cash;
+          cashTaken = true;
+        }
+        lines.add(new TenderLine(t.id(), t.code(), t.name(), t.kind(), expected, null, null));
+      }
+    }
+    BigDecimal cashExpected = closed ? money(s.cashExpected()) : r.hasCashDrawer()
+        ? expectedCash(s.openingFloat(), movements) : null;
+    BigDecimal toSafe = closed && s.cashCounted() != null && s.closingFloat() != null
+        ? money(s.cashCounted().subtract(s.closingFloat())) : null;
+    return new Report(closed ? "Z" : "X", s.id(), no, s.status(), register(r), store(r), s.businessDate(),
+        s.openedAt(), employee(employees, s.openedByEmployeeId()), s.closedAt(),
+        employee(employees, s.closedByEmployeeId()), money(s.openingFloat()), money(s.floatFromSafe()), views,
+        totals, List.copyOf(lines), cashExpected, money(s.cashCounted()), money(s.cashOverShort()),
+        money(s.closingFloat()), toSafe, s.openingJournalEntryId(), s.closingJournalEntryId());
+  }
+
+  private static Totals totals(List<StoredMovement> movements) {
+    int drops = 0, paidIns = 0, paidOuts = 0, noSales = 0;
+    BigDecimal drop = BigDecimal.ZERO, in = BigDecimal.ZERO, out = BigDecimal.ZERO;
+    for (StoredMovement m : movements) {
+      switch (m.kind()) {
+        case DROP -> {
+          drops++;
+          drop = drop.add(m.amount());
+        }
+        case PAID_IN -> {
+          paidIns++;
+          in = in.add(m.amount());
+        }
+        case PAID_OUT -> {
+          paidOuts++;
+          out = out.add(m.amount());
+        }
+        case NO_SALE -> noSales++;
+      }
+    }
+    return new Totals(drops, money(drop), paidIns, money(in), paidOuts, money(out), noSales);
+  }
+}

@@ -135,7 +135,8 @@ class PosRolesMySqlTest {
     assertTrue(history.get(0).get("changes").has("permissions"), history.toString());
 
     // what a POS role can name: the pos module's and this test's
-    assertEquals(List.of("pos.sale.make", REFUND, SELL), names(ok(200, send("GET", StaffModule.POS_PERMISSIONS_PATH, null,
+    assertEquals(List.of("pos.cash.drop", "pos.cash.noSale", "pos.cash.paidIn", "pos.cash.paidOut",
+        "pos.report.read", "pos.sale.make", "pos.session.close", "pos.session.open", REFUND, SELL), names(ok(200, send("GET", StaffModule.POS_PERMISSIONS_PATH, null,
         reader)).get("data")));
     // reading isn't changing
     assertEquals(403, send("POST", ROLES, "{\"code\": \"X\", \"name\": \"X\"}", reader).statusCode());
@@ -192,7 +193,8 @@ class PosRolesMySqlTest {
     assertEquals(Set.of(), posPermissions(id));
     ok(200, send("PATCH", ROLES + "/" + cashier, "{\"version\": %d, \"isEnabled\": true, \"allPermissions\": true}"
         .formatted(role.get("version").asLong()), admin));
-    Set<String> all = Set.of("pos.sale.make", SELL, REFUND); // every POS permission declared
+    Set<String> all = Set.of("pos.cash.drop", "pos.cash.noSale", "pos.cash.paidIn", "pos.cash.paidOut",
+        "pos.report.read", "pos.sale.make", "pos.session.close", "pos.session.open", SELL, REFUND); // every POS permission declared
     assertEquals(all, check("P-1", "1234", store).orElseThrow().permissions());
     assertEquals(all, posPermissions(id));
     assertEquals(Set.of(), posPermissions(id, store3), "not at a store that isn't theirs");

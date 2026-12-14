@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-14 (POS step 4a, §33.15; inventory step 6, §30.11; the foundation work: a new schema baseline frozen at V9, §35; roles per company and the SYSTEM company, §16; field permissions, §16.3; events, §9; company setup profiles, §34)._
+_Last synced with the code: 2026-12-14 (POS steps 4a and 4b, §33.15; inventory step 6, §30.11; the foundation work: a new schema baseline frozen at V9, §35; roles per company and the SYSTEM company, §16; field permissions, §16.3; events, §9; company setup profiles, §34)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.23, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -20,7 +20,7 @@ Update this block with every merge. Each line points at its design.
 
 Everything in "Progress" marked done is merged into `main`; pushed up to the tax admin routes (2026-12-11).
 
-**POS plan (2026-12-14)**: the first store is a sawmill's counter, the POS stays general. §33.15 is reordered and its step 4 split into six branches (4a to 4f); units with conversions, sales on account, quotes and tax exemption come before gift cards and layaways; the units and the register catalog are §33.17. Inventory step 6 done the same day (§30.11 step 6, V14): invoices and credit notes move stock and post COGS, one location per invoice. 4a (POS setup, V15) built the same day: stores, registers, tender types, the POS accounts and the `pos` profile (§33.15 step 4a, as built). **Next:** 4b (drawer sessions); the units' design before 4c. The desktop picks up the sign-in meanwhile.
+**POS plan (2026-12-14)**: the first store is a sawmill's counter, the POS stays general. §33.15 is reordered and its step 4 split into six branches (4a to 4f); units with conversions, sales on account, quotes and tax exemption come before gift cards and layaways; the units and the register catalog are §33.17. Inventory step 6 done the same day (§30.11 step 6, V14): invoices and credit notes move stock and post COGS, one location per invoice. 4a (POS setup, V15) built the same day: stores, registers, tender types, the POS accounts and the `pos` profile (§33.15 step 4a, as built). 4b (drawer sessions, V16) built the same day: open with a float, drops, paid ins and outs, no sales, X report, blind-count close and Z report, each posting to the GL (§33.15 step 4b, as built). **Next:** the units' design before 4c (or 3b). The desktop picks up the sign-in meanwhile.
 
 **Sales documents redesigned (2026-12-14, with the user, before anything of it was built)**: the POS makes a cash and carry sale (posted at once, no order) or a **customer order**, which now holds the documents that do the work instead of being one: **one sales order per source location** (the sale; it reserves and posts) and, for a pickup, **transfer orders** to the pickup store, received into its `HOLD` location so a sale is costed at the transfer's cost (§33.8). Customer orders are taken at the POS only; the back office makes sales orders and transfers of its own. The deposit is on the customer order and optional. Every completed POS transaction and every sales posting, back office included, writes a **sales register** entry (§28.12). Posted documents move to their own tables, sales invoices included (§35.9). New step 3b (posted invoices and the register) before 4d; steps 9 and 10 rewritten (§33.15).
 
@@ -52,7 +52,7 @@ Everything in "Progress" marked done is merged into `main`; pushed up to the tax
 - Sales loose ends (§28.11): payments and receivables (AR), ship-to, payment terms, tax-included prices, a "credit this invoice" form, zero-rated exports.
 - **Inventory (§30)**, before the POS: step 6 (sales move stock, COGS) done 2026-12-14; steps 1 to 4 (product fields, sites, locations; the ledger, balances and `InventoryApi.post`; the inventory setup and journal, posting to the GL; availability and the ETA, what the POS calls) done 2026-12-05. The POS can start against `InventoryApi`; step 5 (reservations) comes before POS holds and layaways.
 - **Charges (§31)**, designed 2026-12-05: delivery and assembly fees as service products on lines; assembly prices by category or product, delivery rates by postal code, weight and volume; the 3PL as a vendor. Built with sales orders and the POS cart.
-- **Prices, discounts (§32) and the POS (§33)**, designed 2026-12-06. Dated prices and price changes built 2026-12-06 (§32.9 steps 1 and 2, V31), with their fill actions and shelf labels; product barcodes (V32); discounts on sales invoices with reason codes, limits per role and approvals by PIN (V33, §32.9 step 3); staff, sales staff and commissions on sales invoices (V34, §33.11, §33.15 step 2); inventory step 6, invoices and credit notes moving stock (V14, 2026-12-14); the POS setup (V15, §33.15 step 4a, 2026-12-14). Next: 4b, drawer sessions; §33.15.
+- **Prices, discounts (§32) and the POS (§33)**, designed 2026-12-06. Dated prices and price changes built 2026-12-06 (§32.9 steps 1 and 2, V31), with their fill actions and shelf labels; product barcodes (V32); discounts on sales invoices with reason codes, limits per role and approvals by PIN (V33, §32.9 step 3); staff, sales staff and commissions on sales invoices (V34, §33.11, §33.15 step 2); inventory step 6, invoices and credit notes moving stock (V14, 2026-12-14); the POS setup (V15, §33.15 step 4a, 2026-12-14); drawer sessions (V16, §33.15 step 4b, 2026-12-14). Next: 4c, the cart; §33.15.
 - Then vendors, purchasing, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7), and `sales` (§28) is the pattern to copy.
 
 ### Progress
@@ -105,6 +105,7 @@ Everything in "Progress" marked done is merged into `main`; pushed up to the tax
 | Staff B2: the `pos` module, POS sign-in and sign-out, POS sessions in the `AuthFilter`, `EmployeeAccess` | done 2026-12-12 | §37.6 |
 | Inventory step 6: sales invoices and credit notes move stock and post COGS, one location per invoice (V14) | done 2026-12-14 | §30.11 |
 | POS 4a: POS setup, tender types, stores, registers, the `pos` profile (V15) | done 2026-12-14 | §33.15 |
+| POS 4b: drawer sessions, cash movements, X and Z reports (V16) | done 2026-12-14 | §33.15 |
 | Sales documents redesign: customer orders holding sales and transfer orders, the sales register, posted tables | designed 2026-12-14 | §33.8, §28.12, §35.9 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
@@ -121,7 +122,7 @@ Each section also ends with its own "Known gaps and limits": §5.4, §16.15, §1
 - **Smaller ones:** a query body's unknown top-level keys are ignored (`QuerySpecParser`: `orderBy` instead of `sort` gives an unsorted list, no error); one query per dimension set in the account ledger and the journal entry view; no upper bound on `offset`; no security headers (`X-Content-Type-Options`, `Cache-Control`); a CORS preflight skips `RequestIdFilter.after` (the request id stays in that thread's MDC); `/health/ready` hits the database on every call; period close/reopen take no `version` (the same-status check stops a double close).
 
 **Rules to remember** (not gaps, but easy to break; the schema's in §35):
-- **Never edit an applied migration** (§35.7): the baseline froze at V9 on 2026-12-11 and was reset once more, on purpose, on 2026-12-12 (V1 to V13); `MigrationChecksumsTest` fails on an edited file. A schema change is a new `V14__...` and up.
+- **Never edit an applied migration** (§35.7): the baseline froze at V9 on 2026-12-11 and was reset once more, on purpose, on 2026-12-12 (V1 to V13); `MigrationChecksumsTest` fails on an edited file. A schema change is a new migration after the last (V16, 2026-12-14).
 - **The database keeps keys, `NOT NULL` and indexes** (§35.1): no `CHECK`, column `DEFAULT`, `ON UPDATE`, cascade, `ENUM` or generated column. Values, ranges and cross-column rules live in field validation and the `*Rules` / services, each with a test.
 - **Every table has `company_id` and `created_by` `NOT NULL`** (§35.2, §35.3), and references between company-scoped tables are composite (`(company_id, x_id)`). Install-wide rows are the SYSTEM company's (id 1).
 - **Soft-deleted tables have `live_key`, ending every unique key, and `is_enabled`** (§35.5).
@@ -357,7 +358,7 @@ platform/src/main/resources/
 └── db/migration/                 Flyway, versioned; never edit an applied migration (§35.7).
 ```
 
-The baseline (2026-12-09) replaced the history V1 to V36 with one file per area, froze at V9 on 2026-12-11, and was reset once more on 2026-12-12 for employees and the POS (§35.7): the next change is `V14`. Where a section below names one of the old migrations (V2 to V36), it means that history, not these files.
+The baseline (2026-12-09) replaced the history V1 to V36 with one file per area, froze at V9 on 2026-12-11, and was reset once more on 2026-12-12 for employees and the POS (§35.7); V14 and up are changes on it (the last is V16). Where a section below names one of the old migrations (V2 to V36), it means that history, not these files.
 
 | Migration | Tables | Section |
 | --- | --- | --- |
@@ -374,6 +375,9 @@ The baseline (2026-12-09) replaced the history V1 to V36 with one file per area,
 | V11 | the tax tables' standard columns (version, updated_*, soft delete on rates, groups, lines, rules) | §19.6 |
 | V12 | workstations (with their store) | §36.3 |
 | V13 | pos_store_accounts | §37 |
+| V14 | inventory on sales invoices (location, costs, stock entries) | §30.11 |
+| V15 | pos_setup, tender_types, pos_stores, pos_registers | §33.15 step 4a |
+| V16 | pos_sessions, pos_cash_movements, pos_session_counts | §33.15 step 4b |
 
 All migrations live in `platform`, including tables owned by business modules: one linear Flyway history. Revisit only if modules ever need to ship independently. A legacy MySQL dump can sit beside them as `old_schema.tmp.sql` (git-ignored via `*.tmp.*`).
 
@@ -3548,7 +3552,7 @@ A **session** is one drawer from opening to closing. `pos_sessions`: `register_i
 
 - **Open** (`pos.session.open`): the cashier counts the float, by denomination or as a total.
 - **Cashiers** (redesigned 2026-12-12, §37): an employee whose POS role gives `pos.sale.make` signs in with their staff ID and PIN, which opens a POS session on the workstation under the store account's session (§37.6), and is switched out the same way. What they may do in the POS is their POS role's, not a user role's. Each transaction records its cashier. The session, and so the drawer, has one accountable person: whoever opens and closes it.
-- **Cash movements** (`pos_cash_movements`): `DROP` (to the safe, during the day), `PAID_OUT` (petty expense: an expense account and a reason, `pos.cash.paid-out`), `PAID_IN`, `NO_SALE` (the drawer opened without a sale, reason required, `pos.cash.no-sale`). Each is printed on a slip and counted in the session's expected cash.
+- **Cash movements** (`pos_cash_movements`): `DROP` (to the safe, during the day), `PAID_OUT` (petty expense: an expense account and a reason, `pos.cash.paidOut`), `PAID_IN`, `NO_SALE` (the drawer opened without a sale, reason required, `pos.cash.noSale`). Each is printed on a slip, counted in the session's expected cash and posted as it happens (§33.15 step 4b).
 - **X report**: the session so far (sales, returns, by tender, by cashier, movements, expected cash). Any time, changes nothing.
 - **Close** (`pos.session.close`): open carts must be completed, suspended to another session or voided. The cashier enters what was counted per counted tender **before seeing what was expected** (a blind count). Then the **Z report**: expected, counted, over or short per tender. Over or short posts to the over/short account. Cash goes from the till account to the safe account (or stays in the till as the next float). Cheques and card totals go to their clearing accounts as counted (§33.5).
 - A closed session never reopens. A counting mistake found later is a journal entry with a reason.
@@ -3724,19 +3728,20 @@ Declared by `pos` and `sales`. Limited actions will use the POS approvals (an em
 | Permission | Allows |
 | --- | --- |
 | `posAdmin.setup.*`, `posAdmin.tenderType.*`, `posAdmin.store.*`, `posAdmin.register.*` (declared 2026-12-14) | the POS setup in the back office (step 4a). Not `pos.*`: those are POS-role-only and user roles refuse them (§37.5) |
-| `pos.session.open`, `pos.session.close` | open and close a drawer |
+| `pos.session.open`, `pos.session.close` (declared 2026-12-14) | open and close a drawer |
+| `posAdmin.session.read` (declared 2026-12-14) | sessions, cash movements and their reports in the back office |
 | `pos.sale.make` (declared 2026-12-12) | sell on an open session (cashier); signs in to the POS (§37.6) |
 | `pos.transaction.void` | void an open cart |
 | `pos.return`, `pos.return.no-receipt`, `pos.return.late` | returns, without receipt, past the window |
 | `pos.refund.cash-over-limit` | cash refunds above the store's limit |
 | `pos.price.historical`, `pos.price.adjust` | a past price; a price adjustment |
-| `pos.cash.paid-out`, `pos.cash.no-sale` | drawer movements |
+| `pos.cash.drop`, `pos.cash.paidIn`, `pos.cash.paidOut`, `pos.cash.noSale` (declared 2026-12-14) | drawer movements (renamed camelCase 2026-12-14: permission names take no hyphens) |
 | `pos.gift-card.read`, `.manage`, `.adjust` | balances; import and block; adjust |
 | `pos.customerOrder.make`, `.cancel`, `.transferDeposit`, `.depositOverride` | customer orders and layaways, at the register only (§33.8) |
 | `posAdmin.customerOrder.read` | customer orders in the back office, read-only |
 | `sales.salesOrder.*`, `.post` | sales orders in the back office, and posting a customer order's (a delivery) |
 | `sales.register.read` | the sales register (§28.12) |
-| `pos.report.read` | X and Z reports, sessions, the electronic journal |
+| `pos.report.read` (declared 2026-12-14) | X and Z reports at the till, the electronic journal |
 
 Discounts, price overrides and sales below cost are not permissions but limits per role (§32.7).
 
@@ -3783,6 +3788,14 @@ Each step is usable on its own. Prices come first because back office sales need
    - **4b Drawer sessions**: open with a float, cash movements, X report, blind-count close, Z report, over/short to the GL (§33.3).
      - **The register at the till** (decided 2026-12-14): a session opens on the register of the request's workstation (`X-Device-Key`, then `pos_registers.workstation_id`); none is `409 NOT_A_REGISTER`. Opening re-checks what 4a checked only when the register was saved, since devices can't see pos and a workstation's change isn't re-checked there: the register and its store enabled, the workstation enabled, paired and still at the store's site (`WORKSTATION_OF_ANOTHER_STORE`).
      - **Two drawer settings**: the workstation's `cashDrawer` says how the drawer is wired, the register's `hasCashDrawer` whether the till takes and counts cash. Both are kept; a register with a drawer on a workstation wired to `NONE` gets a warning on the register (and opening its session says so), not a refusal: the drawer may be opened by hand.
+     **As built (2026-12-14, V16).** `PosDrawerService` and `PosDrawerController`; every till route under `/pos/drawer` works on the register of the request's workstation, with the POS session's employee (`403 POS_SESSION_REQUIRED` without one, `403 DEVICE_NOT_PAIRED`, `409 NOT_A_REGISTER`).
+     - **Tables** (V16): `pos_sessions` (`session_no` per register, shown `REG-N`; `open_key` 1 while open, unique per register, so at most one open session; `business_date`, the opening float and its denominations, `float_from_safe`, the close's cash expected, counted, over or short and the closing float, the two entry ids), `pos_cash_movements` (`movement_no` per session, shown `REG-N/M`), `pos_session_counts` (per counted tender: expected, counted, over or short, the denominations). No `is_enabled` on the three (§35.5).
+     - **Open** (`pos.session.open`): the float as an amount or denominations (none: 0); a register without a drawer opens with none (`422 openingFloat: NO_CASH_DRAWER`). The float differs from the last session's closing float: the difference posts between the till and the safe (`float_from_safe`). `409 SESSION_ALREADY_OPEN`, `REGISTER_DISABLED`, `STORE_DISABLED`, `WORKSTATION_OF_ANOTHER_STORE`. The warning `register: CASH_DRAWER_NOT_WIRED` when the workstation's `cashDrawer` is `NONE` (`DevicesApi.PairedWorkstation.cashDrawerWired`).
+     - **Movements** (`pos.cash.drop`, `pos.cash.paidIn`, `pos.cash.paidOut`, `pos.cash.noSale`): each posts its own entry at once, not at the close (drop: safe from till; paid out: the account from till, with an enabled `PAID_OUT` reason code; paid in: till from the account, not the till itself, `TILL_ACCOUNT`; no sale: an enabled `NO_SALE` reason code, no entry). `Idempotency-Key` optional (scope `pos.cash-movement.<KIND>`).
+     - **X report** (`pos.report.read`): the session so far, movements and totals, expected cash per counted tender. **Close** (`pos.session.close`): one count per enabled counted tender type, cash only with a drawer (`COUNT_MISSING`, `NOT_COUNTED`, `DUPLICATE_TENDER`), and `closingFloat` (required with a drawer, at most the cash counted, `MORE_THAN_COUNTED`). One closing entry: each tender's over or short against the over/short account (cash on the till, the others on their tender's account), and the cash counted less the closing float from the till to the safe. The answer is the Z report; `GET /pos/drawer/last-report` prints it again.
+     - **Back office**: `/pos/sessions` and `/pos/cash-movements`, read-only entities (`posAdmin.session.read`), and `GET /pos/sessions/{id}/report`. A register's `workstationId`, `hasCashDrawer` and `cashAccountId` are locked while a session is open; a register that ever had a session can't be deleted (`RECORD_LOCKED`).
+     - Entries are dated the company's today (`RequestContext.today`), sourced `pos.session` and `pos.cash-movement`. `409 POS_SETUP_INCOMPLETE` (`params.missing`) when a posting needs an account not set (the till, the safe, over/short).
+     - **Deferred**: the store's GL dimension on these entries (needs a dimension lookup in `GeneralLedgerApi`, with 4d); the `CASH_DRAWER_NOT_WIRED` warning on the register record itself (record rules give no warnings yet; only the open says so); cash sales in the expected cash (4d); open carts at the close (4c). Every tender but cash is expected at 0 until 4d.
    - **4c Cart**: `pos_transactions` as a document, lines by barcode or search, `calculate`, suspend, resume, void; no money yet. Lines carry their sales unit from the start (§33.17). The **register catalog** and scan coalescing (§33.17).
    - **4d Pay and complete**: cash with the $0.05 rounding, cheque, card (standalone, §33.5); `complete` creates the invoice straight into the posted tables (§28.12), moves the stock, posts the tenders' entry (one per transaction, decided 2026-12-14, §33.13), writes the customer ledger and the sales register entry, under an `Idempotency-Key`.
    - **4e Receipt**: the receipt model (JSON), the electronic journal, reprints marked "COPY" (§33.14). The client prints ESC/POS over TCP and kicks the drawer. Buy the real printer and drawer before this step.
@@ -3959,7 +3972,7 @@ A fixed set of values is a Java enum, stored as its `name()` in a `VARCHAR(32)`,
 ### 35.5 Soft delete, `is_enabled` and `live_key`
 
 - **Soft delete stays**: `deleted_at`, and a deleted row is gone for every read. **`live_key TINYINT NULL`** is 1 while the row is live and NULL once deleted, and every unique key ends with it, so a deleted row's code or number is free again (a key containing `id` needn't). The generic writes set it (`EntityDefinition.softDelete(column, liveKeyColumn)`, `WriteBuilder`), so do the hand-written inserts and deletes, and `MySqlTestStack` checks every row when a test class closes. `unique()` fields are checked among live rows.
-- **`is_enabled` on every soft-deleted table**, except nine for good: documents and their lines, `commission_entries`, `sales_setup`, `inventory_setup`. Disabled is not deleted: lists show disabled rows; `DEF.enabled(...)` declares the flag; `/meta` gives `enabledField` per resource and adds it to every lookup's `where`; `_refs` marks `"disabled": true`; the generic writes refuse a reference newly pointing at a disabled row (`422 DISABLED`) and keep one already held (`platform/write/References`, which hand-written writes call too). Lookups by code (barcodes, exchange rates, commission rates, category accounts, discount limits, availability) ignore disabled rows. Modules may refuse more under their own codes (`ACCOUNT_DISABLED` at posting, `CUSTOMER_DISABLED`...).
+- **`is_enabled` on every soft-deleted table**, except these for good: documents and their lines, `commission_entries`, `sales_setup`, `inventory_setup`, and the POS drawer's `pos_sessions`, `pos_cash_movements`, `pos_session_counts`. Disabled is not deleted: lists show disabled rows; `DEF.enabled(...)` declares the flag; `/meta` gives `enabledField` per resource and adds it to every lookup's `where`; `_refs` marks `"disabled": true`; the generic writes refuse a reference newly pointing at a disabled row (`422 DISABLED`) and keep one already held (`platform/write/References`, which hand-written writes call too). Lookups by code (barcodes, exchange rates, commission rates, category accounts, discount limits, availability) ignore disabled rows. Modules may refuse more under their own codes (`ACCOUNT_DISABLED` at posting, `CUSTOMER_DISABLED`...).
 - `number_series.default_key` (one default series per document type) is a plain column written by the code, not a lock.
 
 ### 35.6 Types

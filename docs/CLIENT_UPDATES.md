@@ -6,7 +6,23 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-14 (latest): POS setup screens
+## 2026-12-14 (latest): the drawer at the till
+
+POS step 4b. Full contract in API_GUIDE §13k, design in ARCHITECTURE §33.15 step 4b. Custom screens at the till, with
+the POS session's token and the `X-Device-Key`:
+
+- **Drawer state** (`GET /pos/drawer`) after sign-in: no `session` means "Open the drawer", with `lastClosingFloat` as
+  the float to count (a denomination grid summing to the amount helps; the server takes either).
+- **Open**, then **drop**, **paid in**, **paid out** and **no sale** buttons, each sending an `Idempotency-Key` so a
+  retry after a timeout records one movement. Paid outs and no sales pick a reason code (`PAID_OUT`, `NO_SALE`); paid
+  ins and outs an account. Print the movement as a slip (receipts come at 4e).
+- **X report** any time; **close** as a blind count: one count per counted tender type, then the closing float; show
+  the Z report it answers, and `last-report` to print it again.
+- A warning `CASH_DRAWER_NOT_WIRED` on open: the workstation has no drawer wired, open it by hand.
+- Back office: `posSession` at `/pos/sessions` and `posCashMovement` at `/pos/cash-movements` (generic read-only
+  screens, `posAdmin.session.read`), with a "Report" action calling `GET /pos/sessions/{id}/report`.
+
+## 2026-12-14: POS setup screens
 
 POS step 4a. Full contract in API_GUIDE §13j, design in ARCHITECTURE §33.15 step 4a. Four new resources, all generic
 entity screens with their layouts in `/meta`, nothing custom:
