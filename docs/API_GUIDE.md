@@ -1153,6 +1153,7 @@ Which GL accounts invoices post to. One per company, a document like an invoice 
 | `receivablesAccountId`, `revenueAccountId` | an account of the company that takes postings (not a heading, enabled); may stay empty |
 | `gstAccountId`, `hstAccountId`, `qstAccountId`, `pstAccountId` | the same; only the kinds your invoices charge are needed |
 | `categoryAccounts[]` | `{productCategoryId, revenueAccountId}`, each category once (`DUPLICATE_CATEGORY`) |
+| `defaultLocationId` | where a new invoice's stock leaves from (§13b); optional. A location newly named must be enabled (`LOCATION_DISABLED`) and sell (`LOCATION_NOT_SELLABLE`) |
 
 A second setup is `409 SALES_SETUP_EXISTS`. Warnings, never refusals: an account of an unexpected type (`WRONG_ACCOUNT_TYPE`: receivables `ASSET`, revenue `REVENUE`, taxes `LIABILITY`), receivables open to manual entries (`NOT_A_CONTROL_ACCOUNT`).
 
@@ -1183,6 +1184,12 @@ POST /sales/invoices
 
 **Errors**: `NO_LINES`, `DUE_BEFORE_INVOICE`, `CUSTOMER_DISABLED`, `UNKNOWN_TAX_CATEGORY` (on the line), `placeOfSupply` not like `CA-QC` (`INVALID_FORMAT`), and the field checks.
 
+**Stock** (docs/ARCHITECTURE.md §30.8). An invoice's lines of `INVENTORY` products take their quantity out of **one location**, the header's `locationId`; services, non-inventory products and free text lines move nothing.
+- A **new** invoice gets the setup's `defaultLocationId` (sent as null or left out alike); a later `PATCH` may change or clear it. `GET /new` shows it.
+- A location newly named must be enabled (`LOCATION_DISABLED`) and, on an invoice, sell (`LOCATION_NOT_SELLABLE`: a defective or receiving shelf). An unknown one is `INVALID_REFERENCE`.
+- An inventory line's quantity must be above zero (`lines[i].quantity: MUST_BE_POSITIVE`): stock comes back through a credit note. A negative line of a service is still allowed.
+- No location while a line moves stock is the warning `locationId: LOCATION_REQUIRED` (an error when posting). An invoice with no inventory line needs none.
+
 ### Posting
 
 `POST /sales/invoices/{id}/post`, body optional `{"version": n}` (refuses a stale view), permission `sales.invoice.post`. `_meta.actions` offers `post` on a draft to those who hold it, with its confirmation (the total in the invoice's currency). Selected drafts post with `POST /sales/invoices/post/bulk` (`{"ids": [...]}`, each as it stands, numbered in the order sent; see "Actions on selected rows"). The answer is the posted invoice as `GET` shows it:
@@ -1190,6 +1197,7 @@ POST /sales/invoices
 - `status` `POSTED`, `invoiceNo` from the company's gapless series (`INV-000001`; edit it under `/numbering`, document type `sales.invoice`), `exchangeRate` (1 in the base currency), the `billTo*` copy of the customer's address, `postedAt`, `postedBy`, `journalEntryId`;
 - the taxes and totals recalculated on the posting date's rates, frozen with each line's taxes per rate;
 - the entry, in the base currency: receivables debited with the total, each revenue account (the category's, else the default) and each tax account credited. A foreign invoice is converted at the rate of its date and still balances to the cent;
+- the stock: each inventory line leaves the location at its average cost (§13b), and the same entry debits cost of goods sold and credits inventory (the inventory setup's accounts, by product category). Each line then shows `inventoryEntryId` (its ledger entry) and `costAmount` (its cost in the base currency; read with `masterdata.product.field.cost.read`, as product costs);
 - locked whole from then on: `PATCH` and `DELETE` are `409 RECORD_LOCKED`. Corrections will be credit notes.
 
 | Refusal | Why |
@@ -1201,6 +1209,10 @@ POST /sales/invoices
 | `409 EXCHANGE_RATE_NOT_FOUND` | no rate of the invoice's currency on or before its date (§10) |
 | `409 PERIOD_CLOSED` / `PERIOD_NOT_FOUND` | the invoice date's period |
 | `409 JOURNAL_ENTRY_REFUSED` | the GL refused the entry (an account of the setup disabled since) |
+| `422` `locationId`: `LOCATION_REQUIRED`, `LOCATION_DISABLED`, `LOCATION_NOT_SELLABLE`; `lines[i].quantity`: `MUST_BE_POSITIVE` | the stock's location, checked again; an inventory line of a negative quantity |
+| `409 INVENTORY_SETUP_INCOMPLETE` | the inventory setup lacks the inventory or cost of goods sold account of a line's category (named in `detail`) |
+| `409 INSUFFICIENT_STOCK` | the location blocks stock below zero (its policy, else the company's) and doesn't have the quantity |
+| `409 NO_COST` | stock leaving a location with no average and a product with no `unitCost` |
 | `409 ALREADY_POSTED`, `VERSION_CONFLICT` | posted already, or changed since you read it: `current` is the invoice as it is now, whole |
 
 Any refusal changes nothing: the invoice stays a draft and its number isn't used. A customer with invoices (drafts included) can't be deleted (`409 RECORD_LOCKED`): disable it.
@@ -1218,6 +1230,19 @@ POST /sales/invoices
 **Crediting an invoice** (`creditedInvoiceId`): left out, the customer, currency and place of supply are the invoice's; taxes are at the invoice's date and the amount converts at its rate, so a full credit cancels it exactly. The invoice must be a posted one of the same customer, currency and place (`INVOICE_NOT_CREDITABLE`, `CREDIT_CUSTOMER_MISMATCH`, `CREDIT_CURRENCY_MISMATCH`, `CREDIT_PLACE_MISMATCH`; `NOT_A_CREDIT_NOTE` on an invoice). Its posted credit notes may not credit more than its total: a warning on the draft, `409 CREDIT_EXCEEDS_INVOICE` when posting. The invoice shows what was credited (`creditedTotal`) and becomes `CANCELLED` once credited in full; its history says `CREDITED`.
 
 A credit note naming no invoice (a goodwill credit) is computed and posted like an invoice, on its own date and rate.
+
+**Stock coming back** (docs/ARCHITECTURE.md §30.8). A credit note's lines of `INVENTORY` products bring their quantity back to its `locationId`: the credited invoice's location by default (a new unlinked one: the setup's), any enabled location, a defective shelf included. Each line has `returnToStock` (default `true`); `false` credits money only (a price adjustment): nothing moves.
+- **`creditedLineId`**: the line of the credited invoice this line gives back. Left out, the line takes its `productId`, `description`, `unitOfMeasureId`, `taxCategoryCode` and `unitPrice` (the price actually paid: its amount after every discount, over its quantity). Its stock comes back at the **cost it left at**, so the sale and the return net to zero in cost of goods sold; a line without one comes back at the location's average.
+- Not more than was sold comes back per invoice line, counting posted credit notes' `returnToStock` lines: the warning `lines[i].quantity: RETURN_EXCEEDS_SOLD` (params `lineNo`, `remaining`), an error when posting. A money-only line doesn't count.
+- Errors on `lines[i].creditedLineId`: `NOT_A_CREDIT_NOTE` (on an invoice), `CREDITED_INVOICE_REQUIRED` (no `creditedInvoiceId`), `NOT_A_LINE_OF_THE_INVOICE`, `CREDITED_LINE_OTHER_PRODUCT` (param `lineNo`).
+- The entry mirrors the sale's: inventory debited, cost of goods sold credited.
+
+```json
+POST /sales/invoices
+{ "kind": "CREDIT_NOTE", "creditedInvoiceId": 41, "invoiceDate": "2026-11-20",
+  "lines": [ { "creditedLineId": 87, "quantity": "2" },
+             { "creditedLineId": 88, "quantity": "1", "unitPrice": "5", "returnToStock": false } ] }
+```
 
 ### Statistics (base currency)
 

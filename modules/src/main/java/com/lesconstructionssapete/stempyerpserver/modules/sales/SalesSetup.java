@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
 import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.Account;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.Location;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
@@ -31,6 +32,10 @@ public final class SalesSetup extends StandardEntity {
   public static final Field<SalesSetup, Long> PST_ACCOUNT_ID = DEF.integer("pstAccountId", "pst_account_id",
       s -> s.pstAccountId, (s, v) -> s.pstAccountId = v);
 
+  /** Where a new invoice's stock leaves from (§30.8): an enabled, sellable location. Optional. */
+  public static final Field<SalesSetup, Long> DEFAULT_LOCATION_ID = DEF.integer("defaultLocationId",
+      "default_location_id", s -> s.defaultLocationId, (s, v) -> s.defaultLocationId = v);
+
   public static final Relation<SalesSetup, Account> RECEIVABLES_ACCOUNT_REL = DEF.manyToOne("receivablesAccount",
       () -> Account.DEF, "receivables_account_id");
   public static final Relation<SalesSetup, Account> REVENUE_ACCOUNT_REL = DEF.manyToOne("revenueAccount",
@@ -44,6 +49,9 @@ public final class SalesSetup extends StandardEntity {
   public static final Relation<SalesSetup, Account> PST_ACCOUNT_REL = DEF.manyToOne("pstAccount", () -> Account.DEF,
       "pst_account_id");
 
+  public static final Relation<SalesSetup, Location> DEFAULT_LOCATION_REL = DEF.manyToOne("defaultLocation",
+      () -> Location.DEF, "default_location_id");
+
   /** Revenue accounts per product category. */
   public static final Relation<SalesSetup, SalesCategoryAccount> CATEGORY_ACCOUNTS_REL = DEF.oneToMany(
       "categoryAccounts", () -> SalesCategoryAccount.DEF, "setup_id");
@@ -54,4 +62,5 @@ public final class SalesSetup extends StandardEntity {
   private Long hstAccountId;
   private Long qstAccountId;
   private Long pstAccountId;
+  private Long defaultLocationId;
 }

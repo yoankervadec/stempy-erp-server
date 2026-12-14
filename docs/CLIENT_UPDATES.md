@@ -6,7 +6,24 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-12 (latest): POS sign-in, restoring a POS session
+## 2026-12-14 (latest): sales invoices move stock
+
+Inventory step 6. Full contract in API_GUIDE §13 (Drafts, Posting, Credit notes), design in ARCHITECTURE §30.11 step 6.
+Nothing to change for the client to keep working: every new field is in `/meta` and the layouts already. What to
+check on the invoice screen:
+
+- **`locationId`** on the invoice header (section `general`): where its stock leaves from, a credit note's where it
+  comes back to. A new invoice gets the sales setup's new **`defaultLocationId`** (setup section `stock`); a new credit
+  note of an invoice gets the invoice's. Warning `locationId: LOCATION_REQUIRED` while an inventory line has none.
+- **Credit note lines**: `creditedLineId` (a lookup among the credited invoice's lines would help: today it is a plain
+  id field) and `returnToStock` (checkbox, default checked; unchecked credits money only). Naming `creditedLineId`
+  fills the product, description, unit, tax category and price on `calculate`. Warning `RETURN_EXCEEDS_SOLD` on the
+  quantity.
+- **Posted lines** show `costAmount` (only with `masterdata.product.field.cost.read`) and `inventoryEntryId`.
+- New refusals when posting: `422` on `locationId` and `lines[i].quantity`, `409 INVENTORY_SETUP_INCOMPLETE`,
+  `409 INSUFFICIENT_STOCK`, `409 NO_COST`; shown like the other posting refusals.
+
+## 2026-12-12: POS sign-in, restoring a POS session
 
 Follow-ups to B2 below. Full contract in API_GUIDE §13i, design in ARCHITECTURE §37.6.
 

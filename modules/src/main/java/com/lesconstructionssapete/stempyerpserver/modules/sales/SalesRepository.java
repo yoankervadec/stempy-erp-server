@@ -37,16 +37,17 @@ public class SalesRepository {
    *
    * @param exchangeRate  null until posted
    * @param creditedTotal what the posted credit notes of an invoice credited
+   * @param locationId    where its stock leaves from (comes back to); null: none named
    */
   public record PostingInvoice(long id, long version, InvoiceKind kind, InvoiceStatus status, String invoiceNo,
       long customerId, Long creditedInvoiceId, long currencyId, LocalDate invoiceDate, LocalDate dueDate,
       String placeOfSupply, BigDecimal total, BigDecimal creditedTotal, BigDecimal exchangeRate,
-      Long salesStaffId) {
+      Long salesStaffId, Long locationId) {
   }
 
   private static final String INVOICE_COLUMNS = """
       id, version, kind, status, invoice_no, customer_id, credited_invoice_id, currency_id, invoice_date, due_date,
-      place_of_supply, total, credited_total, exchange_rate, sales_staff_id""";
+      place_of_supply, total, credited_total, exchange_rate, sales_staff_id, location_id""";
 
   private static PostingInvoice invoice(ResultSet rs) throws SQLException {
     return new PostingInvoice(rs.getLong("id"), rs.getLong("version"), InvoiceKind.valueOf(rs.getString("kind")),
@@ -54,7 +55,8 @@ public class SalesRepository {
         rs.getObject("credited_invoice_id", Long.class), rs.getLong("currency_id"),
         rs.getObject("invoice_date", LocalDate.class), rs.getObject("due_date", LocalDate.class),
         rs.getString("place_of_supply"), rs.getBigDecimal("total"), rs.getBigDecimal("credited_total"),
-        rs.getBigDecimal("exchange_rate"), rs.getObject("sales_staff_id", Long.class));
+        rs.getBigDecimal("exchange_rate"), rs.getObject("sales_staff_id", Long.class),
+        rs.getObject("location_id", Long.class));
   }
 
   /** A live invoice of the company, read without locking it (a credit note's rules, on every save). */
@@ -64,9 +66,12 @@ public class SalesRepository {
         id, companyId);
   }
 
-  /** A line as posting reads it, in line order; salesStaffId null: the invoice's. */
-  public record PostingLine(long id, long lineNo, Long productId, BigDecimal lineAmount, String taxCategoryCode,
-      Long salesStaffId) {
+  /**
+   * A line as posting reads it, in line order; salesStaffId null: the
+   * invoice's. creditedLineId and returnToStock: a credit note's (§30.8).
+   */
+  public record PostingLine(long id, long lineNo, Long productId, BigDecimal quantity, BigDecimal lineAmount,
+      String taxCategoryCode, Long salesStaffId, Long creditedLineId, boolean returnToStock) {
   }
 
   /** The accounts of the company's live setup (ids, null where none is set), and revenue by category. */
@@ -96,12 +101,64 @@ public class SalesRepository {
 
   public List<PostingLine> lines(UnitOfWork uow, long invoiceId) {
     return Jdbc.queryList(uow, """
-        SELECT id, line_no, product_id, line_amount, tax_category_code, sales_staff_id FROM sales_invoice_lines
-        WHERE invoice_id = ? AND deleted_at IS NULL ORDER BY line_no, id""",
+        SELECT id, line_no, product_id, quantity, line_amount, tax_category_code, sales_staff_id, credited_line_id,
+               return_to_stock
+        FROM sales_invoice_lines WHERE invoice_id = ? AND deleted_at IS NULL ORDER BY line_no, id""",
         rs -> new PostingLine(rs.getLong("id"), rs.getLong("line_no"), rs.getObject("product_id", Long.class),
-            rs.getBigDecimal("line_amount"), rs.getString("tax_category_code"),
-            rs.getObject("sales_staff_id", Long.class)),
+            rs.getBigDecimal("quantity"), rs.getBigDecimal("line_amount"), rs.getString("tax_category_code"),
+            rs.getObject("sales_staff_id", Long.class), rs.getObject("credited_line_id", Long.class),
+            rs.getBoolean("return_to_stock")),
         invoiceId);
+  }
+
+  // ---- stock (§30.8) ----
+
+  /** The default location of the company's live sales setup, if it names one. */
+  public Optional<Long> defaultLocation(UnitOfWork uow, long companyId) {
+    return Jdbc.queryFirst(uow, """
+        SELECT default_location_id FROM sales_setup
+        WHERE company_id = ? AND deleted_at IS NULL AND default_location_id IS NOT NULL""",
+        rs -> rs.getLong(1), companyId);
+  }
+
+  /**
+   * A line of a posted invoice as a credit note sees it.
+   *
+   * @param quantity         what was sold
+   * @param inventoryEntryId its stock entry; null when it moved none
+   * @param returned         what posted credit notes already brought back to
+   *                         stock from it (their returnToStock lines)
+   */
+  public record CreditedLine(long id, long invoiceId, long lineNo, Long productId, String description,
+      BigDecimal quantity, Long unitOfMeasureId, String taxCategoryCode, BigDecimal lineAmount,
+      Long inventoryEntryId, BigDecimal returned) {
+  }
+
+  /** The live lines of a live invoice of the company, by id; an unknown or another invoice's id is absent. */
+  public Map<Long, CreditedLine> creditedLines(UnitOfWork uow, long companyId, long invoiceId) {
+    Map<Long, CreditedLine> out = new HashMap<>();
+    Jdbc.queryList(uow, """
+        SELECT l.id, l.invoice_id, l.line_no, l.product_id, l.description, l.quantity, l.unit_of_measure_id,
+               l.tax_category_code, l.line_amount, l.inventory_entry_id,
+               COALESCE((SELECT SUM(c.quantity) FROM sales_invoice_lines c
+                         JOIN sales_invoices n ON n.id = c.invoice_id
+                         WHERE c.company_id = l.company_id AND c.credited_line_id = l.id AND c.return_to_stock
+                           AND c.deleted_at IS NULL AND n.status <> 'DRAFT' AND n.deleted_at IS NULL), 0) AS returned
+        FROM sales_invoice_lines l
+        WHERE l.invoice_id = ? AND l.company_id = ? AND l.deleted_at IS NULL""",
+        rs -> new CreditedLine(rs.getLong("id"), rs.getLong("invoice_id"), rs.getLong("line_no"),
+            rs.getObject("product_id", Long.class), rs.getString("description"), rs.getBigDecimal("quantity"),
+            rs.getObject("unit_of_measure_id", Long.class), rs.getString("tax_category_code"),
+            rs.getBigDecimal("line_amount"), rs.getObject("inventory_entry_id", Long.class),
+            rs.getBigDecimal("returned")),
+        invoiceId, companyId).forEach(l -> out.put(l.id(), l));
+    return out;
+  }
+
+  /** A posted line's stock entry and its cost in the base currency. */
+  public void recordLineStock(UnitOfWork uow, long lineId, long entryId, BigDecimal cost) {
+    Jdbc.update(uow, "UPDATE sales_invoice_lines SET inventory_entry_id = ?, cost_amount = ? WHERE id = ?",
+        entryId, cost, lineId);
   }
 
   public Optional<PostingSetup> setup(UnitOfWork uow, long companyId) {

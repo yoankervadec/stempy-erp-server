@@ -88,8 +88,9 @@ class SalesCreditNoteMySqlTest {
     american = customer("US client", usd, "US", "");
     long category = id(ok(201, send("POST", "/masterdata/product-categories",
         "{\"code\":\"HW\",\"description\":\"Hardware\"}")));
+    // stock is not what this test is about: SalesStockMySqlTest moves it (§30.8)
     bolts = id(ok(201, send("POST", "/masterdata/products", """
-        {"productNo": "BOLT", "name": "Bolts", "unitAmount": "100.0000", "currencyId": %d, "unitOfMeasureId": %d,
+        {"type": "NON_INVENTORY", "productNo": "BOLT", "name": "Bolts", "unitAmount": "100.0000", "currencyId": %d, "unitOfMeasureId": %d,
          "productCategoryId": %d}""".formatted(cad, stack.idOf("units_of_measure", ACME, "UN"), category))));
   }
 

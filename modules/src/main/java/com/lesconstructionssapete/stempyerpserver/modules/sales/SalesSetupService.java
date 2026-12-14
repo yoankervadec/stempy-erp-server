@@ -1,14 +1,18 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
+
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi.AccountInfo;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.LocationInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindSetupIdOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
@@ -26,6 +30,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  * enabled (ACCOUNT_DISABLED); an unknown id is INVALID_REFERENCE, from the
  * generic checks;</li>
  * <li>each product category once (DUPLICATE_CATEGORY);</li>
+ * <li>a default location newly named is enabled (LOCATION_DISABLED) and
+ * sells (LOCATION_NOT_SELLABLE), §30.8;</li>
  * <li>warnings, which don't stop a save: an account of an unexpected type
  * (receivables an asset, revenue revenue, taxes liabilities:
  * WRONG_ACCOUNT_TYPE), receivables that people may post to by hand
@@ -50,10 +56,12 @@ public class SalesSetupService implements DocumentRules {
 
   private final GeneralLedgerApi generalLedger;
   private final FindSetupIdOperation findSetup;
+  private final InventoryApi inventory;
 
-  public SalesSetupService(GeneralLedgerApi generalLedger, FindSetupIdOperation findSetup) {
+  public SalesSetupService(GeneralLedgerApi generalLedger, FindSetupIdOperation findSetup, InventoryApi inventory) {
     this.generalLedger = generalLedger;
     this.findSetup = findSetup;
+    this.inventory = inventory;
   }
 
   /** Warnings only: an unexpected account type, receivables open to manual entries. */
@@ -93,6 +101,17 @@ public class SalesSetupService implements DocumentRules {
         v.add(at + category, "DUPLICATE_CATEGORY", "the category already has a revenue account in this setup");
       }
       account(uow, rc, accounts, draft.get(LINES, i, revenue)).ifPresent(a -> checkPostable(v, at + revenue, a));
+    }
+    String locationField = SalesSetup.DEFAULT_LOCATION_ID.name();
+    if (draft.get(locationField) instanceof Long id && !id.equals(draft.stored(locationField))) {
+      LocationInfo location = inventory.locations(uow, rc.companyId(), List.of(id)).get(id);
+      if (location != null && !location.isEnabled()) {
+        v.add(locationField, "LOCATION_DISABLED", "location " + location.code() + " is disabled",
+            Validation.params("code", location.code()));
+      } else if (location != null && !location.isSellable()) {
+        v.add(locationField, "LOCATION_NOT_SELLABLE", "location " + location.code() + " doesn't sell",
+            Validation.params("code", location.code()));
+      }
     }
   }
 
