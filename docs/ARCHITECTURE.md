@@ -16,9 +16,11 @@ _Last synced with the code: 2026-12-11 (the foundation work: a new schema baseli
 
 Update this block with every merge. Each line points at its design.
 
-### Where we left off (2026-12-12)
+### Where we left off (2026-12-14)
 
 Everything in "Progress" marked done is merged into `main`; pushed up to the tax admin routes (2026-12-11).
+
+**POS plan (2026-12-14)**: the first store is a sawmill's counter, the POS stays general. §33.15 is reordered and its step 4 split into six branches (4a to 4f); units with conversions, sales on account, quotes and tax exemption come before gift cards and layaways; the units and the register catalog are §33.17. **Next:** inventory step 6, then 4a; the units' design before 4c. The desktop picks up the sign-in meanwhile.
 
 **Desktop asks done 2026-12-12**: Session restore (`GET /auth/session`, §3.4) and Workstations (§36, V11, now V12). PIN sign-in was redesigned with the user the same day and built in four sessions, all done 2026-12-12: users are app accounts (back office); employees with a PIN and a POS role sign in to the POS. A1: the schema reset to a new baseline (V1 to V13), the `staff` module with employees and commission plans, employees as sales staff, back-office approvals and the user PIN removed (§32.7, §37). A2: POS roles, the `pos.*` split, employee PINs, `StaffApi.checkPin` (§37.5). B1: a workstation's store, store accounts, `WorkstationKeys` (§36.6). B2: the `pos` module, `POST /pos/sign-in` and POS sessions, checked by the `AuthFilter` on every request (§37.6). The design file (`docs/STAFF_AND_POS_SIGN_IN.md`) was folded into §36.6 and §37 and deleted; what it left for later is §37.7. **Next:** the desktop picks up the sign-in (CLIENT_UPDATES), then the POS itself (§33.15).
 
@@ -35,7 +37,7 @@ Everything in "Progress" marked done is merged into `main`; pushed up to the tax
 - ~~D14 field importance~~, ~~D15 Role Center~~ (cues and `QUERY {path}/count`): done 2026-12-05 (§23.15 D14, D15). Shortcuts: not planned (the menu has them).
 - ~~D16 FactBoxes~~ with base-currency sales figures and the first KPI: done 2026-12-05 (§23.15 D16).
 - **D17 attachments and notes** (needs a file store; the logo's `MEDIUMBLOB` approach doesn't scale to documents).
-- **E POS:** designed 2026-12-06 (§33), with prices and discounts (§32): always online, screens in the desktop client, cash and carry and customer orders, layaways, staff and sales staff on every sale, commissions. Build order in §33.15, open questions in §33.16.
+- **E POS:** designed 2026-12-06 (§33), with prices and discounts (§32): always online, screens in the desktop client, cash and carry and customer orders, layaways, staff and sales staff on every sale, commissions. Build order in §33.15 (reordered 2026-12-14), open questions in §33.16, units and the register catalog in §33.17.
 - Dropped: **B7 change feed** (lists refresh on demand). Not needed yet: **keyset paging** for infinite scroll (§23.15), only if big lists get slow.
 
 **PDFs (§29), after step 8**
@@ -3468,7 +3470,7 @@ Built in layers. The first is enough for most retail; each later kind is a new `
 
 ## 33. Point of sale
 
-_Status: designed 2026-12-06; step 2 of §33.15 built 2026-12-06 (V33 discounts, V34 staff, sales staff and commissions on sales invoices), the POS itself not yet. Decided with the user 2026-12-06: always online, never offline; screens in the existing desktop client; cash and carry sales and customer orders (pickup at any store, or delivery), sourced from one or more locations, with transfers to the pickup store; tenders cash, cheque, card, gift card, store credit; returns and refunds; staff and sales staff on every sales document, and commissions; layaways; no serial numbers or warranties for now; one price across the company (§32). Open: business customers on account, financing, cash in US dollars (§33.16)._
+_Status: designed 2026-12-06; step 2 of §33.15 built 2026-12-06 (V33 discounts, V34 staff, sales staff and commissions on sales invoices), the POS itself not yet. Decided with the user 2026-12-06: always online, never offline; screens in the existing desktop client; cash and carry sales and customer orders (pickup at any store, or delivery), sourced from one or more locations, with transfers to the pickup store; tenders cash, cheque, card, gift card, store credit; returns and refunds; staff and sales staff on every sales document, and commissions; layaways; no serial numbers or warranties for now; one price across the company (§32). Decided 2026-12-14: sales on account supported; the build order reordered for a sawmill first, the POS kept general (§33.15). Open: financing, cash in US dollars, the card provider (§33.16)._
 
 The stores' registers: selling, taking payments, returning, and handing over what customers ordered. Module `modules/pos`, after sales in `AllModules`. Customer orders are a `sales` document (§33.8), since the back office takes them too.
 
@@ -3690,18 +3692,30 @@ Each step is usable on its own. Prices come first because back office sales need
 1. **Prices** (§32.9 steps 1 to 2): dated prices, price changes, shelf labels. Product barcodes.
 2. **Discounts, limits and approvals** (§32.9 step 3) and **staff and sales staff** on sales invoices (`staffId`, `salesStaffId`, §33.11), with commission plans and entries. **Done 2026-12-06 (V33, V34).**
 3. **Inventory step 6**: sales invoices and credit notes move stock and post COGS.
-4. **POS core**: stores, registers and pairing, sessions, cash movements, X and Z reports; tenders cash, cheque, card (standalone); cash and carry transactions into invoices; receipts; the tenders' GL entries; the customer ledger for sales paid at once.
+4. **POS core**, in six branches, each merged on its own (split 2026-12-14). The server step lands before its screen; the desktop picks up the sign-in (§37.6) meanwhile.
+   - **4a Setup**: `pos_stores`, `pos_registers` on workstations (§33.2, §36), `tender_types`, the walk-in customer per store, the POS accounts, the rest of the `pos.*` permissions (§33.12). A `pos` setup profile (§34, requires `ca-accounts`): the POS GL accounts (till, safe, card clearing, undeposited cheques, over/short, rounding, customer deposits), tender types (cash, cheque, debit, Visa, Mastercard) and two POS roles (cashier, supervisor). Stores and registers depend on the site, so no profile gives them.
+   - **4b Drawer sessions**: open with a float, cash movements, X report, blind-count close, Z report, over/short to the GL (§33.3).
+   - **4c Cart**: `pos_transactions` as a document, lines by barcode or search, `calculate`, suspend, resume, void; no money yet. Lines carry their sales unit from the start (§33.17). The **register catalog** and scan coalescing (§33.17).
+   - **4d Pay and complete**: cash with the $0.05 rounding, cheque, card (standalone, §33.5); `complete` creates and posts the invoice, moves the stock, posts the tenders' entry (one per transaction, decided 2026-12-14, §33.13) and writes the customer ledger, under an `Idempotency-Key`.
+   - **4e Receipt**: the receipt model (JSON), the electronic journal, reprints marked "COPY" (§33.14). The client prints ESC/POS over TCP and kicks the drawer. Buy the real printer and drawer before this step.
+   - **4f Approvals at the till**: staff ID and PIN, limits per POS role; an employee changing their own PIN (§37.7).
+   - **Acceptance test for 4d and 4e**: a "day in the store" end-to-end test (open, sell in cash, cheque and card, paid out, drop, close): the Z report, the invoices, the tenders' GL entries and the stock ledger agree to the cent.
 5. **Returns**, exchanges, post-voids, price adjustments and past prices.
-6. **Gift cards and store credit.**
-7. **Inventory step 5 (reservations)**, then **customer orders** picked up at the taking store or delivered from it: deposits, the deposit transfer, pickup and partial invoicing, holds, **layaways**.
-8. **Inventory step 7 (transfers)**: pickup at another store, lines sourced from several locations, the ready notification.
-9. **Sale price promotions** (§32.9 step 4, may move earlier), **fees** (§31.6 steps 2 to 4), the **semi-integrated card terminal**.
-10. Later promotions (§32.6), sales on account, financing.
+6. **Units with conversions** (§33.17), built: products, prices, sales lines, the cart and inventory.
+7. **Sales on account and the minimal receivables**: the `ON_ACCOUNT` tender, credit limits per customer, customer balances and statements, payments on account at the register and in the back office (§33.6, §28.11).
+8. **Tax-exempt customers and sales**: an exemption on the customer or the sale, with its certificate number kept on the invoice (for example a First Nations status card); in the tax engine (§19).
+9. **Inventory step 5 (reservations)**, then **quotes** that become orders, then **customer orders** picked up at the taking store or delivered from it: deposits, the deposit transfer, pickup and partial invoicing, holds.
+10. **Inventory step 7 (transfers)**: pickup at another store, lines sourced from several locations, the ready notification.
+11. **Gift cards and store credit**, **layaways**, **sale price promotions** (§32.9 step 4), **fees** (§31.6 steps 2 to 4), the **semi-integrated card terminal** (once the provider is chosen).
+12. Later promotions (§32.6), financing.
+
+**Why this order** (decided with the user 2026-12-14): the first store is a sawmill's counter, but the POS stays general. The sawmill decides which general mechanisms come first (units, sales on account, quotes, tax exemption), not sawmill-only features. What only some businesses want (layaways, gift cards, assembly fees) is turned on per store or per POS role, and a store that doesn't want it never sees it. No training mode: a dedicated instance, filled with `create-company` and the setup profiles, is the training register.
 
 ### 33.16 Open questions
 
-- **Business customers on account**, **financing** (Financeit, a bank), **US cash**: not decided. Each is a tender kind and an account in this design, so none changes the model. Sales on account also needs credit limits and the full receivables (§33.6).
-- **Card provider**: which one, for the rates and its API (§33.5 stage 2).
+- ~~**Business customers on account**~~: decided 2026-12-14, supported (§33.15 step 7). The sawmill's contractors don't buy on account today, and they get no prices of their own: no customer price lists for now. **Financing** (Financeit, a bank), **US cash**: not decided. Each is a tender kind and an account in this design, so none changes the model.
+- **Card provider**: not chosen yet (2026-12-14). Cards are standalone until then (§33.5 stage 1).
+- **Quebec mandatory billing (SRS)**: as far as we know it covers restaurants, bars and some other sectors, not general retail. To confirm with the accountant, with the tax on deposits and breakage below.
 - **Outage procedure**: paper slips and the terminal in standalone mode, then keyed in. Keyed in as ordinary transactions dated that day, or with a "late entry" flag on the session?
 - **Delivery from several sources**: does each source ship to the customer on its own (several deliveries, several fees, §31.7), or is everything first moved to one site and delivered once?
 - **When a delivery is invoiced**: when the 3PL takes the goods, or on its delivery confirmation.
@@ -3709,6 +3723,25 @@ Each step is usable on its own. Prices come first because back office sales need
 - **Tax on deposits, and unspent gift card balances (breakage)**: to confirm with the accountant.
 - **Layaway rules**: provincial consumer protection rules on cancellation fees and refunds, before the store's policy is set.
 - **Returns policy defaults** (30 days, 14 for price adjustments, 90 for the lowest price without a receipt): placeholders to confirm.
+
+### 33.17 Units at the register, and the register catalog
+
+_Status: planned with the user 2026-12-14; the units are to be designed before §33.15 step 4c and built at step 6._
+
+**Units with conversions.** The sawmill sells by the piece, the board foot, the linear foot and the bundle. Every size is its own product (a 2x6x12 is one product), so a conversion is a **fixed factor per product**: no lengths keyed at the register, no quantity worked out from dimensions. The same mechanism covers a hardware store selling by the box and by the unit.
+
+- A product keeps one stock unit (what inventory counts, §30) and gains its **sales units**, each with a factor to the stock unit (`product_units`: product, unit of measure, factor; a 2x6x12 piece: 12 board feet, 12 linear feet; a bundle: its pieces).
+- A barcode names a unit instead of a `quantity` (§32.8 kept `quantity` because units had no conversions): a bundle's barcode scans as one bundle.
+- **From step 4c**, a cart, order and invoice line carries its `unitOfMeasureId` and the factor that applied (1 until step 6), so step 6 needs no migration of the lines. Stock moves `quantity × factor` in the stock unit.
+- **To design before 4c:** which unit a price is in (lumber is often priced per board foot and sold by the piece), how a price per one unit is shown and rounded in another, and whether a line's unit can change after it is scanned.
+
+**The register catalog** (a speed measure, not an offline mode, §33.1). The client keeps the company's sellable products and their barcodes, **without prices**, so a scan shows its line at once and the price follows from the server's `calculate`.
+
+- `GET /pos/catalog?since=`: products and barcodes changed since the last sync, disabled and deleted ones included (a normal `QUERY` hides them), and the time to ask from next.
+- The cache is display only: the server's cart and `calculate` decide. **Pay is blocked while a calculation is pending**, so the amount charged is always the server's total.
+- A barcode not in the cache asks the server (a product added since the last sync). A line the server refuses stays on screen, marked, never silently dropped.
+- **Scan coalescing**: scans made while a cart write is in flight are sent together in the next write, so ten quick scans make one or two writes, not ten.
+- Target: a scanned line shows at once; its price within about 150 ms on the store's network. Measured at step 4c.
 
 ---
 
