@@ -1,0 +1,41 @@
+// The accounts the POS posts to beyond the chart of ca-accounts (docs/ARCHITECTURE.md §33.13). The till holds the
+// registers' cash; at a session's close, counted cash goes to the safe. Card sales wait in clearing until the
+// processor's deposit; cheques until they are deposited.
+[
+  {
+    "accountNo": "1015",
+    "name": { "fr": "Fonds de caisse", "en": "Till" },
+    "accountType": "ASSET"
+  },
+  {
+    "accountNo": "1016",
+    "name": { "fr": "Coffre", "en": "Safe" },
+    "accountType": "ASSET"
+  },
+  {
+    "accountNo": "1030",
+    "name": { "fr": "Cartes à recevoir", "en": "Card clearing" },
+    "accountType": "ASSET"
+  },
+  {
+    "accountNo": "1040",
+    "name": { "fr": "Chèques non déposés", "en": "Undeposited cheques" },
+    "accountType": "ASSET"
+  },
+  {
+    "accountNo": "2400",
+    "name": { "fr": "Dépôts de clients", "en": "Customer deposits" },
+    "accountType": "LIABILITY",
+    "manualPosting": false
+  },
+  {
+    "accountNo": "5900",
+    "name": { "fr": "Écarts de caisse", "en": "Cash over and short" },
+    "accountType": "EXPENSE"
+  },
+  {
+    "accountNo": "5910",
+    "name": { "fr": "Arrondi de l'encaisse", "en": "Cash rounding" },
+    "accountType": "EXPENSE"
+  }
+]

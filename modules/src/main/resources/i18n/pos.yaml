@@ -11,3 +11,169 @@ error.STORE_MISMATCH:
   fr: Ce poste ne se trouve pas dans le magasin de ce compte
 error.NO_POS_SESSION:
   fr: Aucun employé n'est connecté au PDV avec cette session
+
+# ---- setup (§33.15 step 4a) ----
+
+enum.TenderKind.CASH:
+  en: Cash
+  fr: Comptant
+enum.TenderKind.CHEQUE:
+  en: Cheque
+  fr: Chèque
+enum.TenderKind.CARD:
+  en: Card
+  fr: Carte
+enum.TenderKind.GIFT_CARD:
+  en: Gift card
+  fr: Carte-cadeau
+enum.TenderKind.STORE_CREDIT:
+  en: Store credit
+  fr: Crédit en magasin
+
+posSetup:
+  en: POS setup
+  fr: Configuration du PDV
+posSetup.one:
+  en: POS setup
+  fr: Configuration du PDV
+posSetup.section.accounts:
+  en: Accounts
+  fr: Comptes
+posSetup.field.safeAccountId:
+  en: Safe account
+  fr: Compte du coffre
+posSetup.field.overShortAccountId:
+  en: Cash over and short account
+  fr: Compte des écarts de caisse
+posSetup.field.roundingAccountId:
+  en: Cash rounding account
+  fr: Compte de l'arrondi
+posSetup.field.depositsAccountId:
+  en: Customer deposits account
+  fr: Compte des dépôts de clients
+
+tenderType:
+  en: Tender types
+  fr: Modes de paiement
+tenderType.one:
+  en: Tender type
+  fr: Mode de paiement
+tenderType.section.general:
+  en: General
+  fr: Général
+tenderType.section.behaviour:
+  en: At the register
+  fr: À la caisse
+tenderType.field.kind:
+  en: Kind
+  fr: Type
+tenderType.field.glAccountId:
+  en: Account
+  fr: Compte
+tenderType.field.isCounted:
+  en: Counted at closing
+  fr: Compté à la fermeture
+tenderType.field.opensDrawer:
+  en: Opens the drawer
+  fr: Ouvre le tiroir
+tenderType.field.givesChange:
+  en: Gives change
+  fr: Rend la monnaie
+tenderType.field.mayRefund:
+  en: Refunds allowed
+  fr: Remboursements permis
+tenderType.field.sortOrder:
+  en: Order
+  fr: Ordre
+
+posStore:
+  en: POS stores
+  fr: Magasins PDV
+posStore.one:
+  en: POS store
+  fr: Magasin PDV
+posStore.section.general:
+  en: General
+  fr: Général
+posStore.section.policies:
+  en: Policies
+  fr: Politiques
+posStore.section.receipt:
+  en: Receipt
+  fr: Reçu
+posStore.field.siteId:
+  en: Site
+  fr: Site
+posStore.field.walkInCustomerId:
+  en: Walk-in customer
+  fr: Client de passage
+posStore.field.defaultSalesStaffId:
+  en: Default sales staff
+  fr: Représentant par défaut
+posStore.field.returnDays:
+  en: Days to return
+  fr: Jours pour un retour
+posStore.field.priceAdjustmentDays:
+  en: Days for a price adjustment
+  fr: Jours pour un ajustement de prix
+posStore.field.minimumDepositPercent:
+  en: Minimum deposit
+  fr: Dépôt minimum
+posStore.field.maxCashRefund:
+  en: Largest cash refund without approval
+  fr: Remboursement comptant maximal sans approbation
+posStore.field.receiptHeaderFr:
+  en: Receipt header (French)
+  fr: En-tête du reçu (français)
+posStore.field.receiptHeaderEn:
+  en: Receipt header (English)
+  fr: En-tête du reçu (anglais)
+posStore.field.receiptFooterFr:
+  en: Receipt footer (French)
+  fr: Pied du reçu (français)
+posStore.field.receiptFooterEn:
+  en: Receipt footer (English)
+  fr: Pied du reçu (anglais)
+posStore.field.glDimensionValueId:
+  en: Dimension value
+  fr: Valeur de dimension
+
+posRegister:
+  en: POS registers
+  fr: Caisses PDV
+posRegister.one:
+  en: POS register
+  fr: Caisse PDV
+posRegister.section.general:
+  en: General
+  fr: Général
+posRegister.section.cash:
+  en: Cash
+  fr: Encaisse
+posRegister.field.storeId:
+  en: Store
+  fr: Magasin
+posRegister.field.workstationId:
+  en: Workstation
+  fr: Poste de travail
+posRegister.field.hasCashDrawer:
+  en: Cash drawer
+  fr: Tiroir-caisse
+posRegister.field.cashAccountId:
+  en: Till account
+  fr: Compte du fonds de caisse
+
+error.POS_SETUP_EXISTS:
+  fr: "L'entreprise a déjà une configuration du PDV : modifiez-la"
+error.CHANGE_ONLY_CASH:
+  fr: Seul le comptant rend la monnaie
+error.CASH_HAS_NO_ACCOUNT:
+  fr: "Le comptant est porté au compte du fonds de la caisse : laissez ce champ vide"
+error.ACCOUNT_REQUIRED:
+  fr: "Ce mode de paiement est porté à son propre compte : indiquez-le"
+error.SITE_WITHOUT_DEFAULT_LOCATION:
+  fr: "Le site {code} n'a pas d'emplacement par défaut : ses caisses ne sauraient pas d'où sort la marchandise"
+error.WORKSTATION_OF_ANOTHER_STORE:
+  fr: Le poste {code} ne se trouve pas dans le magasin de cette caisse
+error.CASH_ACCOUNT_REQUIRED:
+  fr: Une caisse avec un tiroir-caisse indique le compte de son fonds de caisse

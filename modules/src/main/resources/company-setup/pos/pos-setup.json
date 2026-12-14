@@ -1,0 +1,9 @@
+// The one POS setup (docs/ARCHITECTURE.md §33.2), accounts by number.
+[
+  {
+    "safeAccountId": "1016",
+    "overShortAccountId": "5900",
+    "roundingAccountId": "5910",
+    "depositsAccountId": "2400"
+  }
+]

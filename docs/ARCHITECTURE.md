@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-14 (inventory step 6, §30.11; the foundation work: a new schema baseline frozen at V9, §35; roles per company and the SYSTEM company, §16; field permissions, §16.3; events, §9; company setup profiles, §34)._
+_Last synced with the code: 2026-12-14 (POS step 4a, §33.15; inventory step 6, §30.11; the foundation work: a new schema baseline frozen at V9, §35; roles per company and the SYSTEM company, §16; field permissions, §16.3; events, §9; company setup profiles, §34)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.23, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -20,7 +20,7 @@ Update this block with every merge. Each line points at its design.
 
 Everything in "Progress" marked done is merged into `main`; pushed up to the tax admin routes (2026-12-11).
 
-**POS plan (2026-12-14)**: the first store is a sawmill's counter, the POS stays general. §33.15 is reordered and its step 4 split into six branches (4a to 4f); units with conversions, sales on account, quotes and tax exemption come before gift cards and layaways; the units and the register catalog are §33.17. Inventory step 6 done the same day (§30.11 step 6, V14): invoices and credit notes move stock and post COGS, one location per invoice. **Next:** 4a (POS setup); the units' design before 4c. The desktop picks up the sign-in meanwhile.
+**POS plan (2026-12-14)**: the first store is a sawmill's counter, the POS stays general. §33.15 is reordered and its step 4 split into six branches (4a to 4f); units with conversions, sales on account, quotes and tax exemption come before gift cards and layaways; the units and the register catalog are §33.17. Inventory step 6 done the same day (§30.11 step 6, V14): invoices and credit notes move stock and post COGS, one location per invoice. 4a (POS setup, V15) built the same day: stores, registers, tender types, the POS accounts and the `pos` profile (§33.15 step 4a, as built). **Next:** 4b (drawer sessions); the units' design before 4c. The desktop picks up the sign-in meanwhile.
 
 **Desktop asks done 2026-12-12**: Session restore (`GET /auth/session`, §3.4) and Workstations (§36, V11, now V12). PIN sign-in was redesigned with the user the same day and built in four sessions, all done 2026-12-12: users are app accounts (back office); employees with a PIN and a POS role sign in to the POS. A1: the schema reset to a new baseline (V1 to V13), the `staff` module with employees and commission plans, employees as sales staff, back-office approvals and the user PIN removed (§32.7, §37). A2: POS roles, the `pos.*` split, employee PINs, `StaffApi.checkPin` (§37.5). B1: a workstation's store, store accounts, `WorkstationKeys` (§36.6). B2: the `pos` module, `POST /pos/sign-in` and POS sessions, checked by the `AuthFilter` on every request (§37.6). The design file (`docs/STAFF_AND_POS_SIGN_IN.md`) was folded into §36.6 and §37 and deleted; what it left for later is §37.7. **Next:** the desktop picks up the sign-in (CLIENT_UPDATES), then the POS itself (§33.15).
 
@@ -50,7 +50,7 @@ Everything in "Progress" marked done is merged into `main`; pushed up to the tax
 - Sales loose ends (§28.11): payments and receivables (AR), ship-to, payment terms, tax-included prices, a "credit this invoice" form, zero-rated exports.
 - **Inventory (§30)**, before the POS: step 6 (sales move stock, COGS) done 2026-12-14; steps 1 to 4 (product fields, sites, locations; the ledger, balances and `InventoryApi.post`; the inventory setup and journal, posting to the GL; availability and the ETA, what the POS calls) done 2026-12-05. The POS can start against `InventoryApi`; step 5 (reservations) comes before POS holds and layaways.
 - **Charges (§31)**, designed 2026-12-05: delivery and assembly fees as service products on lines; assembly prices by category or product, delivery rates by postal code, weight and volume; the 3PL as a vendor. Built with sales orders and the POS cart.
-- **Prices, discounts (§32) and the POS (§33)**, designed 2026-12-06. Dated prices and price changes built 2026-12-06 (§32.9 steps 1 and 2, V31), with their fill actions and shelf labels; product barcodes (V32); discounts on sales invoices with reason codes, limits per role and approvals by PIN (V33, §32.9 step 3); staff, sales staff and commissions on sales invoices (V34, §33.11, §33.15 step 2); inventory step 6, invoices and credit notes moving stock (V14, 2026-12-14). Next: the POS core, 4a; §33.15.
+- **Prices, discounts (§32) and the POS (§33)**, designed 2026-12-06. Dated prices and price changes built 2026-12-06 (§32.9 steps 1 and 2, V31), with their fill actions and shelf labels; product barcodes (V32); discounts on sales invoices with reason codes, limits per role and approvals by PIN (V33, §32.9 step 3); staff, sales staff and commissions on sales invoices (V34, §33.11, §33.15 step 2); inventory step 6, invoices and credit notes moving stock (V14, 2026-12-14); the POS setup (V15, §33.15 step 4a, 2026-12-14). Next: 4b, drawer sessions; §33.15.
 - Then vendors, purchasing, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7), and `sales` (§28) is the pattern to copy.
 
 ### Progress
@@ -102,6 +102,7 @@ Everything in "Progress" marked done is merged into `main`; pushed up to the tax
 | Staff B1: a workstation's store, store accounts, `WorkstationKeys`; devices after inventory | done 2026-12-12 | §36.6 |
 | Staff B2: the `pos` module, POS sign-in and sign-out, POS sessions in the `AuthFilter`, `EmployeeAccess` | done 2026-12-12 | §37.6 |
 | Inventory step 6: sales invoices and credit notes move stock and post COGS, one location per invoice (V14) | done 2026-12-14 | §30.11 |
+| POS 4a: POS setup, tender types, stores, registers, the `pos` profile (V15) | done 2026-12-14 | §33.15 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -3511,6 +3512,8 @@ The stores' registers: selling, taking payments, returning, and handing over wha
 - **Which register a computer is** (replaced 2026-12-12 by workstations, §36): a register gets a `workstation_id` (unique: one register per workstation), and the POS checks that workstation's device key (`X-Device-Key`, `DevicesApi`) instead of a register secret, so a laptop at home can't act as a store's till. There is no `POST /pos/registers/{id}/pair`.
 - Hardware (receipt printer, drawer, scanner, customer display) is set up on the workstation (§36.2) and driven by the client: the drawer opens through the printer, and the scanner types.
 
+`pos_setup` (one live row per company, built in step 4a): `safe_account_id`, `over_short_account_id`, `rounding_account_id`, `deposits_account_id`, the accounts the POS posts to beyond the tenders' and the tills' (§33.13).
+
 ### 33.3 Sessions and cash
 
 A **session** is one drawer from opening to closing. `pos_sessions`: `register_id`, `status` (`OPEN`, `CLOSED`), `opened_at/by`, `opening_float`, `closed_at/by`, and per counted tender the expected and counted amounts, then over or short. At most one `OPEN` session per register.
@@ -3661,7 +3664,7 @@ Declared by `pos` and `sales`. Limited actions will use the POS approvals (an em
 
 | Permission | Allows |
 | --- | --- |
-| `pos.register.manage`, `pos.store.manage` | set up stores and registers, pair a register |
+| `posAdmin.setup.*`, `posAdmin.tenderType.*`, `posAdmin.store.*`, `posAdmin.register.*` (declared 2026-12-14) | the POS setup in the back office (step 4a). Not `pos.*`: those are POS-role-only and user roles refuse them (§37.5) |
 | `pos.session.open`, `pos.session.close` | open and close a drawer |
 | `pos.sale.make` (declared 2026-12-12) | sell on an open session (cashier); signs in to the POS (§37.6) |
 | `pos.transaction.void` | void an open cart |
@@ -3707,7 +3710,16 @@ Each step is usable on its own. Prices come first because back office sales need
 3. **Inventory step 6**: sales invoices and credit notes move stock and post COGS. **Done 2026-12-14 (V14, §30.11 step 6).**
 4. **POS core**, in six branches, each merged on its own (split 2026-12-14). The server step lands before its screen; the desktop picks up the sign-in (§37.6) meanwhile.
    - **4a Setup**: `pos_stores`, `pos_registers` on workstations (§33.2, §36), `tender_types`, the walk-in customer per store, the POS accounts, the rest of the `pos.*` permissions (§33.12). A `pos` setup profile (§34, requires `ca-accounts`): the POS GL accounts (till, safe, card clearing, undeposited cheques, over/short, rounding, customer deposits), tender types (cash, cheque, debit, Visa, Mastercard) and two POS roles (cashier, supervisor). Stores and registers depend on the site, so no profile gives them.
+     **As built (2026-12-14, V15).** Four resources under `posAdmin.*` permissions (§33.12; the plan's `pos.store.manage` and `pos.register.manage` would have been POS-role-only, §37.5):
+     - `/pos/setup` (`PosSetupService`): one per company (`409 POS_SETUP_EXISTS`); every account named takes postings (`HEADING_ACCOUNT`, `ACCOUNT_DISABLED`). Every account may stay empty while the books are set up.
+     - `/pos/tender-types` (`TenderTypeRules`): `kind` immutable. Flags left out on create follow the kind (cash: counted, opens the drawer, gives change; cheque: counted, opens the drawer; card: counted; gift card and store credit: none; all may refund). Only cash gives change (`CHANGE_ONLY_CASH`); cash has no account, it posts to the register's till (`CASH_HAS_NO_ACCOUNT`); every other kind needs a postable one (`ACCOUNT_REQUIRED`). `sortOrder` orders the payment buttons.
+     - `/pos/stores` (`PosStoreRules`): `siteId` unique and immutable; on create the site is a STORE (`NOT_A_STORE`) with a default location (`SITE_WITHOUT_DEFAULT_LOCATION`; `InventoryApi.SiteInfo` gained `defaultLocationId`). The walk-in customer (required) and the default sales staff are enabled (`CUSTOMER_DISABLED`, `SALES_STAFF_DISABLED`). `returnDays` 30 and `priceAdjustmentDays` 14 by default. A walk-in customer of a live store can't be deleted (a `CustomersApi` usage check).
+     - `/pos/registers` (`PosRegisterService`): `storeId` immutable; `workstationId` optional and unique, a workstation of the store's site (`WORKSTATION_OF_ANOTHER_STORE`); `hasCashDrawer` (default true) needs `cashAccountId`, postable (`CASH_ACCOUNT_REQUIRED`).
+     - The `pos` profile (requires `ca-accounts`): accounts 1015 till, 1016 safe, 1030 card clearing, 1040 undeposited cheques, 2400 customer deposits (no manual entries), 5900 over/short, 5910 cash rounding; the POS setup on them; tender types CASH, DEBIT, VISA, MC (on 1030), CHEQUE (on 1040); POS roles CASHIER (`pos.sale.make`) and SUPERVISOR (every POS permission). `staff` gained the `pos-roles` setup step. The till account is the register's, so a register is set up by hand.
+     - **Deviation**: the rest of the `pos.*` permissions (§33.12) are declared by the steps that use them, not here, so a role never lists a permission nothing checks.
    - **4b Drawer sessions**: open with a float, cash movements, X report, blind-count close, Z report, over/short to the GL (§33.3).
+     - **The register at the till** (decided 2026-12-14): a session opens on the register of the request's workstation (`X-Device-Key`, then `pos_registers.workstation_id`); none is `409 NOT_A_REGISTER`. Opening re-checks what 4a checked only when the register was saved, since devices can't see pos and a workstation's change isn't re-checked there: the register and its store enabled, the workstation enabled, paired and still at the store's site (`WORKSTATION_OF_ANOTHER_STORE`).
+     - **Two drawer settings**: the workstation's `cashDrawer` says how the drawer is wired, the register's `hasCashDrawer` whether the till takes and counts cash. Both are kept; a register with a drawer on a workstation wired to `NONE` gets a warning on the register (and opening its session says so), not a refusal: the drawer may be opened by hand.
    - **4c Cart**: `pos_transactions` as a document, lines by barcode or search, `calculate`, suspend, resume, void; no money yet. Lines carry their sales unit from the start (§33.17). The **register catalog** and scan coalescing (§33.17).
    - **4d Pay and complete**: cash with the $0.05 rounding, cheque, card (standalone, §33.5); `complete` creates and posts the invoice, moves the stock, posts the tenders' entry (one per transaction, decided 2026-12-14, §33.13) and writes the customer ledger, under an `Idempotency-Key`.
    - **4e Receipt**: the receipt model (JSON), the electronic journal, reprints marked "COPY" (§33.14). The client prints ESC/POS over TCP and kicks the drawer. Buy the real printer and drawer before this step.

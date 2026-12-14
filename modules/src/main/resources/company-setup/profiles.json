@@ -23,5 +23,12 @@
       "en": "A simple Canadian chart of accounts, with the sales and inventory setup that uses it"
     },
     "requires": []
+  },
+  "pos": {
+    "description": {
+      "fr": "Le point de vente : ses comptes (fonds de caisse, coffre, écarts de caisse, arrondi, dépôts), les modes de paiement courants et les rôles PDV CASHIER et SUPERVISOR",
+      "en": "The point of sale: its accounts (till, safe, cash over and short, rounding, deposits), the common tenders and the CASHIER and SUPERVISOR POS roles"
+    },
+    "requires": ["ca-accounts"]
   }
 }

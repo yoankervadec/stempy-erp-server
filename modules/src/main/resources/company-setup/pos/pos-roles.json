@@ -1,0 +1,14 @@
+// Two POS roles to start from (docs/ARCHITECTURE.md §37.2). A cashier sells; a supervisor has every POS
+// permission, those of future releases included. Permissions are declared by the steps that use them.
+[
+  {
+    "code": "CASHIER",
+    "name": { "fr": "Caissier", "en": "Cashier" },
+    "permissions": ["pos.sale.make"]
+  },
+  {
+    "code": "SUPERVISOR",
+    "name": { "fr": "Superviseur", "en": "Supervisor" },
+    "allPermissions": true
+  }
+]

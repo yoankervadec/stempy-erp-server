@@ -94,8 +94,8 @@ class SchemaConventionsMySqlTest {
    * status, the setup tables one row per company, so "disabled" means nothing there.
    */
   static final Set<String> NO_IS_ENABLED = Set.of("commission_entries", "inventory_journal_lines",
-      "inventory_journals", "inventory_setup", "price_change_lines", "price_changes", "sales_invoice_lines",
-      "sales_invoices", "sales_setup");
+      "inventory_journals", "inventory_setup", "pos_setup", "price_change_lines", "price_changes",
+      "sales_invoice_lines", "sales_invoices", "sales_setup");
 
   /** Today's violations: rule -> tables. */
   static final Map<String, Set<String>> ALLOWED = Map.of();

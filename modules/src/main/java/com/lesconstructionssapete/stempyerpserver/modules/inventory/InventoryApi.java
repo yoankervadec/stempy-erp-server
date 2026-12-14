@@ -99,8 +99,10 @@ public interface InventoryApi {
    *
    * @param kind      the SiteKind's name, for messages
    * @param isStore   kind STORE: sells to customers, a POS store
+   * @param defaultLocationId where its stock is taken from when nothing else says; null: none set
    */
-  record SiteInfo(long id, String code, String name, String kind, boolean isStore, boolean isEnabled) {
+  record SiteInfo(long id, String code, String name, String kind, boolean isStore, boolean isEnabled,
+      Long defaultLocationId) {
   }
 
   /**
