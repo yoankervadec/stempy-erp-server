@@ -7,7 +7,6 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.operations.Resol
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.RevokePosSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SessionAuthenticator;
-import com.lesconstructionssapete.stempyerpserver.platform.security.SessionAuthenticator.Pos;
 
 /**
  * ORCHESTRATOR behind the platform's AuthFilter: one short transaction per

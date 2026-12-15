@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -18,17 +19,17 @@ import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi.Jo
 import com.lesconstructionssapete.stempyerpserver.modules.pos.DrawerViews.DrawerState;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.DrawerViews.MovementView;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.DrawerViews.Report;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.StoredCart;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.CountedTender;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.SessionAccounts;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.StoredMovement;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.StoredSession;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.StoredCart;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.TillRegister;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.TillService.Till;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.CloseSessionOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindLastClosedSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ChangeCartStatusOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.CloseSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindLastClosedSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindMovementOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LinkJournalEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCountedTendersOperation;
@@ -46,7 +47,6 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.FieldError;
-import com.lesconstructionssapete.stempyerpserver.platform.error.ForbiddenException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.Idempotency;
@@ -120,14 +120,20 @@ public class PosDrawerService {
     this.changeCartStatus = changeCartStatus;
   }
 
-  /** A movement and whether it replays an earlier request with the same Idempotency-Key. */
-  public record Recorded(MovementView movement, boolean replayed) {
+  /**
+   * A movement and whether it replays an earlier request with the same
+   * Idempotency-Key.
+   */
+  record Recorded(MovementView movement, boolean replayed) {
   }
 
   // ---- the till ----
 
-  /** GET /pos/drawer: the till's register, its open session if any, the float the last one left. */
-  public DrawerState state(RequestContext rc, String deviceKey) {
+  /**
+   * GET /pos/drawer: the till's register, its open session if any, the float the
+   * last one left.
+   */
+  DrawerState state(RequestContext rc, String deviceKey) {
     return uowFactory.execute(uow -> {
       Till till = till(uow, rc, deviceKey, false);
       return state(uow, rc, till, tills.findOpenSession(uow, rc, till.register(), false), List.of());
@@ -145,7 +151,7 @@ public class PosDrawerService {
    * difference between the till and the safe. A drawer the workstation
    * doesn't drive is a warning (CASH_DRAWER_NOT_WIRED).
    */
-  public DrawerState open(RequestContext rc, String deviceKey, JsonNode body) {
+  DrawerState open(RequestContext rc, String deviceKey, JsonNode body) {
     DrawerForms.Open form = DrawerForms.open(body);
     return uowFactory.execute(uow -> {
       Till till = till(uow, rc, deviceKey, true);
@@ -186,7 +192,7 @@ public class PosDrawerService {
           fromSafe, rc.userId()));
       String sessionNo = SessionJournal.sessionNo(register.code(), opened.sessionNo());
       Optional<JournalEntryRequest> entry = SessionJournal.opening(rc.today(), opened.id(), sessionNo, fromSafe,
-          register.cashAccountId() == null ? 0 : register.cashAccountId(), accounts.safeAccountId());
+          Objects.requireNonNullElse(register.cashAccountId(), 0L), accounts.safeAccountId());
       if (entry.isPresent()) {
         long entryId = generalLedger.post(uow, rc, entry.get()).id();
         linkEntry.execute(uow, new LinkJournalEntryOperation.Input(rc.companyId(),
@@ -212,7 +218,7 @@ public class PosDrawerService {
    * but a no sale posts its entry at once. With an Idempotency-Key, a retry
    * of the same request answers the first movement instead of a second one.
    */
-  public Recorded movement(RequestContext rc, String deviceKey, CashMovementKind kind, JsonNode body,
+  Recorded movement(RequestContext rc, String deviceKey, CashMovementKind kind, JsonNode body,
       String idempotencyHeader) {
     DrawerForms.Movement form = DrawerForms.movement(body, kind);
     IdempotencyKey key = IdempotencyKey.fromHeader(rc.companyId(), rc.userId(), MOVEMENT_SCOPE + "." + kind.name(),
@@ -258,7 +264,7 @@ public class PosDrawerService {
       String no = SessionJournal.movementNo(SessionJournal.sessionNo(register.code(), session.sessionNo()),
           movement.movementNo());
       Optional<JournalEntryRequest> entry = SessionJournal.movement(rc.today(), movement.id(), no, kind,
-          movement.amount(), register.cashAccountId() == null ? 0 : register.cashAccountId(),
+          movement.amount(), Objects.requireNonNullElse(register.cashAccountId(), 0L),
           kind == CashMovementKind.DROP ? accounts.safeAccountId() : form.accountId());
       if (entry.isPresent()) {
         long entryId = generalLedger.post(uow, rc, entry.get()).id();
@@ -272,8 +278,11 @@ public class PosDrawerService {
     });
   }
 
-  /** GET /pos/drawer/x-report: the open session so far (409 NO_OPEN_SESSION). Changes nothing. */
-  public Report xReport(RequestContext rc, String deviceKey) {
+  /**
+   * GET /pos/drawer/x-report: the open session so far (409 NO_OPEN_SESSION).
+   * Changes nothing.
+   */
+  Report xReport(RequestContext rc, String deviceKey) {
     return uowFactory.execute(uow -> {
       Till till = till(uow, rc, deviceKey, false);
       return report(uow, rc, openSession(uow, rc, till.register(), false).id());
@@ -291,7 +300,7 @@ public class PosDrawerService {
    * completed, suspended or voided first (409 OPEN_CART, param id); an open
    * cart without lines is voided by the close.
    */
-  public Report close(RequestContext rc, String deviceKey, JsonNode body) {
+  Report close(RequestContext rc, String deviceKey, JsonNode body) {
     DrawerForms.Close form = DrawerForms.close(body);
     return uowFactory.execute(uow -> {
       Till till = till(uow, rc, deviceKey, false);
@@ -340,7 +349,8 @@ public class PosDrawerService {
       }
       v.throwIfInvalid();
 
-      // expected per tender: the cash on the first cash tender type; the others take payments from step 4d
+      // expected per tender: the cash on the first cash tender type; the others take
+      // payments from step 4d
       List<CloseSessionOperation.Count> counts = new ArrayList<>();
       List<SessionJournal.Difference> differences = new ArrayList<>();
       boolean cashTaken = false;
@@ -376,27 +386,36 @@ public class PosDrawerService {
     });
   }
 
-  /** GET /pos/drawer/last-report: the register's last Z report, to print again (404 NO_CLOSED_SESSION). */
-  public Report lastReport(RequestContext rc, String deviceKey) {
+  /**
+   * GET /pos/drawer/last-report: the register's last Z report, to print again
+   * (404 NO_CLOSED_SESSION).
+   */
+  Report lastReport(RequestContext rc, String deviceKey) {
     return uowFactory.execute(uow -> {
       Till till = till(uow, rc, deviceKey, false);
       StoredSession last = findLastClosed.execute(uow, new FindLastClosedSessionOperation.Input(rc.companyId(),
-          till.register().id())).orElseThrow(() -> new ResourceNotFoundException("NO_CLOSED_SESSION",
-              "This register has no closed session yet"));
+          till.register().id())).orElseThrow(
+              () -> new ResourceNotFoundException("NO_CLOSED_SESSION",
+                  "This register has no closed session yet"));
       return report(uow, rc, last.id());
     });
   }
 
   // ---- the back office ----
 
-  /** GET /pos/sessions/{id}/report: any session's X or Z report (404 NOT_FOUND). */
-  public Report report(RequestContext rc, long sessionId) {
+  /**
+   * GET /pos/sessions/{id}/report: any session's X or Z report (404 NOT_FOUND).
+   */
+  Report report(RequestContext rc, long sessionId) {
     return uowFactory.executeReadOnly(uow -> report(uow, rc, sessionId));
   }
 
   // ---- helpers ----
 
-  /** The register's open cart: one with lines stops the close, an empty one is dropped (§33.3). */
+  /**
+   * The register's open cart: one with lines stops the close, an empty one is
+   * dropped (§33.3).
+   */
   private void closeCart(UnitOfWork uow, RequestContext rc, TillRegister register) {
     Optional<StoredCart> open = findCart.execute(uow, FindCartOperation.Input.openOn(rc.companyId(),
         register.id(), true));
@@ -429,7 +448,10 @@ public class PosDrawerService {
         .movements();
   }
 
-  /** 409 POS_SETUP_INCOMPLETE (param missing) when an account these postings need isn't set. */
+  /**
+   * 409 POS_SETUP_INCOMPLETE (param missing) when an account these postings need
+   * isn't set.
+   */
   private static void requireAccounts(TillRegister register, SessionAccounts accounts, boolean safe,
       boolean overShort) {
     List<String> missing = new ArrayList<>();

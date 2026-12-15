@@ -366,7 +366,7 @@ public class PosCartService {
       CodeMatch m = matches.get(i);
       ProductInfo p = m == null ? null : products.get(m.productId());
       String at = "scans[" + i + "]";
-      if (p == null) {
+      if (m == null || p == null) {
         rejected.add(new FieldError(at + ".code", "UNKNOWN_CODE", "no product has the code " + s.code(),
             Map.of("code", s.code())));
         continue;

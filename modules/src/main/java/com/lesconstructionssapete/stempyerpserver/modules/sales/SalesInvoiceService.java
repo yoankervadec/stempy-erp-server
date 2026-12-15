@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -323,7 +324,7 @@ public class SalesInvoiceService implements DocumentRules {
       }
       moves = true;
       if (draft.get(LINES, i, SalesInvoiceLine.CREDITED_LINE_ID.name()) instanceof Long id
-          && credited.get(id) instanceof CreditedLine c && p.id() == (c.productId() == null ? -1 : c.productId())) {
+          && credited.get(id) instanceof CreditedLine c && p != null && Objects.equals(c.productId(), p.id())) {
         BigDecimal remaining = c.quantity().subtract(c.returned());
         if (returning.merge(id, quantity, BigDecimal::add).compareTo(remaining) > 0) {
           draft.warn(LINES + "[" + i + "]." + SalesInvoiceLine.QUANTITY.name(), "RETURN_EXCEEDS_SOLD", "only "

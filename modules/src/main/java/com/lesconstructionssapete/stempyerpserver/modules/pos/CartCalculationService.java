@@ -292,7 +292,7 @@ public class CartCalculationService implements DocumentRules {
     for (int i = 0; i < draft.size(LINES); i++) {
       ProductInfo p = product(draft, i, products);
       SiteAvailability row = p == null ? null : byProduct.get(p.id());
-      if (row != null && !row.isAvailable()) {
+      if (p != null && row != null && !row.isAvailable()) {
         draft.warn(LINES + "[" + i + "]." + PosTransactionLine.QUANTITY.name(), "NOT_AVAILABLE", "only "
             + row.available().stripTrailingZeros().toPlainString() + " of " + p.productNo() + " available at "
             + site.code(), Map.of("productNo", p.productNo(), "available", row.available(), "siteCode",
