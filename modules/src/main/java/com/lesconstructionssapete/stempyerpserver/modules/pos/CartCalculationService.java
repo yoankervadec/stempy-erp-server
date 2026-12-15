@@ -1,0 +1,398 @@
+package com.lesconstructionssapete.stempyerpserver.modules.pos;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.Currency;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.Availability;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.AvailabilityRequest;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.SiteAvailability;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.SiteInfo;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.CartStore;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartStoreOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Price;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi.Employee;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.RateTotal;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxKind;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxLine;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxRequest;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxResult;
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
+import com.lesconstructionssapete.stempyerpserver.platform.error.FieldError;
+import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
+import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentRules;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Draft;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RecordRules;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
+import com.lesconstructionssapete.stempyerpserver.shared.Money;
+
+/**
+ * The cart's rules (docs/ARCHITECTURE.md §33.4), on the whole cart as it
+ * would be saved, on every change made at the till.
+ *
+ * <p>
+ * calculate: a new cart takes the company's base currency, its store's place
+ * of supply (the store site's province) and default location, and its
+ * opener as the sales staff. Each line takes from its product the
+ * description, the stock unit (1 = 1 until units with conversions, §33.17)
+ * and the tax category, and its price on the business date (the company's
+ * today): PricingApi's, else the product's current one. Every save prices
+ * again: a cart resumed the next day takes that day's prices. The line
+ * amount is quantity x unit price, rounded; taxes through TaxApi; totals.
+ * Warnings: taxes that can't be computed (PLACE_OF_SUPPLY_REQUIRED, the tax
+ * engine's codes), stock not available at the store (NOT_AVAILABLE, never
+ * blocking: the customer holds it).
+ *
+ * <p>
+ * validate: a quantity above zero; a product newly put on a line enabled
+ * (PRODUCT_DISABLED) and priced in the cart's currency (NOT_PRICED); a
+ * customer or sales staff member newly named enabled (CUSTOMER_DISABLED,
+ * SALES_STAFF_DISABLED).
+ *
+ * <p>
+ * Only an OPEN cart changes: anything else is locked.
+ */
+public class CartCalculationService implements DocumentRules {
+
+  static final String LINES = PosTransaction.LINES_REL.name();
+
+  private static final Map<TaxKind, String> KIND_FIELDS = new EnumMap<>(TaxKind.class);
+
+  static {
+    KIND_FIELDS.put(TaxKind.GST, PosTransaction.GST_AMOUNT.name());
+    KIND_FIELDS.put(TaxKind.HST, PosTransaction.HST_AMOUNT.name());
+    KIND_FIELDS.put(TaxKind.QST, PosTransaction.QST_AMOUNT.name());
+    KIND_FIELDS.put(TaxKind.PST, PosTransaction.PST_AMOUNT.name());
+  }
+
+  private final ItemsApi items;
+  private final PricingApi pricing;
+  private final TaxApi taxes;
+  private final CustomersApi customers;
+  private final StaffApi staff;
+  private final InventoryApi inventory;
+  private final CompanyApi company;
+  private final FindCartStoreOperation findStore;
+
+  public CartCalculationService(ItemsApi items, PricingApi pricing, TaxApi taxes, CustomersApi customers,
+      StaffApi staff, InventoryApi inventory, CompanyApi company, FindCartStoreOperation findStore) {
+    this.items = items;
+    this.pricing = pricing;
+    this.taxes = taxes;
+    this.customers = customers;
+    this.staff = staff;
+    this.inventory = inventory;
+    this.company = company;
+    this.findStore = findStore;
+  }
+
+  // ---- record rules ----
+
+  @Override
+  public Set<String> locked(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
+    return open(row) ? Set.of() : Set.of(RecordRules.ALL);
+  }
+
+  @Override
+  public boolean canUpdate(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
+    return open(row);
+  }
+
+  @Override
+  public boolean canDelete(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
+    return false; // voided, never deleted
+  }
+
+  private static boolean open(Map<String, Object> row) {
+    return TransactionStatus.OPEN.name().equals(String.valueOf(row.get(PosTransaction.STATUS.name())));
+  }
+
+  // ---- calculate ----
+
+  @Override
+  public void calculate(UnitOfWork uow, RequestContext rc, Draft draft) {
+    Optional<SiteInfo> site = site(uow, rc, draft);
+    if (draft.get(PosTransaction.CURRENCY_ID.name()) == null) {
+      company.baseCurrencyId(uow, rc.companyId()).ifPresent(id -> draft.set(PosTransaction.CURRENCY_ID.name(), id));
+    }
+    if (draft.id().isEmpty()) {
+      site.ifPresent(s -> {
+        draft.set(PosTransaction.PLACE_OF_SUPPLY.name(), s.placeOfSupply());
+        draft.set(PosTransaction.LOCATION_ID.name(), s.defaultLocationId());
+      });
+      if (draft.get(PosTransaction.SALES_STAFF_ID.name()) == null) {
+        draft.set(PosTransaction.SALES_STAFF_ID.name(), draft.get(PosTransaction.OPENED_BY_EMPLOYEE_ID.name()));
+      }
+    }
+    Optional<Currency> currency = draft.currency(PosTransaction.TOTAL.name());
+    Map<Long, ProductInfo> products = products(uow, rc, draft);
+    Map<Long, Price> prices = products.isEmpty() ? Map.of()
+        : pricing.prices(uow, rc.companyId(), products.keySet(), rc.today());
+    Long currencyId = draft.get(PosTransaction.CURRENCY_ID.name()) instanceof Long id ? id : null;
+    for (int i = 0; i < draft.size(LINES); i++) {
+      draft.set(LINES, i, PosTransactionLine.LINE_NO.name(), (long) i + 1);
+      ProductInfo p = product(draft, i, products);
+      if (p != null) {
+        fillLine(draft, i, p, prices.get(p.id()), currencyId);
+      }
+    }
+    if (currency.isEmpty()) {
+      return; // no currency: nothing to compute
+    }
+    Money subtotal = Money.zero(currency.get());
+    List<TaxLine> taxLines = new ArrayList<>();
+    Map<String, Boolean> categories = new HashMap<>();
+    for (int i = 0; i < draft.size(LINES); i++) {
+      BigDecimal quantity = draft.decimal(LINES, i, PosTransactionLine.QUANTITY.name());
+      Money price = draft.money(LINES, i, PosTransactionLine.UNIT_PRICE.name());
+      if (quantity == null || price == null) {
+        continue;
+      }
+      Money amount = price.times(quantity).rounded();
+      draft.set(LINES, i, PosTransactionLine.LINE_AMOUNT.name(), amount);
+      draft.set(LINES, i, PosTransactionLine.TAX_AMOUNT.name(), Money.zero(currency.get()));
+      subtotal = subtotal.plus(amount);
+      if (draft.get(LINES, i, PosTransactionLine.TAX_CATEGORY_CODE.name()) instanceof String category
+          && categories.computeIfAbsent(category, c -> taxes.isCategory(uow, rc.companyId(), c))) {
+        taxLines.add(new TaxLine(String.valueOf(i), amount, category));
+      }
+    }
+    Map<TaxKind, Money> byKind = new EnumMap<>(TaxKind.class);
+    Money taxTotal = Money.zero(currency.get());
+    Optional<TaxResult> result = taxes(uow, rc, draft, currency.get(), taxLines);
+    if (result.isPresent()) {
+      taxTotal = result.get().taxTotal();
+      for (RateTotal rate : result.get().rates()) {
+        byKind.merge(rate.rate().kind(), rate.tax(), Money::plus);
+      }
+      result.get().lines().forEach(l -> draft.set(LINES, Integer.parseInt(l.key()),
+          PosTransactionLine.TAX_AMOUNT.name(), l.taxTotal()));
+    }
+    Money zero = Money.zero(currency.get());
+    KIND_FIELDS.forEach((kind, field) -> draft.set(field, byKind.getOrDefault(kind, zero)));
+    draft.set(PosTransaction.SUBTOTAL.name(), subtotal);
+    draft.set(PosTransaction.TAX_TOTAL.name(), taxTotal);
+    draft.set(PosTransaction.TOTAL.name(), subtotal.plus(taxTotal));
+    site.ifPresent(s -> availability(uow, rc, draft, s, products));
+  }
+
+  /**
+   * A line's description, unit, conversion, tax category and price from its
+   * product. The price is in the product's price unit (its stock unit until
+   * §33.15 step 6), converted to the line's unit and rounded to the cent when
+   * the units differ (§33.17); the same unit keeps the price as it is. A
+   * product priced in another currency gets no price (validate refuses it).
+   */
+  private static void fillLine(Draft draft, int i, ProductInfo p, Price dated, Long currencyId) {
+    draft.set(LINES, i, PosTransactionLine.DESCRIPTION.name(), p.name());
+    draft.set(LINES, i, PosTransactionLine.UNIT_OF_MEASURE_ID.name(), p.unitOfMeasureId());
+    draft.set(LINES, i, PosTransactionLine.UNIT_QUANTITY.name(), BigDecimal.ONE);
+    draft.set(LINES, i, PosTransactionLine.STOCK_QUANTITY.name(), BigDecimal.ONE);
+    draft.set(LINES, i, PosTransactionLine.TAX_CATEGORY_CODE.name(), p.taxCategoryCode());
+    if (draft.get(LINES, i, PosTransactionLine.LINE_KIND.name()) == null) {
+      draft.set(LINES, i, PosTransactionLine.LINE_KIND.name(), LineKind.SALE);
+    }
+    boolean priced = currencyId != null && currencyId == p.currencyId();
+    BigDecimal price = !priced ? null : dated != null ? dated.unitPrice() : p.unitAmount();
+    draft.set(LINES, i, PosTransactionLine.PRICE_UNIT_PRICE.name(), price);
+    BigDecimal inLineUnit = price == null ? null : converted(price, BigDecimal.ONE, BigDecimal.ONE);
+    draft.set(LINES, i, PosTransactionLine.LIST_PRICE.name(), inLineUnit);
+    draft.set(LINES, i, PosTransactionLine.UNIT_PRICE.name(), inLineUnit);
+  }
+
+  /**
+   * A price per the price unit in a line's unit (§33.17): the price x how
+   * many price units one line unit holds, rounded to the cent; unchanged for
+   * the same unit. Each unit is given as how many stock units one of it is
+   * (stockQuantity / unitQuantity of its conversion).
+   */
+  static BigDecimal converted(BigDecimal price, BigDecimal lineUnitInStock, BigDecimal priceUnitInStock) {
+    if (lineUnitInStock.compareTo(priceUnitInStock) == 0) {
+      return price;
+    }
+    return price.multiply(lineUnitInStock).divide(priceUnitInStock, 2, RoundingMode.HALF_UP);
+  }
+
+  private Optional<TaxResult> taxes(UnitOfWork uow, RequestContext rc, Draft draft, Currency currency,
+      List<TaxLine> lines) {
+    if (lines.isEmpty()) {
+      return Optional.empty();
+    }
+    String place = (String) draft.get(PosTransaction.PLACE_OF_SUPPLY.name());
+    if (place == null) {
+      draft.warn(PosTransaction.PLACE_OF_SUPPLY.name(), "PLACE_OF_SUPPLY_REQUIRED",
+          "the store's site has no Canadian province: the taxes can't be calculated", Map.of());
+      return Optional.empty();
+    }
+    try {
+      return Optional.of(taxes.calculate(uow, rc.companyId(), new TaxRequest(rc.today(), place, currency, lines)));
+    } catch (ConflictException e) {
+      draft.warn(PosTransaction.PLACE_OF_SUPPLY.name(), e.code(), e.getMessage(), e.params());
+    } catch (ValidationFailedException e) {
+      for (FieldError fe : e.fieldErrors()) {
+        draft.warn(PosTransaction.PLACE_OF_SUPPLY.name(), fe.code(), fe.message(), fe.params());
+      }
+    }
+    return Optional.empty();
+  }
+
+  /**
+   * NOT_AVAILABLE on each line of an inventory product the store's site
+   * doesn't have enough of, for all the cart's lines of it together, in the
+   * stock unit. A warning only: the customer holds the goods.
+   */
+  private void availability(UnitOfWork uow, RequestContext rc, Draft draft, SiteInfo site,
+      Map<Long, ProductInfo> products) {
+    Map<Long, BigDecimal> wanted = new LinkedHashMap<>();
+    for (int i = 0; i < draft.size(LINES); i++) {
+      ProductInfo p = product(draft, i, products);
+      BigDecimal stock = stockQuantity(draft, i);
+      if (p != null && p.isInventory() && stock != null && stock.signum() > 0) {
+        wanted.merge(p.id(), stock, BigDecimal::add);
+      }
+    }
+    if (wanted.isEmpty() || wanted.size() > 200) {
+      return;
+    }
+    AvailabilityRequest request = AvailabilityRequest.at(site.id());
+    for (Map.Entry<Long, BigDecimal> e : wanted.entrySet()) {
+      request = request.product(e.getKey(), e.getValue().setScale(4, RoundingMode.HALF_UP));
+    }
+    Availability availability;
+    try {
+      availability = inventory.availability(uow, rc, request);
+    } catch (ValidationFailedException e) {
+      return; // nothing to warn about that the cart can act on
+    }
+    Map<Long, SiteAvailability> byProduct = new HashMap<>();
+    for (SiteAvailability row : availability.rows()) {
+      if (row.siteId() == site.id()) {
+        byProduct.put(row.productId(), row);
+      }
+    }
+    for (int i = 0; i < draft.size(LINES); i++) {
+      ProductInfo p = product(draft, i, products);
+      SiteAvailability row = p == null ? null : byProduct.get(p.id());
+      if (row != null && !row.isAvailable()) {
+        draft.warn(LINES + "[" + i + "]." + PosTransactionLine.QUANTITY.name(), "NOT_AVAILABLE", "only "
+            + row.available().stripTrailingZeros().toPlainString() + " of " + p.productNo() + " available at "
+            + site.code(), Map.of("productNo", p.productNo(), "available", row.available(), "siteCode",
+                site.code()));
+      }
+    }
+  }
+
+  /** The line's quantity in the product's stock unit: quantity x stockQuantity / unitQuantity. */
+  private static BigDecimal stockQuantity(Draft draft, int i) {
+    BigDecimal quantity = draft.decimal(LINES, i, PosTransactionLine.QUANTITY.name());
+    BigDecimal unit = draft.decimal(LINES, i, PosTransactionLine.UNIT_QUANTITY.name());
+    BigDecimal stock = draft.decimal(LINES, i, PosTransactionLine.STOCK_QUANTITY.name());
+    if (quantity == null || unit == null || stock == null || unit.signum() == 0) {
+      return null;
+    }
+    return quantity.multiply(stock).divide(unit, 4, RoundingMode.HALF_UP);
+  }
+
+  // ---- validate ----
+
+  @Override
+  public void validate(UnitOfWork uow, RequestContext rc, Draft draft, Validation v) {
+    Map<Long, ProductInfo> products = products(uow, rc, draft);
+    for (int i = 0; i < draft.size(LINES); i++) {
+      String at = LINES + "[" + i + "].";
+      BigDecimal quantity = draft.decimal(LINES, i, PosTransactionLine.QUANTITY.name());
+      if (quantity != null && quantity.signum() <= 0) {
+        v.add(at + PosTransactionLine.QUANTITY.name(), "MUST_BE_POSITIVE", "must be above zero");
+      }
+      ProductInfo p = product(draft, i, products);
+      boolean newlyNamed = draft.get(LINES, i, PosTransactionLine.PRODUCT_ID.name()) instanceof Long id
+          && !id.equals(draft.stored(LINES, i, PosTransactionLine.PRODUCT_ID.name()));
+      if (p == null || !newlyNamed) {
+        continue;
+      }
+      if (!p.isEnabled()) {
+        v.add(at + PosTransactionLine.PRODUCT_ID.name(), "PRODUCT_DISABLED", "product " + p.productNo()
+            + " is disabled", Validation.params("productNo", p.productNo()));
+      } else if (draft.get(LINES, i, PosTransactionLine.UNIT_PRICE.name()) == null) {
+        v.add(at + PosTransactionLine.PRODUCT_ID.name(), "NOT_PRICED", "product " + p.productNo()
+            + " is priced in another currency", Validation.params("productNo", p.productNo()));
+      }
+    }
+    String customerField = PosTransaction.CUSTOMER_ID.name();
+    if (draft.get(customerField) instanceof Long id && !id.equals(draft.stored(customerField))) {
+      customers.customer(uow, rc.companyId(), id).filter(c -> !c.isEnabled()).ifPresent(c -> v.add(customerField,
+          "CUSTOMER_DISABLED", "customer " + c.customerNo() + " is disabled",
+          Validation.params("customerNo", c.customerNo())));
+    }
+    checkSalesStaff(uow, rc, draft, v);
+  }
+
+  /** A sales staff member newly named, on the cart or a line, is enabled; one already saved may stay. */
+  private void checkSalesStaff(UnitOfWork uow, RequestContext rc, Draft draft, Validation v) {
+    Map<String, Long> named = new LinkedHashMap<>();
+    String field = PosTransaction.SALES_STAFF_ID.name();
+    if (draft.get(field) instanceof Long id && !id.equals(draft.stored(field))) {
+      named.put(field, id);
+    }
+    String lineField = PosTransactionLine.SALES_STAFF_ID.name();
+    for (int i = 0; i < draft.size(LINES); i++) {
+      if (draft.get(LINES, i, lineField) instanceof Long id && !id.equals(draft.stored(LINES, i, lineField))) {
+        named.put(LINES + "[" + i + "]." + lineField, id);
+      }
+    }
+    if (named.isEmpty()) {
+      return;
+    }
+    Map<Long, Employee> employees = staff.employees(uow, rc.companyId(), new LinkedHashSet<>(named.values()));
+    named.forEach((at, id) -> {
+      Employee e = employees.get(id);
+      if (e != null && !e.isEnabled()) {
+        v.add(at, "SALES_STAFF_DISABLED", "sales staff " + e.employeeNo() + " is disabled",
+            Validation.params("code", e.employeeNo()));
+      }
+    });
+  }
+
+  // ---- lookups ----
+
+  private Optional<SiteInfo> site(UnitOfWork uow, RequestContext rc, Draft draft) {
+    if (!(draft.get(PosTransaction.STORE_ID.name()) instanceof Long storeId)) {
+      return Optional.empty();
+    }
+    Optional<CartStore> store = findStore.execute(uow, new FindCartStoreOperation.Input(rc.companyId(), storeId));
+    return store.map(s -> inventory.sites(uow, rc.companyId(), List.of(s.siteId())).get(s.siteId()));
+  }
+
+  private static ProductInfo product(Draft draft, int i, Map<Long, ProductInfo> products) {
+    return draft.get(LINES, i, PosTransactionLine.PRODUCT_ID.name()) instanceof Long id ? products.get(id) : null;
+  }
+
+  private Map<Long, ProductInfo> products(UnitOfWork uow, RequestContext rc, Draft draft) {
+    Set<Long> ids = new LinkedHashSet<>();
+    for (int i = 0; i < draft.size(LINES); i++) {
+      if (draft.get(LINES, i, PosTransactionLine.PRODUCT_ID.name()) instanceof Long id) {
+        ids.add(id);
+      }
+    }
+    return ids.isEmpty() ? Map.of() : items.products(uow, rc.companyId(), ids);
+  }
+}

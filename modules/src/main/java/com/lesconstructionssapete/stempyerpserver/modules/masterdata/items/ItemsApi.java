@@ -46,6 +46,33 @@ public interface ItemsApi {
   Optional<CodeMatch> findByCode(UnitOfWork uow, long companyId, String code);
 
   /**
+   * For the register catalog (docs/ARCHITECTURE.md §33.17): the company's
+   * products and barcodes changed after a position each (changedAt, then id),
+   * deleted and disabled ones included, in that order, at most {@code limit}
+   * of each. Prices are not in it: the cart's calculation gives them.
+   */
+  CatalogChanges catalogChanges(UnitOfWork uow, long companyId, Instant productsAfter, long productsAfterId,
+      Instant barcodesAfter, long barcodesAfterId, int limit);
+
+  record CatalogChanges(List<CatalogProduct> products, List<CatalogBarcode> barcodes) {
+
+    public CatalogChanges {
+      products = List.copyOf(products);
+      barcodes = List.copyOf(barcodes);
+    }
+  }
+
+  /** A product as the register keeps it; deleted: gone (drop it), changedAt: its updated_at. */
+  record CatalogProduct(long id, String productNo, String name, ProductType type, long unitOfMeasureId,
+      String unitCode, String taxCategoryCode, boolean isEnabled, boolean isDeleted, Instant changedAt) {
+  }
+
+  /** A barcode as the register keeps it: lookupKey is what a scan matches (Gtin.lookupKey). */
+  record CatalogBarcode(long id, long productId, String barcode, String lookupKey, BigDecimal quantity,
+      boolean isEnabled, boolean isDeleted, Instant changedAt) {
+  }
+
+  /**
    * @param quantity units of the product one scan stands for (1 for a product number)
    * @param barcode  the barcode as stored; null when the code was a product number
    */

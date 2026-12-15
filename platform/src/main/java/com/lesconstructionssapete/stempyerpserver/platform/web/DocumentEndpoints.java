@@ -194,18 +194,34 @@ public final class DocumentEndpoints {
    * Returns the new id. No permission is checked: the caller checked its own.
    */
   public long create(UnitOfWork uow, RequestContext rc, Document document, Map<String, Object> body) {
-    Prepared p = prepare(uow, rc, document, null, body, true);
-    p.throwIfInvalid();
-    return save(uow, rc, document, p, null);
+    return createSaved(uow, rc, document, body).id();
   }
 
-  public void update(UnitOfWork uow, RequestContext rc, Document document, long id, Map<String, Object> body) {
+  /** A save's result: the document's id and its calculation's warnings, untranslated. */
+  public record Saved(long id, List<FieldError> warnings) {
+
+    public Saved {
+      warnings = List.copyOf(warnings);
+    }
+  }
+
+  /** As create, also giving the calculation's warnings (a module's own route shows them, as /calculate does). */
+  public Saved createSaved(UnitOfWork uow, RequestContext rc, Document document, Map<String, Object> body) {
+    Prepared p = prepare(uow, rc, document, null, body, true);
+    p.throwIfInvalid();
+    return new Saved(save(uow, rc, document, p, null), p.draft().warnings());
+  }
+
+  /** As PATCH {path}/{id}; returns the calculation's warnings, untranslated (ErrorLocalizer translates them). */
+  public List<FieldError> update(UnitOfWork uow, RequestContext rc, Document document, long id,
+      Map<String, Object> body) {
     Prepared p = prepare(uow, rc, document, id, body, true);
     Set<String> changed = new LinkedHashSet<>(p.parsed().header().keySet());
     changed.addAll(p.parsed().lines().keySet());
     entities.enforceRules(uow, document.header(), id, changed, rc, false);
     p.throwIfInvalid();
     save(uow, rc, document, p, id);
+    return List.copyOf(p.draft().warnings());
   }
 
   /** Posts a draft: as the caller last read it ({@code version}), or as it stands (null). */

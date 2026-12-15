@@ -340,3 +340,191 @@ error.TILL_ACCOUNT:
   fr: C'est le compte du fonds de cette caisse
 error.CASH_DRAWER_NOT_WIRED:
   fr: "Le poste {code} n'a pas de tiroir-caisse configuré : ouvrez-le à la main"
+
+# ---- the cart (§33.15 step 4c) ----
+
+enum.TransactionStatus.OPEN:
+  en: Open
+  fr: Ouverte
+enum.TransactionStatus.SUSPENDED:
+  en: Suspended
+  fr: En attente
+enum.TransactionStatus.COMPLETED:
+  en: Completed
+  fr: Terminée
+enum.TransactionStatus.VOIDED:
+  en: Voided
+  fr: Annulée
+enum.LineKind.SALE:
+  en: Sale
+  fr: Vente
+
+posTransaction:
+  en: POS transactions
+  fr: Transactions PDV
+posTransaction.one:
+  en: POS transaction
+  fr: Transaction PDV
+posTransaction.section.general:
+  en: General
+  fr: Général
+posTransaction.section.totals:
+  en: Totals
+  fr: Totaux
+posTransaction.section.status:
+  en: Suspended and voided
+  fr: Mise en attente et annulation
+posTransaction.field.storeId:
+  en: Store
+  fr: Magasin
+posTransaction.field.registerId:
+  en: Register
+  fr: Caisse
+posTransaction.field.sessionId:
+  en: Drawer session
+  fr: Session de caisse
+posTransaction.field.status:
+  en: Status
+  fr: Statut
+posTransaction.field.openedByEmployeeId:
+  en: Started by
+  fr: Commencée par
+posTransaction.field.customerId:
+  en: Customer
+  fr: Client
+posTransaction.field.salesStaffId:
+  en: Sales staff
+  fr: Vendeur
+posTransaction.field.currencyId:
+  en: Currency
+  fr: Devise
+posTransaction.field.placeOfSupply:
+  en: Place of supply
+  fr: Lieu de fourniture
+posTransaction.field.locationId:
+  en: Location
+  fr: Emplacement
+posTransaction.field.note:
+  en: Note
+  fr: Note
+posTransaction.field.subtotal:
+  en: Subtotal
+  fr: Sous-total
+posTransaction.field.gstAmount:
+  en: GST
+  fr: TPS
+posTransaction.field.hstAmount:
+  en: HST
+  fr: TVH
+posTransaction.field.qstAmount:
+  en: QST
+  fr: TVQ
+posTransaction.field.pstAmount:
+  en: PST
+  fr: TVP
+posTransaction.field.taxTotal:
+  en: Taxes
+  fr: Taxes
+posTransaction.field.total:
+  en: Total
+  fr: Total
+posTransaction.field.suspendedAt:
+  en: Suspended at
+  fr: Mise en attente le
+posTransaction.field.suspendedByEmployeeId:
+  en: Suspended by
+  fr: Mise en attente par
+posTransaction.field.voidedAt:
+  en: Voided at
+  fr: Annulée le
+posTransaction.field.voidedByEmployeeId:
+  en: Voided by
+  fr: Annulée par
+posTransaction.field.voidReasonCode:
+  en: Void reason
+  fr: Motif d'annulation
+posTransaction.field.voidNote:
+  en: Void note
+  fr: Note d'annulation
+posTransaction.field.lines:
+  en: Lines
+  fr: Lignes
+
+posTransactionLine:
+  en: POS transaction lines
+  fr: Lignes de transaction PDV
+posTransactionLine.one:
+  en: POS transaction line
+  fr: Ligne de transaction PDV
+posTransactionLine.field.transactionId:
+  en: Transaction
+  fr: Transaction
+posTransactionLine.field.lineNo:
+  en: "Line"
+  fr: "Ligne"
+posTransactionLine.field.lineKind:
+  en: Kind
+  fr: Type
+posTransactionLine.field.productId:
+  en: Product
+  fr: Produit
+posTransactionLine.field.barcode:
+  en: Barcode
+  fr: Code-barres
+posTransactionLine.field.description:
+  en: Description
+  fr: Description
+posTransactionLine.field.quantity:
+  en: Quantity
+  fr: Quantité
+posTransactionLine.field.unitOfMeasureId:
+  en: Unit
+  fr: Unité
+posTransactionLine.field.unitQuantity:
+  en: Unit quantity
+  fr: Quantité de l'unité
+posTransactionLine.field.stockQuantity:
+  en: Stock quantity
+  fr: Quantité en stock
+posTransactionLine.field.priceUnitPrice:
+  en: Price per price unit
+  fr: Prix par unité de prix
+posTransactionLine.field.listPrice:
+  en: List price
+  fr: Prix courant
+posTransactionLine.field.unitPrice:
+  en: Unit price
+  fr: Prix unitaire
+posTransactionLine.field.taxCategoryCode:
+  en: Tax category
+  fr: Catégorie de taxe
+posTransactionLine.field.lineAmount:
+  en: Amount
+  fr: Montant
+posTransactionLine.field.taxAmount:
+  en: Tax
+  fr: Taxe
+posTransactionLine.field.salesStaffId:
+  en: Sales staff
+  fr: Vendeur
+
+error.CART_ALREADY_OPEN:
+  fr: "Cette caisse a déjà une transaction ouverte : mettez-la en attente ou annulez-la d'abord"
+error.NO_OPEN_CART:
+  fr: Cette caisse n'a pas de transaction ouverte
+error.CART_NOT_OPEN:
+  fr: "Cette transaction n'est plus ouverte : elle ne change plus"
+error.CART_OF_ANOTHER_REGISTER:
+  fr: Cette transaction est ouverte sur une autre caisse
+error.CART_NOT_SUSPENDED:
+  fr: Cette transaction n'est pas en attente
+error.EMPTY_CART:
+  fr: "Cette transaction n'a aucune ligne : annulez-la plutôt"
+error.OPEN_CART:
+  fr: "Cette caisse a une transaction ouverte : terminez-la, mettez-la en attente ou annulez-la d'abord"
+error.UNKNOWN_CODE:
+  fr: "Aucun produit n'a le code {code}"
+error.NOT_PRICED:
+  fr: "Le produit {productNo} a son prix dans une autre devise"
+error.NOT_AVAILABLE:
+  fr: "Seulement {available} de {productNo} disponible(s) à {siteCode}"

@@ -1755,6 +1755,34 @@ The drawer at the till (docs/ARCHITECTURE.md §33.3, §33.15 step 4b). Every `/p
 - `409 POS_SETUP_INCOMPLETE` (`params.missing`: `cashAccountId`, `safeAccountId`, `overShortAccountId`) when a posting needs an account the register or the POS setup (§13j) lacks.
 - **Back office**: `/pos/sessions` (`posSession`) and `/pos/cash-movements` (`posCashMovement`), read-only entity routes (§5) under `posAdmin.session.read`. While a session is open, a register's `workstationId`, `hasCashDrawer` and `cashAccountId` are locked; a register that ever had a session can't be deleted (`409 RECORD_LOCKED`), disable it.
 
+## 13l. POS cart and the register catalog
+
+The cart at the till (docs/ARCHITECTURE.md §33.4, §33.15 step 4c, §33.17). Like the drawer (§13k), every route takes a POS session's token and the workstation's `X-Device-Key`, works on that register and its open session (`409 NO_OPEN_SESSION`), and needs `pos.sale.make`. No money yet: a cart is completed at step 4d.
+
+| Route | Body | Answer |
+| --- | --- | --- |
+| `POST /pos/carts` | `{customerId, salesStaffId, note}`, all optional | `201 {cart, warnings}` |
+| `GET /pos/carts/current` | | `{cart, warnings}` (`404 NO_OPEN_CART`) |
+| `GET /pos/carts/suspended` | | `{data: [...]}`, the store's suspended carts, oldest first |
+| `GET /pos/carts/{id}` | | `{cart, warnings}`, any cart of the store |
+| `PATCH /pos/carts/{id}` | the document, with `version` | `{cart, warnings}` |
+| `POST /pos/carts/{id}/scans` | `{scans: [{code, quantity}]}` | `{cart, warnings, rejected}` |
+| `POST /pos/carts/{id}/suspend` | `{note, version}`, optional | `{cart, warnings}` |
+| `POST /pos/carts/{id}/resume` | | `{cart, warnings}` |
+| `POST /pos/carts/{id}/void` | `{reasonCode, note, version}` | `{cart, warnings}` |
+| `GET /pos/catalog?cursor=` | | a catalog page |
+
+- **The cart** is a document (§13, Drafts): `{id, version, storeId, registerId, sessionId, status, openedByEmployeeId, customerId, salesStaffId, currencyId, placeOfSupply, locationId, note, subtotal, gstAmount, hstAmount, qstAmount, pstAmount, taxTotal, total, suspendedAt, suspendedByEmployeeId, voidedAt, voidedByEmployeeId, voidReasonCode, voidNote, lines, _refs}`. `status` is `OPEN`, `SUSPENDED`, `COMPLETED` (4d) or `VOIDED`. A line: `{id, lineNo, lineKind ("SALE"), productId, barcode, description, quantity, unitOfMeasureId, unitQuantity, stockQuantity, priceUnitPrice, listPrice, unitPrice, taxCategoryCode, lineAmount, taxAmount, salesStaffId}`. One open cart per register (`409 CART_ALREADY_OPEN`, `params.id`). A new cart takes the store's place of supply and location, and the cashier as sales staff; `registerId` and the like in the start body are `READ_ONLY`.
+- **Every write prices the cart**: prices, taxes and totals are the server's; send `version` and the fields you change. `warnings` never stop a save: `lines[i].quantity: NOT_AVAILABLE` (`params.available`, `productNo`, `siteCode`) when the store's site has less on hand than the line, `placeOfSupply: PLACE_OF_SUPPLY_REQUIRED`, a tax problem. Refused (`422`): `MUST_BE_POSITIVE`, `READ_ONLY` (prices, units, amounts), a product newly named that is disabled (`PRODUCT_DISABLED`) or without a price (`NOT_PRICED`), a disabled customer or sales staff. `409 VERSION_CONFLICT` carries `current`, the cart as it is now.
+- **Scans**: up to 100 per call; `code` is a barcode or a product number (at most 50 characters), `quantity` above 0, at most 4 decimals, default 1; a barcode's own quantity multiplies it (a case of 6). A scan of a product already on a line in the same unit (and without its own sales staff) adds to that line. Send the scans made while a write is in flight together in the next call. `rejected` lists the scans not added, `{field: "scans[i].code", code, message, params}`: `UNKNOWN_CODE`, `PRODUCT_DISABLED`, `NOT_PRICED`, `TOO_MANY_DECIMALS`; the rest are saved. Keep a rejected scan on screen, marked. With an `Idempotency-Key`, a retry adds once and answers the same `rejected` (`Idempotent-Replayed: true`; the same key with another body is `409 IDEMPOTENCY_KEY_REUSED`).
+- **A line by search**: `PATCH` with `lines` holding every line kept (`{id}` alone keeps one unchanged) and the new one as `{productId, quantity}`. A line left out is removed.
+- **Writes need an open cart** of this register: `409 CART_NOT_OPEN` (`params.status`), `CART_OF_ANOTHER_REGISTER`.
+- **Suspend**: `409 EMPTY_CART`. The register is then free for another cart. A suspended cart in the list: `{id, register: {id, code, name}, customer, note, total, lines (a count), suspendedAt, suspendedBy, openedBy}`. **Resume** on any register of the store whose open cart is none (`409 CART_ALREADY_OPEN`): the cart moves to that register and its lines are priced again (prices may have changed). `409 CART_NOT_SUSPENDED`.
+- **Void**: an empty cart needs no body. One with lines needs `pos.transaction.void` (`403 PERMISSION_DENIED`; a supervisor signs in, or an approval at 4f) and an enabled reason code of type `VOID` (`422 reasonCode: REQUIRED`, `UNKNOWN_REASON_CODE`). A voided cart keeps its lines.
+- **The drawer's close** (§13k) is `409 OPEN_CART` (`params.id`) while the open cart has lines; an empty open cart is voided for you. Suspended carts don't stop a close.
+- **The catalog**: `{products: [{id, productNo, name, type, unitOfMeasureId, unitCode, taxCategoryCode, isEnabled, isDeleted, changedAt}], barcodes: [{id, productId, barcode, lookupKey, quantity, isEnabled, isDeleted, changedAt}], cursor, complete}`. No prices: the cart gives them. Start without `cursor`, keep the `cursor` of each answer and ask again while `complete` is false; later, ask with the last cursor for what changed. Rows may come again (the last minute is read twice): keep the last copy by `id`. Disabled and deleted rows come so the cache can drop them. The cursor is opaque; a bad one is `422 cursor: INVALID_VALUE`.
+- **Back office**: `/pos/transactions` (`posTransaction`) and `/pos/transaction-lines` (`posTransactionLine`), read-only entity routes (§5) under `posAdmin.transaction.read`, with history (`CREATED`, `SUSPENDED`, `RESUMED`, `VOIDED`).
+
 ## 14. Optional: a second user and company, to test permissions
 
 Create the second company as an install administrator (§12b), or with the CLI as in the README's "First startup". Its `ADMINISTRATOR` role comes from the `base` profile (roles are per company):

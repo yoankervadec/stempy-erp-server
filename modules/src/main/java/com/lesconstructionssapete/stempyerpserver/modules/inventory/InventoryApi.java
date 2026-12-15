@@ -100,9 +100,16 @@ public interface InventoryApi {
    * @param kind      the SiteKind's name, for messages
    * @param isStore   kind STORE: sells to customers, a POS store
    * @param defaultLocationId where its stock is taken from when nothing else says; null: none set
+   * @param provinceCode      its address's province (ISO 3166-2 without the country: QC); null: none
+   * @param countryCode       its address's country (CA)
    */
   record SiteInfo(long id, String code, String name, String kind, boolean isStore, boolean isEnabled,
-      Long defaultLocationId) {
+      Long defaultLocationId, String provinceCode, String countryCode) {
+
+    /** Where a sale made here is supplied, as the tax rules name it ("CA-QC"); null outside Canada or without a province. */
+    public String placeOfSupply() {
+      return "CA".equals(countryCode) && provinceCode != null ? "CA-" + provinceCode : null;
+    }
   }
 
   /**
