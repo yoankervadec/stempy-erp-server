@@ -6908,7 +6908,7 @@
                 }
               }
             },
-            "description": "Takes the gapless number (INV-000001), freezes taxes, rate and bill-to address, posts the base-currency entry. Refusals roll everything back: SALES_SETUP_INCOMPLETE, EXCHANGE_RATE_NOT_FOUND, PERIOD_CLOSED, TAX_RULE_NOT_FOUND, TOTAL_NOT_POSITIVE. Needs sales.invoice.post."
+            "description": "Takes the gapless number (INV-000001), freezes taxes, rate and bill-to address, posts the base-currency entry. Refusals roll everything back: SALES_SETUP_INCOMPLETE, EXCHANGE_RATE_NOT_FOUND, PERIOD_CLOSED, TAX_RULE_NOT_FOUND, TOTAL_NOT_POSITIVE. Needs sales.invoice.post. Answers the posted invoice, now at /sales/posted-invoices/{id} with the same id; the draft is gone."
           },
           "event": [
             {
@@ -7044,13 +7044,13 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/sales/invoices/{{invoiceId}}",
+              "raw": "{{baseUrl}}/sales/posted-invoices/{{invoiceId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "sales",
-                "invoices",
+                "posted-invoices",
                 "{{invoiceId}}"
               ]
             },
@@ -7084,16 +7084,50 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/sales/invoices/{{invoiceId}}/history",
+              "raw": "{{baseUrl}}/sales/posted-invoices/{{invoiceId}}/history",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "sales",
-                "invoices",
+                "posted-invoices",
                 "{{invoiceId}}",
                 "history"
               ]
+            },
+            "description": "The draft's history (created, changed) and the posted invoice's (posted, credited), one list."
+          }
+        },
+        {
+          "name": "Query the sales register (the invoice and its credit note)",
+          "request": {
+            "method": "QUERY",
+            "header": [
+              {
+                "key": "X-Company-Id",
+                "value": "{{companyId}}",
+                "disabled": true,
+                "description": "Enable to act in another company"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "register"
+              ]
+            },
+            "description": "One entry per posting, amounts in the base currency, a credit note negative; links to the invoice and its GL entry. Needs sales.register.read.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"where\": {\n    \"field\": \"customerId\",\n    \"op\": \"equals\",\n    \"value\": {{customerId}}\n  },\n  \"sort\": [\n    {\n      \"field\": \"entryDate\",\n      \"dir\": \"desc\"\n    }\n  ]\n}"
             }
           }
         },
@@ -7125,7 +7159,7 @@
           }
         },
         {
-          "name": "409: delete a posted invoice",
+          "name": "404: a posted invoice is no longer a draft",
           "request": {
             "method": "DELETE",
             "header": [
@@ -7153,7 +7187,7 @@
                 }
               ]
             },
-            "description": "RECORD_LOCKED: a posted invoice is corrected by a credit note (to come)."
+            "description": "Posting moved it to /sales/posted-invoices, which is read-only: a posted invoice is corrected by a credit note."
           }
         },
         {

@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesInvoice;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.PostedSalesInvoice;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.CommissionRepository;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.CommissionRepository.EntryRow;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
@@ -45,7 +45,7 @@ public class ReassignSalesStaffOperation implements Operation<ReassignSalesStaff
     in.lineIds().forEach(line -> staff.setLineSalesStaff(uow, line, in.salesStaffId(), in.at(), in.userId()));
     staff.touchInvoice(uow, in.invoiceId(), in.header() ? in.salesStaffId() : null, in.at(), in.userId());
     in.entries().forEach(e -> staff.insertEntry(uow, e, in.at(), in.userId()));
-    audit.record(uow, new AuditEntry(SalesInvoice.DEF.name(), in.invoiceId(), in.companyId(), REASSIGNED,
+    audit.record(uow, new AuditEntry(PostedSalesInvoice.DEF.name(), in.invoiceId(), in.companyId(), REASSIGNED,
         in.userId(), in.requestId(), in.at(), in.changes()));
     return null;
   }

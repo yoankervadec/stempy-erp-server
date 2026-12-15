@@ -48,10 +48,10 @@ public final class CommissionEntry extends StandardEntity {
 
   public static final Relation<CommissionEntry, Employee> SALES_STAFF_REL = DEF.manyToOne("salesStaff",
       () -> Employee.DEF, "sales_staff_id");
-  public static final Relation<CommissionEntry, SalesInvoice> INVOICE_REL = DEF.manyToOne("invoice",
-      () -> SalesInvoice.DEF, "invoice_id");
-  public static final Relation<CommissionEntry, SalesInvoiceLine> LINE_REL = DEF.manyToOne("line",
-      () -> SalesInvoiceLine.DEF, "line_id");
+  public static final Relation<CommissionEntry, PostedSalesInvoice> INVOICE_REL = DEF.manyToOne("invoice",
+      () -> PostedSalesInvoice.DEF, "invoice_id");
+  public static final Relation<CommissionEntry, PostedSalesInvoiceLine> LINE_REL = DEF.manyToOne("line",
+      () -> PostedSalesInvoiceLine.DEF, "line_id");
   public static final Relation<CommissionEntry, CommissionPlan> COMMISSION_PLAN_REL = DEF.manyToOne(
       "commissionPlan", () -> CommissionPlan.DEF, "commission_plan_id");
 

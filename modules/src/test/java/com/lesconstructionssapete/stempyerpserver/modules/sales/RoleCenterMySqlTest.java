@@ -147,6 +147,7 @@ class RoleCenterMySqlTest {
   private static String path(String resource) {
     return switch (resource) {
       case "salesInvoice" -> INVOICES;
+      case "postedSalesInvoice" -> SalesModule.POSTED_INVOICES_PATH;
       case "glJournalEntry" -> "/gl/journal-entries";
       case "glPeriod" -> "/gl/periods";
       default -> throw new AssertionError(resource);
@@ -191,7 +192,7 @@ class RoleCenterMySqlTest {
     }
 
     // Navigate's link counted: the posting, then its reversal too
-    long entry = ok(200, send("GET", INVOICES + "/" + posted, null, admin)).get("journalEntryId").asLong();
+    long entry = ok(200, send("GET", SalesModule.POSTED_INVOICES_PATH + "/" + posted, null, admin)).get("journalEntryId").asLong();
     String navigate = JSON.writeValueAsString(Map.of("where", Map.of("and", List.of(
         Map.of("field", "sourceType", "op", "in", "value", List.of("sales.invoice", "sales.credit-note")),
         Map.of("field", "sourceId", "op", "equals", "value", posted)))));

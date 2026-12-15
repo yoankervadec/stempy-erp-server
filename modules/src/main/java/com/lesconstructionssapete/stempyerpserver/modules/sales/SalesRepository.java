@@ -23,31 +23,42 @@ public class SalesRepository {
         rs -> rs.getLong(1), companyId);
   }
 
-  /** Whether a live invoice of the company, draft or posted, is the customer's. */
+  /** Whether an invoice of the company, a live draft or a posted one, is the customer's. */
   public boolean customerHasInvoices(UnitOfWork uow, long companyId, long customerId) {
     return Jdbc.queryFirst(uow, """
+        SELECT 1 FROM posted_sales_invoices WHERE company_id = ? AND customer_id = ?
+        UNION ALL
         SELECT 1 FROM sales_invoices WHERE company_id = ? AND customer_id = ? AND deleted_at IS NULL LIMIT 1""",
-        rs -> true, companyId, customerId).isPresent();
+        rs -> true, companyId, customerId, companyId, customerId).isPresent();
   }
 
   // ---- posting (docs/ARCHITECTURE.md §28.5) ----
 
   /**
-   * An invoice as posting (and a credit note's rules) read it.
+   * An invoice as posting (and a credit note's rules) read it: a draft, or a
+   * posted one (§28.12).
    *
-   * @param exchangeRate  null until posted
-   * @param creditedTotal what the posted credit notes of an invoice credited
+   * @param invoiceNo     null on a draft
+   * @param exchangeRate  null on a draft
+   * @param creditedTotal what the posted credit notes of an invoice credited; 0 on a draft
    * @param locationId    where its stock leaves from (comes back to); null: none named
+   * @param discountTotal what the lines' and the document's discounts took off
    */
   public record PostingInvoice(long id, long version, InvoiceKind kind, InvoiceStatus status, String invoiceNo,
       long customerId, Long creditedInvoiceId, long currencyId, LocalDate invoiceDate, LocalDate dueDate,
       String placeOfSupply, BigDecimal total, BigDecimal creditedTotal, BigDecimal exchangeRate,
-      Long salesStaffId, Long locationId) {
+      Long salesStaffId, Long locationId, BigDecimal discountTotal) {
   }
 
-  private static final String INVOICE_COLUMNS = """
+  private static final String DRAFT_COLUMNS = """
+      id, version, kind, status, NULL AS invoice_no, customer_id, credited_invoice_id, currency_id, invoice_date,
+      due_date, place_of_supply, total, 0 AS credited_total, NULL AS exchange_rate, sales_staff_id, location_id,
+      line_discount_total + order_discount_total AS discount_total""";
+
+  private static final String POSTED_COLUMNS = """
       id, version, kind, status, invoice_no, customer_id, credited_invoice_id, currency_id, invoice_date, due_date,
-      place_of_supply, total, credited_total, exchange_rate, sales_staff_id, location_id""";
+      place_of_supply, total, credited_total, exchange_rate, sales_staff_id, location_id,
+      line_discount_total + order_discount_total AS discount_total""";
 
   private static PostingInvoice invoice(ResultSet rs) throws SQLException {
     return new PostingInvoice(rs.getLong("id"), rs.getLong("version"), InvoiceKind.valueOf(rs.getString("kind")),
@@ -56,14 +67,23 @@ public class SalesRepository {
         rs.getObject("invoice_date", LocalDate.class), rs.getObject("due_date", LocalDate.class),
         rs.getString("place_of_supply"), rs.getBigDecimal("total"), rs.getBigDecimal("credited_total"),
         rs.getBigDecimal("exchange_rate"), rs.getObject("sales_staff_id", Long.class),
-        rs.getObject("location_id", Long.class));
+        rs.getObject("location_id", Long.class), rs.getBigDecimal("discount_total"));
   }
 
-  /** A live invoice of the company, read without locking it (a credit note's rules, on every save). */
-  public Optional<PostingInvoice> findInvoice(UnitOfWork uow, long companyId, long id) {
-    return Jdbc.queryFirst(uow, "SELECT " + INVOICE_COLUMNS
-        + " FROM sales_invoices WHERE id = ? AND company_id = ? AND deleted_at IS NULL", SalesRepository::invoice,
-        id, companyId);
+  /** A posted invoice of the company, read without locking it (a credit note's rules, on every save). */
+  public Optional<PostingInvoice> findPosted(UnitOfWork uow, long companyId, long id) {
+    return Jdbc.queryFirst(uow, "SELECT " + POSTED_COLUMNS
+        + " FROM posted_sales_invoices WHERE id = ? AND company_id = ?", SalesRepository::invoice, id, companyId);
+  }
+
+  /**
+   * A posted invoice of the company, locked until the caller ends: credit notes
+   * of one invoice, and reassignments, run one after the other.
+   */
+  public Optional<PostingInvoice> lockPosted(UnitOfWork uow, long companyId, long id) {
+    return Jdbc.queryFirst(uow, "SELECT " + POSTED_COLUMNS
+        + " FROM posted_sales_invoices WHERE id = ? AND company_id = ? FOR UPDATE", SalesRepository::invoice, id,
+        companyId);
   }
 
   /**
@@ -84,7 +104,7 @@ public class SalesRepository {
       boolean compound, BigDecimal recoverablePercent, BigDecimal base, BigDecimal tax, BigDecimal recoverable) {
   }
 
-  /** What posting writes on the header. */
+  /** What posting writes on the header, on top of what the draft holds. */
   public record Posted(long id, long companyId, long version, String invoiceNo, BigDecimal exchangeRate,
       String billToName, String billToAddressLine1, String billToAddressLine2, String billToCity,
       String billToProvinceCode, String billToPostalCode, String billToCountryCode, Instant postedAt, long postedBy,
@@ -92,22 +112,35 @@ public class SalesRepository {
       BigDecimal pstAmount, BigDecimal taxTotal, BigDecimal total, BigDecimal baseSubtotal, BigDecimal baseTotal) {
   }
 
-  /** The live invoice, locked until the caller ends: two posts of one invoice run one after the other. */
-  public Optional<PostingInvoice> lockInvoice(UnitOfWork uow, long companyId, long id) {
-    return Jdbc.queryFirst(uow, "SELECT " + INVOICE_COLUMNS
+  /** The live draft, locked until the caller ends: two posts of one draft run one after the other. */
+  public Optional<PostingInvoice> lockDraft(UnitOfWork uow, long companyId, long id) {
+    return Jdbc.queryFirst(uow, "SELECT " + DRAFT_COLUMNS
         + " FROM sales_invoices WHERE id = ? AND company_id = ? AND deleted_at IS NULL FOR UPDATE",
         SalesRepository::invoice, id, companyId);
   }
 
+  private static final String LINE_COLUMNS = """
+      id, line_no, product_id, quantity, line_amount, tax_category_code, sales_staff_id, credited_line_id,
+      return_to_stock""";
+
+  private static PostingLine line(ResultSet rs) throws SQLException {
+    return new PostingLine(rs.getLong("id"), rs.getLong("line_no"), rs.getObject("product_id", Long.class),
+        rs.getBigDecimal("quantity"), rs.getBigDecimal("line_amount"), rs.getString("tax_category_code"),
+        rs.getObject("sales_staff_id", Long.class), rs.getObject("credited_line_id", Long.class),
+        rs.getBoolean("return_to_stock"));
+  }
+
+  /** A draft's live lines. */
   public List<PostingLine> lines(UnitOfWork uow, long invoiceId) {
-    return Jdbc.queryList(uow, """
-        SELECT id, line_no, product_id, quantity, line_amount, tax_category_code, sales_staff_id, credited_line_id,
-               return_to_stock
-        FROM sales_invoice_lines WHERE invoice_id = ? AND deleted_at IS NULL ORDER BY line_no, id""",
-        rs -> new PostingLine(rs.getLong("id"), rs.getLong("line_no"), rs.getObject("product_id", Long.class),
-            rs.getBigDecimal("quantity"), rs.getBigDecimal("line_amount"), rs.getString("tax_category_code"),
-            rs.getObject("sales_staff_id", Long.class), rs.getObject("credited_line_id", Long.class),
-            rs.getBoolean("return_to_stock")),
+    return Jdbc.queryList(uow, "SELECT " + LINE_COLUMNS
+        + " FROM sales_invoice_lines WHERE invoice_id = ? AND deleted_at IS NULL ORDER BY line_no, id",
+        SalesRepository::line, invoiceId);
+  }
+
+  /** A posted invoice's lines. */
+  public List<PostingLine> postedLines(UnitOfWork uow, long invoiceId) {
+    return Jdbc.queryList(uow, "SELECT " + LINE_COLUMNS
+        + " FROM posted_sales_invoice_lines WHERE invoice_id = ? ORDER BY line_no, id", SalesRepository::line,
         invoiceId);
   }
 
@@ -134,18 +167,17 @@ public class SalesRepository {
       Long inventoryEntryId, BigDecimal returned) {
   }
 
-  /** The live lines of a live invoice of the company, by id; an unknown or another invoice's id is absent. */
+  /** The lines of a posted invoice of the company, by id; an unknown or another invoice's id is absent. */
   public Map<Long, CreditedLine> creditedLines(UnitOfWork uow, long companyId, long invoiceId) {
     Map<Long, CreditedLine> out = new HashMap<>();
     Jdbc.queryList(uow, """
         SELECT l.id, l.invoice_id, l.line_no, l.product_id, l.description, l.quantity, l.unit_of_measure_id,
                l.tax_category_code, l.line_amount, l.inventory_entry_id,
-               COALESCE((SELECT SUM(c.quantity) FROM sales_invoice_lines c
-                         JOIN sales_invoices n ON n.id = c.invoice_id
-                         WHERE c.company_id = l.company_id AND c.credited_line_id = l.id AND c.return_to_stock
-                           AND c.deleted_at IS NULL AND n.status <> 'DRAFT' AND n.deleted_at IS NULL), 0) AS returned
-        FROM sales_invoice_lines l
-        WHERE l.invoice_id = ? AND l.company_id = ? AND l.deleted_at IS NULL""",
+               COALESCE((SELECT SUM(c.quantity) FROM posted_sales_invoice_lines c
+                         WHERE c.company_id = l.company_id AND c.credited_line_id = l.id AND c.return_to_stock), 0)
+                 AS returned
+        FROM posted_sales_invoice_lines l
+        WHERE l.invoice_id = ? AND l.company_id = ?""",
         rs -> new CreditedLine(rs.getLong("id"), rs.getLong("invoice_id"), rs.getLong("line_no"),
             rs.getObject("product_id", Long.class), rs.getString("description"), rs.getBigDecimal("quantity"),
             rs.getObject("unit_of_measure_id", Long.class), rs.getString("tax_category_code"),
@@ -157,7 +189,7 @@ public class SalesRepository {
 
   /** A posted line's stock entry and its cost in the base currency. */
   public void recordLineStock(UnitOfWork uow, long lineId, long entryId, BigDecimal cost) {
-    Jdbc.update(uow, "UPDATE sales_invoice_lines SET inventory_entry_id = ?, cost_amount = ? WHERE id = ?",
+    Jdbc.update(uow, "UPDATE posted_sales_invoice_lines SET inventory_entry_id = ?, cost_amount = ? WHERE id = ?",
         entryId, cost, lineId);
   }
 
@@ -186,7 +218,7 @@ public class SalesRepository {
     return out;
   }
 
-  // ---- statistics (§23.15 D16): posted documents (base_total set), in the base currency ----
+  // ---- statistics (§23.15 D16): posted documents, in the base currency ----
 
   /** Net sales (invoices minus credit notes, excluding tax) and how many of each, over a period. */
   public record Statistics(BigDecimal netSales, long invoices, long creditNotes) {
@@ -197,9 +229,8 @@ public class SalesRepository {
     String sql = """
         SELECT COALESCE(SUM(CASE WHEN kind = 'CREDIT_NOTE' THEN -base_subtotal ELSE base_subtotal END), 0),
                COALESCE(SUM(kind = 'INVOICE'), 0), COALESCE(SUM(kind = 'CREDIT_NOTE'), 0)
-        FROM sales_invoices
-        WHERE company_id = ? AND deleted_at IS NULL AND base_total IS NOT NULL
-          AND invoice_date BETWEEN ? AND ?""";
+        FROM posted_sales_invoices
+        WHERE company_id = ? AND invoice_date BETWEEN ? AND ?""";
     Jdbc.RowMapper<Statistics> row = rs -> new Statistics(rs.getBigDecimal(1), rs.getLong(2), rs.getLong(3));
     return (customerId == null
         ? Jdbc.queryFirst(uow, sql, row, companyId, from, to)
@@ -212,29 +243,63 @@ public class SalesRepository {
 
   public CustomerActivity customerActivity(UnitOfWork uow, long companyId, long customerId) {
     return Jdbc.queryFirst(uow, """
-        SELECT COALESCE(SUM(kind = 'INVOICE' AND base_total IS NOT NULL), 0),
-               COALESCE(SUM(status = 'DRAFT'), 0),
-               MAX(CASE WHEN kind = 'INVOICE' AND base_total IS NOT NULL THEN invoice_date END)
-        FROM sales_invoices WHERE company_id = ? AND customer_id = ? AND deleted_at IS NULL""",
+        SELECT COALESCE(SUM(kind = 'INVOICE'), 0),
+               (SELECT COUNT(*) FROM sales_invoices d
+                WHERE d.company_id = ? AND d.customer_id = ? AND d.deleted_at IS NULL),
+               MAX(CASE WHEN kind = 'INVOICE' THEN invoice_date END)
+        FROM posted_sales_invoices WHERE company_id = ? AND customer_id = ?""",
         rs -> new CustomerActivity(rs.getLong(1), rs.getLong(2), rs.getObject(3, LocalDate.class)),
-        companyId, customerId).orElseThrow();
+        companyId, customerId, companyId, customerId).orElseThrow();
   }
 
-  /** The draft becomes posted; 0 when its version moved on or it is no longer a draft. */
-  public int markPosted(UnitOfWork uow, Posted p) {
-    return Jdbc.update(uow, """
-        UPDATE sales_invoices SET status = 'POSTED', invoice_no = ?, exchange_rate = ?,
-          bill_to_name = ?, bill_to_address_line1 = ?, bill_to_address_line2 = ?, bill_to_city = ?,
-          bill_to_province_code = ?, bill_to_postal_code = ?, bill_to_country_code = ?,
-          posted_at = ?, posted_by = ?, staff_id = posted_by, journal_entry_id = ?,
-          subtotal = ?, gst_amount = ?, hst_amount = ?, qst_amount = ?, pst_amount = ?, tax_total = ?, total = ?,
-          base_subtotal = ?, base_total = ?,
-          updated_at = ?, updated_by = ?, version = version + 1
+  /**
+   * The draft moves to the posted tables (§28.12, §35.9): the header with what
+   * posting set, its live lines, both under their ids; then the draft's rows
+   * go, its deleted lines with them. 0 when its version moved on (nothing
+   * written).
+   */
+  public int movePosted(UnitOfWork uow, Posted p) {
+    int moved = Jdbc.update(uow, """
+        INSERT INTO posted_sales_invoices (id, company_id, version, invoice_no, kind, status, customer_id,
+          credited_invoice_id, currency_id, invoice_date, due_date, place_of_supply, location_id, customer_reference,
+          sales_staff_id, notes, discount_percent, discount_amount, discount_reason_code, subtotal,
+          line_discount_total, order_discount_total, gst_amount, hst_amount, qst_amount, pst_amount, tax_total, total,
+          credited_total, exchange_rate, base_subtotal, base_total, bill_to_name, bill_to_address_line1,
+          bill_to_address_line2, bill_to_city, bill_to_province_code, bill_to_postal_code, bill_to_country_code,
+          posted_at, posted_by, staff_id, journal_entry_id, created_at, created_by, updated_at, updated_by)
+        SELECT id, company_id, version + 1, ?, kind, 'POSTED', customer_id, credited_invoice_id, currency_id,
+          invoice_date, due_date, place_of_supply, location_id, customer_reference, sales_staff_id, notes,
+          discount_percent, discount_amount, discount_reason_code, ?, line_discount_total, order_discount_total,
+          ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, created_at, created_by, ?, ?
+        FROM sales_invoices
         WHERE id = ? AND company_id = ? AND version = ? AND status = 'DRAFT' AND deleted_at IS NULL""",
-        p.invoiceNo(), p.exchangeRate(), p.billToName(), p.billToAddressLine1(), p.billToAddressLine2(),
-        p.billToCity(), p.billToProvinceCode(), p.billToPostalCode(), p.billToCountryCode(), p.postedAt(),
-        p.postedBy(), p.journalEntryId(), p.subtotal(), p.gstAmount(), p.hstAmount(), p.qstAmount(),
-        p.pstAmount(), p.taxTotal(), p.total(), p.baseSubtotal(), p.baseTotal(), p.postedAt(), p.postedBy(), p.id(), p.companyId(), p.version());
+        p.invoiceNo(), p.subtotal(), p.gstAmount(), p.hstAmount(), p.qstAmount(), p.pstAmount(), p.taxTotal(),
+        p.total(), p.exchangeRate(), p.baseSubtotal(), p.baseTotal(), p.billToName(), p.billToAddressLine1(),
+        p.billToAddressLine2(), p.billToCity(), p.billToProvinceCode(), p.billToPostalCode(),
+        p.billToCountryCode(), p.postedAt(), p.postedBy(), p.postedBy(), p.journalEntryId(), p.postedAt(),
+        p.postedBy(), p.id(), p.companyId(), p.version());
+    if (moved != 1) {
+      return moved;
+    }
+    Jdbc.update(uow, """
+        INSERT INTO posted_sales_invoice_lines (id, company_id, version, invoice_id, line_no, product_id,
+          credited_line_id, return_to_stock, description, quantity, unit_of_measure_id, list_price, unit_price,
+          price_override_reason_code, discount_percent, discount_amount, discount_reason_code, order_discount_amount,
+          tax_category_code, line_amount, tax_amount, sales_staff_id, created_at, created_by, updated_at, updated_by)
+        SELECT id, company_id, version, invoice_id, line_no, product_id, credited_line_id, return_to_stock,
+          description, quantity, unit_of_measure_id, list_price, unit_price, price_override_reason_code,
+          discount_percent, discount_amount, discount_reason_code, order_discount_amount, tax_category_code,
+          line_amount, tax_amount, sales_staff_id, created_at, created_by, updated_at, updated_by
+        FROM sales_invoice_lines WHERE invoice_id = ? AND deleted_at IS NULL""", p.id());
+    Jdbc.update(uow, "DELETE FROM sales_invoice_lines WHERE invoice_id = ?", p.id());
+    Jdbc.update(uow, "DELETE FROM sales_invoices WHERE id = ?", p.id());
+    return moved;
+  }
+
+  /** Whether the company has a posted invoice of this id (a draft posted meanwhile). */
+  public boolean isPosted(UnitOfWork uow, long companyId, long id) {
+    return Jdbc.queryFirst(uow, "SELECT 1 FROM posted_sales_invoices WHERE id = ? AND company_id = ?",
+        rs -> true, id, companyId).isPresent();
   }
 
   /**
@@ -245,14 +310,15 @@ public class SalesRepository {
   public void applyCredit(UnitOfWork uow, long invoiceId, BigDecimal creditedTotal, boolean cancel, Instant at,
       long userId) {
     Jdbc.update(uow, """
-        UPDATE sales_invoices SET credited_total = ?, status = CASE WHEN ? THEN 'CANCELLED' ELSE status END,
+        UPDATE posted_sales_invoices SET credited_total = ?,
+          status = CASE WHEN ? THEN 'CANCELLED' ELSE status END,
           updated_at = ?, updated_by = ?, version = version + 1
         WHERE id = ?""", creditedTotal, cancel, at, userId, invoiceId);
   }
 
   /** A line's tax as posted (the document's taxes, recalculated at posting). */
   public void updateLineTax(UnitOfWork uow, long lineId, BigDecimal tax) {
-    Jdbc.update(uow, "UPDATE sales_invoice_lines SET tax_amount = ? WHERE id = ?", tax, lineId);
+    Jdbc.update(uow, "UPDATE posted_sales_invoice_lines SET tax_amount = ? WHERE id = ?", tax, lineId);
   }
 
   public void insertLineTax(UnitOfWork uow, long companyId, LineTaxRow r, long userId, Instant now) {

@@ -165,6 +165,9 @@ public final class EntityEndpoints {
    *                      resources GET /meta describes
    * @param messages      labels for histories (field names, actions)
    */
+  /** Entity name -> the earlier entity names its records' history also shows (historyAlso). */
+  private final Map<String, List<String>> historyAlso = new java.util.concurrent.ConcurrentHashMap<>();
+
   public EntityEndpoints(UnitOfWorkFactory uowFactory, QueryLimits limits, PermissionChecker permissions,
       EventBus eventBus, Clock clock, AuditLog audit, Supplier<Optional<UserDirectory>> userDirectory,
       ResourceCatalog catalog, Messages messages) {
@@ -527,6 +530,18 @@ public final class EntityEndpoints {
    * §23.15 C11), described in GET /meta as the field's "drillDown". A
    * reference field needs none: the client opens its record already.
    */
+  /**
+   * A record of {@code entity} was once a record of {@code earlier}, under the
+   * same id (a posted invoice its draft, §35.9): its history shows both.
+   */
+  public void historyAlso(EntityDefinition<?> entity, EntityDefinition<?>... earlier) {
+    List<String> names = new ArrayList<>();
+    for (EntityDefinition<?> e : earlier) {
+      names.add(e.name());
+    }
+    historyAlso.put(entity.name(), List.copyOf(names));
+  }
+
   public void drillDown(EntityDefinition<?> entity, Field<?, ?> field, Link link) {
     catalog.drillDown(entity, field, link);
   }
@@ -928,7 +943,10 @@ public final class EntityEndpoints {
       int offset = RequestParams.integer(ctx, "offset", 0, 0, Integer.MAX_VALUE);
       long company = entity.companyFor(rc.companyId());
       List<Map<String, Object>> items = uowFactory.executeReadOnly(uow -> {
-        List<AuditRecord> records = audit.history(uow, entity.name(), id, company, limit + 1, offset);
+        List<String> names = new ArrayList<>();
+        names.add(entity.name());
+        names.addAll(historyAlso.getOrDefault(entity.name(), List.of()));
+        List<AuditRecord> records = audit.history(uow, names, id, company, limit + 1, offset);
         Set<Long> userIds = records.stream().map(AuditRecord::userId).filter(Objects::nonNull)
             .collect(Collectors.toSet());
         Map<Long, UserDirectory.UserSummary> users = userIds.isEmpty() ? Map.of()

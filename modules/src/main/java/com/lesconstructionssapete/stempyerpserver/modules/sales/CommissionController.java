@@ -21,7 +21,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.staff.Employee;
 
 /**
  * The routes of commissions (docs/ARCHITECTURE.md §33.11): reassigning a
- * posted invoice's sales staff, POST /sales/invoices/{id}/reassign-sales-staff
+ * posted invoice's sales staff, POST /sales/posted-invoices/{id}/reassign-sales-staff
  * with {"salesStaffId": n, "lineNo": n (optional: every line), "version": n
  * (optional)}, answering with the invoice; the commissions report per sales
  * staff member, and the sales per staff (who posted them).
@@ -32,8 +32,7 @@ final class CommissionController {
   static final ResourceAction REASSIGN = ResourceAction.onRecord("reassignSalesStaff").post("/reassign-sales-staff")
       .permission(CommissionService.REASSIGN)
       .param(ActionParam.reference("salesStaffId", () -> Employee.DEF).required())
-      .param(ActionParam.integer("lineNo").min("1"))
-      .when(SalesInvoiceService::posted);
+      .param(ActionParam.integer("lineNo").min("1"));
 
   private final CommissionService service;
   private final EntityEndpoints entities;
@@ -49,10 +48,10 @@ final class CommissionController {
   }
 
   void register(Routes routes) {
-    entities.action(SalesInvoice.DEF, REASSIGN);
-    routes.post(SalesModule.INVOICES_PATH + "/{id}" + REASSIGN.suffix(), ctx -> {
+    entities.action(PostedSalesInvoice.DEF, REASSIGN);
+    routes.post(SalesModule.POSTED_INVOICES_PATH + "/{id}" + REASSIGN.suffix(), ctx -> {
       RequestContext rc = RequestContexts.require(ctx);
-      long id = RequestParams.id(ctx, "Sales invoice");
+      long id = RequestParams.id(ctx, "Posted sales invoice");
       JsonNode body = ctx.body().isBlank() ? null : JsonBodies.read(ctx, JsonNode.class);
       try {
         service.reassign(rc, id, body);
@@ -96,10 +95,10 @@ final class CommissionController {
         .param(ActionParam.date("from").required())
         .param(ActionParam.date("to").required().defaultWorkDate())
         .rows("rows")
-        .rowDrillDown(Link.toList(SalesInvoice.DEF.name())
-            .where(SalesInvoice.STAFF_ID.name(), Operator.EQUALS, Link.row("staffId"))
-            .where(SalesInvoice.INVOICE_DATE.name(), Operator.GREATER_THAN_OR_EQUALS, Link.param("from"))
-            .where(SalesInvoice.INVOICE_DATE.name(), Operator.LESS_THAN_OR_EQUALS, Link.param("to")))
+        .rowDrillDown(Link.toList(PostedSalesInvoice.DEF.name())
+            .where(PostedSalesInvoice.STAFF_ID.name(), Operator.EQUALS, Link.row("staffId"))
+            .where(PostedSalesInvoice.INVOICE_DATE.name(), Operator.GREATER_THAN_OR_EQUALS, Link.param("from"))
+            .where(PostedSalesInvoice.INVOICE_DATE.name(), Operator.LESS_THAN_OR_EQUALS, Link.param("to")))
         .column("userNo", FieldType.STRING)
         .column("name", FieldType.STRING)
         .column("invoices", FieldType.LONG)

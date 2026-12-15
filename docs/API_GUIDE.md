@@ -1133,7 +1133,7 @@ The first company of an install comes from the CLI (README): there is no user ye
 
 ## 13. Sales invoices
 
-A company's invoices (docs/ARCHITECTURE.md §28): saved as **drafts**, then **posted**, which numbers them, freezes them and records them in the general ledger. The Postman folder **Sales** walks through it; run Customers, Products and General ledger (a fiscal year) first.
+A company's invoices (docs/ARCHITECTURE.md §28): saved as **drafts** at `/sales/invoices` (resource `salesInvoice`), then **posted**, which numbers them, freezes them, records them in the general ledger and moves them to `/sales/posted-invoices` (resource `postedSalesInvoice`, same id; see "Posted invoices" below). The Postman folder **Sales** walks through it; run Customers, Products and General ledger (a fiscal year) first.
 
 ### The posting setup
 
@@ -1194,11 +1194,13 @@ POST /sales/invoices
 
 `POST /sales/invoices/{id}/post`, body optional `{"version": n}` (refuses a stale view), permission `sales.invoice.post`. `_meta.actions` offers `post` on a draft to those who hold it, with its confirmation (the total in the invoice's currency). Selected drafts post with `POST /sales/invoices/post/bulk` (`{"ids": [...]}`, each as it stands, numbered in the order sent; see "Actions on selected rows"). The answer is the posted invoice as `GET` shows it:
 
+- the invoice now lives at `/sales/posted-invoices/{id}` (same id, same line ids); `GET /sales/invoices/{id}` is `404` from then on;
 - `status` `POSTED`, `invoiceNo` from the company's gapless series (`INV-000001`; edit it under `/numbering`, document type `sales.invoice`), `exchangeRate` (1 in the base currency), the `billTo*` copy of the customer's address, `postedAt`, `postedBy`, `journalEntryId`;
 - the taxes and totals recalculated on the posting date's rates, frozen with each line's taxes per rate;
 - the entry, in the base currency: receivables debited with the total, each revenue account (the category's, else the default) and each tax account credited. A foreign invoice is converted at the rate of its date and still balances to the cent;
 - the stock: each inventory line leaves the location at its average cost (§13b), and the same entry debits cost of goods sold and credits inventory (the inventory setup's accounts, by product category). Each line then shows `inventoryEntryId` (its ledger entry) and `costAmount` (its cost in the base currency; read with `masterdata.product.field.cost.read`, as product costs);
-- locked whole from then on: `PATCH` and `DELETE` are `409 RECORD_LOCKED`. Corrections will be credit notes.
+- one sales register entry (below);
+- read-only from then on: corrections are credit notes.
 
 | Refusal | Why |
 | --- | --- |
@@ -1213,13 +1215,13 @@ POST /sales/invoices
 | `409 INVENTORY_SETUP_INCOMPLETE` | the inventory setup lacks the inventory or cost of goods sold account of a line's category (named in `detail`) |
 | `409 INSUFFICIENT_STOCK` | the location blocks stock below zero (its policy, else the company's) and doesn't have the quantity |
 | `409 NO_COST` | stock leaving a location with no average and a product with no `unitCost` |
-| `409 ALREADY_POSTED`, `VERSION_CONFLICT` | posted already, or changed since you read it: `current` is the invoice as it is now, whole |
+| `409 ALREADY_POSTED`, `VERSION_CONFLICT` | posted already (`current` is the posted invoice), or changed since you read it (`current` is the draft as it is now, whole) |
 
-Any refusal changes nothing: the invoice stays a draft and its number isn't used. A customer with invoices (drafts included) can't be deleted (`409 RECORD_LOCKED`): disable it.
+Any refusal changes nothing: the invoice stays a draft and its number isn't used. A customer with invoices (drafts or posted) can't be deleted (`409 RECORD_LOCKED`): disable it.
 
 ### Credit notes
 
-A credit note is a sales invoice with `"kind": "CREDIT_NOTE"` (chosen on creation, never changed; `INVOICE` by default): the same routes, permissions and `post` action, positive amounts, its own gapless series (`CN-000001`, document type `sales.credit-note`), and the mirror entry (receivables credited, sales and taxes debited). List them with `QUERY /sales/invoices` and `{"where": {"field": "kind", "op": "equals", "value": "CREDIT_NOTE"}}`.
+A credit note is a sales invoice with `"kind": "CREDIT_NOTE"` (chosen on creation, never changed; `INVOICE` by default): the same routes, permissions and `post` action, positive amounts, its own gapless series (`CN-000001`, document type `sales.credit-note`), and the mirror entry (receivables credited, sales and taxes debited). List them with `QUERY /sales/posted-invoices` (drafts: `/sales/invoices`) and `{"where": {"field": "kind", "op": "equals", "value": "CREDIT_NOTE"}}`.
 
 ```json
 POST /sales/invoices
@@ -1227,7 +1229,7 @@ POST /sales/invoices
   "lines": [ { "productId": 9, "quantity": "1" } ] }
 ```
 
-**Crediting an invoice** (`creditedInvoiceId`): left out, the customer, currency and place of supply are the invoice's; taxes are at the invoice's date and the amount converts at its rate, so a full credit cancels it exactly. The invoice must be a posted one of the same customer, currency and place (`INVOICE_NOT_CREDITABLE`, `CREDIT_CUSTOMER_MISMATCH`, `CREDIT_CURRENCY_MISMATCH`, `CREDIT_PLACE_MISMATCH`; `NOT_A_CREDIT_NOTE` on an invoice). Its posted credit notes may not credit more than its total: a warning on the draft, `409 CREDIT_EXCEEDS_INVOICE` when posting. The invoice shows what was credited (`creditedTotal`) and becomes `CANCELLED` once credited in full; its history says `CREDITED`.
+**Crediting an invoice** (`creditedInvoiceId`): left out, the customer, currency and place of supply are the invoice's; taxes are at the invoice's date and the amount converts at its rate, so a full credit cancels it exactly. The invoice must be a posted one of the same customer, currency and place (`INVOICE_NOT_CREDITABLE`, on save as well as when posting; `CREDIT_CUSTOMER_MISMATCH`, `CREDIT_CURRENCY_MISMATCH`, `CREDIT_PLACE_MISMATCH`; `NOT_A_CREDIT_NOTE` on an invoice). Its posted credit notes may not credit more than its total: a warning on the draft, `409 CREDIT_EXCEEDS_INVOICE` when posting. The invoice shows what was credited (`creditedTotal`) and becomes `CANCELLED` once credited in full; its history says `CREDITED`.
 
 A credit note naming no invoice (a goodwill credit) is computed and posted like an invoice, on its own date and rate.
 
@@ -1251,11 +1253,23 @@ Both need `sales.invoice.read` and answer in the company's base currency (`curre
 - `GET /sales/reports/statistics?from=2026-12-01&to=2026-12-31`: `{from, to, currency, netSales, invoices, creditNotes}`. `to` before `from`: `422 BEFORE_FROM`.
 - `GET /sales/reports/customer-statistics?customerId=12`: `{customerId, year, currency, salesThisYear, salesLastYear, postedInvoices, openDrafts, lastInvoiceDate}` (the calendar year of the company's today; `lastInvoiceDate` null when none). The customer's FactBox.
 
+### Posted invoices
+
+`/sales/posted-invoices` (resource `postedSalesInvoice`, permission `sales.invoice.read`): posted invoices and credit notes, read-only. `QUERY` (with `/export` and `/count`), `GET {id}` with its `lines`, `GET {id}/history`, the PDF (below) and the record action `reassignSalesStaff` (§13f). No `POST`, `PATCH` or `DELETE`; `_meta.locked` is `ALL`. The fields are the draft's plus what posting froze: `invoiceNo`, `creditedTotal`, `exchangeRate`, `baseSubtotal`, `baseTotal`, the `billTo*` address, `postedAt`, `postedBy`, `staffId`, `journalEntryId`, and on lines `inventoryEntryId` and `costAmount`. A draft has none of them. The history starts with the draft's own (created, updated), then posted, credited, reassigned.
+
+### The sales register
+
+`/sales/register` (resource `salesRegisterEntry`, permission `sales.register.read`): one entry per posting, what a customer sees as one transaction, read-only (`QUERY`, `/export`, `/count`, `GET {id}`, history). Back-office postings write one per invoice or credit note now; the POS will write one per completed transaction (4d).
+
+- `entryDate`, `sourceType` (`SALES_INVOICE`, later `POS_TRANSACTION`, `SALES_ORDER`), `sourceId`, `sourceNo` (the invoice's number), `customerId`, `customerOrderId` and `customerOrderNo` (none yet), `siteId` (the location's site), `staffId` (who posted).
+- The amounts in the base currency, **negative for a credit note**: `grossAmount` (lines before discounts), `discountAmount`, `netAmount` (before tax), `taxAmount`, `total`, `depositTaken`, `depositApplied`, `paidAmount`, `changeGiven`, `cashRounding`, `onAccount` (left owing: the total for a back-office invoice).
+- `links`: what it posted, each `{lineNo, kind, targetId, targetNo}`: `INVOICE` or `CREDIT_NOTE` (a posted invoice's id and number), `GL_ENTRY` (the journal entry's id and number); later `CUSTOMER_LEDGER_ENTRY`, `STORED_VALUE_ENTRY`.
+
 ### Printing
 
-`GET /sales/invoices/{id}/pdf` (`sales.invoice.read`; `/meta` says `can.print` on `salesInvoice`): the invoice or credit note as a PDF, `Content-Disposition: inline` with its name (`Facture INV-000123.pdf`, `Note de crédit CN-000004.pdf`); `?download=true` for `attachment`. In your language; `?language=fr|en` prints in the other one (an English customer's invoice), anything else is `422 INVALID_VALUE` on `language`.
+`GET /sales/posted-invoices/{id}/pdf` and, for a draft, `GET /sales/invoices/{id}/pdf` (`sales.invoice.read`; `/meta` says `can.print` on both resources): the invoice or credit note as a PDF, `Content-Disposition: inline` with its name (`Facture INV-000123.pdf`, `Note de crédit CN-000004.pdf`); `?download=true` for `attachment`. In your language; `?language=fr|en` prints in the other one (an English customer's invoice), anything else is `422 INVALID_VALUE` on `language`.
 
-`POST /sales/invoices/pdf/bulk` (same permission; `/meta` gives `printBulk: {path, max}` on every resource that prints): selected invoices and credit notes in **one PDF**, in the order sent, each with its own pages and page numbers. Body `{"ids": [12, 13], "language": "en"}` (`language` optional, as above), `?download=true` as above. File name: the document's own for one, else `Factures de vente 2026-12-05.pdf`. At most `printBulk.max` (30) ids: `422 TOO_MANY_IDS`. An id that can't be printed (gone, not yours) is left out and named in the `X-Skipped-Ids` header (`13:NOT_FOUND, 14:NOT_FOUND`); none left is `404 NOTHING_TO_PRINT`. `503 PDF_UNAVAILABLE` fails the whole print.
+`POST /sales/posted-invoices/pdf/bulk` and `POST /sales/invoices/pdf/bulk` (same permission; `/meta` gives `printBulk: {path, max}` on every resource that prints): selected invoices and credit notes in **one PDF**, in the order sent, each with its own pages and page numbers. Body `{"ids": [12, 13], "language": "en"}` (`language` optional, as above), `?download=true` as above. File name: the document's own for one, else the resource's name and the date (`Factures de vente comptabilisées 2026-12-05.pdf`). At most `printBulk.max` (30) ids: `422 TOO_MANY_IDS`. An id that can't be printed (gone, not yours) is left out and named in the `X-Skipped-Ids` header (`13:NOT_FOUND, 14:NOT_FOUND`); none left is `404 NOTHING_TO_PRINT`. `503 PDF_UNAVAILABLE` fails the whole print.
 - The page: the company's logo, legal name, address, phone, email and GST/QST numbers (its print settings, §10); the dates, customer, its reference, the credited invoice and the currency; who is billed; the lines; the subtotal, each tax that isn't zero and the total; the notes.
 - Who is billed is what the invoice froze at posting (`billTo*`). A draft has none yet, so it shows the customer's current name and address, and `BROUILLON` across every page; a cancelled invoice prints `ANNULÉE`. Neither can pass for an issued invoice.
 - `503 PDF_UNAVAILABLE` when the PDF service is down.
@@ -1532,11 +1546,11 @@ A line earns its product's rate, else its category's, else the default. `basis` 
 **Moving a posted document** to another member (`sales.salesStaff.reassign`; the record action `reassignSalesStaff` in `_meta.actions`):
 
 ```json
-POST /sales/invoices/{id}/reassign-sales-staff
+POST /sales/posted-invoices/{id}/reassign-sales-staff
 { "salesStaffId": 4, "lineNo": 2, "version": 3 }
 ```
 
-Without `lineNo`, every line and the header move. Answers with the invoice. The amounts never change: what the lines earned others is reversed and the new member earns it at their own rate. Refusals: `409 NOT_POSTED` (a draft: edit it), `409 VERSION_CONFLICT`, `422 salesStaffId: REQUIRED`, `INVALID_REFERENCE`, `SALES_STAFF_DISABLED`, `422 lineNo: UNKNOWN_LINE`.
+Without `lineNo`, every line and the header move. Answers with the invoice. The amounts never change: what the lines earned others is reversed and the new member earns it at their own rate. Refusals: `404` (a draft is not there: edit it), `409 VERSION_CONFLICT`, `422 salesStaffId: REQUIRED`, `INVALID_REFERENCE`, `SALES_STAFF_DISABLED`, `422 lineNo: UNKNOWN_LINE`.
 
 **Commission entries** (`/sales/commission-entries`, read only, `sales.commission.read`): `salesStaffId`, `invoiceId`, `lineId`, `entryDate`, `kind` (`POSTING`, `REASSIGNMENT`), `commissionPlanId`, `basisAmount`, `ratePercent`, `commissionAmount`.
 

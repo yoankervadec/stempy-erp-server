@@ -1,16 +1,13 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
 import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
-import com.lesconstructionssapete.stempyerpserver.modules.gl.JournalEntry;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.Location;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.currencies.Currency;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.Customer;
-import com.lesconstructionssapete.stempyerpserver.modules.users.User;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Relation;
@@ -19,17 +16,16 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity
 import com.lesconstructionssapete.stempyerpserver.modules.staff.Employee;
 
 /**
- * A sales invoice's header (docs/ARCHITECTURE.md §28.2). Every amount is
- * money in the invoice's currency, rounded to it, computed by
- * SalesInvoiceService; the posting fields are set by the post action.
+ * A draft sales invoice or credit note (docs/ARCHITECTURE.md §28.2, §28.12).
+ * Every amount is money in the invoice's currency, rounded to it, computed by
+ * SalesInvoiceService. Posting moves it to PostedSalesInvoice, keeping its id:
+ * this table holds drafts only, so its status is always DRAFT.
  */
 public final class SalesInvoice extends StandardEntity {
 
   public static final EntityDefinition<SalesInvoice> DEF = Entities.define("salesInvoice", "sales_invoices",
       SalesInvoice::new);
 
-  public static final Field<SalesInvoice, String> INVOICE_NO = DEF.string("invoiceNo", "invoice_no",
-      i -> i.invoiceNo, (i, v) -> i.invoiceNo = v).readOnly().unique().maxLength(50);
   /** INVOICE or CREDIT_NOTE, chosen on creation (the database default: INVOICE). */
   public static final Field<SalesInvoice, InvoiceKind> KIND = DEF.enumeration("kind", "kind", InvoiceKind.class,
       i -> i.kind, (i, v) -> i.kind = v).immutable();
@@ -94,43 +90,14 @@ public final class SalesInvoice extends StandardEntity {
       (i, v) -> i.taxTotal = v).readOnly();
   public static final Field<SalesInvoice, BigDecimal> TOTAL = DEF.amount("total", "total", i -> i.total,
       (i, v) -> i.total = v).readOnly();
-  /** On an invoice: what its posted credit notes credited, at most its total. */
-  public static final Field<SalesInvoice, BigDecimal> CREDITED_TOTAL = DEF.amount("creditedTotal",
-      "credited_total", i -> i.creditedTotal, (i, v) -> i.creditedTotal = v).readOnly();
 
-  // set at posting (§28.5)
-  public static final Field<SalesInvoice, BigDecimal> EXCHANGE_RATE = DEF.exchangeRate("exchangeRate", "exchange_rate",
-      i -> i.exchangeRate, (i, v) -> i.exchangeRate = v).readOnly().scale(10);
-  public static final Field<SalesInvoice, String> BILL_TO_NAME = DEF.string("billToName", "bill_to_name",
-      i -> i.billToName, (i, v) -> i.billToName = v).readOnly();
-  public static final Field<SalesInvoice, String> BILL_TO_ADDRESS_LINE1 = DEF.string("billToAddressLine1", "bill_to_address_line1",
-      i -> i.billToAddressLine1, (i, v) -> i.billToAddressLine1 = v).readOnly();
-  public static final Field<SalesInvoice, String> BILL_TO_ADDRESS_LINE2 = DEF.string("billToAddressLine2", "bill_to_address_line2",
-      i -> i.billToAddressLine2, (i, v) -> i.billToAddressLine2 = v).readOnly();
-  public static final Field<SalesInvoice, String> BILL_TO_CITY = DEF.string("billToCity", "bill_to_city",
-      i -> i.billToCity, (i, v) -> i.billToCity = v).readOnly();
-  public static final Field<SalesInvoice, String> BILL_TO_PROVINCE_CODE = DEF.string("billToProvinceCode", "bill_to_province_code",
-      i -> i.billToProvinceCode, (i, v) -> i.billToProvinceCode = v).readOnly();
-  public static final Field<SalesInvoice, String> BILL_TO_POSTAL_CODE = DEF.string("billToPostalCode", "bill_to_postal_code",
-      i -> i.billToPostalCode, (i, v) -> i.billToPostalCode = v).readOnly();
-  public static final Field<SalesInvoice, String> BILL_TO_COUNTRY_CODE = DEF.string("billToCountryCode", "bill_to_country_code",
-      i -> i.billToCountryCode, (i, v) -> i.billToCountryCode = v).readOnly();
-  public static final Field<SalesInvoice, Instant> POSTED_AT = DEF.instant("postedAt", "posted_at",
-      i -> i.postedAt, (i, v) -> i.postedAt = v).readOnly();
-  public static final Field<SalesInvoice, Long> POSTED_BY = DEF.integer("postedBy", "posted_by", i -> i.postedBy,
-      (i, v) -> i.postedBy = v).readOnly();
-  /** Who made the sale (§33.11): the user who posted it. */
-  public static final Field<SalesInvoice, Long> STAFF_ID = DEF.integer("staffId", "staff_id", i -> i.staffId,
-      (i, v) -> i.staffId = v).readOnly();
-  public static final Field<SalesInvoice, Long> JOURNAL_ENTRY_ID = DEF.integer("journalEntryId",
-      "journal_entry_id", i -> i.journalEntryId, (i, v) -> i.journalEntryId = v).readOnly();
 
   public static final Relation<SalesInvoice, Customer> CUSTOMER_REL = DEF.manyToOne("customer",
       () -> Customer.DEF, "customer_id");
   public static final Relation<SalesInvoice, Currency> CURRENCY_REL = DEF.manyToOne("currency",
       () -> Currency.DEF, "currency_id");
-  public static final Relation<SalesInvoice, SalesInvoice> CREDITED_INVOICE_REL = DEF.manyToOne("creditedInvoice",
-      () -> SalesInvoice.DEF, "credited_invoice_id");
+  public static final Relation<SalesInvoice, PostedSalesInvoice> CREDITED_INVOICE_REL = DEF.manyToOne(
+      "creditedInvoice", () -> PostedSalesInvoice.DEF, "credited_invoice_id");
   public static final Relation<SalesInvoice, Employee> SALES_STAFF_REL = DEF.manyToOne("salesStaff",
       () -> Employee.DEF, "sales_staff_id");
   public static final Relation<SalesInvoice, Location> LOCATION_REL = DEF.manyToOne("location",
@@ -141,12 +108,12 @@ public final class SalesInvoice extends StandardEntity {
   /** UI hints (docs/ARCHITECTURE.md §23.4): newest first; amounts in the invoice's currency. */
   static {
     for (Field<SalesInvoice, BigDecimal> f : List.of(SUBTOTAL, GST_AMOUNT, HST_AMOUNT, QST_AMOUNT,
-        PST_AMOUNT, TAX_TOTAL, TOTAL, CREDITED_TOTAL, DISCOUNT_AMOUNT, LINE_DISCOUNT_TOTAL, ORDER_DISCOUNT_TOTAL)) {
+        PST_AMOUNT, TAX_TOTAL, TOTAL, DISCOUNT_AMOUNT, LINE_DISCOUNT_TOTAL, ORDER_DISCOUNT_TOTAL)) {
       f.money(CURRENCY_ID).rounded();
     }
     // Computed on every save; zero until the first lines.
     for (Field<SalesInvoice, BigDecimal> f : List.of(SUBTOTAL, LINE_DISCOUNT_TOTAL, ORDER_DISCOUNT_TOTAL, GST_AMOUNT,
-        HST_AMOUNT, QST_AMOUNT, PST_AMOUNT, TAX_TOTAL, TOTAL, CREDITED_TOTAL)) {
+        HST_AMOUNT, QST_AMOUNT, PST_AMOUNT, TAX_TOTAL, TOTAL)) {
       f.defaultValue(BigDecimal.ZERO);
     }
     for (Field<SalesInvoice, ?> f : List.of(DISCOUNT_PERCENT, DISCOUNT_AMOUNT, DISCOUNT_REASON_CODE)) {
@@ -156,19 +123,13 @@ public final class SalesInvoice extends StandardEntity {
     KIND.defaultValue(InvoiceKind.INVOICE);
     NOTES.multiline();
     CREDITED_INVOICE_ID.quickEntry(false); // only on a credit note
-    BILL_TO_ADDRESS_LINE2.quickEntry(false);
-    POSTED_BY.references(() -> User.DEF);
-    STAFF_ID.references(() -> User.DEF);
-    JOURNAL_ENTRY_ID.references(() -> JournalEntry.DEF);
     DEF.subtitleField(CUSTOMER_REFERENCE)
-        .listColumns(INVOICE_NO, KIND, STATUS, CUSTOMER_ID, INVOICE_DATE, DUE_DATE, TOTAL)
+        .listColumns(KIND, CUSTOMER_ID, INVOICE_DATE, DUE_DATE, TOTAL)
         .defaultSort(SortKey.desc(INVOICE_DATE));
   }
 
-  private String invoiceNo;
   private InvoiceKind kind;
   private Long creditedInvoiceId;
-  private BigDecimal creditedTotal;
   private InvoiceStatus status;
   private Long customerId;
   private Long currencyId;
@@ -191,16 +152,4 @@ public final class SalesInvoice extends StandardEntity {
   private BigDecimal pstAmount;
   private BigDecimal taxTotal;
   private BigDecimal total;
-  private BigDecimal exchangeRate;
-  private String billToName;
-  private String billToAddressLine1;
-  private String billToAddressLine2;
-  private String billToCity;
-  private String billToProvinceCode;
-  private String billToPostalCode;
-  private String billToCountryCode;
-  private Instant postedAt;
-  private Long postedBy;
-  private Long staffId;
-  private Long journalEntryId;
 }

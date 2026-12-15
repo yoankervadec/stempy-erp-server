@@ -53,6 +53,7 @@ class SalesInvoicePostingMySqlTest {
 
   private static final String PASSWORD = "test-password";
   private static final String INVOICES = SalesModule.INVOICES_PATH;
+  private static final String POSTED = SalesModule.POSTED_INVOICES_PATH;
   private static final String DATE = "2026-11-15";
   private static long cad, usd, eur, unit;
   private static final long ACME = 2;
@@ -268,14 +269,73 @@ class SalesInvoicePostingMySqlTest {
 
     // each line's taxes per rate, frozen; the history says POSTED; the event went
     // out
-    assertEquals(4, count("SELECT COUNT(*) FROM sales_invoice_line_taxes t JOIN sales_invoice_lines l"
+    assertEquals(4, count("SELECT COUNT(*) FROM sales_invoice_line_taxes t JOIN posted_sales_invoice_lines l"
         + " ON l.id = t.line_id WHERE l.invoice_id = " + id));
-    assertEquals("POSTED", ok(200, send("GET", INVOICES + "/" + id + "/history", null, admin)).get("data").get(0)
+    assertEquals("POSTED", ok(200, send("GET", POSTED + "/" + id + "/history", null, admin)).get("data").get(0)
         .get("action").asText());
     SalesInvoicePosted event = EVENTS.stream().filter(e -> e.invoiceId() == id).findFirst().orElseThrow();
     assertEquals(inv.get("invoiceNo").asText(), event.invoiceNo());
     assertEquals(0, new BigDecimal("402.41").compareTo(event.baseTotal()));
     assertEquals(entry, event.journalEntryId());
+  }
+
+  @Test
+  void postingMovesTheDraftToThePostedInvoicesAndWritesTheRegister() throws Exception {
+    long id = quebecDraft();
+    List<Long> lineIds = new ArrayList<>();
+    ok(200, send("GET", INVOICES + "/" + id, null, admin)).get("lines").forEach(l -> lineIds.add(l.get("id").asLong()));
+
+    JsonNode inv = ok(200, post(id, null, admin));
+
+    // the same id, its lines' too; the draft is gone, the posted one reads at its own path
+    assertEquals(id, inv.get("id").asLong());
+    List<Long> postedLines = new ArrayList<>();
+    inv.get("lines").forEach(l -> postedLines.add(l.get("id").asLong()));
+    assertEquals(lineIds, postedLines);
+    assertEquals(inv.get("invoiceNo").asText(), ok(200, send("GET", POSTED + "/" + id, null, admin))
+        .get("invoiceNo").asText());
+    assertEquals(404, send("GET", INVOICES + "/" + id, null, admin).statusCode());
+    assertEquals(0, count("SELECT COUNT(*) FROM sales_invoice_lines WHERE invoice_id = " + id));
+    assertEquals(404, send("PATCH", POSTED + "/" + id, "{\"version\": 1, \"notes\": \"x\"}", admin).statusCode());
+    // its history holds its draft's
+    List<String> actions = new ArrayList<>();
+    ok(200, send("GET", POSTED + "/" + id + "/history", null, admin)).get("data")
+        .forEach(h -> actions.add(h.get("action").asText()));
+    assertEquals("POSTED", actions.get(0));
+    assertEquals("CREATED", actions.get(actions.size() - 1));
+    // an id that left the drafts is never given again
+    assertTrue(quebecDraft() > id);
+
+    // the register: one entry, in the base currency, the whole total on account, with what it posted
+    JsonNode entries = ok(200, send("QUERY", SalesModule.REGISTER_PATH, """
+        {"where": {"and": [{"field": "sourceType", "op": "equals", "value": "SALES_INVOICE"},
+                           {"field": "sourceId", "op": "equals", "value": %d}]}}""".formatted(id), admin))
+        .get("data");
+    assertEquals(1, entries.size());
+    JsonNode entry = ok(200, send("GET", SalesModule.REGISTER_PATH + "/" + entries.get(0).get("id").asLong(), null,
+        admin));
+    assertEquals(inv.get("invoiceNo").asText(), entry.get("sourceNo").asText());
+    assertEquals(DATE, entry.get("entryDate").asText());
+    assertEquals(quebec, entry.get("customerId").asLong());
+    assertEquals(U1, entry.get("staffId").asLong());
+    assertTrue(entry.get("customerOrderId").isNull());
+    assertAmount("350", entry.get("grossAmount"));
+    assertAmount("0", entry.get("discountAmount"));
+    assertAmount("350", entry.get("netAmount"));
+    assertAmount("52.41", entry.get("taxAmount"));
+    assertAmount("402.41", entry.get("total"));
+    assertAmount("0", entry.get("paidAmount"));
+    assertAmount("402.41", entry.get("onAccount"));
+    JsonNode links = entry.get("links");
+    assertEquals(2, links.size());
+    assertEquals("INVOICE " + id + " " + inv.get("invoiceNo").asText(), links.get(0).get("kind").asText() + " "
+        + links.get(0).get("targetId").asLong() + " " + links.get(0).get("targetNo").asText());
+    assertEquals("GL_ENTRY", links.get(1).get("kind").asText());
+    assertEquals(inv.get("journalEntryId").asLong(), links.get(1).get("targetId").asLong());
+    assertEquals(404, send("PATCH", SalesModule.REGISTER_PATH + "/" + entry.get("id").asLong(), "{\"version\": 0}",
+        admin).statusCode());
+    // read with its own permission
+    assertEquals(403, send("QUERY", SalesModule.REGISTER_PATH, "{}", clerk).statusCode());
   }
 
   @Test
@@ -319,7 +379,7 @@ class SalesInvoicePostingMySqlTest {
     for (long id : List.of(ontarioDraft, euroDraft, closedDraft)) {
       JsonNode still = ok(200, send("GET", INVOICES + "/" + id, null, admin));
       assertEquals("DRAFT", still.get("status").asText());
-      assertTrue(still.get("invoiceNo").isNull());
+      assertEquals(404, send("GET", POSTED + "/" + id, null, admin).statusCode());
       assertEquals(0, count("SELECT COUNT(*) FROM gl_journal_entries WHERE source_type = 'sales.invoice'"
           + " AND source_id = " + id));
     }
@@ -328,7 +388,7 @@ class SalesInvoicePostingMySqlTest {
     // tests posted
     ok(200, post(closedDraft, null, admin));
     List<String> numbers = uow.executeReadOnly(u -> Jdbc.queryList(u,
-        "SELECT invoice_no FROM sales_invoices WHERE invoice_no IS NOT NULL ORDER BY invoice_no",
+        "SELECT invoice_no FROM posted_sales_invoices WHERE kind = 'INVOICE' ORDER BY invoice_no",
         rs -> rs.getString(1)));
     for (int i = 0; i < numbers.size(); i++) {
       assertEquals(String.format("INV-%06d", i + 1), numbers.get(i));
@@ -427,12 +487,11 @@ class SalesInvoicePostingMySqlTest {
 
     // posted in the order sent: "second" took the lower number; the refused one is
     // still a draft
-    String secondNo = ok(200, send("GET", INVOICES + "/" + second, null, admin)).get("invoiceNo").asText();
-    String firstNo = ok(200, send("GET", INVOICES + "/" + first, null, admin)).get("invoiceNo").asText();
+    String secondNo = ok(200, send("GET", POSTED + "/" + second, null, admin)).get("invoiceNo").asText();
+    String firstNo = ok(200, send("GET", POSTED + "/" + first, null, admin)).get("invoiceNo").asText();
     assertTrue(secondNo.compareTo(firstNo) < 0, secondNo + " / " + firstNo);
     JsonNode still = ok(200, send("GET", INVOICES + "/" + noPlace, null, admin));
     assertEquals("DRAFT", still.get("status").asText());
-    assertTrue(still.get("invoiceNo").isNull());
   }
 
   @Test
@@ -485,7 +544,7 @@ class SalesInvoicePostingMySqlTest {
 
     // the link /meta gives, filled in from the invoice as the client does, then run
     // as a list query
-    JsonNode navigate = resourceMeta("salesInvoice").get("navigate");
+    JsonNode navigate = resourceMeta("postedSalesInvoice").get("navigate");
     assertEquals(1, navigate.size());
     assertEquals("Écritures de journal", navigate.get(0).get("label").asText());
     JsonNode link = navigate.get(0).get("link");
@@ -519,7 +578,8 @@ class SalesInvoicePostingMySqlTest {
     }
     // (inventory journals post entries too, §30.8)
     assertEquals("{\"record\":{\"by\":{\"row\":\"sourceType\"},\"resources\":{\"inventory.journal\":"
-        + "\"inventoryJournal\",\"sales.invoice\":\"salesInvoice\",\"sales.credit-note\":\"salesInvoice\"}},"
+        + "\"inventoryJournal\",\"sales.invoice\":\"postedSalesInvoice\",\"sales.credit-note\":"
+        + "\"postedSalesInvoice\"}},"
         + "\"id\":{\"row\":\"sourceId\"}}", sourceNo.toString());
 
     // the receivables ledger: the invoice's line carries what the link reads
@@ -542,9 +602,11 @@ class SalesInvoicePostingMySqlTest {
    * so a test reads the HTML).
    */
   private static DocumentPrint.Printed printPage(long invoice, Language language) {
+    boolean posted = count("SELECT COUNT(*) FROM posted_sales_invoices WHERE id = " + invoice) == 1;
     var print = new SalesInvoicePrintService(stack.services().get(DocumentEndpoints.class),
-        Document.of(SalesInvoice.DEF).collection(SalesInvoice.LINES_REL), stack.services().get(CustomersApi.class),
-        uow);
+        posted ? Document.of(PostedSalesInvoice.DEF).collection(PostedSalesInvoice.LINES_REL)
+            : Document.of(SalesInvoice.DEF).collection(SalesInvoice.LINES_REL),
+        stack.services().get(CustomersApi.class), uow);
     var rc = new RequestContext("print-test", U1, ACME, Set.of("sales.invoice.read", "masterdata.customer.read",
         "masterdata.currency.read", "masterdata.unitOfMeasure.read"), language);
     var company = new CompanyHeaders.Header("Acme inc.", null, List.of("10 rue du Port", "Montréal QC H2Y 1A1"),
@@ -620,23 +682,24 @@ class SalesInvoicePostingMySqlTest {
     JsonNode meta = ok(200, send("GET", "/meta", null, admin)).get("resources");
     for (JsonNode r : meta) {
       String key = r.get("key").asText();
-      if (key.equals("salesInvoice") || key.equals("customer")) {
-        assertEquals(key.equals("salesInvoice"), r.get("can").get("print").asBoolean(), key);
+      if (key.equals("salesInvoice") || key.equals("postedSalesInvoice") || key.equals("customer")) {
+        assertEquals(!key.equals("customer"), r.get("can").get("print").asBoolean(), key);
       }
     }
-    assertEquals(422, send("GET", INVOICES + "/" + id + "/pdf?language=de", null, admin).statusCode());
-    assertEquals(404, send("GET", INVOICES + "/999999/pdf", null, admin).statusCode());
+    assertEquals(422, send("GET", POSTED + "/" + id + "/pdf?language=de", null, admin).statusCode());
+    assertEquals(404, send("GET", POSTED + "/999999/pdf", null, admin).statusCode());
+    assertEquals(404, send("GET", INVOICES + "/" + id + "/pdf", null, admin).statusCode()); // no longer a draft
 
     assumeGotenberg();
 
-    HttpResponse<byte[]> pdf = stack.sendForBytes("GET", INVOICES + "/" + id + "/pdf", null, clerk);
+    HttpResponse<byte[]> pdf = stack.sendForBytes("GET", POSTED + "/" + id + "/pdf", null, clerk);
     assertEquals(200, pdf.statusCode(), new String(pdf.body()));
     assertEquals("application/pdf", pdf.headers().firstValue("Content-Type").orElseThrow());
     String disposition = pdf.headers().firstValue("Content-Disposition").orElseThrow();
     assertTrue(disposition.startsWith("inline; filename=\"Facture " + number + ".pdf\""), disposition);
     assertTrue(new String(pdf.body(), 0, 5, java.nio.charset.StandardCharsets.ISO_8859_1).equals("%PDF-"));
 
-    String english = stack.sendForBytes("GET", INVOICES + "/" + id + "/pdf?language=en&download=true", null, admin)
+    String english = stack.sendForBytes("GET", POSTED + "/" + id + "/pdf?language=en&download=true", null, admin)
         .headers().firstValue("Content-Disposition").orElseThrow();
     assertTrue(english.startsWith("attachment; filename=\"Invoice " + number + ".pdf\""), english);
   }
@@ -645,27 +708,32 @@ class SalesInvoicePostingMySqlTest {
   void selectedInvoicesPrintAsOnePdfEachWithItsOwnPages() throws Exception {
     long first = quebecDraft();
     long second = quebecDraft();
+    long draft = quebecDraft();
+    ok(200, post(first, null, admin));
     ok(200, post(second, null, admin));
     assumeGotenberg();
 
-    HttpResponse<byte[]> pdf = stack.sendForBytes("POST", INVOICES + "/pdf/bulk",
-        "{\"ids\": [%d, 999999, %d]}".formatted(second, first), clerk);
+    // posted ones from their own route: a draft's id is no posted invoice
+    HttpResponse<byte[]> pdf = stack.sendForBytes("POST", POSTED + "/pdf/bulk",
+        "{\"ids\": [%d, 999999, %d, %d]}".formatted(second, first, draft), clerk);
 
     assertEquals(200, pdf.statusCode(), new String(pdf.body()));
     assertEquals("application/pdf", pdf.headers().firstValue("Content-Type").orElseThrow());
-    assertEquals("999999:NOT_FOUND", pdf.headers().firstValue("X-Skipped-Ids").orElseThrow());
+    assertEquals("999999:NOT_FOUND, %d:NOT_FOUND".formatted(draft),
+        pdf.headers().firstValue("X-Skipped-Ids").orElseThrow());
     String disposition = pdf.headers().firstValue("Content-Disposition").orElseThrow();
-    assertTrue(disposition.startsWith("inline; filename=\"Factures de vente "), disposition);
-    // the posted invoice then the draft, each a page of its own (a short invoice is
-    // one page)
+    assertTrue(disposition.startsWith("inline; filename=\"Factures de vente comptabilis_es "), disposition);
+    // each a page of its own (a short invoice is one page), in the order sent
     try (var doc = org.apache.pdfbox.Loader.loadPDF(pdf.body())) {
       assertEquals(2, doc.getNumberOfPages());
-      var text = new org.apache.pdfbox.text.PDFTextStripper();
-      text.setStartPage(2);
-      text.setEndPage(2);
-      assertTrue(text.getText(doc).contains("BROUILLON"), "the draft is second");
     }
-    assertEquals(404, send("POST", INVOICES + "/pdf/bulk", "{\"ids\": [999999]}", admin).statusCode());
+    // drafts from theirs, marked
+    HttpResponse<byte[]> drafts = stack.sendForBytes("POST", INVOICES + "/pdf/bulk",
+        "{\"ids\": [%d]}".formatted(draft), clerk);
+    try (var doc = org.apache.pdfbox.Loader.loadPDF(drafts.body())) {
+      assertTrue(new org.apache.pdfbox.text.PDFTextStripper().getText(doc).contains("BROUILLON"));
+    }
+    assertEquals(404, send("POST", POSTED + "/pdf/bulk", "{\"ids\": [999999]}", admin).statusCode());
   }
 
   /**

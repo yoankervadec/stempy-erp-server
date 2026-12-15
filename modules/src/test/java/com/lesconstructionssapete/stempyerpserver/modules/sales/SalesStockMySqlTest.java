@@ -270,8 +270,7 @@ class SalesStockMySqlTest {
     assertEquals(List.of("locationId:LOCATION_REQUIRED"), errors(post(id(draft))));
 
     JsonNode stored = ok(200, send("GET", INVOICES + "/" + id(draft), null));
-    assertEquals("DRAFT", stored.get("status").asText());
-    assertTrue(stored.get("invoiceNo").isNull());
+    assertEquals("DRAFT", stored.get("status").asText(), "still a draft: no number was taken");
     assertEquals(0, new BigDecimal("5").compareTo(onHand(beams, STOCK)));
   }
 
@@ -300,7 +299,7 @@ class SalesStockMySqlTest {
     refused(409, "INSUFFICIENT_STOCK", post(draft));
     assertEquals(0, new BigDecimal("2").compareTo(onHand(beams, BLOCKING)));
     assertEquals(List.of(), ledger(draft));
-    assertTrue(ok(200, send("GET", INVOICES + "/" + draft, null)).get("invoiceNo").isNull());
+    assertEquals("DRAFT", ok(200, send("GET", INVOICES + "/" + draft, null)).get("status").asText());
   }
 
   @Test
@@ -317,7 +316,7 @@ class SalesStockMySqlTest {
       refused(409, "INVENTORY_SETUP_INCOMPLETE", r);
       String detail = MySqlTestStack.json(r).get("detail").asText();
       assertTrue(detail.contains("cogsAccountId") && !detail.contains("inventoryAccountId"), r.body());
-      assertTrue(ok(200, send("GET", INVOICES + "/" + draft, null)).get("invoiceNo").isNull());
+      assertEquals("DRAFT", ok(200, send("GET", INVOICES + "/" + draft, null)).get("status").asText());
     } finally {
       ok(200, send("PATCH", "/inventory/setup/" + id(setup), "{\"version\": %d, \"cogsAccountId\": %d}"
           .formatted(cleared.get("version").asLong(), cogs)));

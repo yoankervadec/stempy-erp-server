@@ -20,6 +20,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadC
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCreditedLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCustomerActivityOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadInvoiceForPostingOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadPostedInvoiceOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordRegisterEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadLineCommissionsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadPostingSetupOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadSalesStatisticsOperation;
@@ -59,12 +61,14 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceAction;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
 /**
- * Sales (docs/ARCHITECTURE.md §28): invoices at /sales/invoices, drafts on
- * the document routes and POST /sales/invoices/{id}/post (the "post" action,
- * also on selected drafts at POST /sales/invoices/post/bulk),
- * and the posting setup at /sales/setup, a document whose lines are the
- * revenue accounts per product category. It uses the customers, items, tax,
- * company, gl, pricing and staff modules' APIs.
+ * Sales (docs/ARCHITECTURE.md §28): draft invoices at /sales/invoices, on the
+ * document routes and POST /sales/invoices/{id}/post (the "post" action, also
+ * on selected drafts at POST /sales/invoices/post/bulk); posted ones, moved to
+ * their own tables, read-only at /sales/posted-invoices (§28.12); the sales
+ * register at /sales/register; and the posting setup at /sales/setup, a
+ * document whose lines are the revenue accounts per product category. It
+ * publishes SalesApi (the register's writes) and uses the customers, items,
+ * tax, company, gl, inventory, pricing and staff modules' APIs.
  */
 public class SalesModule implements ERPModule {
 
@@ -72,6 +76,9 @@ public class SalesModule implements ERPModule {
   public static final String SETUP_PATH = "/sales/setup";
   static final String INVOICE = "sales.invoice";
   public static final String INVOICES_PATH = "/sales/invoices";
+  public static final String POSTED_INVOICES_PATH = "/sales/posted-invoices";
+  static final String REGISTER = "sales.register";
+  public static final String REGISTER_PATH = "/sales/register";
 
   /** Offered on a draft to holders of sales.invoice.post; the confirmation names the total. */
   static final ResourceAction POST = ResourceAction.onRecord("post").post("/post")
@@ -80,6 +87,7 @@ public class SalesModule implements ERPModule {
 
   private final SalesRepository repository = new SalesRepository();
   private final CommissionRepository commissionRepository = new CommissionRepository();
+  private SalesApi salesApi; // built in registerServices, used by registerRoutes
   private final Clock clock;
 
   public SalesModule(Clock clock) {
@@ -94,7 +102,8 @@ public class SalesModule implements ERPModule {
   @Override
   public void registerPermissions(PermissionRegistry permissions) {
     permissions.declareEntity(SETUP, "the sales posting setup");
-    permissions.declareEntity(INVOICE, "sales invoices (drafts: posted ones are never changed or deleted)");
+    permissions.declareEntity(INVOICE, "sales invoices: drafts, and posted ones (read only)");
+    permissions.declareEntity(REGISTER, "the sales register: every posted sale and what it posted", Action.READ);
     permissions.declare(SalesPostingService.POST_PERMISSION,
         "Post sales invoices: number them and record them in the general ledger");
     permissions.declare(CommissionService.READ, "See commission entries and the commissions report");
@@ -102,9 +111,14 @@ public class SalesModule implements ERPModule {
         "Move a posted invoice's lines to another sales staff member, and their commissions with them");
   }
 
-  /** A customer with invoices can't be deleted (§28.9): disabled, it keeps its history. */
+  /**
+   * SalesApi, the sales register's writes (§28.12). A customer with invoices
+   * can't be deleted (§28.9): disabled, it keeps its history.
+   */
   @Override
   public void registerServices(ServiceRegistry serviceRegistry) {
+    salesApi = new SalesApiService(new RecordRegisterEntryOperation(new RegisterRepository()), clock);
+    serviceRegistry.register(SalesApi.class, salesApi);
     var hasInvoices = new CheckCustomerInvoicesOperation(repository);
     serviceRegistry.get(CustomersApi.class).addUsageCheck((uow, companyId, customerId) ->
         hasInvoices.execute(uow, new CheckCustomerInvoicesOperation.Input(companyId, customerId)));
@@ -121,7 +135,8 @@ public class SalesModule implements ERPModule {
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
     entityRegistry.registerAll(SalesSetup.class, SalesCategoryAccount.class, SalesInvoice.class,
-        SalesInvoiceLine.class, CommissionEntry.class);
+        SalesInvoiceLine.class, PostedSalesInvoice.class, PostedSalesInvoiceLine.class, CommissionEntry.class,
+        SalesRegisterEntry.class, SalesRegisterLink.class);
   }
 
   /** A profile's sales-setup.json: the setup document, its category lines included. */
@@ -152,18 +167,28 @@ public class SalesModule implements ERPModule {
             findInvoice, staff, inventory, new FindDefaultLocationOperation(repository),
             new LoadCreditedLinesOperation(repository)));
     documents.register(routes, INVOICES_PATH, invoices, INVOICE);
+    // posted invoices and credit notes (§28.12): their own tables, read only but for their record actions; a
+    // posted one's history holds its draft's
+    Document posted = Document.of(PostedSalesInvoice.DEF).collection(PostedSalesInvoice.LINES_REL);
+    entities.historyAlso(PostedSalesInvoice.DEF, SalesInvoice.DEF);
+    documents.registerReadOnly(routes, POSTED_INVOICES_PATH, posted, INVOICE);
+    // the sales register (§28.12): each entry with what it posted
+    documents.registerReadOnly(routes, REGISTER_PATH,
+        Document.of(SalesRegisterEntry.DEF).collection(SalesRegisterEntry.LINKS_REL), REGISTER);
 
-    // invoices and credit notes post journal entries of these types (§23.15 C12): a Navigate on each, and an
-    // entry's source number opens it
-    entities.source(SalesInvoice.DEF, SalesPostingService.DOCUMENT_TYPE, SalesPostingService.CREDIT_NOTE_TYPE);
+    // posted invoices and credit notes posted journal entries of these types (§23.15 C12): a Navigate on each,
+    // and an entry's source number opens it
+    entities.source(PostedSalesInvoice.DEF, SalesPostingService.DOCUMENT_TYPE,
+        SalesPostingService.CREDIT_NOTE_TYPE);
     // the Role Center's sales cues (§23.15 D15), for whoever can read invoices
     entities.cue(Cue.of("salesDraftInvoices", invoicesOf(InvoiceKind.INVOICE)
         .where(SalesInvoice.STATUS.name(), Operator.EQUALS, Link.value(InvoiceStatus.DRAFT.name()))));
     entities.cue(Cue.of("salesDraftCreditNotes", invoicesOf(InvoiceKind.CREDIT_NOTE)
         .where(SalesInvoice.STATUS.name(), Operator.EQUALS, Link.value(InvoiceStatus.DRAFT.name()))));
-    entities.cue(Cue.of("salesInvoicesThisMonth", invoicesOf(InvoiceKind.INVOICE)
-        .where(SalesInvoice.STATUS.name(), Operator.EQUALS, Link.value(InvoiceStatus.POSTED.name()))
-        .where(SalesInvoice.INVOICE_DATE.name(), Operator.GREATER_THAN_OR_EQUALS, Link.startOfMonth())));
+    entities.cue(Cue.of("salesInvoicesThisMonth", Link.toList(PostedSalesInvoice.DEF.name())
+        .where(PostedSalesInvoice.KIND.name(), Operator.EQUALS, Link.value(InvoiceKind.INVOICE.name()))
+        .where(PostedSalesInvoice.STATUS.name(), Operator.EQUALS, Link.value(InvoiceStatus.POSTED.name()))
+        .where(PostedSalesInvoice.INVOICE_DATE.name(), Operator.GREATER_THAN_OR_EQUALS, Link.startOfMonth())));
     var commissions = new CommissionPostingService(staff, new RecordCommissionsOperation(commissionRepository));
     var posting = new SalesPostingService(uowFactory, permissions, customers, items, taxes, company,
         serviceRegistry.get(CurrencyResolver.class), generalLedger, serviceRegistry.get(DocumentNumbers.class),
@@ -171,10 +196,10 @@ public class SalesModule implements ERPModule {
         new LoadPostingSetupOperation(repository), new MarkInvoicePostedOperation(repository, audit), findInvoice,
         new ApplyCreditOperation(repository, audit), commissions,
         new SalesStockService(inventory, new LoadCreditedLinesOperation(repository),
-            new RecordLineStockOperation(repository)));
+            new RecordLineStockOperation(repository)), inventory, salesApi);
     // posting (§28.5): the action, POST /sales/invoices/{id}/post answering with the posted invoice, and on
     // selected drafts POST /sales/invoices/post/bulk (§23.15 B8)
-    documents.posting(routes, INVOICES_PATH, invoices, POST, posting::post);
+    documents.posting(routes, INVOICES_PATH, invoices, POST, posting::post, posted);
     // statistics in the base currency, FactBoxes, the Role Center's sales KPI (§23.15 D16)
     new SalesStatisticsController(new SalesStatisticsService(uowFactory, permissions, company,
         new LoadSalesStatisticsOperation(repository), new LoadCustomerActivityOperation(repository)), entities)
@@ -183,37 +208,31 @@ public class SalesModule implements ERPModule {
     // their plans the staff module's (StaffApi).
     entities.register(routes, "/sales/commission-entries", CommissionEntry.DEF, "sales.commission", Action.READ);
     new CommissionController(new CommissionService(uowFactory, permissions, items, company,
-        serviceRegistry.get(UserDirectory.class), clock, commissions, new LoadInvoiceForPostingOperation(repository),
+        serviceRegistry.get(UserDirectory.class), clock, commissions, new LoadPostedInvoiceOperation(repository),
         new LoadLineCommissionsOperation(commissionRepository),
         new ReassignSalesStaffOperation(commissionRepository, audit),
-        new LoadCommissionReportOperation(commissionRepository)), entities, documents, invoices).register(routes);
+        new LoadCommissionReportOperation(commissionRepository)), entities, documents, posted).register(routes);
     // the reason fields pick among the enabled reason codes of their kind (§32.5); SalesDiscountRules checks them
     reasonLookup(entities, SalesInvoice.DEF, SalesInvoice.DISCOUNT_REASON_CODE, ReasonKind.DISCOUNT);
     reasonLookup(entities, SalesInvoiceLine.DEF, SalesInvoiceLine.DISCOUNT_REASON_CODE, ReasonKind.DISCOUNT);
     reasonLookup(entities, SalesInvoiceLine.DEF, SalesInvoiceLine.PRICE_OVERRIDE_REASON_CODE,
         ReasonKind.PRICE_OVERRIDE);
-    // printing (docs/ARCHITECTURE.md §29.4): GET /sales/invoices/{id}/pdf, invoices and credit notes alike
+    // printing (docs/ARCHITECTURE.md §29.4): GET {path}/{id}/pdf, invoices and credit notes alike, a draft marked
     entities.print(routes, INVOICES_PATH, SalesInvoice.DEF, INVOICE + ".read",
         new SalesInvoicePrintService(documents, invoices, customers, uowFactory));
+    entities.print(routes, POSTED_INVOICES_PATH, PostedSalesInvoice.DEF, INVOICE + ".read",
+        new SalesInvoicePrintService(documents, posted, customers, uowFactory));
     entities.layout(SalesInvoice.DEF, RecordLayout.of(SalesInvoice.DEF)
         .section("general", 2, SalesInvoice.KIND, SalesInvoice.CUSTOMER_ID, SalesInvoice.CREDITED_INVOICE_ID,
             SalesInvoice.CUSTOMER_REFERENCE, SalesInvoice.INVOICE_DATE, SalesInvoice.DUE_DATE,
             SalesInvoice.CURRENCY_ID, SalesInvoice.PLACE_OF_SUPPLY, SalesInvoice.LOCATION_ID,
-            SalesInvoice.SALES_STAFF_ID)
-        .section("posting", 2, SalesInvoice.INVOICE_NO, SalesInvoice.STATUS, SalesInvoice.POSTED_AT,
-            SalesInvoice.POSTED_BY, SalesInvoice.STAFF_ID, SalesInvoice.EXCHANGE_RATE, SalesInvoice.JOURNAL_ENTRY_ID,
-            SalesInvoice.CREDITED_TOTAL)
-        .section("billTo", 2, SalesInvoice.BILL_TO_NAME, SalesInvoice.BILL_TO_ADDRESS_LINE1,
-            SalesInvoice.BILL_TO_ADDRESS_LINE2, SalesInvoice.BILL_TO_CITY, SalesInvoice.BILL_TO_PROVINCE_CODE,
-            SalesInvoice.BILL_TO_POSTAL_CODE, SalesInvoice.BILL_TO_COUNTRY_CODE)
+            SalesInvoice.SALES_STAFF_ID, SalesInvoice.STATUS)
         .section("discount", 2, SalesInvoice.DISCOUNT_PERCENT, SalesInvoice.DISCOUNT_AMOUNT,
             SalesInvoice.DISCOUNT_REASON_CODE)
         .section("notes", 1, SalesInvoice.NOTES)
         // what a collapsed section still shows, and what waits behind "Show more" (§23.15 D14)
         .promoted(SalesInvoice.CUSTOMER_ID, SalesInvoice.INVOICE_DATE, SalesInvoice.STATUS)
-        .additional(SalesInvoice.CUSTOMER_REFERENCE, SalesInvoice.EXCHANGE_RATE,
-            SalesInvoice.BILL_TO_ADDRESS_LINE1, SalesInvoice.BILL_TO_ADDRESS_LINE2, SalesInvoice.BILL_TO_CITY,
-            SalesInvoice.BILL_TO_PROVINCE_CODE, SalesInvoice.BILL_TO_POSTAL_CODE, SalesInvoice.BILL_TO_COUNTRY_CODE)
+        .additional(SalesInvoice.CUSTOMER_REFERENCE)
         .collection(SalesInvoice.LINES_REL, c -> c
             .columns(SalesInvoiceLine.PRODUCT_ID, SalesInvoiceLine.DESCRIPTION, SalesInvoiceLine.QUANTITY,
                 SalesInvoiceLine.UNIT_OF_MEASURE_ID, SalesInvoiceLine.LIST_PRICE, SalesInvoiceLine.UNIT_PRICE,
@@ -221,12 +240,60 @@ public class SalesModule implements ERPModule {
                 SalesInvoiceLine.DISCOUNT_AMOUNT, SalesInvoiceLine.DISCOUNT_REASON_CODE,
                 SalesInvoiceLine.ORDER_DISCOUNT_AMOUNT, SalesInvoiceLine.TAX_CATEGORY_CODE,
                 SalesInvoiceLine.LINE_AMOUNT, SalesInvoiceLine.TAX_AMOUNT, SalesInvoiceLine.SALES_STAFF_ID,
-                SalesInvoiceLine.CREDITED_LINE_ID, SalesInvoiceLine.RETURN_TO_STOCK, SalesInvoiceLine.COST_AMOUNT)
+                SalesInvoiceLine.CREDITED_LINE_ID, SalesInvoiceLine.RETURN_TO_STOCK)
             .footerSum(SalesInvoiceLine.LINE_AMOUNT, SalesInvoiceLine.TAX_AMOUNT)
             .editable())
         .summary(SalesInvoice.LINE_DISCOUNT_TOTAL, SalesInvoice.ORDER_DISCOUNT_TOTAL, SalesInvoice.SUBTOTAL,
             SalesInvoice.GST_AMOUNT, SalesInvoice.HST_AMOUNT, SalesInvoice.QST_AMOUNT,
             SalesInvoice.PST_AMOUNT, SalesInvoice.TAX_TOTAL, SalesInvoice.TOTAL));
+    entities.layout(PostedSalesInvoice.DEF, RecordLayout.of(PostedSalesInvoice.DEF)
+        .section("general", 2, PostedSalesInvoice.INVOICE_NO, PostedSalesInvoice.KIND,
+            PostedSalesInvoice.STATUS, PostedSalesInvoice.CUSTOMER_ID, PostedSalesInvoice.CREDITED_INVOICE_ID,
+            PostedSalesInvoice.CUSTOMER_REFERENCE, PostedSalesInvoice.INVOICE_DATE, PostedSalesInvoice.DUE_DATE,
+            PostedSalesInvoice.CURRENCY_ID, PostedSalesInvoice.PLACE_OF_SUPPLY, PostedSalesInvoice.LOCATION_ID,
+            PostedSalesInvoice.SALES_STAFF_ID)
+        .section("posting", 2, PostedSalesInvoice.POSTED_AT, PostedSalesInvoice.POSTED_BY,
+            PostedSalesInvoice.STAFF_ID, PostedSalesInvoice.EXCHANGE_RATE, PostedSalesInvoice.JOURNAL_ENTRY_ID,
+            PostedSalesInvoice.CREDITED_TOTAL)
+        .section("billTo", 2, PostedSalesInvoice.BILL_TO_NAME, PostedSalesInvoice.BILL_TO_ADDRESS_LINE1,
+            PostedSalesInvoice.BILL_TO_ADDRESS_LINE2, PostedSalesInvoice.BILL_TO_CITY,
+            PostedSalesInvoice.BILL_TO_PROVINCE_CODE, PostedSalesInvoice.BILL_TO_POSTAL_CODE,
+            PostedSalesInvoice.BILL_TO_COUNTRY_CODE)
+        .section("discount", 2, PostedSalesInvoice.DISCOUNT_PERCENT, PostedSalesInvoice.DISCOUNT_AMOUNT,
+            PostedSalesInvoice.DISCOUNT_REASON_CODE)
+        .section("notes", 1, PostedSalesInvoice.NOTES)
+        .promoted(PostedSalesInvoice.INVOICE_NO, PostedSalesInvoice.CUSTOMER_ID, PostedSalesInvoice.INVOICE_DATE,
+            PostedSalesInvoice.STATUS)
+        .additional(PostedSalesInvoice.CUSTOMER_REFERENCE, PostedSalesInvoice.EXCHANGE_RATE,
+            PostedSalesInvoice.BILL_TO_ADDRESS_LINE1, PostedSalesInvoice.BILL_TO_ADDRESS_LINE2,
+            PostedSalesInvoice.BILL_TO_CITY, PostedSalesInvoice.BILL_TO_PROVINCE_CODE,
+            PostedSalesInvoice.BILL_TO_POSTAL_CODE, PostedSalesInvoice.BILL_TO_COUNTRY_CODE)
+        .collection(PostedSalesInvoice.LINES_REL, c -> c
+            .columns(PostedSalesInvoiceLine.PRODUCT_ID, PostedSalesInvoiceLine.DESCRIPTION,
+                PostedSalesInvoiceLine.QUANTITY, PostedSalesInvoiceLine.UNIT_OF_MEASURE_ID,
+                PostedSalesInvoiceLine.LIST_PRICE, PostedSalesInvoiceLine.UNIT_PRICE,
+                PostedSalesInvoiceLine.PRICE_OVERRIDE_REASON_CODE, PostedSalesInvoiceLine.DISCOUNT_PERCENT,
+                PostedSalesInvoiceLine.DISCOUNT_AMOUNT, PostedSalesInvoiceLine.DISCOUNT_REASON_CODE,
+                PostedSalesInvoiceLine.ORDER_DISCOUNT_AMOUNT, PostedSalesInvoiceLine.TAX_CATEGORY_CODE,
+                PostedSalesInvoiceLine.LINE_AMOUNT, PostedSalesInvoiceLine.TAX_AMOUNT,
+                PostedSalesInvoiceLine.SALES_STAFF_ID, PostedSalesInvoiceLine.CREDITED_LINE_ID,
+                PostedSalesInvoiceLine.RETURN_TO_STOCK, PostedSalesInvoiceLine.COST_AMOUNT)
+            .footerSum(PostedSalesInvoiceLine.LINE_AMOUNT, PostedSalesInvoiceLine.TAX_AMOUNT))
+        .summary(PostedSalesInvoice.LINE_DISCOUNT_TOTAL, PostedSalesInvoice.ORDER_DISCOUNT_TOTAL,
+            PostedSalesInvoice.SUBTOTAL, PostedSalesInvoice.GST_AMOUNT, PostedSalesInvoice.HST_AMOUNT,
+            PostedSalesInvoice.QST_AMOUNT, PostedSalesInvoice.PST_AMOUNT, PostedSalesInvoice.TAX_TOTAL,
+            PostedSalesInvoice.TOTAL));
+    entities.layout(SalesRegisterEntry.DEF, RecordLayout.of(SalesRegisterEntry.DEF)
+        .section("general", 2, SalesRegisterEntry.ENTRY_DATE, SalesRegisterEntry.SOURCE_TYPE,
+            SalesRegisterEntry.SOURCE_NO, SalesRegisterEntry.CUSTOMER_ID, SalesRegisterEntry.CUSTOMER_ORDER_NO,
+            SalesRegisterEntry.SITE_ID, SalesRegisterEntry.STAFF_ID)
+        .section("amounts", 2, SalesRegisterEntry.GROSS_AMOUNT, SalesRegisterEntry.DISCOUNT_AMOUNT,
+            SalesRegisterEntry.NET_AMOUNT, SalesRegisterEntry.TAX_AMOUNT, SalesRegisterEntry.TOTAL)
+        .section("payment", 2, SalesRegisterEntry.DEPOSIT_TAKEN, SalesRegisterEntry.DEPOSIT_APPLIED,
+            SalesRegisterEntry.PAID_AMOUNT, SalesRegisterEntry.CHANGE_GIVEN, SalesRegisterEntry.CASH_ROUNDING,
+            SalesRegisterEntry.ON_ACCOUNT)
+        .collection(SalesRegisterEntry.LINKS_REL, c -> c
+            .columns(SalesRegisterLink.KIND, SalesRegisterLink.TARGET_NO)));
 
     documents.register(routes, SETUP_PATH, Document.of(SalesSetup.DEF)
         .collection(SalesSetup.CATEGORY_ACCOUNTS_REL)

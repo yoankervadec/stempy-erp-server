@@ -6,7 +6,28 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-15 (latest): the cart at the till
+## 2026-12-15 (latest): posted invoices and the sales register
+
+POS step 3b. Full contract in API_GUIDE §13 ("Posted invoices", "The sales register"), design in ARCHITECTURE §28.12
+and §33.15 step 3b. Generic screens from `/meta`:
+
+- **A new resource `postedSalesInvoice`** at `/sales/posted-invoices`: posted invoices and credit notes, read-only
+  (list, card with its lines, history, PDF, the `reassignSalesStaff` action). Add it to the menu beside the drafts.
+- **`salesInvoice` holds drafts only.** Posting answers the posted invoice: open it at `/sales/posted-invoices/{id}`
+  (same id) and close the draft's card, which is now `404`. A posted invoice opened from a list, a FactBox, a cue or
+  a drill-down now names `postedSalesInvoice`.
+- Drafts lost the posting fields (`invoiceNo`, `creditedTotal`, `exchangeRate`, `baseSubtotal`, `baseTotal`,
+  `billTo*`, `postedAt`, `postedBy`, `staffId`, `journalEntryId`; on lines `inventoryEntryId`, `costAmount`): drop
+  them from any custom draft view; they are on the posted resource.
+- **Reassigning sales staff** moved to `POST /sales/posted-invoices/{id}/reassign-sales-staff`; `NOT_POSTED` is gone.
+- A credit note naming an invoice that isn't posted is refused on save (`creditedInvoiceId: INVOICE_NOT_CREDITABLE`):
+  pick the credited invoice from `postedSalesInvoice`.
+- **A new resource `salesRegisterEntry`** at `/sales/register` (`sales.register.read`): one entry per posting with its
+  amounts in the base currency (a credit note's negative) and `links` to the invoice and its GL entry. A generic
+  read-only list and card; each link opens its document (`INVOICE` and `CREDIT_NOTE` on `postedSalesInvoice`,
+  `GL_ENTRY` on `glJournalEntry`).
+
+## 2026-12-15: the cart at the till
 
 POS step 4c. Full contract in API_GUIDE §13l, design in ARCHITECTURE §33.15 step 4c and §33.17. Custom screens at the
 till, with the POS session's token and the `X-Device-Key`; no payment yet (4d):

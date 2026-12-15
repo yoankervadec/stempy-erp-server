@@ -35,6 +35,7 @@ class SalesCreditNoteMySqlTest {
 
   private static final String PASSWORD = "test-password";
   private static final String INVOICES = SalesModule.INVOICES_PATH;
+  private static final String POSTED = SalesModule.POSTED_INVOICES_PATH;
   private static final String INVOICE_DATE = "2026-11-15";
   private static final String CREDIT_DATE = "2026-11-20";
   private static long cad, usd;
@@ -201,7 +202,7 @@ class SalesCreditNoteMySqlTest {
 
     JsonNode draft = ok(201, creditNote(invoiceId, "", bolts(1)));
     JsonNode note = ok(200, post(id(draft)));
-    JsonNode after = ok(200, send("GET", INVOICES + "/" + invoiceId, null));
+    JsonNode after = ok(200, send("GET", POSTED + "/" + invoiceId, null));
 
     // what it didn't say comes from the invoice
     assertEquals(quebec, draft.get("customerId").asLong());
@@ -218,7 +219,7 @@ class SalesCreditNoteMySqlTest {
     // the invoice: credited, still posted, its history says so
     assertEquals("POSTED", after.get("status").asText());
     assertAmount("114.98", after.get("creditedTotal"));
-    assertEquals("CREDITED", ok(200, send("GET", INVOICES + "/" + invoiceId + "/history", null)).get("data").get(0)
+    assertEquals("CREDITED", ok(200, send("GET", POSTED + "/" + invoiceId + "/history", null)).get("data").get(0)
         .get("action").asText());
     SalesInvoicePosted event = EVENTS.stream().filter(e -> e.invoiceId() == id(note)).findFirst().orElseThrow();
     assertEquals("CREDIT_NOTE", event.kind());
@@ -231,7 +232,7 @@ class SalesCreditNoteMySqlTest {
     long invoiceId = id(invoice);
 
     ok(200, post(id(ok(201, creditNote(invoiceId, "", bolts(1))))));
-    JsonNode cancelled = ok(200, send("GET", INVOICES + "/" + invoiceId, null));
+    JsonNode cancelled = ok(200, send("GET", POSTED + "/" + invoiceId, null));
 
     assertEquals("CANCELLED", cancelled.get("status").asText());
     assertAmount(invoice.get("total").asText(), cancelled.get("creditedTotal"));
@@ -255,8 +256,8 @@ class SalesCreditNoteMySqlTest {
     refused(409, "CREDIT_EXCEEDS_INVOICE", refused);
     JsonNode still = ok(200, send("GET", INVOICES + "/" + tooMuch, null));
     assertEquals("DRAFT", still.get("status").asText());
-    assertTrue(still.get("invoiceNo").isNull());
-    assertAmount("114.98", ok(200, send("GET", INVOICES + "/" + invoiceId, null)).get("creditedTotal"));
+    assertEquals("DRAFT", still.get("status").asText());
+    assertAmount("114.98", ok(200, send("GET", POSTED + "/" + invoiceId, null)).get("creditedTotal"));
   }
 
   @Test
@@ -277,7 +278,7 @@ class SalesCreditNoteMySqlTest {
         entryLines(note.get("journalEntryId").asLong()));
     assertEquals(List.of("1200 D 157.52", "2310 C 6.85", "2320 C 13.67", "4000 C 137.00"),
         entryLines(invoice.get("journalEntryId").asLong()));
-    assertEquals("CANCELLED", ok(200, send("GET", INVOICES + "/" + invoiceId, null)).get("status").asText());
+    assertEquals("CANCELLED", ok(200, send("GET", POSTED + "/" + invoiceId, null)).get("status").asText());
   }
 
   // ---- the link, checked ----
@@ -293,8 +294,9 @@ class SalesCreditNoteMySqlTest {
     assertEquals(List.of("creditedInvoiceId:NOT_A_CREDIT_NOTE"), errors(send("POST", INVOICES, """
         {"customerId": %d, "creditedInvoiceId": %d, "invoiceDate": "%s", "lines": [%s]}"""
         .formatted(quebec, posted, INVOICE_DATE, bolts(1)))));
-    assertEquals(List.of("creditedInvoiceId:INVOICE_NOT_CREDITABLE"), errors(creditNote(draftInvoice, "", bolts(1))));
-    assertEquals(List.of("creditedInvoiceId:INVOICE_NOT_CREDITABLE"), errors(creditNote(creditNote, "", bolts(1))));
+    // a draft is no posted invoice: nothing to take the customer and currency from either
+    assertTrue(errors(creditNote(draftInvoice, "", bolts(1))).contains("creditedInvoiceId:INVOICE_NOT_CREDITABLE"));
+    assertTrue(errors(creditNote(creditNote, "", bolts(1))).contains("creditedInvoiceId:INVOICE_NOT_CREDITABLE"));
     assertEquals(List.of("customerId:CREDIT_CUSTOMER_MISMATCH"),
         errors(creditNote(posted, ", \"customerId\": " + ontario, bolts(1))));
     assertEquals(List.of("placeOfSupply:CREDIT_PLACE_MISMATCH"),
@@ -321,7 +323,8 @@ class SalesCreditNoteMySqlTest {
     // two series, each gapless whatever the other tests posted
     for (String prefix : List.of("INV-", "CN-")) {
       List<String> numbers = uow.executeReadOnly(u -> Jdbc.queryList(u,
-          "SELECT invoice_no FROM sales_invoices WHERE invoice_no LIKE ? ORDER BY invoice_no", rs -> rs.getString(1),
+          "SELECT invoice_no FROM posted_sales_invoices WHERE invoice_no LIKE ? ORDER BY invoice_no",
+          rs -> rs.getString(1),
           prefix + "%"));
       for (int i = 0; i < numbers.size(); i++) {
         assertEquals(String.format("%s%06d", prefix, i + 1), numbers.get(i));

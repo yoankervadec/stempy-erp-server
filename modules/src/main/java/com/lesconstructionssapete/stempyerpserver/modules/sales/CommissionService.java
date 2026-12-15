@@ -26,7 +26,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.CommissionReposi
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi.Employee;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.CommissionRepository.StaffTotals;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCommissionReportOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadInvoiceForPostingOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadPostedInvoiceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadLineCommissionsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ReassignSalesStaffOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -86,14 +86,14 @@ public class CommissionService {
   private final UserDirectory users;
   private final Clock clock;
   private final CommissionPostingService recorder;
-  private final LoadInvoiceForPostingOperation loadInvoice;
+  private final LoadPostedInvoiceOperation loadInvoice;
   private final LoadLineCommissionsOperation loadLineCommissions;
   private final ReassignSalesStaffOperation reassign;
   private final LoadCommissionReportOperation loadReport;
 
   public CommissionService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, ItemsApi items,
       CompanyApi company, UserDirectory users, Clock clock, CommissionPostingService recorder,
-      LoadInvoiceForPostingOperation loadInvoice, LoadLineCommissionsOperation loadLineCommissions,
+      LoadPostedInvoiceOperation loadInvoice, LoadLineCommissionsOperation loadLineCommissions,
       ReassignSalesStaffOperation reassign, LoadCommissionReportOperation loadReport) {
     this.uowFactory = uowFactory;
     this.permissions = permissions;
@@ -150,14 +150,12 @@ public class CommissionService {
   private void reassign(UnitOfWork uow, RequestContext rc, long invoiceId, long salesStaffId, Long lineNo,
       Long expectedVersion) {
     long companyId = rc.companyId();
-    var loaded = loadInvoice.execute(uow, new LoadInvoiceForPostingOperation.Input(companyId, invoiceId))
-        .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "salesInvoice not found"));
+    var loaded = loadInvoice.execute(uow, new LoadPostedInvoiceOperation.Input(companyId, invoiceId))
+        .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "postedSalesInvoice not found"));
     PostingInvoice invoice = loaded.invoice();
-    if (invoice.status() == InvoiceStatus.DRAFT) {
-      throw new ConflictException("NOT_POSTED", "A draft's sales staff are changed by editing it");
-    }
     if (expectedVersion != null && expectedVersion != invoice.version()) {
-      throw new ConflictException("VERSION_CONFLICT", "salesInvoice was changed by someone else; reload and retry");
+      throw new ConflictException("VERSION_CONFLICT",
+          "postedSalesInvoice was changed by someone else; reload and retry");
     }
     Employee target = staff(uow, companyId, salesStaffId);
     List<PostingLine> lines = lineNo == null ? loaded.lines()
