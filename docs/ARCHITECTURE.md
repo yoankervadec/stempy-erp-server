@@ -4,7 +4,7 @@ The project's layout, layer rules and conventions, and the design of each part a
 
 **Section numbers are cited from the code** (`// §23.5`, in about 160 files), so keep them stable: edit a section in place, and add a new part as a new section at the end.
 
-_Last synced with the code: 2026-12-15 (POS steps 4a, 4b and 4c, §33.15; inventory step 6, §30.11; the foundation work: a new schema baseline frozen at V9, §35; roles per company and the SYSTEM company, §16; field permissions, §16.3; events, §9; company setup profiles, §34)._
+_Last synced with the code: 2026-12-15 (posted invoices and the sales register, §28.12, §33.15 step 3b; POS steps 4a, 4b and 4c, §33.15; inventory step 6, §30.11; the foundation work: a new schema baseline frozen at V9, §35; roles per company and the SYSTEM company, §16; field permissions, §16.3; events, §9; company setup profiles, §34)._
 
 **Stack (root `pom.xml`):** Java 25 (enforced `[25,26)`), Maven multi-module, Javalin 7, Jackson 2.23, HikariCP 7, **MySQL 8** (Connector/J), Flyway 11, slf4j + logback, JUnit 6, ArchUnit; fastexcel (xlsx), JMustache (PDF templates), PDFBox (joining PDFs, §29.8), with Gotenberg (Chromium) as a separate container for PDFs (§29). Opaque server-side sessions, not JWT (§3.4). slf4j-simple is on the **test** classpaths only, so the server has exactly one SLF4J provider.
 
@@ -20,7 +20,7 @@ Update this block with every merge. Each line points at its design.
 
 Everything in "Progress" marked done is merged into `main`; pushed up to the tax admin routes (2026-12-11).
 
-**POS plan (2026-12-14)**: the first store is a sawmill's counter, the POS stays general. §33.15 is reordered and its step 4 split into six branches (4a to 4f); units with conversions, sales on account, quotes and tax exemption come before gift cards and layaways; the units and the register catalog are §33.17. Inventory step 6 done the same day (§30.11 step 6, V14): invoices and credit notes move stock and post COGS, one location per invoice. 4a (POS setup, V15) built the same day: stores, registers, tender types, the POS accounts and the `pos` profile (§33.15 step 4a, as built). 4b (drawer sessions, V16) built the same day: open with a float, drops, paid ins and outs, no sales, X report, blind-count close and Z report, each posting to the GL (§33.15 step 4b, as built). Units with conversions designed the same day (§33.17): a ratio per product and unit, one price per product in its price unit, converted and rounded to the cent. 4c (the cart, V17) built 2026-12-15: carts as documents, scans coalesced into lines, prices and taxes on every change, suspend, resume and void, the register catalog (§33.15 step 4c, as built). **Next:** 4d (pay and complete), after 3b which it needs. The desktop picks up the sign-in meanwhile.
+**POS plan (2026-12-14)**: the first store is a sawmill's counter, the POS stays general. §33.15 is reordered and its step 4 split into six branches (4a to 4f); units with conversions, sales on account, quotes and tax exemption come before gift cards and layaways; the units and the register catalog are §33.17. Inventory step 6 done the same day (§30.11 step 6, V14): invoices and credit notes move stock and post COGS, one location per invoice. 4a (POS setup, V15) built the same day: stores, registers, tender types, the POS accounts and the `pos` profile (§33.15 step 4a, as built). 4b (drawer sessions, V16) built the same day: open with a float, drops, paid ins and outs, no sales, X report, blind-count close and Z report, each posting to the GL (§33.15 step 4b, as built). Units with conversions designed the same day (§33.17): a ratio per product and unit, one price per product in its price unit, converted and rounded to the cent. 4c (the cart, V17) built 2026-12-15: carts as documents, scans coalesced into lines, prices and taxes on every change, suspend, resume and void, the register catalog (§33.15 step 4c, as built). 3b (posted invoices and the sales register, V18) built 2026-12-15: posting moves an invoice to `posted_sales_invoices` with its ids, `/sales/posted-invoices` read-only, the register written by every back-office posting and `SalesApi.register` for the POS (§33.15 step 3b, as built). **Next:** 4d (pay and complete). The desktop picks up the sign-in meanwhile.
 
 **Sales documents redesigned (2026-12-14, with the user, before anything of it was built)**: the POS makes a cash and carry sale (posted at once, no order) or a **customer order**, which now holds the documents that do the work instead of being one: **one sales order per source location** (the sale; it reserves and posts) and, for a pickup, **transfer orders** to the pickup store, received into its `HOLD` location so a sale is costed at the transfer's cost (§33.8). Customer orders are taken at the POS only; the back office makes sales orders and transfers of its own. The deposit is on the customer order and optional. Every completed POS transaction and every sales posting, back office included, writes a **sales register** entry (§28.12). Posted documents move to their own tables, sales invoices included (§35.9). New step 3b (posted invoices and the register) before 4d; steps 9 and 10 rewritten (§33.15).
 
@@ -52,7 +52,7 @@ Everything in "Progress" marked done is merged into `main`; pushed up to the tax
 - Sales loose ends (§28.11): payments and receivables (AR), ship-to, payment terms, tax-included prices, a "credit this invoice" form, zero-rated exports.
 - **Inventory (§30)**, before the POS: step 6 (sales move stock, COGS) done 2026-12-14; steps 1 to 4 (product fields, sites, locations; the ledger, balances and `InventoryApi.post`; the inventory setup and journal, posting to the GL; availability and the ETA, what the POS calls) done 2026-12-05. The POS can start against `InventoryApi`; step 5 (reservations) comes before POS holds and layaways.
 - **Charges (§31)**, designed 2026-12-05: delivery and assembly fees as service products on lines; assembly prices by category or product, delivery rates by postal code, weight and volume; the 3PL as a vendor. Built with sales orders and the POS cart.
-- **Prices, discounts (§32) and the POS (§33)**, designed 2026-12-06. Dated prices and price changes built 2026-12-06 (§32.9 steps 1 and 2, V31), with their fill actions and shelf labels; product barcodes (V32); discounts on sales invoices with reason codes, limits per role and approvals by PIN (V33, §32.9 step 3); staff, sales staff and commissions on sales invoices (V34, §33.11, §33.15 step 2); inventory step 6, invoices and credit notes moving stock (V14, 2026-12-14); the POS setup (V15, §33.15 step 4a, 2026-12-14); drawer sessions (V16, §33.15 step 4b, 2026-12-14); the cart (V17, §33.15 step 4c, 2026-12-15). Next: 4d, pay and complete; §33.15.
+- **Prices, discounts (§32) and the POS (§33)**, designed 2026-12-06. Dated prices and price changes built 2026-12-06 (§32.9 steps 1 and 2, V31), with their fill actions and shelf labels; product barcodes (V32); discounts on sales invoices with reason codes, limits per role and approvals by PIN (V33, §32.9 step 3); staff, sales staff and commissions on sales invoices (V34, §33.11, §33.15 step 2); inventory step 6, invoices and credit notes moving stock (V14, 2026-12-14); the POS setup (V15, §33.15 step 4a, 2026-12-14); drawer sessions (V16, §33.15 step 4b, 2026-12-14); the cart (V17, §33.15 step 4c, 2026-12-15); posted invoices and the sales register (V18, §33.15 step 3b, 2026-12-15). Next: 4d, pay and complete; §33.15.
 - Then vendors, purchasing, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7), and `sales` (§28) is the pattern to copy.
 
 ### Progress
@@ -107,7 +107,8 @@ Everything in "Progress" marked done is merged into `main`; pushed up to the tax
 | POS 4a: POS setup, tender types, stores, registers, the `pos` profile (V15) | done 2026-12-14 | §33.15 |
 | POS 4b: drawer sessions, cash movements, X and Z reports (V16) | done 2026-12-14 | §33.15 |
 | POS 4c: the cart, suspend, resume, void, the register catalog (V17) | done 2026-12-15 | §33.15 |
-| Sales documents redesign: customer orders holding sales and transfer orders, the sales register, posted tables | designed 2026-12-14 | §33.8, §28.12, §35.9 |
+| Posted sales invoices and the sales register (V18) | done 2026-12-15 | §28.12, §33.15 step 3b |
+| Sales documents redesign: customer orders holding sales and transfer orders | designed 2026-12-14 | §33.8, §35.9 |
 | Vendors, AR, AP, purchasing, inventory, bank, fixed assets, approvals | open | §4.3 |
 | Metrics (Micrometer) | open | §12 |
 
@@ -359,7 +360,7 @@ platform/src/main/resources/
 └── db/migration/                 Flyway, versioned; never edit an applied migration (§35.7).
 ```
 
-The baseline (2026-12-09) replaced the history V1 to V36 with one file per area, froze at V9 on 2026-12-11, and was reset once more on 2026-12-12 for employees and the POS (§35.7); V14 and up are changes on it (the last is V17). Where a section below names one of the old migrations (V2 to V36), it means that history, not these files.
+The baseline (2026-12-09) replaced the history V1 to V36 with one file per area, froze at V9 on 2026-12-11, and was reset once more on 2026-12-12 for employees and the POS (§35.7); V14 and up are changes on it (the last is V18). Where a section below names one of the old migrations (V2 to V36), it means that history, not these files.
 
 | Migration | Tables | Section |
 | --- | --- | --- |
@@ -380,6 +381,7 @@ The baseline (2026-12-09) replaced the history V1 to V36 with one file per area,
 | V15 | pos_setup, tender_types, pos_stores, pos_registers | §33.15 step 4a |
 | V16 | pos_sessions, pos_cash_movements, pos_session_counts | §33.15 step 4b |
 | V17 | pos_transactions, pos_transaction_lines; the catalog's change indexes on products and product_barcodes | §33.15 step 4c |
+| V18 | posted_sales_invoices, posted_sales_invoice_lines (the posted rows moved, the drafts' posting columns dropped), sales_register_entries, sales_register_links (backfilled) | §28.12 |
 
 All migrations live in `platform`, including tables owned by business modules: one linear Flyway history. Revisit only if modules ever need to ship independently. A legacy MySQL dump can sit beside them as `old_schema.tmp.sql` (git-ignored via `*.tmp.*`).
 
@@ -2876,7 +2878,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 
 ### 28.12 Posted invoices and the sales register
 
-_Status: decided with the user 2026-12-14, not built; §33.15 step 3b, before the POS completes sales (4d)._
+_Status: decided with the user 2026-12-14, built 2026-12-15 (V18, §33.15 step 3b, where the as-built notes and deviations are)._
 
 **Posted invoices in their own tables** (the rule: §35.9). Cash and carry adds a posted invoice per sale, so this is the table that grows fastest; drafts stay few.
 
@@ -3779,6 +3781,21 @@ Each step is usable on its own. Prices come first because back office sales need
 2. **Discounts, limits and approvals** (§32.9 step 3) and **staff and sales staff** on sales invoices (`staffId`, `salesStaffId`, §33.11), with commission plans and entries. **Done 2026-12-06 (V33, V34).**
 3. **Inventory step 6**: sales invoices and credit notes move stock and post COGS. **Done 2026-12-14 (V14, §30.11 step 6).**
    - **3b Posted invoices and the sales register** (added 2026-12-14, §28.12): posted invoices and credit notes in their own tables with `/sales/posted-invoices`; the sales register, written by every back-office posting. Before 4d, which writes both; may come before or after 4b.
+     **As built (2026-12-15, V18).**
+     - **Tables** (V18): `posted_sales_invoices` and `posted_sales_invoice_lines`, the drafts' columns plus the posting ones, `id` not `AUTO_INCREMENT`, no `deleted_at`, `live_key` or `is_enabled`; `invoice_no`, `exchange_rate`, the base amounts, `posted_at/by`, `journal_entry_id` and `place_of_supply` NOT NULL; the number unique per company. The drafts lost every posting column (`invoice_no`, `credited_total`, `exchange_rate`, `base_*`, `bill_to_*`, `posted_at/by`, `staff_id`, `journal_entry_id`; on lines `inventory_entry_id`, `cost_amount`). Line taxes, commission entries and the credit references have foreign keys to the posted tables. The migration moved the posted rows of every company and wrote a register entry for each (with its invoice and GL entry links), checked on a copy of the dev database.
+     - **Posting** (`SalesPostingService`): the draft is locked from the drafts' table; once numbered and journaled, `SalesRepository.movePosted` copies header and lines into the posted tables (same ids, `version + 1`, `staff_id` the poster) and deletes the draft rows; stock is recorded on the posted lines after the move; then the register entry, then the event. The answer is the posted invoice. Posting an id that is already posted is `409 ALREADY_POSTED` (the posted invoice as current); an id in neither table `404`.
+     - **Routes**: `/sales/invoices` holds drafts (the document routes, `calculate`, `post`, the draft PDF marked as such); `/sales/posted-invoices` (resource `postedSalesInvoice`, `sales.invoice.read`) is read-only: `QUERY`, export, count, `GET`, history, PDF, and `POST {id}/reassign-sales-staff` (moved from the drafts' path; a draft's id there is `404`, so `409 NOT_POSTED` is gone). Both are `sales.invoice.*`.
+     - **The register**: `sales_register_entries` and `sales_register_links` (`SalesRegisterEntry`, `SalesRegisterLink`, both read-only), `/sales/register` (resource `salesRegisterEntry`, `sales.register.read`, the only action on `sales.register`), with the links as the entry's `links`. `SalesApi.register(uow, rc, RegisterEntry)` writes an entry and its links in the caller's transaction (the POS's call at 4d); `SalesApiService` behind it, `RecordRegisterEntryOperation`. A back-office posting writes `SALES_INVOICE` with its number, the customer, the site of the invoice's location, the amounts in the base currency (gross and discount converted at the invoice's rate and rounded; net the base subtotal; tax the base total less it; total and `on_account` the base total; the payment columns 0), and two links: `INVOICE` or `CREDIT_NOTE`, and `GL_ENTRY`.
+     - **Decisions taken while building**:
+       - **Register amounts are signed**: a credit note's are negative, so a period's entries sum to its sales.
+       - **The register's `staff_id` is the user who posted** (the back office has no POS employee; the POS passes its cashier).
+       - **A posted invoice's history includes its draft's** (`EntityEndpoints.historyAlso`, `AuditLog.history` over several entity names): CREATED and UPDATED under `salesInvoice`, POSTED and later under `postedSalesInvoice`, one list.
+       - **Read-only documents are locked**: `registerReadOnly` gives `_meta.locked` ALL, `can.update` and `can.delete` false unless the document has its own rules.
+       - **A written document's lines need soft delete**: the check moved from `Document.collection` to `DocumentEndpoints.register`, since read-only documents have lines without it.
+       - **A credit note naming a draft or unknown invoice** is `422 creditedInvoiceId: INVOICE_NOT_CREDITABLE` when saved, not only at posting.
+       - **The factboxes, cues and statistics read the posted table** (the customer's invoices list, `salesInvoicesThisMonth`, the sales-by-staff drill-down); the customer statistics factbox shows on both resources. The customers' usage check reads both tables.
+     - **Deviation**: the `AUTO_INCREMENT` check (§35.9) is in the posting test without a restart: a draft created after a posting gets an id above the posted one. MySQL 8 persists the counter, which a restart would only confirm.
+     - **Not yet**: `CANCELLED` on a posted invoice (nothing cancels yet), creating straight into the posted tables (4d's `complete`, §33.8's sales orders).
 4. **POS core**, in six branches, each merged on its own (split 2026-12-14). The server step lands before its screen; the desktop picks up the sign-in (§37.6) meanwhile.
    - **4a Setup**: `pos_stores`, `pos_registers` on workstations (§33.2, §36), `tender_types`, the walk-in customer per store, the POS accounts, the rest of the `pos.*` permissions (§33.12). A `pos` setup profile (§34, requires `ca-accounts`): the POS GL accounts (till, safe, card clearing, undeposited cheques, over/short, rounding, customer deposits), tender types (cash, cheque, debit, Visa, Mastercard) and two POS roles (cashier, supervisor). Stores and registers depend on the site, so no profile gives them.
      **As built (2026-12-14, V15).** Four resources under `posAdmin.*` permissions (§33.12; the plan's `pos.store.manage` and `pos.register.manage` would have been POS-role-only, §37.5):
@@ -4020,7 +4037,7 @@ A fixed set of values is a Java enum, stored as its `name()` in a `VARCHAR(32)`,
 
 ### 35.9 Posted documents in their own tables
 
-_Decided with the user 2026-12-14, so the lists of open work stay fast however much history piles up. Not built: first with sales invoices (§28.12, §33.15 step 3b)._
+_Decided with the user 2026-12-14, so the lists of open work stay fast however much history piles up. Built first with sales invoices 2026-12-15 (V18, §28.12, §33.15 step 3b); the platform's side is `Entities.defineWithoutDelete` for the posted entities, `DocumentEndpoints.registerReadOnly` for their routes, and `EntityEndpoints.historyAlso` so a posted document's history starts at its draft._
 
 - **A document that is done moves** from its active tables to `posted_<table>` (header and lines), in the transaction that finishes it, and its active rows are deleted. Done means: an invoice or credit note posted; a sales order fully posted or closed; a transfer order fully received or closed; a customer order whose sales orders and transfers are all done and whose deposits are applied or refunded (§33.8); cancelled ones too. The active tables hold only open work.
 - **It keeps its id**, and its lines theirs: the posted table's `id` is not `AUTO_INCREMENT`, it takes the active row's. GL entries, inventory entries, commission entries and audit rows name a document by its id, so none of them changes. MySQL 8 persists the `AUTO_INCREMENT` counter, so an id that left the active table is never given again; a test checks it across a restart.

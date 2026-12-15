@@ -127,6 +127,12 @@ public final class DocumentEndpoints {
   /** Registers the routes above and the resource (with the document's rules) in the catalog. */
   public void register(Routes routes, String path, Document document, String permissionPrefix) {
     EntityDefinition<?> header = document.header();
+    for (Document.Collection c : document.collections()) {
+      if (c.child().softDeleteColumn() == null) {
+        // a line left out of a write is deleted: only a read-only document's lines may lack it
+        throw new IllegalArgumentException(c.child().name() + " needs soft delete to be a written document's lines");
+      }
+    }
     if (registered.putIfAbsent(header.name(), document) != null) {
       throw new IllegalStateException("Document " + header.name() + " is already registered");
     }
@@ -160,6 +166,51 @@ public final class DocumentEndpoints {
       catalog.rules(header, document.rules());
     }
   }
+
+  /**
+   * A document no one writes through these routes (posted invoices, §35.9; the
+   * sales register, §28.12): QUERY, export, count, GET {id} with its
+   * collections, and its history, under {permissionPrefix}.read. Its module
+   * writes it; record actions of its own may change it. Without rules of its
+   * own, its records show locked whole.
+   */
+  public void registerReadOnly(Routes routes, String path, Document document, String permissionPrefix) {
+    EntityDefinition<?> header = document.header();
+    if (registered.putIfAbsent(header.name(), document) != null) {
+      throw new IllegalStateException("Document " + header.name() + " is already registered");
+    }
+    String read = Action.READ.permission(permissionPrefix);
+    permissions.requireDeclared(read);
+    routes.query(path, entities.query(header, read));
+    routes.query(path + "/export", entities.export(header, read));
+    routes.query(path + "/count", entities.count(header, read));
+    String one = path + "/{id}";
+    routes.get(one, get(document, read));
+    Map<String, EntityDefinition<?>> lines = new LinkedHashMap<>();
+    document.collections().forEach(c -> lines.put(c.name(), c.child()));
+    routes.get(one + "/history", entities.history(header, read, lines));
+    catalog.add(path, header, permissionPrefix, EnumSet.of(Action.READ));
+    // locked whole, as the client shows it: a record action of its own is the only change
+    catalog.rules(header, document.rules() != null ? document.rules() : READ_ONLY);
+  }
+
+  /** A read-only document's rules when it has none of its own: every field locked, no update, no delete. */
+  private static final DocumentRules READ_ONLY = new DocumentRules() {
+    @Override
+    public Set<String> locked(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
+      return Set.of(RecordRules.ALL);
+    }
+
+    @Override
+    public boolean canUpdate(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
+      return false;
+    }
+
+    @Override
+    public boolean canDelete(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
+      return false;
+    }
+  };
 
   /**
    * The document as GET {path}/{id} shows it (header, lines, _refs, _meta),
@@ -247,6 +298,17 @@ public final class DocumentEndpoints {
    * transaction, in the order sent.
    */
   public void posting(Routes routes, String path, Document document, ResourceAction action, Poster poster) {
+    posting(routes, path, document, action, poster, document);
+  }
+
+  /**
+   * The same for a draft that posting moves into another document's tables
+   * under its id (a sales invoice into its posted invoices, §35.9): the route
+   * answers with {@code posted} as GET shows it, and ALREADY_POSTED carries
+   * the posted one as "current".
+   */
+  public void posting(Routes routes, String path, Document document, ResourceAction action, Poster poster,
+      Document posted) {
     EntityDefinition<?> entity = document.header();
     entities.action(entity, action);
     routes.post(path + "/{id}" + action.suffix(), ctx -> {
@@ -256,11 +318,11 @@ public final class DocumentEndpoints {
         poster.post(rc, id, optionalVersion(ctx.body()));
       } catch (ConflictException e) {
         if (e.current() == null && STALE.contains(e.code())) {
-          throw e.withCurrent(read(rc, document, id));
+          throw e.withCurrent(read(rc, "ALREADY_POSTED".equals(e.code()) ? posted : document, id));
         }
         throw e;
       }
-      ctx.json(read(rc, document, id));
+      ctx.json(read(rc, posted, id));
     });
     entities.bulk(routes, entity, action, (rc, id, params) -> poster.post(rc, id, null));
   }

@@ -22,8 +22,6 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  */
 final class SalesStatisticsController {
 
-  private static final List<String> POSTED = List.of(InvoiceStatus.POSTED.name(), InvoiceStatus.CANCELLED.name());
-
   private final SalesStatisticsService service;
   private final EntityEndpoints entities;
 
@@ -40,13 +38,15 @@ final class SalesStatisticsController {
     // on the customer: their figures and latest invoices; on an invoice: its customer's figures
     entities.factbox(Customer.DEF, FactBox.report("salesStatistics", Link.toReport("salesCustomerStatistics")
         .param("customerId", Link.row("id"))));
-    entities.factbox(Customer.DEF, FactBox.list("salesInvoices", Link.toList(SalesInvoice.DEF.name())
-        .where(SalesInvoice.CUSTOMER_ID.name(), Operator.EQUALS, Link.row("id")))
-        .columns(SalesInvoice.INVOICE_NO.name(), SalesInvoice.KIND.name(), SalesInvoice.INVOICE_DATE.name(),
-            SalesInvoice.STATUS.name(), SalesInvoice.TOTAL.name())
+    entities.factbox(Customer.DEF, FactBox.list("salesInvoices", Link.toList(PostedSalesInvoice.DEF.name())
+        .where(PostedSalesInvoice.CUSTOMER_ID.name(), Operator.EQUALS, Link.row("id")))
+        .columns(PostedSalesInvoice.INVOICE_NO.name(), PostedSalesInvoice.KIND.name(),
+            PostedSalesInvoice.INVOICE_DATE.name(), PostedSalesInvoice.STATUS.name(), PostedSalesInvoice.TOTAL.name())
         .limit(FactBox.DEFAULT_ROWS));
-    entities.factbox(SalesInvoice.DEF, FactBox.report("customerStatistics", Link.toReport("salesCustomerStatistics")
-        .param("customerId", Link.row(SalesInvoice.CUSTOMER_ID.name()))));
+    for (var invoice : List.of(SalesInvoice.DEF, PostedSalesInvoice.DEF)) {
+      entities.factbox(invoice, FactBox.report("customerStatistics", Link.toReport("salesCustomerStatistics")
+          .param("customerId", Link.row(SalesInvoice.CUSTOMER_ID.name()))));
+    }
   }
 
   /** Net sales, invoices and credit notes posted over a period (by document date). */
@@ -71,26 +71,22 @@ final class SalesStatisticsController {
         .figuresOnly().hidden()
         .figure("salesThisYear", FieldType.DECIMAL, Format.MONEY)
         .figure("salesLastYear", FieldType.DECIMAL, Format.MONEY)
-        .figure("postedInvoices", FieldType.LONG, null).drillDown(ofCustomer()
-            .where(SalesInvoice.KIND.name(), Operator.EQUALS, Link.value(InvoiceKind.INVOICE.name()))
-            .where(SalesInvoice.STATUS.name(), Operator.IN, Link.value(POSTED)))
-        .figure("openDrafts", FieldType.LONG, null).drillDown(ofCustomer()
-            .where(SalesInvoice.STATUS.name(), Operator.EQUALS, Link.value(InvoiceStatus.DRAFT.name())))
+        .figure("postedInvoices", FieldType.LONG, null).drillDown(ofCustomer(PostedSalesInvoice.DEF.name())
+            .where(PostedSalesInvoice.KIND.name(), Operator.EQUALS, Link.value(InvoiceKind.INVOICE.name())))
+        .figure("openDrafts", FieldType.LONG, null).drillDown(ofCustomer(SalesInvoice.DEF.name()))
         .figure("lastInvoiceDate", FieldType.DATE, null)
         .currency("currency")
         .data((rc, p) -> service.customer(rc, p.integer("customerId")));
   }
 
-  private static Link ofCustomer() {
-    return Link.toList(SalesInvoice.DEF.name())
-        .where(SalesInvoice.CUSTOMER_ID.name(), Operator.EQUALS, Link.param("customerId"));
+  private static Link ofCustomer(String resource) {
+    return Link.toList(resource).where(SalesInvoice.CUSTOMER_ID.name(), Operator.EQUALS, Link.param("customerId"));
   }
 
   private static Link postedOfPeriod(InvoiceKind kind) {
-    return Link.toList(SalesInvoice.DEF.name())
-        .where(SalesInvoice.KIND.name(), Operator.EQUALS, Link.value(kind.name()))
-        .where(SalesInvoice.STATUS.name(), Operator.IN, Link.value(POSTED))
-        .where(SalesInvoice.INVOICE_DATE.name(), Operator.GREATER_THAN_OR_EQUALS, Link.param("from"))
-        .where(SalesInvoice.INVOICE_DATE.name(), Operator.LESS_THAN_OR_EQUALS, Link.param("to"));
+    return Link.toList(PostedSalesInvoice.DEF.name())
+        .where(PostedSalesInvoice.KIND.name(), Operator.EQUALS, Link.value(kind.name()))
+        .where(PostedSalesInvoice.INVOICE_DATE.name(), Operator.GREATER_THAN_OR_EQUALS, Link.param("from"))
+        .where(PostedSalesInvoice.INVOICE_DATE.name(), Operator.LESS_THAN_OR_EQUALS, Link.param("to"));
   }
 }

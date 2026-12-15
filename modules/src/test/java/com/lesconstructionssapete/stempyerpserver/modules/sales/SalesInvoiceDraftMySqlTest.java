@@ -8,6 +8,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -153,7 +154,7 @@ class SalesInvoiceDraftMySqlTest {
         .formatted(quebec, DATE, bolts));
 
     assertEquals("DRAFT", inv.get("status").asText());
-    assertTrue(inv.get("invoiceNo").isNull());
+    assertFalse(inv.has("invoiceNo"), "a draft has no number: posting moves it to the posted invoices");
     assertEquals(cad, inv.get("currencyId").asLong());
     assertEquals("CA-QC", inv.get("placeOfSupply").asText());
     assertEquals("2026-12-15", inv.get("dueDate").asText());
@@ -309,9 +310,8 @@ class SalesInvoiceDraftMySqlTest {
     long id = id(create("""
         {"customerId": %d, "invoiceDate": "%s", "lines": [{"productId": %d, "quantity": "1"}]}"""
         .formatted(quebec, DATE, bolts)));
-    // posting arrives with step 5; its effect on the row is enough here
-    uow.run(u -> Jdbc.update(u, "UPDATE sales_invoices SET status = 'POSTED', invoice_no = 'INV-T1' WHERE id = ?",
-        id));
+    // posting moves an invoice out of the drafts (§28.12); a row left in another status is locked all the same
+    uow.run(u -> Jdbc.update(u, "UPDATE sales_invoices SET status = 'POSTED' WHERE id = ?", id));
 
     HttpResponse<String> change = send("PATCH", INVOICES + "/" + id, "{\"version\": 0, \"notes\": \"x\"}", admin);
     JsonNode meta = ok(200, send("GET", INVOICES + "/" + id, null, admin)).get("_meta");

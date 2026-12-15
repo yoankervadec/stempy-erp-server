@@ -62,7 +62,7 @@ public class SalesInvoicePrintService implements DocumentPrint {
     PdfFormats f = c.formats();
     String kind = String.valueOf(doc.get(SalesInvoice.KIND.name()));
     String status = String.valueOf(doc.get(SalesInvoice.STATUS.name()));
-    String number = (String) doc.get(SalesInvoice.INVOICE_NO.name());
+    String number = (String) doc.get(PostedSalesInvoice.INVOICE_NO.name());
     String currency = refTitle(doc, SalesInvoice.CURRENCY_ID.name());
 
     String kindLabel = c.label(kind, "enum.InvoiceKind." + kind);
@@ -82,7 +82,7 @@ public class SalesInvoicePrintService implements DocumentPrint {
     detail(details, c, INVOICE, SalesInvoice.CURRENCY_ID.name(), currency);
 
     Map<String, Object> model = new HashMap<>();
-    model.put("billToLabel", c.label("billTo", LabelKeys.field(INVOICE, SalesInvoice.BILL_TO_NAME.name())));
+    model.put("billToLabel", c.label("billTo", LabelKeys.field(INVOICE, PostedSalesInvoice.BILL_TO_NAME.name())));
     model.put("billTo", billTo(rc, doc, c.language().locale()));
     model.put("labels", Map.of(
         "description", c.label("description", LabelKeys.field(LINE, SalesInvoiceLine.DESCRIPTION.name())),
@@ -146,13 +146,13 @@ public class SalesInvoicePrintService implements DocumentPrint {
    * has none yet, so the customer's as they are now.
    */
   private List<String> billTo(RequestContext rc, Map<String, Object> doc, Locale locale) {
-    String name = (String) doc.get(SalesInvoice.BILL_TO_NAME.name());
+    String name = (String) doc.get(PostedSalesInvoice.BILL_TO_NAME.name());
     if (name != null) {
-      return address(name, (String) doc.get(SalesInvoice.BILL_TO_ADDRESS_LINE1.name()),
-          (String) doc.get(SalesInvoice.BILL_TO_ADDRESS_LINE2.name()), (String) doc.get(SalesInvoice.BILL_TO_CITY.name()),
-          (String) doc.get(SalesInvoice.BILL_TO_PROVINCE_CODE.name()),
-          (String) doc.get(SalesInvoice.BILL_TO_POSTAL_CODE.name()),
-          (String) doc.get(SalesInvoice.BILL_TO_COUNTRY_CODE.name()), locale);
+      return address(name, (String) doc.get(PostedSalesInvoice.BILL_TO_ADDRESS_LINE1.name()),
+          (String) doc.get(PostedSalesInvoice.BILL_TO_ADDRESS_LINE2.name()), (String) doc.get(PostedSalesInvoice.BILL_TO_CITY.name()),
+          (String) doc.get(PostedSalesInvoice.BILL_TO_PROVINCE_CODE.name()),
+          (String) doc.get(PostedSalesInvoice.BILL_TO_POSTAL_CODE.name()),
+          (String) doc.get(PostedSalesInvoice.BILL_TO_COUNTRY_CODE.name()), locale);
     }
     Object customerId = doc.get(SalesInvoice.CUSTOMER_ID.name());
     if (!(customerId instanceof Number n)) {

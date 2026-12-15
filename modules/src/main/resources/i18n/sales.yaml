@@ -400,13 +400,13 @@ salesInvoice.field.staffId:
 salesInvoiceLine.field.salesStaffId:
   en: Sales staff
   fr: Représentant
-salesInvoice.action.reassignSalesStaff:
+postedSalesInvoice.action.reassignSalesStaff:
   en: Change sales staff
   fr: Changer de représentant
-salesInvoice.action.reassignSalesStaff.param.salesStaffId:
+postedSalesInvoice.action.reassignSalesStaff.param.salesStaffId:
   en: Sales staff
   fr: Représentant
-salesInvoice.action.reassignSalesStaff.param.lineNo:
+postedSalesInvoice.action.reassignSalesStaff.param.lineNo:
   en: Line no. (empty for every line)
   fr: No de ligne (vide pour toutes les lignes)
 audit.action.SALES_STAFF_REASSIGNED:
@@ -506,8 +506,6 @@ error.SALES_STAFF_REQUIRED:
   fr: Chaque ligne va à un représentant, le sien ou celui de la facture
 error.SALES_STAFF_DISABLED:
   fr: "Le représentant {code} est inactif"
-error.NOT_POSTED:
-  fr: Le représentant d'un brouillon se change en le modifiant
 
 # ---- stock: invoices and credit notes move it (docs/ARCHITECTURE.md §30.8) ----
 
@@ -544,3 +542,334 @@ error.CREDITED_INVOICE_REQUIRED:
   fr: Indiquez d'abord la facture que cette note de crédit crédite
 error.CREDITED_LINE_OTHER_PRODUCT:
   fr: La ligne {lineNo} de la facture est un autre produit
+
+# posted invoices and credit notes (§28.12): the drafts' labels, as posting moved them
+postedSalesInvoice:
+  en: Posted sales invoices
+  fr: Factures de vente comptabilisées
+postedSalesInvoice.one:
+  en: Posted sales invoice
+  fr: Facture de vente comptabilisée
+postedSalesInvoiceLine:
+  en: Posted sales invoice lines
+  fr: Lignes de factures de vente comptabilisées
+postedSalesInvoiceLine.one:
+  en: Posted sales invoice line
+  fr: Ligne de facture de vente comptabilisée
+postedSalesInvoice.field.invoiceNo:
+  en: Invoice no.
+  fr: No de facture
+postedSalesInvoice.field.kind:
+  en: Kind
+  fr: Type
+postedSalesInvoice.field.creditedInvoiceId:
+  en: Credited invoice
+  fr: Facture créditée
+postedSalesInvoice.field.creditedTotal:
+  en: Credited
+  fr: Crédité
+postedSalesInvoice.field.status:
+  en: Status
+  fr: État
+postedSalesInvoice.field.customerId:
+  en: Customer
+  fr: Client
+postedSalesInvoice.field.currencyId:
+  en: Currency
+  fr: Devise
+postedSalesInvoice.field.invoiceDate:
+  en: Invoice date
+  fr: Date de facture
+postedSalesInvoice.field.dueDate:
+  en: Due date
+  fr: Date d'échéance
+postedSalesInvoice.field.placeOfSupply:
+  en: Place of supply
+  fr: Lieu de fourniture
+postedSalesInvoice.field.customerReference:
+  en: Customer reference
+  fr: Référence du client
+postedSalesInvoice.field.notes:
+  en: Notes
+  fr: Notes
+postedSalesInvoice.field.subtotal:
+  en: Subtotal
+  fr: Sous-total
+postedSalesInvoice.field.gstAmount:
+  en: GST
+  fr: TPS
+postedSalesInvoice.field.hstAmount:
+  en: HST
+  fr: TVH
+postedSalesInvoice.field.qstAmount:
+  en: QST
+  fr: TVQ
+postedSalesInvoice.field.pstAmount:
+  en: PST
+  fr: TVP
+postedSalesInvoice.field.taxTotal:
+  en: Taxes
+  fr: Taxes
+postedSalesInvoice.field.total:
+  en: Total
+  fr: Total
+postedSalesInvoice.field.exchangeRate:
+  en: Exchange rate
+  fr: Taux de change
+postedSalesInvoice.field.billToName:
+  en: Bill to
+  fr: Facturer à
+postedSalesInvoice.field.billToAddressLine1:
+  en: Address
+  fr: Adresse
+postedSalesInvoice.field.billToAddressLine2:
+  en: Address (line 2)
+  fr: Adresse (ligne 2)
+postedSalesInvoice.field.billToCity:
+  en: City
+  fr: Ville
+postedSalesInvoice.field.billToProvinceCode:
+  en: Province
+  fr: Province
+postedSalesInvoice.field.billToPostalCode:
+  en: Postal code
+  fr: Code postal
+postedSalesInvoice.field.billToCountryCode:
+  en: Country
+  fr: Pays
+postedSalesInvoice.field.postedAt:
+  en: Posted at
+  fr: Comptabilisée le
+postedSalesInvoice.field.postedBy:
+  en: Posted by
+  fr: Comptabilisée par
+postedSalesInvoice.field.journalEntryId:
+  en: Journal entry
+  fr: Écriture de journal
+postedSalesInvoice.section.posting:
+  en: Posting
+  fr: Comptabilisation
+postedSalesInvoice.section.billTo:
+  en: Bill to
+  fr: Facturer à
+postedSalesInvoice.section.notes:
+  en: Notes
+  fr: Notes
+postedSalesInvoice.section.discount:
+  en: Invoice discount
+  fr: Remise sur la facture
+postedSalesInvoice.field.discountPercent:
+  en: Discount %
+  fr: Remise %
+postedSalesInvoice.field.discountAmount:
+  en: Discount amount
+  fr: Montant de remise
+postedSalesInvoice.field.discountReasonCode:
+  en: Discount reason
+  fr: Motif de la remise
+postedSalesInvoice.field.lineDiscountTotal:
+  en: Line discounts
+  fr: Remises sur les lignes
+postedSalesInvoice.field.orderDiscountTotal:
+  en: Invoice discount
+  fr: Remise sur la facture
+postedSalesInvoice.collection.lines:
+  en: Lines
+  fr: Lignes
+postedSalesInvoiceLine.field.invoiceId:
+  en: Invoice
+  fr: Facture
+postedSalesInvoiceLine.field.lineNo:
+  en: Line
+  fr: Ligne
+postedSalesInvoiceLine.field.productId:
+  en: Product
+  fr: Produit
+postedSalesInvoiceLine.field.description:
+  en: Description
+  fr: Description
+postedSalesInvoiceLine.field.quantity:
+  en: Quantity
+  fr: Quantité
+postedSalesInvoiceLine.field.unitOfMeasureId:
+  en: Unit
+  fr: Unité
+postedSalesInvoiceLine.field.unitPrice:
+  en: Unit price
+  fr: Prix unitaire
+postedSalesInvoiceLine.field.taxCategoryCode:
+  en: Tax category
+  fr: Catégorie de taxe
+postedSalesInvoiceLine.field.lineAmount:
+  en: Amount
+  fr: Montant
+postedSalesInvoiceLine.field.taxAmount:
+  en: Taxes
+  fr: Taxes
+postedSalesInvoiceLine.field.listPrice:
+  en: List price
+  fr: Prix courant
+postedSalesInvoiceLine.field.priceOverrideReasonCode:
+  en: Price change reason
+  fr: Motif du changement de prix
+postedSalesInvoiceLine.field.discountPercent:
+  en: Discount %
+  fr: Remise %
+postedSalesInvoiceLine.field.discountAmount:
+  en: Discount
+  fr: Remise
+postedSalesInvoiceLine.field.discountReasonCode:
+  en: Discount reason
+  fr: Motif de la remise
+postedSalesInvoiceLine.field.orderDiscountAmount:
+  en: Share of the invoice discount
+  fr: Part de la remise sur la facture
+postedSalesInvoice.factbox.customerStatistics:
+  en: Customer statistics
+  fr: Statistiques du client
+postedSalesInvoice.field.salesStaffId:
+  en: Sales staff
+  fr: Représentant
+postedSalesInvoice.field.staffId:
+  en: Staff
+  fr: Employé
+postedSalesInvoiceLine.field.salesStaffId:
+  en: Sales staff
+  fr: Représentant
+postedSalesInvoice.field.locationId:
+  en: Location
+  fr: Emplacement
+postedSalesInvoiceLine.field.creditedLineId:
+  en: Credited line
+  fr: Ligne créditée
+postedSalesInvoiceLine.field.returnToStock:
+  en: Return to stock
+  fr: Retour en stock
+postedSalesInvoiceLine.field.inventoryEntryId:
+  en: Inventory entry
+  fr: Écriture de stock
+postedSalesInvoiceLine.field.costAmount:
+  en: Cost
+  fr: Coût
+
+# the sales register (§28.12)
+salesRegisterEntry:
+  en: Sales register
+  fr: Registre des ventes
+salesRegisterEntry.one:
+  en: Sales register entry
+  fr: Écriture du registre des ventes
+salesRegisterEntry.field.entryDate:
+  en: Date
+  fr: Date
+salesRegisterEntry.field.sourceType:
+  en: Source
+  fr: Origine
+salesRegisterEntry.field.sourceId:
+  en: Source id
+  fr: Id de l'origine
+salesRegisterEntry.field.sourceNo:
+  en: Document no.
+  fr: No de document
+salesRegisterEntry.field.customerId:
+  en: Customer
+  fr: Client
+salesRegisterEntry.field.customerOrderId:
+  en: Customer order
+  fr: Commande client
+salesRegisterEntry.field.customerOrderNo:
+  en: Customer order no.
+  fr: No de commande client
+salesRegisterEntry.field.siteId:
+  en: Site
+  fr: Site
+salesRegisterEntry.field.staffId:
+  en: Staff
+  fr: Employé
+salesRegisterEntry.field.grossAmount:
+  en: Gross amount
+  fr: Montant brut
+salesRegisterEntry.field.discountAmount:
+  en: Discounts
+  fr: Remises
+salesRegisterEntry.field.netAmount:
+  en: Net amount
+  fr: Montant net
+salesRegisterEntry.field.taxAmount:
+  en: Taxes
+  fr: Taxes
+salesRegisterEntry.field.total:
+  en: Total
+  fr: Total
+salesRegisterEntry.field.depositTaken:
+  en: Deposit taken
+  fr: Acompte reçu
+salesRegisterEntry.field.depositApplied:
+  en: Deposit applied
+  fr: Acompte appliqué
+salesRegisterEntry.field.paidAmount:
+  en: Paid
+  fr: Payé
+salesRegisterEntry.field.changeGiven:
+  en: Change given
+  fr: Monnaie rendue
+salesRegisterEntry.field.cashRounding:
+  en: Cash rounding
+  fr: Arrondi d'espèces
+salesRegisterEntry.field.onAccount:
+  en: On account
+  fr: Porté au compte
+salesRegisterEntry.section.amounts:
+  en: Amounts
+  fr: Montants
+salesRegisterEntry.section.payment:
+  en: Payment
+  fr: Paiement
+salesRegisterEntry.collection.links:
+  en: Posted
+  fr: Comptabilisé
+salesRegisterLink:
+  en: Sales register links
+  fr: Liens du registre des ventes
+salesRegisterLink.one:
+  en: Sales register link
+  fr: Lien du registre des ventes
+salesRegisterLink.field.entryId:
+  en: Register entry
+  fr: Écriture du registre
+salesRegisterLink.field.lineNo:
+  en: Line no.
+  fr: No de ligne
+salesRegisterLink.field.kind:
+  en: Kind
+  fr: Type
+salesRegisterLink.field.targetId:
+  en: Target id
+  fr: Id de la cible
+salesRegisterLink.field.targetNo:
+  en: Number
+  fr: Numéro
+enum.RegisterSourceType.POS_TRANSACTION:
+  en: POS transaction
+  fr: Transaction PDV
+enum.RegisterSourceType.SALES_ORDER:
+  en: Sales order
+  fr: Commande de vente
+enum.RegisterSourceType.SALES_INVOICE:
+  en: Sales invoice
+  fr: Facture de vente
+enum.RegisterLinkKind.INVOICE:
+  en: Invoice
+  fr: Facture
+enum.RegisterLinkKind.CREDIT_NOTE:
+  en: Credit note
+  fr: Note de crédit
+enum.RegisterLinkKind.GL_ENTRY:
+  en: GL entry
+  fr: Écriture de grand livre
+enum.RegisterLinkKind.CUSTOMER_LEDGER_ENTRY:
+  en: Customer ledger entry
+  fr: Écriture du compte client
+enum.RegisterLinkKind.STORED_VALUE_ENTRY:
+  en: Stored value entry
+  fr: Écriture de valeur stockée

@@ -43,6 +43,7 @@ class SalesStatisticsMySqlTest {
 
   private static final String PASSWORD = "test-password";
   private static final String INVOICES = SalesModule.INVOICES_PATH;
+  private static final String POSTED = SalesModule.POSTED_INVOICES_PATH;
   private static final ObjectMapper JSON = JsonMapperFactory.newObjectMapper();
 
   private static MySqlTestStack stack;
@@ -150,7 +151,7 @@ class SalesStatisticsMySqlTest {
   private static BigDecimal[] baseAmounts(long id) throws SQLException {
     try (Connection c = stack.dataSource().getConnection(); PreparedStatement ps = c.prepareStatement("""
         SELECT i.base_subtotal, i.base_total, l.debit + l.credit
-        FROM sales_invoices i
+        FROM posted_sales_invoices i
         JOIN gl_journal_lines l ON l.entry_id = i.journal_entry_id
         JOIN gl_accounts a ON a.id = l.account_id AND a.account_no = '1200'
         WHERE i.id = ?""")) {
@@ -286,15 +287,17 @@ class SalesStatisticsMySqlTest {
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("where", Map.of("and", conditions));
     body.put("page", Map.of("limit", list.get("limit").asInt()));
-    JsonNode rows = ok(200, send("QUERY", INVOICES, JSON.writeValueAsString(body), admin)).get("data");
-    assertEquals(4, rows.size()); // the invoice, its credit note, the draft, last year's
-    assertEquals(usLastYear, rows.get(3).get("id").asLong());
+    JsonNode rows = ok(200, send("QUERY", POSTED, JSON.writeValueAsString(body), admin)).get("data");
+    assertEquals(3, rows.size()); // the invoice, its credit note, last year's: the draft is not posted
+    assertEquals(usLastYear, rows.get(2).get("id").asLong());
 
     // on an invoice: its customer's figures
-    JsonNode onInvoice = resourceMeta("salesInvoice").get("layout").get("factboxes");
-    assertEquals(1, onInvoice.size());
-    assertAmount("200.00", runReport(onInvoice.get(0).get("link"), Map.of("customerId", quebec))
-        .get("salesThisYear"));
+    for (String resource : List.of("salesInvoice", "postedSalesInvoice")) {
+      JsonNode onInvoice = resourceMeta(resource).get("layout").get("factboxes");
+      assertEquals(1, onInvoice.size(), resource);
+      assertAmount("200.00", runReport(onInvoice.get(0).get("link"), Map.of("customerId", quebec))
+          .get("salesThisYear"));
+    }
 
     // a figure opens the rows it counts
     JsonNode drafts = report("salesCustomerStatistics").get("figures").get(3);

@@ -58,8 +58,30 @@ public final class AuditLog {
    */
   public List<AuditRecord> history(UnitOfWork uow, String entity, long entityId, long companyId, int limit,
       int offset) {
-    return Jdbc.queryList(uow, "SELECT " + COLUMNS + " FROM audit_log WHERE entity = ? AND entity_id = ?"
-        + " AND company_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
+    return history(uow, List.of(entity), entityId, companyId, limit, offset);
+  }
+
+  /**
+   * The same over several entity names: a record that moved from one table to
+   * another keeping its id (a draft posted into its posted table, §35.9) has
+   * its history under both.
+   */
+  public List<AuditRecord> history(UnitOfWork uow, List<String> entities, long entityId, long companyId, int limit,
+      int offset) {
+    if (entities.isEmpty()) {
+      throw new IllegalArgumentException("No entity named");
+    }
+    Object[] params = new Object[entities.size() + 4];
+    for (int i = 0; i < entities.size(); i++) {
+      params[i] = entities.get(i);
+    }
+    params[entities.size()] = entityId;
+    params[entities.size() + 1] = companyId;
+    params[entities.size() + 2] = limit;
+    params[entities.size() + 3] = offset;
+    String names = String.join(", ", java.util.Collections.nCopies(entities.size(), "?"));
+    return Jdbc.queryList(uow, "SELECT " + COLUMNS + " FROM audit_log WHERE entity IN (" + names + ")"
+        + " AND entity_id = ? AND company_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
         rs -> new AuditRecord(
             rs.getLong("id"),
             rs.getLong("company_id"),
@@ -70,7 +92,7 @@ public final class AuditLog {
             rs.getString("request_id"),
             Timestamps.read(rs, "created_at"),
             parse(rs.getString("changes"))),
-        entity, entityId, companyId, limit, offset);
+        params);
   }
 
   /** Deletes up to {@code limit} entries that occurred before {@code cutoff}; returns how many. */

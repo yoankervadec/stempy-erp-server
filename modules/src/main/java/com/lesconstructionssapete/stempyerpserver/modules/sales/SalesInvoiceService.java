@@ -463,7 +463,14 @@ public class SalesInvoiceService implements DocumentRules {
     if (!isCreditNote(draft) && draft.get(SalesInvoice.CREDITED_INVOICE_ID.name()) != null) {
       v.add(SalesInvoice.CREDITED_INVOICE_ID.name(), "NOT_A_CREDIT_NOTE", "only a credit note credits an invoice");
     }
-    credited(uow, rc, draft).ifPresent(inv -> checkCredited(draft, inv, v));
+    Optional<PostingInvoice> credited = credited(uow, rc, draft);
+    credited.ifPresent(inv -> checkCredited(draft, inv, v));
+    if (credited.isEmpty() && isCreditNote(draft)
+        && draft.get(SalesInvoice.CREDITED_INVOICE_ID.name()) instanceof Long id) {
+      // a draft, or no invoice at all: only posted ones are credited (§28.12)
+      v.add(SalesInvoice.CREDITED_INVOICE_ID.name(), "INVOICE_NOT_CREDITABLE", "only a posted invoice not credited"
+          + " in full can be credited", Validation.params("invoiceNo", String.valueOf(id)));
+    }
     if (draft.size(LINES) == 0) {
       v.add(LINES, "NO_LINES", "an invoice needs at least one line");
     }
@@ -592,7 +599,7 @@ public class SalesInvoiceService implements DocumentRules {
 
   // ---- lookups ----
 
-  /** The invoice a credit note credits, when it names one that exists. */
+  /** The posted invoice a credit note credits, when it names one. */
   private Optional<PostingInvoice> credited(UnitOfWork uow, RequestContext rc, Draft draft) {
     return isCreditNote(draft) && draft.get(SalesInvoice.CREDITED_INVOICE_ID.name()) instanceof Long id
         ? findInvoice.execute(uow, new FindInvoiceOperation.Input(rc.companyId(), id, false))

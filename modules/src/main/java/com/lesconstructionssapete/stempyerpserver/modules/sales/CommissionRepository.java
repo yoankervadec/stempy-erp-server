@@ -47,14 +47,14 @@ public class CommissionRepository {
   /** Who a posted line is allocated to. */
   public void setLineSalesStaff(UnitOfWork uow, long lineId, long salesStaffId, Instant at, long userId) {
     Jdbc.update(uow, """
-        UPDATE sales_invoice_lines SET sales_staff_id = ?, updated_at = ?, updated_by = ?, version = version + 1
+        UPDATE posted_sales_invoice_lines SET sales_staff_id = ?, updated_at = ?, updated_by = ?, version = version + 1
         WHERE id = ?""", salesStaffId, at, userId, lineId);
   }
 
   /** A posted invoice changed: its version moves on, and who it is allocated to when given (null: as it is). */
   public void touchInvoice(UnitOfWork uow, long invoiceId, Long salesStaffId, Instant at, long userId) {
     Jdbc.update(uow, """
-        UPDATE sales_invoices SET sales_staff_id = COALESCE(?, sales_staff_id), updated_at = ?, updated_by = ?,
+        UPDATE posted_sales_invoices SET sales_staff_id = COALESCE(?, sales_staff_id), updated_at = ?, updated_by = ?,
           version = version + 1
         WHERE id = ?""", salesStaffId, at, userId, invoiceId);
   }
@@ -90,9 +90,8 @@ public class CommissionRepository {
     return Jdbc.queryList(uow, """
         SELECT staff_id, COALESCE(SUM(kind = 'INVOICE'), 0), COALESCE(SUM(kind = 'CREDIT_NOTE'), 0),
                COALESCE(SUM(CASE WHEN kind = 'CREDIT_NOTE' THEN -base_subtotal ELSE base_subtotal END), 0)
-        FROM sales_invoices
-        WHERE company_id = ? AND deleted_at IS NULL AND base_total IS NOT NULL AND staff_id IS NOT NULL
-          AND invoice_date BETWEEN ? AND ?
+        FROM posted_sales_invoices
+        WHERE company_id = ? AND staff_id IS NOT NULL AND invoice_date BETWEEN ? AND ?
         GROUP BY staff_id ORDER BY staff_id""",
         rs -> new PostedByStaff(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getBigDecimal(4)),
         companyId, from, to);

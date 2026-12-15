@@ -8,9 +8,9 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /**
- * A live invoice of the company; with {@code lock}, locked until the
- * transaction ends (posting a credit note locks the invoice it credits, so two
- * credit notes of one invoice post one after the other).
+ * A posted invoice of the company (§28.12); with {@code lock}, locked until
+ * the transaction ends (posting a credit note locks the invoice it credits, so
+ * two credit notes of one invoice post one after the other).
  */
 public class FindInvoiceOperation implements Operation<FindInvoiceOperation.Input, Optional<PostingInvoice>> {
 
@@ -25,7 +25,7 @@ public class FindInvoiceOperation implements Operation<FindInvoiceOperation.Inpu
 
   @Override
   public Optional<PostingInvoice> execute(UnitOfWork uow, Input in) {
-    return in.lock() ? sales.lockInvoice(uow, in.companyId(), in.invoiceId())
-        : sales.findInvoice(uow, in.companyId(), in.invoiceId());
+    return in.lock() ? sales.lockPosted(uow, in.companyId(), in.invoiceId())
+        : sales.findPosted(uow, in.companyId(), in.invoiceId());
   }
 }

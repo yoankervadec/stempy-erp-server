@@ -7,7 +7,7 @@ import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.InvoiceStatus;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesInvoice;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.PostedSalesInvoice;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
@@ -42,14 +42,14 @@ public class ApplyCreditOperation implements Operation<ApplyCreditOperation.Inpu
     sales.applyCredit(uow, in.invoiceId(), after, cancel, in.at(), in.userId());
 
     Map<String, FieldChange> changes = new LinkedHashMap<>();
-    changes.put(SalesInvoice.CREDITED_TOTAL.name(), new FieldChange(in.creditedBefore().toPlainString(),
+    changes.put(PostedSalesInvoice.CREDITED_TOTAL.name(), new FieldChange(in.creditedBefore().toPlainString(),
         after.toPlainString()));
     if (cancel) {
-      changes.put(SalesInvoice.STATUS.name(), new FieldChange(InvoiceStatus.POSTED.name(),
+      changes.put(PostedSalesInvoice.STATUS.name(), new FieldChange(InvoiceStatus.POSTED.name(),
           InvoiceStatus.CANCELLED.name()));
     }
     changes.put("creditNoteNo", new FieldChange(null, in.creditNoteNo()));
-    audit.record(uow, new AuditEntry(SalesInvoice.DEF.name(), in.invoiceId(), in.companyId(), CREDITED,
+    audit.record(uow, new AuditEntry(PostedSalesInvoice.DEF.name(), in.invoiceId(), in.companyId(), CREDITED,
         in.userId(), in.requestId(), in.at(), changes));
     return null;
   }

@@ -225,14 +225,15 @@ class SalesCommissionsMySqlTest {
     // again to the same member: nothing moves
     ok(200, reassign(inv, "{\"salesStaffId\": %d}".formatted(carol), admin));
     assertEquals(8, entries(inv).size());
-    assertEquals(2, count("SELECT COUNT(*) FROM audit_log WHERE entity = 'salesInvoice' AND entity_id = " + inv
+    assertEquals(2, count("SELECT COUNT(*) FROM audit_log WHERE entity = 'postedSalesInvoice' AND entity_id = " + inv
         + " AND action = 'SALES_STAFF_REASSIGNED'"));
   }
 
   @Test
   void aReassignmentIsForPostedInvoicesEnabledMembersAndItsPermission() throws Exception {
     long draft = id(ok(201, send("POST", INVOICES, invoice(DATE, "", line(bolts, "1", "")), admin)));
-    refused(409, "NOT_POSTED", reassign(draft, "{\"salesStaffId\": %d}".formatted(bob), admin));
+    // a draft is no posted invoice: its sales staff change by editing it
+    refused(404, "NOT_FOUND", reassign(draft, "{\"salesStaffId\": %d}".formatted(bob), admin));
 
     long inv = id(ok(201, send("POST", INVOICES, invoice(DATE, "", line(bolts, "1", "")), admin)));
     JsonNode posted = ok(200, post(inv, admin));
@@ -251,7 +252,8 @@ class SalesCommissionsMySqlTest {
     // offered on posted documents only, to those who may
     assertEquals("[{\"name\":\"reassignSalesStaff\",\"confirm\":null}]",
         posted.get("_meta").get("actions").toString());
-    assertEquals("[]", ok(200, send("GET", INVOICES + "/" + inv, null, clerk)).get("_meta").get("actions")
+    assertEquals("[]", ok(200, send("GET", SalesModule.POSTED_INVOICES_PATH + "/" + inv, null, clerk)).get("_meta")
+        .get("actions")
         .toString());
   }
 
@@ -376,7 +378,7 @@ class SalesCommissionsMySqlTest {
   }
 
   private static HttpResponse<String> reassign(long invoice, String body, String token) throws Exception {
-    return send("POST", INVOICES + "/" + invoice + "/reassign-sales-staff", body, token);
+    return send("POST", SalesModule.POSTED_INVOICES_PATH + "/" + invoice + "/reassign-sales-staff", body, token);
   }
 
   /**
@@ -388,7 +390,7 @@ class SalesCommissionsMySqlTest {
         SELECT s.employee_no, l.line_no, e.kind, e.basis_amount, e.rate_percent, e.commission_amount
         FROM commission_entries e
         JOIN employees s ON s.id = e.sales_staff_id
-        JOIN sales_invoice_lines l ON l.id = e.line_id
+        JOIN posted_sales_invoice_lines l ON l.id = e.line_id
         WHERE e.invoice_id = ? ORDER BY e.id""",
         rs -> String.join(" ", rs.getString(1), String.valueOf(rs.getLong(2)), rs.getString(3),
             plain(rs.getBigDecimal(4)), plain(rs.getBigDecimal(5)), plain(rs.getBigDecimal(6))),

@@ -16,6 +16,7 @@ import java.util.Set;
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi.JournalEntryRef;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi.CustomerInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
@@ -57,10 +58,12 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * Posts a draft sales invoice (docs/ARCHITECTURE.md §28.5), in one
  * transaction: lock it, recalculate its taxes (now errors, not warnings),
  * check the setup for what it uses, take the exchange rate of its date and
- * its gapless number, post the base-currency journal entry, then write the
- * posting (number, rate, bill-to copy, tax snapshots), audit it and publish
- * SalesInvoicePosted. Anything refused rolls back everything, the number
- * included. Each line must go to an enabled sales staff member (its own, else
+ * its gapless number, post the base-currency journal entry, then move the
+ * draft to the posted tables under its id with what posting set (number,
+ * rate, bill-to copy, tax snapshots, §28.12), audit it, write its sales
+ * register entry and publish SalesInvoicePosted. Anything refused rolls back
+ * everything, the number included. A draft posted meanwhile is 409
+ * ALREADY_POSTED. Each line must go to an enabled sales staff member (its own, else
  * the invoice's), and earns them a commission entry (§33.11); the invoice
  * records who posted it as its staff. Its inventory lines move stock and
  * post their cost in the same entry (SalesStockService, §30.8).
@@ -97,12 +100,15 @@ public class SalesPostingService {
   private final ApplyCreditOperation applyCredit;
   private final CommissionPostingService commissions;
   private final SalesStockService stock;
+  private final InventoryApi inventory;
+  private final SalesApi sales;
 
   public SalesPostingService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, CustomersApi customers,
       ItemsApi items, TaxApi taxes, CompanyApi company, CurrencyResolver currencies, GeneralLedgerApi generalLedger,
       DocumentNumbers numbers, EventBus eventBus, Clock clock, LoadInvoiceForPostingOperation loadInvoice,
       LoadPostingSetupOperation loadSetup, MarkInvoicePostedOperation markPosted, FindInvoiceOperation findInvoice,
-      ApplyCreditOperation applyCredit, CommissionPostingService commissions, SalesStockService stock) {
+      ApplyCreditOperation applyCredit, CommissionPostingService commissions, SalesStockService stock,
+      InventoryApi inventory, SalesApi sales) {
     this.uowFactory = uowFactory;
     this.permissions = permissions;
     this.customers = customers;
@@ -121,6 +127,8 @@ public class SalesPostingService {
     this.applyCredit = applyCredit;
     this.commissions = commissions;
     this.stock = stock;
+    this.inventory = inventory;
+    this.sales = sales;
   }
 
   /**
@@ -138,7 +146,10 @@ public class SalesPostingService {
   private void post(UnitOfWork uow, RequestContext rc, long invoiceId, Long expectedVersion) {
     long companyId = rc.companyId();
     var loaded = loadInvoice.execute(uow, new LoadInvoiceForPostingOperation.Input(companyId, invoiceId))
-        .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "salesInvoice not found"));
+        .orElseThrow(() -> findInvoice.execute(uow, new FindInvoiceOperation.Input(companyId, invoiceId, false))
+            .isPresent()
+                ? new ConflictException("ALREADY_POSTED", "The invoice is already posted")
+                : new ResourceNotFoundException("NOT_FOUND", "salesInvoice not found"));
     PostingInvoice invoice = loaded.invoice();
     List<PostingLine> lines = loaded.lines();
     if (invoice.status() != InvoiceStatus.DRAFT) {
@@ -267,9 +278,8 @@ public class SalesPostingService {
           "The general ledger refused the invoice's entry (" + String.join(", ", problems)
               + "): check the sales setup's accounts").param("problems", problems);
     }
-    stock.record(uow, companyId, moved, entry.id());
 
-    // 5. the posting itself
+    // 5. the posting itself: the draft moves to the posted tables (§28.12), then what names its lines
     Instant now = clock.instant();
     Map<Long, BigDecimal> lineTaxes = new LinkedHashMap<>();
     List<LineTaxRow> snapshots = new ArrayList<>();
@@ -295,14 +305,42 @@ public class SalesPostingService {
         byKind.getOrDefault(TaxKind.PST, zero).amount(), tax.taxTotal().amount(), total.amount(), baseSubtotal,
         journal.receivables().amount()), lineTaxes,
         snapshots, rc.requestId()));
+    stock.record(uow, companyId, moved, entry.id());
     commissions.record(uow, companyId, invoice, lines, allocation, products, rate, base, now, rc.userId());
     if (credited != null) {
       applyCredit.execute(uow, new ApplyCreditOperation.Input(companyId, credited.id(), credited.creditedTotal(),
           credited.total(), total.amount(), invoiceNo, now, rc.userId(), rc.requestId()));
     }
+    sales.register(uow, rc, registerEntry(uow, companyId, invoice, invoiceNo, creditNote, rate, base,
+        baseSubtotal, journal.receivables().amount(), subtotal, entry, rc.userId()));
     eventBus.publish(uow, new SalesInvoicePosted(companyId, rc.userId(), invoiceId, invoice.kind().name(), invoiceNo,
         invoice.customerId(), invoice.creditedInvoiceId(), invoice.invoiceDate(), invoice.dueDate(),
         currency.getCurrencyCode(), total.amount(), rate, journal.receivables().amount(), entry.id()));
+  }
+
+  /**
+   * The posting's sales register entry (§28.12): the document and its GL
+   * entry, in the base currency as the entry has it, the whole total on
+   * account; a credit note's amounts below zero. The site is the location's.
+   */
+  private SalesApi.RegisterEntry registerEntry(UnitOfWork uow, long companyId, PostingInvoice invoice,
+      String invoiceNo, boolean creditNote, BigDecimal rate, Currency base, BigDecimal baseSubtotal,
+      BigDecimal baseTotal, Money subtotal, JournalEntryRef entry, long userId) {
+    Long siteId = invoice.locationId() == null ? null
+        : Optional.ofNullable(inventory.locations(uow, companyId, List.of(invoice.locationId()))
+            .get(invoice.locationId())).map(InventoryApi.LocationInfo::siteId).orElse(null);
+    BigDecimal sign = creditNote ? BigDecimal.ONE.negate() : BigDecimal.ONE;
+    BigDecimal discount = Money.of(invoice.discountTotal().multiply(rate), base).rounded().amount();
+    BigDecimal gross = Money.of(subtotal.amount().add(invoice.discountTotal()).multiply(rate), base).rounded()
+        .amount();
+    SalesApi.RegisterAmounts amounts = SalesApi.RegisterAmounts.onAccount(gross.multiply(sign),
+        discount.multiply(sign), baseSubtotal.multiply(sign), baseTotal.subtract(baseSubtotal).multiply(sign),
+        baseTotal.multiply(sign));
+    return new SalesApi.RegisterEntry(invoice.invoiceDate(), RegisterSourceType.SALES_INVOICE, invoice.id(),
+        invoiceNo, invoice.customerId(), null, null, siteId, userId, amounts, List.of(
+            new SalesApi.RegisterLink(creditNote ? RegisterLinkKind.CREDIT_NOTE : RegisterLinkKind.INVOICE,
+                invoice.id(), invoiceNo),
+            new SalesApi.RegisterLink(RegisterLinkKind.GL_ENTRY, entry.id(), entry.entryNo())));
   }
 
   /**

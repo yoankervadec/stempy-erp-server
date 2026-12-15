@@ -55,9 +55,6 @@ public final class Document {
           + " has the name of a field");
     }
     EntityDefinition<?> child = relation.target();
-    if (child.softDeleteColumn() == null) {
-      throw new IllegalArgumentException(child.name() + " needs soft delete to be a document's lines");
-    }
     Field<?, ?> parent = child.fields().stream().filter(f -> f.column().equals(relation.foreignKey()))
         .findFirst().orElseThrow(() -> new IllegalArgumentException(child.name()
             + " has no field for its foreign key " + relation.foreignKey()));

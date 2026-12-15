@@ -9,7 +9,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.PostingLine;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
-/** The invoice, locked until the transaction ends, and its lines; empty if it isn't a live one of the company. */
+/** The draft, locked until the transaction ends, and its lines; empty if it isn't a live draft of the company. */
 public class LoadInvoiceForPostingOperation implements Operation<LoadInvoiceForPostingOperation.Input,
     Optional<LoadInvoiceForPostingOperation.Output>> {
 
@@ -27,7 +27,7 @@ public class LoadInvoiceForPostingOperation implements Operation<LoadInvoiceForP
 
   @Override
   public Optional<Output> execute(UnitOfWork uow, Input in) {
-    return sales.lockInvoice(uow, in.companyId(), in.invoiceId())
+    return sales.lockDraft(uow, in.companyId(), in.invoiceId())
         .map(invoice -> new Output(invoice, sales.lines(uow, invoice.id())));
   }
 }
