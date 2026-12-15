@@ -91,7 +91,7 @@ public class CommissionService {
   private final ReassignSalesStaffOperation reassign;
   private final LoadCommissionReportOperation loadReport;
 
-  public CommissionService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, ItemsApi items,
+  CommissionService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, ItemsApi items,
       CompanyApi company, UserDirectory users, Clock clock, CommissionPostingService recorder,
       LoadPostedInvoiceOperation loadInvoice, LoadLineCommissionsOperation loadLineCommissions,
       ReassignSalesStaffOperation reassign, LoadCommissionReportOperation loadReport) {

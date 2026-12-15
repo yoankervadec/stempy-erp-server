@@ -103,7 +103,7 @@ public class SalesPostingService {
   private final InventoryApi inventory;
   private final SalesApi sales;
 
-  public SalesPostingService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, CustomersApi customers,
+  SalesPostingService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, CustomersApi customers,
       ItemsApi items, TaxApi taxes, CompanyApi company, CurrencyResolver currencies, GeneralLedgerApi generalLedger,
       DocumentNumbers numbers, EventBus eventBus, Clock clock, LoadInvoiceForPostingOperation loadInvoice,
       LoadPostingSetupOperation loadSetup, MarkInvoicePostedOperation markPosted, FindInvoiceOperation findInvoice,

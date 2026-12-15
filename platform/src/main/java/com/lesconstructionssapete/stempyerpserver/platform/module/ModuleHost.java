@@ -278,7 +278,7 @@ public final class ModuleHost {
    * {@code outbox.stop()} before closing the connection pool.
    */
   public Outbox startOutbox(OutboxSettings settings) {
-    ServiceRegistry s = services();
+    services(); // fails unless the host is started
     outbox.start(settings, uowFactory, permissions);
     return outbox;
   }
