@@ -12,6 +12,9 @@ import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Rea
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.ReasonCode;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyCreditOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindLedgerEntryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.InsertSaleDraftOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordLedgerEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CheckCustomerInvoicesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindDefaultLocationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
@@ -79,6 +82,8 @@ public class SalesModule implements ERPModule {
   public static final String POSTED_INVOICES_PATH = "/sales/posted-invoices";
   static final String REGISTER = "sales.register";
   public static final String REGISTER_PATH = "/sales/register";
+  static final String LEDGER = "sales.customerLedger";
+  public static final String LEDGER_PATH = "/sales/customer-ledger";
 
   /** Offered on a draft to holders of sales.invoice.post; the confirmation names the total. */
   static final ResourceAction POST = ResourceAction.onRecord("post").post("/post")
@@ -87,7 +92,9 @@ public class SalesModule implements ERPModule {
 
   private final SalesRepository repository = new SalesRepository();
   private final CommissionRepository commissionRepository = new CommissionRepository();
-  private SalesApi salesApi; // built in registerServices, used by registerRoutes
+  private final CustomerLedgerRepository ledgerRepository = new CustomerLedgerRepository();
+  private SalesPostingService posting; // built in registerServices, used by registerRoutes
+  private CommissionPostingService commissions; // likewise
   private final Clock clock;
 
   public SalesModule(Clock clock) {
@@ -104,6 +111,7 @@ public class SalesModule implements ERPModule {
     permissions.declareEntity(SETUP, "the sales posting setup");
     permissions.declareEntity(INVOICE, "sales invoices: drafts, and posted ones (read only)");
     permissions.declareEntity(REGISTER, "the sales register: every posted sale and what it posted", Action.READ);
+    permissions.declareEntity(LEDGER, "the customer ledger: what each customer owes, entry by entry", Action.READ);
     permissions.declare(SalesPostingService.POST_PERMISSION,
         "Post sales invoices: number them and record them in the general ledger");
     permissions.declare(CommissionService.READ, "See commission entries and the commissions report");
@@ -117,8 +125,23 @@ public class SalesModule implements ERPModule {
    */
   @Override
   public void registerServices(ServiceRegistry serviceRegistry) {
-    salesApi = new SalesApiService(new RecordRegisterEntryOperation(new RegisterRepository()), clock);
-    serviceRegistry.register(SalesApi.class, salesApi);
+    InventoryApi inventory = serviceRegistry.get(InventoryApi.class);
+    var recordEntry = new RecordRegisterEntryOperation(new RegisterRepository());
+    var recordLedgerEntry = new RecordLedgerEntryOperation(ledgerRepository);
+    commissions = new CommissionPostingService(serviceRegistry.get(StaffApi.class),
+        new RecordCommissionsOperation(commissionRepository));
+    posting = new SalesPostingService(serviceRegistry.get(UnitOfWorkFactory.class),
+        serviceRegistry.get(PermissionChecker.class), serviceRegistry.get(CustomersApi.class),
+        serviceRegistry.get(ItemsApi.class), serviceRegistry.get(TaxApi.class), serviceRegistry.get(CompanyApi.class),
+        serviceRegistry.get(CurrencyResolver.class), serviceRegistry.get(GeneralLedgerApi.class),
+        serviceRegistry.get(DocumentNumbers.class), serviceRegistry.get(EventBus.class), clock,
+        new LoadInvoiceForPostingOperation(repository), new LoadPostingSetupOperation(repository),
+        new MarkInvoicePostedOperation(repository, serviceRegistry.get(AuditLog.class)),
+        new FindInvoiceOperation(repository), new ApplyCreditOperation(repository, serviceRegistry.get(AuditLog.class)),
+        commissions, new SalesStockService(inventory, new LoadCreditedLinesOperation(repository),
+            new RecordLineStockOperation(repository)), inventory, recordEntry, recordLedgerEntry,
+        new FindLedgerEntryOperation(ledgerRepository), new InsertSaleDraftOperation(repository));
+    serviceRegistry.register(SalesApi.class, new SalesApiService(recordEntry, posting, recordLedgerEntry, clock));
     var hasInvoices = new CheckCustomerInvoicesOperation(repository);
     serviceRegistry.get(CustomersApi.class).addUsageCheck((uow, companyId, customerId) ->
         hasInvoices.execute(uow, new CheckCustomerInvoicesOperation.Input(companyId, customerId)));
@@ -136,7 +159,7 @@ public class SalesModule implements ERPModule {
   public void registerEntities(EntityRegistry entityRegistry) {
     entityRegistry.registerAll(SalesSetup.class, SalesCategoryAccount.class, SalesInvoice.class,
         SalesInvoiceLine.class, PostedSalesInvoice.class, PostedSalesInvoiceLine.class, CommissionEntry.class,
-        SalesRegisterEntry.class, SalesRegisterLink.class);
+        SalesRegisterEntry.class, SalesRegisterLink.class, CustomerLedgerEntry.class);
   }
 
   /** A profile's sales-setup.json: the setup document, its category lines included. */
@@ -176,6 +199,9 @@ public class SalesModule implements ERPModule {
     documents.registerReadOnly(routes, REGISTER_PATH,
         Document.of(SalesRegisterEntry.DEF).collection(SalesRegisterEntry.LINKS_REL), REGISTER);
 
+    // the customer ledger (§33.6): read-only, written by posting and by the POS's payments
+    entities.register(routes, LEDGER_PATH, CustomerLedgerEntry.DEF, LEDGER, Action.READ);
+
     // posted invoices and credit notes posted journal entries of these types (§23.15 C12): a Navigate on each,
     // and an entry's source number opens it
     entities.source(PostedSalesInvoice.DEF, SalesPostingService.DOCUMENT_TYPE,
@@ -189,14 +215,6 @@ public class SalesModule implements ERPModule {
         .where(PostedSalesInvoice.KIND.name(), Operator.EQUALS, Link.value(InvoiceKind.INVOICE.name()))
         .where(PostedSalesInvoice.STATUS.name(), Operator.EQUALS, Link.value(InvoiceStatus.POSTED.name()))
         .where(PostedSalesInvoice.INVOICE_DATE.name(), Operator.GREATER_THAN_OR_EQUALS, Link.startOfMonth())));
-    var commissions = new CommissionPostingService(staff, new RecordCommissionsOperation(commissionRepository));
-    var posting = new SalesPostingService(uowFactory, permissions, customers, items, taxes, company,
-        serviceRegistry.get(CurrencyResolver.class), generalLedger, serviceRegistry.get(DocumentNumbers.class),
-        serviceRegistry.get(EventBus.class), clock, new LoadInvoiceForPostingOperation(repository),
-        new LoadPostingSetupOperation(repository), new MarkInvoicePostedOperation(repository, audit), findInvoice,
-        new ApplyCreditOperation(repository, audit), commissions,
-        new SalesStockService(inventory, new LoadCreditedLinesOperation(repository),
-            new RecordLineStockOperation(repository)), inventory, salesApi);
     // posting (§28.5): the action, POST /sales/invoices/{id}/post answering with the posted invoice, and on
     // selected drafts POST /sales/invoices/post/bulk (§23.15 B8)
     documents.posting(routes, INVOICES_PATH, invoices, POST, posting::post, posted);

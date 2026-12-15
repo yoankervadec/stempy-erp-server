@@ -35,6 +35,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LinkJou
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCountedTendersOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionAccountsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionSalesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionOperation.SessionData;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.OpenSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordCashMovementOperation;
@@ -75,6 +76,7 @@ public class PosDrawerService {
 
   private final UnitOfWorkFactory uowFactory;
   private final TillService tills;
+  private final LoadSessionSalesOperation loadSales;
   private final GeneralLedgerApi generalLedger;
   private final PricingApi pricing;
   private final StaffApi staff;
@@ -99,8 +101,9 @@ public class PosDrawerService {
       LinkJournalEntryOperation linkEntry, LoadCountedTendersOperation loadCountedTenders,
       LoadSessionAccountsOperation loadAccounts, CloseSessionOperation closeSession,
       LoadSessionOperation loadSession, FindMovementOperation findMovement, FindCartOperation findCart,
-      ChangeCartStatusOperation changeCartStatus) {
+      ChangeCartStatusOperation changeCartStatus, LoadSessionSalesOperation loadSales) {
     this.uowFactory = uowFactory;
+    this.loadSales = loadSales;
     this.tills = tills;
     this.generalLedger = generalLedger;
     this.pricing = pricing;
@@ -194,7 +197,7 @@ public class PosDrawerService {
       Optional<JournalEntryRequest> entry = SessionJournal.opening(rc.today(), opened.id(), sessionNo, fromSafe,
           Objects.requireNonNullElse(register.cashAccountId(), 0L), accounts.safeAccountId());
       if (entry.isPresent()) {
-        long entryId = generalLedger.post(uow, rc, entry.get()).id();
+        long entryId = post(uow, rc, register, entry.get());
         linkEntry.execute(uow, new LinkJournalEntryOperation.Input(rc.companyId(),
             LinkJournalEntryOperation.Target.SESSION_OPENING, opened.id(), entryId));
       }
@@ -267,7 +270,7 @@ public class PosDrawerService {
           movement.amount(), Objects.requireNonNullElse(register.cashAccountId(), 0L),
           kind == CashMovementKind.DROP ? accounts.safeAccountId() : form.accountId());
       if (entry.isPresent()) {
-        long entryId = generalLedger.post(uow, rc, entry.get()).id();
+        long entryId = post(uow, rc, register, entry.get());
         linkEntry.execute(uow, new LinkJournalEntryOperation.Input(rc.companyId(),
             LinkJournalEntryOperation.Target.CASH_MOVEMENT, movement.id(), entryId));
       }
@@ -330,7 +333,9 @@ public class PosDrawerService {
         v.add("counts", "COUNT_MISSING", "count every tender type: " + String.join(", ", missing),
             Validation.params("codes", missing));
       }
-      BigDecimal expectedCash = DrawerViews.expectedCash(session.openingFloat(), movements(uow, rc, session));
+      DrawerViews.Takings takings = takings(uow, rc, session.id());
+      BigDecimal expectedCash = DrawerViews.expectedCash(session.openingFloat(), movements(uow, rc, session),
+          takings);
       BigDecimal cashCounted = zero();
       for (CountedTender t : tenders) {
         if (t.kind() == TenderKind.CASH && counted.containsKey(t.id())) {
@@ -349,13 +354,13 @@ public class PosDrawerService {
       }
       v.throwIfInvalid();
 
-      // expected per tender: the cash on the first cash tender type; the others take
-      // payments from step 4d
+      // expected per tender: the cash on the first cash tender type; each other what the completed carts took
+      // in it
       List<CloseSessionOperation.Count> counts = new ArrayList<>();
       List<SessionJournal.Difference> differences = new ArrayList<>();
       boolean cashTaken = false;
       for (CountedTender t : tenders) {
-        BigDecimal expected = zero();
+        BigDecimal expected = t.kind() == TenderKind.CASH ? zero() : takings.of(t.id());
         if (t.kind() == TenderKind.CASH && !cashTaken) {
           expected = expectedCash;
           cashTaken = true;
@@ -377,7 +382,7 @@ public class PosDrawerService {
       String sessionNo = SessionJournal.sessionNo(register.code(), session.sessionNo());
       Long entryId = SessionJournal.closing(rc.today(), session.id(), sessionNo, differences,
           accounts.overShortAccountId(), toSafe, register.cashAccountId(), accounts.safeAccountId())
-          .map(e -> generalLedger.post(uow, rc, e).id()).orElse(null);
+          .map(e -> post(uow, rc, register, e)).orElse(null);
       boolean cash = register.hasCashDrawer();
       closeSession.execute(uow, new CloseSessionOperation.Input(rc.companyId(), session.id(), clock.instant(),
           employee(rc), counts, cash ? expectedCash : null, cash ? cashCounted : null,
@@ -438,6 +443,11 @@ public class PosDrawerService {
   private long employee(RequestContext rc) {
     return tills.employee(rc);
   }
+  /** Posts a session's entry with the store's dimension on its lines (§33.2); its id. */
+  private long post(UnitOfWork uow, RequestContext rc, TillRegister register, JournalEntryRequest entry) {
+    return generalLedger.post(uow, rc, CheckoutJournal.tagged(entry, tills.storeDimensions(uow, rc, register))).id();
+  }
+
 
   private StoredSession openSession(UnitOfWork uow, RequestContext rc, TillRegister register, boolean lock) {
     return tills.openSession(uow, rc, register, lock);
@@ -502,7 +512,13 @@ public class PosDrawerService {
     }
     d.movements().forEach(m -> ids.add(m.employeeId()));
     return DrawerViews.report(d.session(), d.register(), d.movements(), d.counts(), d.tenders(),
-        staff.employees(uow, rc.companyId(), ids));
+        takings(uow, rc, sessionId), staff.employees(uow, rc.companyId(), ids));
+  }
+
+  /** What the session's completed carts took (§33.15 step 4d). */
+  private DrawerViews.Takings takings(UnitOfWork uow, RequestContext rc, long sessionId) {
+    var loaded = loadSales.execute(uow, new LoadSessionSalesOperation.Input(rc.companyId(), sessionId));
+    return DrawerViews.takings(loaded.sales(), loaded.byTender());
   }
 
   private static BigDecimal zero() {

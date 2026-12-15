@@ -28,6 +28,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ChangeC
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ListSuspendedCartsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLinesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPaymentsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Reason;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.ReasonKind;
@@ -62,8 +63,11 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  * DocumentEndpoints, so they are versioned, validated and audited as any
  * document's. The caller (PosCartController) checked pos.sale.make.
  *
- * Answers: {"cart": the document as GET shows it, "warnings": [...]}, the
- * warnings being the last calculation's (none on a read).
+ * Answers: {"cart": the document as GET shows it, "checkout": its payments
+ * and what they come to (CheckoutViews, §33.15 step 4d), "warnings": [...]},
+ * the warnings being the last calculation's (none on a read). A cart with an
+ * approved payment no longer changes (409 CART_HAS_PAYMENTS): its total is
+ * what was paid; void the payments first.
  */
 public class PosCartService {
 
@@ -90,12 +94,13 @@ public class PosCartService {
   private final LoadCartLinesOperation loadLines;
   private final ChangeCartStatusOperation changeStatus;
   private final ListSuspendedCartsOperation listSuspended;
+  private final LoadPaymentsOperation loadPayments;
 
   public PosCartService(UnitOfWorkFactory uowFactory, DocumentEndpoints documents, Document document,
       TillService tills, ItemsApi items, PricingApi pricing, StaffApi staff, Idempotency idempotency,
       PermissionChecker permissions, Messages messages, Clock clock, FindCartOperation findCart,
       LoadCartLinesOperation loadLines, ChangeCartStatusOperation changeStatus,
-      ListSuspendedCartsOperation listSuspended) {
+      ListSuspendedCartsOperation listSuspended, LoadPaymentsOperation loadPayments) {
     this.uowFactory = uowFactory;
     this.documents = documents;
     this.document = document;
@@ -111,6 +116,7 @@ public class PosCartService {
     this.loadLines = loadLines;
     this.changeStatus = changeStatus;
     this.listSuspended = listSuspended;
+    this.loadPayments = loadPayments;
   }
 
   /** A scan's answer: the cart, its warnings, the scans refused, and whether it replays an earlier request. */
@@ -316,6 +322,7 @@ public class PosCartService {
         throw notOpen(cart);
       }
       checkVersion(cart, form.version());
+      refusePayments(uow, rc, cart);
       if (cart.lines() > 0) {
         permissions.require(rc, VOID);
       }
@@ -435,14 +442,38 @@ public class PosCartService {
         .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "Cart " + id + " not found"));
   }
 
-  /** The till's register's open cart, locked (CART_NOT_OPEN, CART_OF_ANOTHER_REGISTER). */
+  /**
+   * The till's register's open cart, locked, to change: CART_NOT_OPEN,
+   * CART_OF_ANOTHER_REGISTER, CART_HAS_PAYMENTS.
+   */
   private StoredCart editable(UnitOfWork uow, RequestContext rc, Till till, long id) {
+    StoredCart cart = atTheTill(uow, rc, till, id);
+    refusePayments(uow, rc, cart);
+    return cart;
+  }
+
+  /**
+   * The till's register's open cart, locked, to pay for or complete (409
+   * CART_NOT_OPEN with its status, CART_OF_ANOTHER_REGISTER; 404 NOT_FOUND
+   * for a cart of another store).
+   */
+  StoredCart atTheTill(UnitOfWork uow, RequestContext rc, Till till, long id) {
     StoredCart cart = ofStore(uow, rc, till, id, true);
     if (cart.status() != TransactionStatus.OPEN) {
       throw notOpen(cart);
     }
     onThisRegister(till, cart);
     return cart;
+  }
+
+  /** 409 CART_HAS_PAYMENTS (param count) once a payment is taken: the cart is what was paid for. */
+  private void refusePayments(UnitOfWork uow, RequestContext rc, StoredCart cart) {
+    long approved = loadPayments.execute(uow, new LoadPaymentsOperation.Input(rc.companyId(), cart.id())).stream()
+        .filter(p -> p.status() == PaymentStatus.APPROVED).count();
+    if (approved > 0) {
+      throw (ConflictException) new ConflictException("CART_HAS_PAYMENTS", "The cart has " + approved
+          + " payment(s): void them before changing, suspending or voiding it").param("count", approved);
+    }
   }
 
   private static void onThisRegister(Till till, StoredCart cart) {
@@ -473,9 +504,13 @@ public class PosCartService {
 
   // ---- answers ----
 
-  private Map<String, Object> answer(RequestContext rc, long id, List<FieldError> warnings) {
+  Map<String, Object> answer(RequestContext rc, long id, List<FieldError> warnings) {
     Map<String, Object> out = new LinkedHashMap<>();
-    out.put("cart", documents.read(rc, document, id));
+    Map<String, Object> cart = documents.read(rc, document, id);
+    out.put("cart", cart);
+    out.put("checkout", uowFactory.executeReadOnly(uow -> CheckoutViews.of(
+        new BigDecimal(String.valueOf(cart.get(PosTransaction.TOTAL.name()))),
+        loadPayments.execute(uow, new LoadPaymentsOperation.Input(rc.companyId(), id)))));
     out.put("warnings", localizer.localize(warnings, rc.language()));
     return out;
   }

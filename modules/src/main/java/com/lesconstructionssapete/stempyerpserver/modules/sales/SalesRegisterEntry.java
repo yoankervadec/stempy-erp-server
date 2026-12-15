@@ -7,6 +7,7 @@ import java.util.List;
 import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.Site;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.Customer;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesApi.RegisterSourceType;
 import com.lesconstructionssapete.stempyerpserver.modules.users.User;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;

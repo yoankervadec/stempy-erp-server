@@ -229,7 +229,8 @@ public class SalesStockService {
     }
     PostingRequest request = PostingRequest.of(date, sourceType, sourceId, sourceNo);
     for (StockLine s : plan.lines()) {
-      BigDecimal quantity = s.line().quantity();
+      // in the product's stock unit (§33.17): a line keeps the conversion it was made with
+      BigDecimal quantity = s.line().stockUnits();
       request = request.movement(plan.creditNote()
           ? Movement.of(EntryType.SALE_RETURN, s.product().id(), plan.locationId(), quantity)
               .appliesTo(s.appliesToEntryId()).sourceLine(s.line().id())

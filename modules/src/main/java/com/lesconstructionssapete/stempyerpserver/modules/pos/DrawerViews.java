@@ -55,6 +55,28 @@ final class DrawerViews {
       BigDecimal paidOutTotal, int noSales) {
   }
 
+  /**
+   * The session's completed carts (§33.15 step 4d): how many, their total,
+   * the change given and the cash rounding.
+   */
+  record Sales(int transactions, BigDecimal total, BigDecimal changeGiven, BigDecimal cashRounding) {
+  }
+
+  /**
+   * What the session's completed carts took. {@code byTender}: tender type id
+   * -> what was handed over in it; {@code cash}: the cash tenders' less the
+   * change, what the drawer holds of them.
+   */
+  record Takings(Sales sales, Map<Long, BigDecimal> byTender, BigDecimal cash) {
+
+    static final Takings NONE = new Takings(new Sales(0, BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2),
+        BigDecimal.ZERO.setScale(2)), Map.of(), BigDecimal.ZERO.setScale(2));
+
+    BigDecimal of(long tenderTypeId) {
+      return money(byTender.getOrDefault(tenderTypeId, BigDecimal.ZERO));
+    }
+  }
+
   /** A counted tender: counted and overShort null on an X report. */
   record TenderLine(long tenderTypeId, String code, String name, TenderKind kind, BigDecimal expected,
       BigDecimal counted, BigDecimal overShort) {
@@ -66,7 +88,7 @@ final class DrawerViews {
    */
   record Report(String report, long sessionId, String sessionNo, SessionStatus status, Ref register, Ref store,
       LocalDate businessDate, Instant openedAt, EmployeeRef openedBy, Instant closedAt, EmployeeRef closedBy,
-      BigDecimal openingFloat, BigDecimal floatFromSafe, List<MovementView> movements, Totals totals,
+      BigDecimal openingFloat, BigDecimal floatFromSafe, List<MovementView> movements, Totals totals, Sales sales,
       List<TenderLine> tenders, BigDecimal cashExpected, BigDecimal cashCounted, BigDecimal cashOverShort,
       BigDecimal closingFloat, BigDecimal cashToSafe, Long openingJournalEntryId, Long closingJournalEntryId) {
   }
@@ -104,11 +126,31 @@ final class DrawerViews {
         employee(employees, m.employeeId()), m.createdAt(), m.journalEntryId());
   }
 
+  /** What the session's completed carts took, from what was loaded. */
+  static Takings takings(PosCheckoutRepository.SessionSales sales,
+      Map<Long, PosCheckoutRepository.TenderTaking> byTender) {
+    Map<Long, BigDecimal> amounts = new java.util.LinkedHashMap<>();
+    BigDecimal cash = BigDecimal.ZERO;
+    for (PosCheckoutRepository.TenderTaking t : byTender.values()) {
+      amounts.put(t.tenderTypeId(), t.amount());
+      if (t.kind() == TenderKind.CASH) {
+        cash = cash.add(t.amount());
+      }
+    }
+    return new Takings(new Sales(sales.transactions(), money(sales.total()), money(sales.changeGiven()),
+        money(sales.cashRounding())), Map.copyOf(amounts), money(cash.subtract(sales.changeGiven())));
+  }
+
   /**
    * The cash the drawer should hold now: the opening float, plus what was
-   * paid in, less what was paid out or dropped. Sales add to it from §33.15
-   * step 4d.
+   * paid in and the cash the completed carts kept, less what was paid out or
+   * dropped.
    */
+  static BigDecimal expectedCash(BigDecimal openingFloat, List<StoredMovement> movements, Takings takings) {
+    return money(expectedCash(openingFloat, movements).add(takings.cash()));
+  }
+
+  /** The float and the movements alone. */
   static BigDecimal expectedCash(BigDecimal openingFloat, List<StoredMovement> movements) {
     BigDecimal cash = openingFloat;
     for (StoredMovement m : movements) {
@@ -124,10 +166,11 @@ final class DrawerViews {
   /**
    * The report of a session: X while it is open, Z once closed. For an open
    * session, {@code tenders} are the tender types counted now, each expected
-   * at 0 but cash (one cash tender type takes the expected cash).
+   * at what the completed carts took in it, but cash (the first cash tender
+   * type takes the expected cash).
    */
   static Report report(StoredSession s, TillRegister r, List<StoredMovement> movements, List<StoredCount> counts,
-      List<CountedTender> tenders, Map<Long, Employee> employees) {
+      List<CountedTender> tenders, Takings takings, Map<Long, Employee> employees) {
     boolean closed = s.status() == SessionStatus.CLOSED;
     String no = SessionJournal.sessionNo(r.code(), s.sessionNo());
     List<MovementView> views = movements.stream().map(m -> movement(m, s, r, employees)).toList();
@@ -142,13 +185,13 @@ final class DrawerViews {
             t == null ? null : t.kind(), money(c.expected()), money(c.counted()), money(c.overShort())));
       }
     } else {
-      BigDecimal cash = expectedCash(s.openingFloat(), movements);
+      BigDecimal cash = expectedCash(s.openingFloat(), movements, takings);
       boolean cashTaken = false;
       for (CountedTender t : tenders) {
         if (t.kind() == TenderKind.CASH && !r.hasCashDrawer()) {
           continue;
         }
-        BigDecimal expected = BigDecimal.ZERO.setScale(2);
+        BigDecimal expected = t.kind() == TenderKind.CASH ? BigDecimal.ZERO.setScale(2) : takings.of(t.id());
         if (t.kind() == TenderKind.CASH && !cashTaken) {
           expected = cash;
           cashTaken = true;
@@ -157,13 +200,13 @@ final class DrawerViews {
       }
     }
     BigDecimal cashExpected = closed ? money(s.cashExpected()) : r.hasCashDrawer()
-        ? expectedCash(s.openingFloat(), movements) : null;
+        ? expectedCash(s.openingFloat(), movements, takings) : null;
     BigDecimal toSafe = closed && s.cashCounted() != null && s.closingFloat() != null
         ? money(s.cashCounted().subtract(s.closingFloat())) : null;
     return new Report(closed ? "Z" : "X", s.id(), no, s.status(), register(r), store(r), s.businessDate(),
         s.openedAt(), employee(employees, s.openedByEmployeeId()), s.closedAt(),
         employee(employees, s.closedByEmployeeId()), money(s.openingFloat()), money(s.floatFromSafe()), views,
-        totals, List.copyOf(lines), cashExpected, money(s.cashCounted()), money(s.cashOverShort()),
+        totals, takings.sales(), List.copyOf(lines), cashExpected, money(s.cashCounted()), money(s.cashOverShort()),
         money(s.closingFloat()), toSafe, s.openingJournalEntryId(), s.closingJournalEntryId());
   }
 

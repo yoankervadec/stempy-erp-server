@@ -2,12 +2,16 @@ package com.lesconstructionssapete.stempyerpserver.modules.pos;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
+import com.lesconstructionssapete.stempyerpserver.modules.gl.JournalEntry;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.Location;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.currencies.Currency;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.Customer;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.PostedSalesInvoice;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRegisterEntry;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.Employee;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
@@ -38,6 +42,12 @@ public final class PosTransaction extends StandardEntity {
       t -> t.sessionId, (t, v) -> t.sessionId = v).required().immutable();
   public static final Field<PosTransaction, TransactionStatus> STATUS = DEF.enumeration("status", "status",
       TransactionStatus.class, t -> t.status, (t, v) -> t.status = v).readOnly();
+  /** Its receipt's number, given when it completes: gapless per register (pos.receipt). */
+  public static final Field<PosTransaction, String> RECEIPT_NO = DEF.string("receiptNo", "receipt_no",
+      t -> t.receiptNo, (t, v) -> t.receiptNo = v).readOnly().maxLength(50);
+  /** Its session's business date, when it completes: its invoice's and its entries' date. */
+  public static final Field<PosTransaction, LocalDate> BUSINESS_DATE = DEF.date("businessDate", "business_date",
+      t -> t.businessDate, (t, v) -> t.businessDate = v).readOnly();
   public static final Field<PosTransaction, Long> OPENED_BY_EMPLOYEE_ID = DEF.integer("openedByEmployeeId",
       "opened_by_employee_id", t -> t.openedByEmployeeId, (t, v) -> t.openedByEmployeeId = v).required()
       .immutable();
@@ -88,6 +98,32 @@ public final class PosTransaction extends StandardEntity {
   public static final Field<PosTransaction, String> VOID_NOTE = DEF.string("voidNote", "void_note",
       t -> t.voidNote, (t, v) -> t.voidNote = v).readOnly();
 
+  public static final Field<PosTransaction, Instant> COMPLETED_AT = DEF.instant("completedAt", "completed_at",
+      t -> t.completedAt, (t, v) -> t.completedAt = v).readOnly();
+  /** The cashier who completed it (§33.11). */
+  public static final Field<PosTransaction, Long> COMPLETED_BY_EMPLOYEE_ID = DEF.integer("completedByEmployeeId",
+      "completed_by_employee_id", t -> t.completedByEmployeeId, (t, v) -> t.completedByEmployeeId = v).readOnly();
+  /** Who it was invoiced to: its customer, else the store's walk-in customer. */
+  public static final Field<PosTransaction, Long> INVOICED_CUSTOMER_ID = DEF.integer("invoicedCustomerId",
+      "invoiced_customer_id", t -> t.invoicedCustomerId, (t, v) -> t.invoicedCustomerId = v).readOnly();
+  /** The posted invoice it made (§28.12). */
+  public static final Field<PosTransaction, Long> INVOICE_ID = DEF.integer("invoiceId", "invoice_id",
+      t -> t.invoiceId, (t, v) -> t.invoiceId = v).readOnly();
+  /** The tenders' GL entry (§33.13): what was paid, against receivables. */
+  public static final Field<PosTransaction, Long> JOURNAL_ENTRY_ID = DEF.integer("journalEntryId",
+      "journal_entry_id", t -> t.journalEntryId, (t, v) -> t.journalEntryId = v).readOnly();
+  /** Its sales register entry (§28.12). */
+  public static final Field<PosTransaction, Long> REGISTER_ENTRY_ID = DEF.integer("registerEntryId",
+      "register_entry_id", t -> t.registerEntryId, (t, v) -> t.registerEntryId = v).readOnly();
+  /** What the store kept: the payments less the change. */
+  public static final Field<PosTransaction, BigDecimal> PAID_AMOUNT = DEF.amount("paidAmount", "paid_amount",
+      t -> t.paidAmount, (t, v) -> t.paidAmount = v).readOnly();
+  public static final Field<PosTransaction, BigDecimal> CHANGE_GIVEN = DEF.amount("changeGiven", "change_given",
+      t -> t.changeGiven, (t, v) -> t.changeGiven = v).readOnly();
+  /** The rounded cash due less the exact one (§33.1): below zero when rounded down. */
+  public static final Field<PosTransaction, BigDecimal> CASH_ROUNDING = DEF.amount("cashRounding",
+      "cash_rounding", t -> t.cashRounding, (t, v) -> t.cashRounding = v).readOnly();
+
   public static final Relation<PosTransaction, PosStore> STORE_REL = DEF.manyToOne("store", () -> PosStore.DEF,
       "store_id");
   public static final Relation<PosTransaction, PosRegister> REGISTER_REL = DEF.manyToOne("register",
@@ -108,6 +144,12 @@ public final class PosTransaction extends StandardEntity {
       () -> Employee.DEF, "suspended_by_employee_id");
   public static final Relation<PosTransaction, Employee> VOIDED_BY_REL = DEF.manyToOne("voidedByEmployee",
       () -> Employee.DEF, "voided_by_employee_id");
+  public static final Relation<PosTransaction, Employee> COMPLETED_BY_REL = DEF.manyToOne(
+      "completedByEmployee", () -> Employee.DEF, "completed_by_employee_id");
+  public static final Relation<PosTransaction, Customer> INVOICED_CUSTOMER_REL = DEF.manyToOne(
+      "invoicedCustomer", () -> Customer.DEF, "invoiced_customer_id");
+  public static final Relation<PosTransaction, PosPayment> PAYMENTS_REL = DEF.oneToMany("payments",
+      () -> PosPayment.DEF, "transaction_id");
   public static final Relation<PosTransaction, PosTransactionLine> LINES_REL = DEF.oneToMany("lines",
       () -> PosTransactionLine.DEF, "transaction_id");
 
@@ -118,8 +160,15 @@ public final class PosTransaction extends StandardEntity {
       f.money(CURRENCY_ID).rounded();
       f.defaultValue(BigDecimal.ZERO); // computed on every save; zero until the first lines
     }
+    for (Field<PosTransaction, BigDecimal> f : List.of(PAID_AMOUNT, CHANGE_GIVEN, CASH_ROUNDING)) {
+      f.money(CURRENCY_ID).rounded();
+    }
+    INVOICE_ID.references(() -> PostedSalesInvoice.DEF);
+    JOURNAL_ENTRY_ID.references(() -> JournalEntry.DEF);
+    REGISTER_ENTRY_ID.references(() -> SalesRegisterEntry.DEF);
     STATUS.defaultValue(TransactionStatus.OPEN);
-    DEF.listColumns(STORE_ID, REGISTER_ID, STATUS, CUSTOMER_ID, OPENED_BY_EMPLOYEE_ID, TOTAL)
+    DEF.titleField(RECEIPT_NO)
+        .listColumns(STORE_ID, REGISTER_ID, STATUS, RECEIPT_NO, CUSTOMER_ID, OPENED_BY_EMPLOYEE_ID, TOTAL)
         .defaultSort(SortKey.desc(DEF.id()));
   }
 
@@ -147,4 +196,15 @@ public final class PosTransaction extends StandardEntity {
   private Long voidedByEmployeeId;
   private String voidReasonCode;
   private String voidNote;
+  private String receiptNo;
+  private LocalDate businessDate;
+  private Instant completedAt;
+  private Long completedByEmployeeId;
+  private Long invoicedCustomerId;
+  private Long invoiceId;
+  private Long journalEntryId;
+  private Long registerEntryId;
+  private BigDecimal paidAmount;
+  private BigDecimal changeGiven;
+  private BigDecimal cashRounding;
 }

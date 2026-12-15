@@ -51,6 +51,16 @@ public final class SalesInvoiceLine extends StandardEntity {
       l -> l.quantity, (l, v) -> l.quantity = v).required().scale(4);
   public static final Field<SalesInvoiceLine, Long> UNIT_OF_MEASURE_ID = DEF.integer("unitOfMeasureId",
       "unit_of_measure_id", l -> l.unitOfMeasureId, (l, v) -> l.unitOfMeasureId = v);
+  /**
+   * The line's unit and its conversion (§33.17): unitQuantity of the line's
+   * unit = stockQuantity of the product's stock unit, as when the line was
+   * made. 1 = 1 until units with conversions (§33.15 step 6); a POS sale's
+   * lines take its cart's.
+   */
+  public static final Field<SalesInvoiceLine, BigDecimal> UNIT_QUANTITY = DEF.quantity("unitQuantity",
+      "unit_quantity", l -> l.unitQuantity, (l, v) -> l.unitQuantity = v).readOnly();
+  public static final Field<SalesInvoiceLine, BigDecimal> STOCK_QUANTITY = DEF.quantity("stockQuantity",
+      "stock_quantity", l -> l.stockQuantity, (l, v) -> l.stockQuantity = v).readOnly();
   /** What PricingApi gave on the invoice's date, when the product is priced in the invoice's currency. */
   public static final Field<SalesInvoiceLine, BigDecimal> LIST_PRICE = DEF.unitPrice("listPrice", "list_price",
       l -> l.listPrice, (l, v) -> l.listPrice = v).readOnly();
@@ -96,6 +106,8 @@ public final class SalesInvoiceLine extends StandardEntity {
 
   /** In the invoice's currency: a unit price as given, the amounts rounded; lines in their position. */
   static {
+    UNIT_QUANTITY.defaultValue(BigDecimal.ONE);
+    STOCK_QUANTITY.defaultValue(BigDecimal.ONE);
     UNIT_PRICE.money(INVOICE_REL, SalesInvoice.CURRENCY_ID);
     LIST_PRICE.money(INVOICE_REL, SalesInvoice.CURRENCY_ID);
     DISCOUNT_AMOUNT.money(INVOICE_REL, SalesInvoice.CURRENCY_ID).rounded();
@@ -121,6 +133,8 @@ public final class SalesInvoiceLine extends StandardEntity {
   private String description;
   private BigDecimal quantity;
   private Long unitOfMeasureId;
+  private BigDecimal unitQuantity;
+  private BigDecimal stockQuantity;
   private BigDecimal listPrice;
   private BigDecimal unitPrice;
   private String priceOverrideReasonCode;

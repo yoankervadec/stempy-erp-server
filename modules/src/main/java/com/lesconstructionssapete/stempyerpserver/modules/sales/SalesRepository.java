@@ -91,7 +91,14 @@ public class SalesRepository {
    * invoice's. creditedLineId and returnToStock: a credit note's (§30.8).
    */
   public record PostingLine(long id, long lineNo, Long productId, BigDecimal quantity, BigDecimal lineAmount,
-      String taxCategoryCode, Long salesStaffId, Long creditedLineId, boolean returnToStock) {
+      String taxCategoryCode, Long salesStaffId, Long creditedLineId, boolean returnToStock,
+      BigDecimal unitQuantity, BigDecimal stockQuantity) {
+
+    /** The quantity in the product's stock unit (§33.17), to 4 decimals. */
+    public BigDecimal stockUnits() {
+      return unitQuantity.compareTo(stockQuantity) == 0 ? quantity
+          : quantity.multiply(stockQuantity).divide(unitQuantity, 4, java.math.RoundingMode.HALF_UP);
+    }
   }
 
   /** The accounts of the company's live setup (ids, null where none is set), and revenue by category. */
@@ -121,13 +128,13 @@ public class SalesRepository {
 
   private static final String LINE_COLUMNS = """
       id, line_no, product_id, quantity, line_amount, tax_category_code, sales_staff_id, credited_line_id,
-      return_to_stock""";
+      return_to_stock, unit_quantity, stock_quantity""";
 
   private static PostingLine line(ResultSet rs) throws SQLException {
     return new PostingLine(rs.getLong("id"), rs.getLong("line_no"), rs.getObject("product_id", Long.class),
         rs.getBigDecimal("quantity"), rs.getBigDecimal("line_amount"), rs.getString("tax_category_code"),
         rs.getObject("sales_staff_id", Long.class), rs.getObject("credited_line_id", Long.class),
-        rs.getBoolean("return_to_stock"));
+        rs.getBoolean("return_to_stock"), rs.getBigDecimal("unit_quantity"), rs.getBigDecimal("stock_quantity"));
   }
 
   /** A draft's live lines. */
@@ -283,17 +290,65 @@ public class SalesRepository {
     }
     Jdbc.update(uow, """
         INSERT INTO posted_sales_invoice_lines (id, company_id, version, invoice_id, line_no, product_id,
-          credited_line_id, return_to_stock, description, quantity, unit_of_measure_id, list_price, unit_price,
-          price_override_reason_code, discount_percent, discount_amount, discount_reason_code, order_discount_amount,
-          tax_category_code, line_amount, tax_amount, sales_staff_id, created_at, created_by, updated_at, updated_by)
+          credited_line_id, return_to_stock, description, quantity, unit_of_measure_id, unit_quantity, stock_quantity,
+          list_price, unit_price, price_override_reason_code, discount_percent, discount_amount, discount_reason_code,
+          order_discount_amount, tax_category_code, line_amount, tax_amount, sales_staff_id, created_at, created_by,
+          updated_at, updated_by)
         SELECT id, company_id, version, invoice_id, line_no, product_id, credited_line_id, return_to_stock,
-          description, quantity, unit_of_measure_id, list_price, unit_price, price_override_reason_code,
+          description, quantity, unit_of_measure_id, unit_quantity, stock_quantity, list_price, unit_price,
+          price_override_reason_code,
           discount_percent, discount_amount, discount_reason_code, order_discount_amount, tax_category_code,
           line_amount, tax_amount, sales_staff_id, created_at, created_by, updated_at, updated_by
         FROM sales_invoice_lines WHERE invoice_id = ? AND deleted_at IS NULL""", p.id());
     Jdbc.update(uow, "DELETE FROM sales_invoice_lines WHERE invoice_id = ?", p.id());
     Jdbc.update(uow, "DELETE FROM sales_invoices WHERE id = ?", p.id());
     return moved;
+  }
+
+  // ---- a sale created and posted in one call (§28.12): a POS completion ----
+
+  /**
+   * A draft written only to be posted in the same transaction (SalesApi.postSale):
+   * it takes its id from the drafts' table, as every invoice does, and posting
+   * moves it at once, so no other transaction ever sees it.
+   */
+  public record SaleDraft(long companyId, long customerId, long currencyId, LocalDate date, String placeOfSupply,
+      Long locationId, String customerReference, Long salesStaffId, BigDecimal subtotal, BigDecimal taxTotal,
+      BigDecimal total, Instant at, long userId) {
+  }
+
+  public record SaleDraftLine(long lineNo, long productId, String description, BigDecimal quantity,
+      Long unitOfMeasureId, BigDecimal unitQuantity, BigDecimal stockQuantity, BigDecimal listPrice,
+      BigDecimal unitPrice, String taxCategoryCode, BigDecimal lineAmount, BigDecimal taxAmount, Long salesStaffId) {
+  }
+
+  /** Writes the draft and its lines; returns its id. */
+  public long insertSaleDraft(UnitOfWork uow, SaleDraft d, List<SaleDraftLine> lines) {
+    long id = Jdbc.insert(uow, """
+        INSERT INTO sales_invoices (company_id, version, kind, status, customer_id, credited_invoice_id, currency_id,
+          invoice_date, due_date, place_of_supply, location_id, customer_reference, sales_staff_id, notes,
+          discount_percent, discount_amount, discount_reason_code, subtotal, line_discount_total, order_discount_total,
+          gst_amount, hst_amount, qst_amount, pst_amount, tax_total, total, created_at, created_by, updated_at,
+          updated_by, deleted_at, live_key)
+        VALUES (?, 0, 'INVOICE', 'DRAFT', ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, 0, 0, 0, 0, 0, 0, ?,
+          ?, ?, ?, ?, ?, NULL, 1)""",
+        d.companyId(), d.customerId(), d.currencyId(), d.date(), d.date(), d.placeOfSupply(), d.locationId(),
+        d.customerReference(), d.salesStaffId(), d.subtotal(), d.taxTotal(), d.total(), d.at(), d.userId(), d.at(),
+        d.userId());
+    for (SaleDraftLine l : lines) {
+      Jdbc.insert(uow, """
+          INSERT INTO sales_invoice_lines (company_id, version, invoice_id, line_no, product_id, credited_line_id,
+            return_to_stock, description, quantity, unit_of_measure_id, unit_quantity, stock_quantity, list_price,
+            unit_price, price_override_reason_code, discount_percent, discount_amount, discount_reason_code,
+            order_discount_amount, tax_category_code, line_amount, tax_amount, sales_staff_id, created_at, created_by,
+            updated_at, updated_by, deleted_at, live_key)
+          VALUES (?, 0, ?, ?, ?, NULL, TRUE, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, 0, ?, ?, ?, ?, ?, ?, ?, ?,
+            NULL, 1)""",
+          d.companyId(), id, l.lineNo(), l.productId(), l.description(), l.quantity(), l.unitOfMeasureId(),
+          l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.unitPrice(), l.taxCategoryCode(), l.lineAmount(),
+          l.taxAmount(), l.salesStaffId(), d.at(), d.userId(), d.at(), d.userId());
+    }
+    return id;
   }
 
   /** Whether the company has a posted invoice of this id (a draft posted meanwhile). */

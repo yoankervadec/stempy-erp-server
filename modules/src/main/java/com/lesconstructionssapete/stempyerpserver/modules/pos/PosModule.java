@@ -30,6 +30,17 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LinkJou
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCountedTendersOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionAccountsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionSalesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.CompleteCartOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindTenderOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCompletionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPaymentsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordPaymentOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.VoidPaymentOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesApi;
+import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentNumbers;
+import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentType;
+import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTypes;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.OpenSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordCashMovementOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RegisterHasSessionsOperation;
@@ -92,10 +103,12 @@ public class PosModule implements ERPModule {
   public static final String CASH_MOVEMENTS_PATH = "/pos/cash-movements";
   public static final String TRANSACTIONS_PATH = "/pos/transactions";
   public static final String TRANSACTION_LINES_PATH = "/pos/transaction-lines";
+  public static final String PAYMENTS_PATH = "/pos/payments";
 
   private final PosSetupRepository setupRepository = new PosSetupRepository();
   private final PosSessionRepository sessionRepository = new PosSessionRepository();
   private final PosCartRepository cartRepository = new PosCartRepository();
+  private final PosCheckoutRepository checkoutRepository = new PosCheckoutRepository();
 
   private final LoginThrottle tillThrottle;
   private final Clock clock;
@@ -141,7 +154,19 @@ public class PosModule implements ERPModule {
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
     entityRegistry.registerAll(PosSetup.class, TenderType.class, PosStore.class, PosRegister.class,
-        PosSession.class, PosCashMovement.class, PosTransaction.class, PosTransactionLine.class);
+        PosSession.class, PosCashMovement.class, PosTransaction.class, PosTransactionLine.class, PosPayment.class);
+  }
+
+  /**
+   * Receipts (§33.4, §33.15 step 4d): gapless, one counter per register, the
+   * register's id padded in front ("0003-000042"). A company may change the
+   * pattern; REGISTER is the only parameter.
+   */
+  @Override
+  public void registerDocumentTypes(DocumentTypes documentTypes) {
+    documentTypes.register(DocumentType.of(PosCheckoutService.RECEIPT_TYPE, "POS receipts")
+        .withParameters(PosCheckoutService.RECEIPT_REGISTER)
+        .withGaplessSeries("RCPT", "{" + PosCheckoutService.RECEIPT_REGISTER + ":4}-{SEQ:6}"));
   }
 
   /**
@@ -162,7 +187,8 @@ public class PosModule implements ERPModule {
         serviceRegistry.get(DevicesApi.class), serviceRegistry.get(InventoryApi.class),
         serviceRegistry.get(StaffApi.class), tillThrottle, clock);
     serviceRegistry.register(EmployeeAccess.class, service);
-    tills = new TillService(serviceRegistry.get(DevicesApi.class), new FindTillOperation(sessionRepository),
+    tills = new TillService(serviceRegistry.get(DevicesApi.class), serviceRegistry.get(GeneralLedgerApi.class),
+        new FindTillOperation(sessionRepository),
         new FindOpenSessionOperation(sessionRepository));
     drawer = new PosDrawerService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
         serviceRegistry.get(GeneralLedgerApi.class), serviceRegistry.get(PricingApi.class),
@@ -172,7 +198,8 @@ public class PosModule implements ERPModule {
         new LoadCountedTendersOperation(sessionRepository), new LoadSessionAccountsOperation(sessionRepository),
         new CloseSessionOperation(sessionRepository), new LoadSessionOperation(sessionRepository),
         new FindMovementOperation(sessionRepository), new FindCartOperation(cartRepository),
-        new ChangeCartStatusOperation(cartRepository, serviceRegistry.get(AuditLog.class)));
+        new ChangeCartStatusOperation(cartRepository, serviceRegistry.get(AuditLog.class)),
+        new LoadSessionSalesOperation(checkoutRepository));
     var walkIn = new CheckWalkInCustomerOperation(setupRepository);
     serviceRegistry.get(CustomersApi.class).addUsageCheck((uow, companyId, customerId) ->
         walkIn.execute(uow, new CheckWalkInCustomerOperation.Input(companyId, customerId)));
@@ -259,10 +286,18 @@ public class PosModule implements ERPModule {
         serviceRegistry.get(Messages.class), clock, new FindCartOperation(cartRepository),
         new LoadCartLinesOperation(cartRepository),
         new ChangeCartStatusOperation(cartRepository, serviceRegistry.get(AuditLog.class)),
-        new ListSuspendedCartsOperation(cartRepository));
+        new ListSuspendedCartsOperation(cartRepository), new LoadPaymentsOperation(checkoutRepository));
+    AuditLog audit = serviceRegistry.get(AuditLog.class);
+    PosCheckoutService checkout = new PosCheckoutService(serviceRegistry.get(UnitOfWorkFactory.class), tills, carts,
+        serviceRegistry.get(SalesApi.class), serviceRegistry.get(GeneralLedgerApi.class),
+        serviceRegistry.get(DocumentNumbers.class), serviceRegistry.get(Idempotency.class), clock,
+        new FindTenderOperation(checkoutRepository), new LoadPaymentsOperation(checkoutRepository),
+        new RecordPaymentOperation(checkoutRepository, audit), new VoidPaymentOperation(checkoutRepository, audit),
+        new LoadCompletionOperation(checkoutRepository), new LoadSessionAccountsOperation(sessionRepository),
+        new CompleteCartOperation(checkoutRepository, audit));
     PosCatalogService catalog = new PosCatalogService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
         serviceRegistry.get(ItemsApi.class), clock);
-    new PosCartController(carts, catalog, serviceRegistry.get(PermissionChecker.class)).register(routes);
+    new PosCartController(carts, checkout, catalog, serviceRegistry.get(PermissionChecker.class)).register(routes);
 
     entities.register(routes, TRANSACTIONS_PATH, PosTransaction.DEF, TRANSACTION, Action.READ);
     entities.rules(PosTransaction.DEF, rules);
@@ -274,7 +309,15 @@ public class PosModule implements ERPModule {
             PosTransaction.QST_AMOUNT, PosTransaction.PST_AMOUNT, PosTransaction.TAX_TOTAL, PosTransaction.TOTAL)
         .section("status", 2, PosTransaction.SUSPENDED_AT, PosTransaction.SUSPENDED_BY_EMPLOYEE_ID,
             PosTransaction.VOIDED_AT, PosTransaction.VOIDED_BY_EMPLOYEE_ID, PosTransaction.VOID_REASON_CODE,
-            PosTransaction.VOID_NOTE));
+            PosTransaction.VOID_NOTE)
+        .section("completion", 2, PosTransaction.RECEIPT_NO, PosTransaction.BUSINESS_DATE,
+            PosTransaction.COMPLETED_AT, PosTransaction.COMPLETED_BY_EMPLOYEE_ID, PosTransaction.INVOICED_CUSTOMER_ID,
+            PosTransaction.INVOICE_ID, PosTransaction.JOURNAL_ENTRY_ID, PosTransaction.REGISTER_ENTRY_ID)
+        .section("payment", 2, PosTransaction.PAID_AMOUNT, PosTransaction.CHANGE_GIVEN,
+            PosTransaction.CASH_ROUNDING));
     entities.register(routes, TRANSACTION_LINES_PATH, PosTransactionLine.DEF, TRANSACTION, Action.READ);
+    // payments (§33.5), read-only in the back office; the tenders' entries open their cart (§23.15 C12)
+    entities.register(routes, PAYMENTS_PATH, PosPayment.DEF, TRANSACTION, Action.READ);
+    entities.source(PosTransaction.DEF, CheckoutJournal.SOURCE);
   }
 }

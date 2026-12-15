@@ -51,6 +51,11 @@ public final class PostedSalesInvoiceLine extends StandardEntity {
       l -> l.quantity, (l, v) -> l.quantity = v).scale(4).readOnly();
   public static final Field<PostedSalesInvoiceLine, Long> UNIT_OF_MEASURE_ID = DEF.integer("unitOfMeasureId",
       "unit_of_measure_id", l -> l.unitOfMeasureId, (l, v) -> l.unitOfMeasureId = v).readOnly();
+  /** The line's unit and its conversion (§33.17): unitQuantity of its unit = stockQuantity of the stock unit. */
+  public static final Field<PostedSalesInvoiceLine, BigDecimal> UNIT_QUANTITY = DEF.quantity("unitQuantity",
+      "unit_quantity", l -> l.unitQuantity, (l, v) -> l.unitQuantity = v).readOnly();
+  public static final Field<PostedSalesInvoiceLine, BigDecimal> STOCK_QUANTITY = DEF.quantity("stockQuantity",
+      "stock_quantity", l -> l.stockQuantity, (l, v) -> l.stockQuantity = v).readOnly();
   /** What PricingApi gave on the invoice's date, when the product is priced in the invoice's currency. */
   public static final Field<PostedSalesInvoiceLine, BigDecimal> LIST_PRICE = DEF.unitPrice("listPrice", "list_price",
       l -> l.listPrice, (l, v) -> l.listPrice = v).readOnly();
@@ -128,6 +133,8 @@ public final class PostedSalesInvoiceLine extends StandardEntity {
   private String description;
   private BigDecimal quantity;
   private Long unitOfMeasureId;
+  private BigDecimal unitQuantity;
+  private BigDecimal stockQuantity;
   private BigDecimal listPrice;
   private BigDecimal unitPrice;
   private String priceOverrideReasonCode;
