@@ -48,6 +48,24 @@ public class DimensionRepository {
         companyId, code);
   }
 
+  /** A dimension value of the company by id, deleted or not, with its dimension. */
+  public record ValueRow(long valueId, String valueCode, boolean valueEnabled, boolean valueLive,
+      String dimensionCode, boolean dimensionEnabled, boolean dimensionLive) {
+  }
+
+  public Optional<ValueRow> findValue(UnitOfWork uow, long companyId, long valueId) {
+    return Jdbc.queryFirst(uow, """
+        SELECT v.id, v.code, v.is_enabled, v.deleted_at IS NULL AS value_live, d.code AS dimension_code,
+               d.is_enabled AS dimension_enabled, d.deleted_at IS NULL AS dimension_live
+          FROM gl_dimension_values v
+          JOIN gl_dimensions d ON d.company_id = v.company_id AND d.id = v.dimension_id
+         WHERE v.company_id = ? AND v.id = ?""",
+        rs -> new ValueRow(rs.getLong("id"), rs.getString("code"), rs.getBoolean("is_enabled"),
+            rs.getBoolean("value_live"), rs.getString("dimension_code"), rs.getBoolean("dimension_enabled"),
+            rs.getBoolean("dimension_live")),
+        companyId, valueId);
+  }
+
   /** The dimension with this code and its value with that code, if any. */
   public Optional<PairRow> findPair(UnitOfWork uow, long companyId, String dimensionCode, String valueCode) {
     return Jdbc.queryFirst(uow, """

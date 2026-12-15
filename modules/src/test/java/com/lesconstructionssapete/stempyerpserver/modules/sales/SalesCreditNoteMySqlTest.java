@@ -224,6 +224,23 @@ class SalesCreditNoteMySqlTest {
     SalesInvoicePosted event = EVENTS.stream().filter(e -> e.invoiceId() == id(note)).findFirst().orElseThrow();
     assertEquals("CREDIT_NOTE", event.kind());
     assertEquals(invoiceId, event.creditedInvoiceId());
+    // the customer ledger: the credit note applied to the invoice, which stays open for the rest (§33.15 step 4d)
+    JsonNode invoiceEntry = ledgerEntry(invoiceId);
+    JsonNode noteEntry = ledgerEntry(id(note));
+    assertEquals("CREDIT_NOTE", noteEntry.get("entryType").asText());
+    assertAmount("-114.98", noteEntry.get("amount"));
+    assertAmount("0", noteEntry.get("openAmount"));
+    assertEquals(id(invoiceEntry), noteEntry.get("appliedToEntryId").asLong());
+    assertAmount(new BigDecimal(invoice.get("total").asText()).subtract(new BigDecimal("114.98")).toPlainString(),
+        invoiceEntry.get("openAmount"));
+  }
+
+  /** The customer ledger entry a posted invoice or credit note wrote. */
+  private static JsonNode ledgerEntry(long postedId) throws Exception {
+    JsonNode rows = ok(200, send("QUERY", SalesModule.LEDGER_PATH, """
+        {"where": {"field": "sourceId", "op": "equals", "value": %d}}""".formatted(postedId))).get("data");
+    assertEquals(1, rows.size(), rows.toString());
+    return rows.get(0);
   }
 
   @Test

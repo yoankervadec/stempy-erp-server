@@ -1,9 +1,12 @@
 package com.lesconstructionssapete.stempyerpserver.modules.pos;
 
+import java.util.Map;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.modules.devices.DevicesApi;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.DevicesApi.PairedWorkstation;
+import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
+import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi.DimensionValueInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.StoredSession;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.TillRegister;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOpenSessionOperation;
@@ -27,11 +30,14 @@ public class TillService {
   }
 
   private final DevicesApi devices;
+  private final GeneralLedgerApi generalLedger;
   private final FindTillOperation findTill;
   private final FindOpenSessionOperation findOpenSession;
 
-  public TillService(DevicesApi devices, FindTillOperation findTill, FindOpenSessionOperation findOpenSession) {
+  public TillService(DevicesApi devices, GeneralLedgerApi generalLedger, FindTillOperation findTill,
+      FindOpenSessionOperation findOpenSession) {
     this.devices = devices;
+    this.generalLedger = generalLedger;
     this.findTill = findTill;
     this.findOpenSession = findOpenSession;
   }
@@ -59,6 +65,20 @@ public class TillService {
       throw new ForbiddenException("POS_SESSION_REQUIRED", "Sign in to the POS with a staff ID and PIN first");
     }
     return rc.employeeId();
+  }
+
+  /**
+   * The store's dimension for the entries the POS posts (§33.2): its STORE
+   * value's dimension and value codes, as a journal line takes them; none
+   * when the store names no value, or one disabled or deleted since.
+   */
+  public Map<String, String> storeDimensions(UnitOfWork uow, RequestContext rc, TillRegister register) {
+    if (register.storeDimensionValueId() == null) {
+      return Map.of();
+    }
+    return generalLedger.dimensionValue(uow, rc.companyId(), register.storeDimensionValueId())
+        .filter(DimensionValueInfo::isUsable)
+        .map(v -> Map.of(v.dimensionCode(), v.valueCode())).orElse(Map.of());
   }
 
   /** The register's open drawer session, if any; lock: FOR UPDATE. */

@@ -64,6 +64,19 @@ public interface GeneralLedgerApi {
   Optional<AccountInfo> account(UnitOfWork uow, long companyId, long accountId);
 
   /**
+   * A dimension value of the company, for a module that stores one in its own
+   * setup and tags its entries with it (a POS store's STORE value, §33.2):
+   * the codes a {@link LineRequest#dimension} takes. Empty when
+   * {@code valueId} isn't a value of {@code companyId}. A posting checks the
+   * value as it checks any: a disabled or deleted one is refused there.
+   */
+  Optional<DimensionValueInfo> dimensionValue(UnitOfWork uow, long companyId, long valueId);
+
+  /** @param isUsable the value and its dimension are live and enabled */
+  record DimensionValueInfo(long id, String dimensionCode, String valueCode, boolean isUsable) {
+  }
+
+  /**
    * What another module may know of an account.
    *
    * @param accountType ASSET, LIABILITY, EQUITY, REVENUE or EXPENSE

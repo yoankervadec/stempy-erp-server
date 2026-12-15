@@ -16,6 +16,7 @@ import java.util.Set;
 
 import com.lesconstructionssapete.stempyerpserver.modules.gl.events.JournalEntryPosted;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.FindAccountOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.FindDimensionValueOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.FindJournalEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.InsertJournalEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.ListJournalLinesOperation;
@@ -69,11 +70,12 @@ public class JournalPostingService implements GeneralLedgerApi {
   private final ListJournalLinesOperation listLines;
   private final MarkReversedOperation markReversed;
   private final FindAccountOperation findAccount;
+  private final FindDimensionValueOperation findDimensionValue;
 
   public JournalPostingService(DimensionService dimensions, DocumentNumbers numbers, EventBus eventBus, Clock clock,
       LoadPostingContextOperation loadContext, InsertJournalEntryOperation insertEntry,
       FindJournalEntryOperation findEntry, ListJournalLinesOperation listLines, MarkReversedOperation markReversed,
-      FindAccountOperation findAccount) {
+      FindAccountOperation findAccount, FindDimensionValueOperation findDimensionValue) {
     this.dimensions = dimensions;
     this.numbers = numbers;
     this.eventBus = eventBus;
@@ -84,6 +86,14 @@ public class JournalPostingService implements GeneralLedgerApi {
     this.listLines = listLines;
     this.markReversed = markReversed;
     this.findAccount = findAccount;
+    this.findDimensionValue = findDimensionValue;
+  }
+
+  @Override
+  public Optional<DimensionValueInfo> dimensionValue(UnitOfWork uow, long companyId, long valueId) {
+    return findDimensionValue.execute(uow, new FindDimensionValueOperation.Input(companyId, valueId))
+        .map(v -> new DimensionValueInfo(v.valueId(), v.dimensionCode(), v.valueCode(), v.valueEnabled()
+            && v.valueLive() && v.dimensionEnabled() && v.dimensionLive()));
   }
 
   @Override

@@ -240,6 +240,12 @@ salesInvoiceLine.field.quantity:
 salesInvoiceLine.field.unitOfMeasureId:
   en: Unit
   fr: Unité
+salesInvoiceLine.field.unitQuantity:
+  en: Unit quantity
+  fr: Quantité de l'unité
+salesInvoiceLine.field.stockQuantity:
+  en: Stock quantity
+  fr: Quantité en stock
 salesInvoiceLine.field.unitPrice:
   en: Unit price
   fr: Prix unitaire
@@ -694,6 +700,12 @@ postedSalesInvoiceLine.field.quantity:
 postedSalesInvoiceLine.field.unitOfMeasureId:
   en: Unit
   fr: Unité
+postedSalesInvoiceLine.field.unitQuantity:
+  en: Unit quantity
+  fr: Quantité de l'unité
+postedSalesInvoiceLine.field.stockQuantity:
+  en: Stock quantity
+  fr: Quantité en stock
 postedSalesInvoiceLine.field.unitPrice:
   en: Unit price
   fr: Prix unitaire
@@ -873,3 +885,50 @@ enum.RegisterLinkKind.CUSTOMER_LEDGER_ENTRY:
 enum.RegisterLinkKind.STORED_VALUE_ENTRY:
   en: Stored value entry
   fr: Écriture de valeur stockée
+
+# the customer ledger (§33.15 step 4d)
+customerLedgerEntry:
+  en: Customer ledger
+  fr: Grand livre clients
+customerLedgerEntry.one:
+  en: Customer ledger entry
+  fr: Écriture du grand livre clients
+customerLedgerEntry.field.customerId:
+  en: Customer
+  fr: Client
+customerLedgerEntry.field.entryDate:
+  en: Date
+  fr: Date
+customerLedgerEntry.field.entryType:
+  en: Type
+  fr: Type
+customerLedgerEntry.field.amount:
+  en: Amount
+  fr: Montant
+customerLedgerEntry.field.openAmount:
+  en: Open amount
+  fr: Solde ouvert
+customerLedgerEntry.field.sourceType:
+  en: Source
+  fr: Origine
+customerLedgerEntry.field.sourceId:
+  en: Source id
+  fr: Id de l'origine
+customerLedgerEntry.field.sourceNo:
+  en: Document no.
+  fr: No de document
+customerLedgerEntry.field.customerOrderId:
+  en: Customer order
+  fr: Commande client
+customerLedgerEntry.field.appliedToEntryId:
+  en: Applied to
+  fr: Appliquée à
+enum.LedgerEntryType.INVOICE:
+  en: Invoice
+  fr: Facture
+enum.LedgerEntryType.CREDIT_NOTE:
+  en: Credit note
+  fr: Note de crédit
+enum.LedgerEntryType.PAYMENT:
+  en: Payment
+  fr: Paiement

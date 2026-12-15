@@ -21,6 +21,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.C
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi.CustomerInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesApi.RegisterLinkKind;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesApi.RegisterSourceType;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.LineTaxRow;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.Posted;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.PostingInvoice;
@@ -28,6 +30,10 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.PostingSetup;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.events.SalesInvoicePosted;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyCreditOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindLedgerEntryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.InsertSaleDraftOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordLedgerEntryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordRegisterEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadInvoiceForPostingOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadPostingSetupOperation;
@@ -101,14 +107,19 @@ public class SalesPostingService {
   private final CommissionPostingService commissions;
   private final SalesStockService stock;
   private final InventoryApi inventory;
-  private final SalesApi sales;
+  private final RecordRegisterEntryOperation recordRegisterEntry;
+  private final RecordLedgerEntryOperation recordLedgerEntry;
+  private final FindLedgerEntryOperation findLedgerEntry;
+  private final InsertSaleDraftOperation insertSaleDraft;
 
   SalesPostingService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, CustomersApi customers,
       ItemsApi items, TaxApi taxes, CompanyApi company, CurrencyResolver currencies, GeneralLedgerApi generalLedger,
       DocumentNumbers numbers, EventBus eventBus, Clock clock, LoadInvoiceForPostingOperation loadInvoice,
       LoadPostingSetupOperation loadSetup, MarkInvoicePostedOperation markPosted, FindInvoiceOperation findInvoice,
       ApplyCreditOperation applyCredit, CommissionPostingService commissions, SalesStockService stock,
-      InventoryApi inventory, SalesApi sales) {
+      InventoryApi inventory, RecordRegisterEntryOperation recordRegisterEntry,
+      RecordLedgerEntryOperation recordLedgerEntry, FindLedgerEntryOperation findLedgerEntry,
+      InsertSaleDraftOperation insertSaleDraft) {
     this.uowFactory = uowFactory;
     this.permissions = permissions;
     this.customers = customers;
@@ -128,7 +139,18 @@ public class SalesPostingService {
     this.commissions = commissions;
     this.stock = stock;
     this.inventory = inventory;
-    this.sales = sales;
+    this.recordRegisterEntry = recordRegisterEntry;
+    this.recordLedgerEntry = recordLedgerEntry;
+    this.findLedgerEntry = findLedgerEntry;
+    this.insertSaleDraft = insertSaleDraft;
+  }
+
+  /**
+   * What a posting wrote, for SalesApi.postSale's caller. Amounts of
+   * {@code amounts} in the base currency, signed as the sale.
+   */
+  record Outcome(long invoiceId, String invoiceNo, BigDecimal total, JournalEntryRef entry, long receivablesAccountId,
+      long ledgerEntryId, Long siteId, SalesApi.RegisterAmounts amounts) {
   }
 
   /**
@@ -137,13 +159,34 @@ public class SalesPostingService {
    */
   public void post(RequestContext rc, long invoiceId, Long expectedVersion) {
     permissions.require(rc, POST_PERMISSION);
-    uowFactory.execute(uow -> {
-      post(uow, rc, invoiceId, expectedVersion);
-      return null;
-    });
+    uowFactory.execute(uow -> post(uow, rc, invoiceId, expectedVersion, true));
   }
 
-  private void post(UnitOfWork uow, RequestContext rc, long invoiceId, Long expectedVersion) {
+  /**
+   * SalesApi.postSale (§28.12): the sale written as a draft in the caller's
+   * transaction, then posted as any draft, without a register entry of its
+   * own. No other transaction ever sees the draft.
+   */
+  SalesApi.PostedSale postSale(UnitOfWork uow, RequestContext rc, SalesApi.Sale sale) {
+    Instant now = clock.instant();
+    List<SalesRepository.SaleDraftLine> lines = new ArrayList<>();
+    for (int i = 0; i < sale.lines().size(); i++) {
+      SalesApi.SaleLine l = sale.lines().get(i);
+      lines.add(new SalesRepository.SaleDraftLine(i + 1, l.productId(), l.description(), l.quantity(),
+          l.unitOfMeasureId(), l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.unitPrice(),
+          l.taxCategoryCode(), l.lineAmount(), l.taxAmount(), l.salesStaffId()));
+    }
+    long id = insertSaleDraft.execute(uow, new InsertSaleDraftOperation.Input(new SalesRepository.SaleDraft(
+        rc.companyId(), sale.customerId(), sale.currencyId(), sale.date(), sale.placeOfSupply(), sale.locationId(),
+        sale.customerReference(), sale.salesStaffId(), sale.subtotal(), sale.taxTotal(), sale.total(), now,
+        rc.userId()), lines));
+    Outcome o = post(uow, rc, id, null, false);
+    return new SalesApi.PostedSale(o.invoiceId(), o.invoiceNo(), o.total(), o.entry().id(), o.entry().entryNo(),
+        o.receivablesAccountId(), o.ledgerEntryId(), o.siteId(), o.amounts());
+  }
+
+  /** @param ownEntry write the posting's own register entry: false for a POS sale, whose caller writes one */
+  private Outcome post(UnitOfWork uow, RequestContext rc, long invoiceId, Long expectedVersion, boolean ownEntry) {
     long companyId = rc.companyId();
     var loaded = loadInvoice.execute(uow, new LoadInvoiceForPostingOperation.Input(companyId, invoiceId))
         .orElseThrow(() -> findInvoice.execute(uow, new FindInvoiceOperation.Input(companyId, invoiceId, false))
@@ -311,36 +354,53 @@ public class SalesPostingService {
       applyCredit.execute(uow, new ApplyCreditOperation.Input(companyId, credited.id(), credited.creditedTotal(),
           credited.total(), total.amount(), invoiceNo, now, rc.userId(), rc.requestId()));
     }
-    sales.register(uow, rc, registerEntry(uow, companyId, invoice, invoiceNo, creditNote, rate, base,
-        baseSubtotal, journal.receivables().amount(), subtotal, entry, rc.userId()));
+    // the customer ledger (§33.6): owed in full, or a credit applied to the invoice it credits
+    BigDecimal sign = creditNote ? BigDecimal.ONE.negate() : BigDecimal.ONE;
+    Long creditedEntry = credited == null ? null : findLedgerEntry.execute(uow, new FindLedgerEntryOperation.Input(
+        companyId, RegisterSourceType.SALES_INVOICE, credited.id(), LedgerEntryType.INVOICE)).orElse(null);
+    long ledgerEntryId = recordLedgerEntry.execute(uow, new CustomerLedgerRepository.NewEntry(companyId,
+        invoice.customerId(), invoice.invoiceDate(), creditNote ? LedgerEntryType.CREDIT_NOTE : LedgerEntryType.INVOICE,
+        journal.receivables().amount().multiply(sign), null, RegisterSourceType.SALES_INVOICE, invoiceId, invoiceNo,
+        null, creditedEntry, now, rc.userId()));
+    Long siteId = siteOf(uow, companyId, invoice);
+    SalesApi.RegisterAmounts amounts = amounts(invoice, creditNote, rate, base, baseSubtotal,
+        journal.receivables().amount(), subtotal);
+    if (ownEntry) {
+      recordRegisterEntry.execute(uow, new RecordRegisterEntryOperation.Input(companyId, new SalesApi.RegisterEntry(
+          invoice.invoiceDate(), RegisterSourceType.SALES_INVOICE, invoiceId, invoiceNo, invoice.customerId(), null,
+          null, siteId, rc.userId(), amounts, List.of(
+              new SalesApi.RegisterLink(creditNote ? RegisterLinkKind.CREDIT_NOTE : RegisterLinkKind.INVOICE,
+                  invoiceId, invoiceNo),
+              new SalesApi.RegisterLink(RegisterLinkKind.GL_ENTRY, entry.id(), entry.entryNo()),
+              new SalesApi.RegisterLink(RegisterLinkKind.CUSTOMER_LEDGER_ENTRY, ledgerEntryId, invoiceNo))),
+          now, rc.userId()));
+    }
     eventBus.publish(uow, new SalesInvoicePosted(companyId, rc.userId(), invoiceId, invoice.kind().name(), invoiceNo,
         invoice.customerId(), invoice.creditedInvoiceId(), invoice.invoiceDate(), invoice.dueDate(),
         currency.getCurrencyCode(), total.amount(), rate, journal.receivables().amount(), entry.id()));
+    return new Outcome(invoiceId, invoiceNo, total.amount(), entry, receivables, ledgerEntryId, siteId, amounts);
   }
 
   /**
-   * The posting's sales register entry (§28.12): the document and its GL
-   * entry, in the base currency as the entry has it, the whole total on
-   * account; a credit note's amounts below zero. The site is the location's.
+   * The posting's amounts for the sales register (§28.12), in the base
+   * currency as the entry has them, the whole total on account; a credit
+   * note's below zero.
    */
-  private SalesApi.RegisterEntry registerEntry(UnitOfWork uow, long companyId, PostingInvoice invoice,
-      String invoiceNo, boolean creditNote, BigDecimal rate, Currency base, BigDecimal baseSubtotal,
-      BigDecimal baseTotal, Money subtotal, JournalEntryRef entry, long userId) {
-    Long siteId = invoice.locationId() == null ? null
-        : Optional.ofNullable(inventory.locations(uow, companyId, List.of(invoice.locationId()))
-            .get(invoice.locationId())).map(InventoryApi.LocationInfo::siteId).orElse(null);
+  private static SalesApi.RegisterAmounts amounts(PostingInvoice invoice, boolean creditNote, BigDecimal rate,
+      Currency base, BigDecimal baseSubtotal, BigDecimal baseTotal, Money subtotal) {
     BigDecimal sign = creditNote ? BigDecimal.ONE.negate() : BigDecimal.ONE;
     BigDecimal discount = Money.of(invoice.discountTotal().multiply(rate), base).rounded().amount();
     BigDecimal gross = Money.of(subtotal.amount().add(invoice.discountTotal()).multiply(rate), base).rounded()
         .amount();
-    SalesApi.RegisterAmounts amounts = SalesApi.RegisterAmounts.onAccount(gross.multiply(sign),
-        discount.multiply(sign), baseSubtotal.multiply(sign), baseTotal.subtract(baseSubtotal).multiply(sign),
-        baseTotal.multiply(sign));
-    return new SalesApi.RegisterEntry(invoice.invoiceDate(), RegisterSourceType.SALES_INVOICE, invoice.id(),
-        invoiceNo, invoice.customerId(), null, null, siteId, userId, amounts, List.of(
-            new SalesApi.RegisterLink(creditNote ? RegisterLinkKind.CREDIT_NOTE : RegisterLinkKind.INVOICE,
-                invoice.id(), invoiceNo),
-            new SalesApi.RegisterLink(RegisterLinkKind.GL_ENTRY, entry.id(), entry.entryNo())));
+    return SalesApi.RegisterAmounts.onAccount(gross.multiply(sign), discount.multiply(sign),
+        baseSubtotal.multiply(sign), baseTotal.subtract(baseSubtotal).multiply(sign), baseTotal.multiply(sign));
+  }
+
+  /** Where the sale was made: its location's site; null when it names none. */
+  private Long siteOf(UnitOfWork uow, long companyId, PostingInvoice invoice) {
+    return invoice.locationId() == null ? null
+        : Optional.ofNullable(inventory.locations(uow, companyId, List.of(invoice.locationId()))
+            .get(invoice.locationId())).map(InventoryApi.LocationInfo::siteId).orElse(null);
   }
 
   /**

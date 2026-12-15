@@ -8,6 +8,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.CreateFi
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.DescribeAccountLocksOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.DescribeDimensionSetOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.FindAccountOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.FindDimensionValueOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.FindJournalEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.FindOrCreateDimensionSetOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.operations.FindPeriodOperation;
@@ -129,7 +130,8 @@ public class GlModule implements ERPModule {
         serviceRegistry.get(EventBus.class), clock,
         new LoadPostingContextOperation(journalRepository, periodRepository, accountRepository, dimensionRepository),
         new InsertJournalEntryOperation(journalRepository, audit), findEntry, listLines,
-        new MarkReversedOperation(journalRepository, audit), findAccount);
+        new MarkReversedOperation(journalRepository, audit), findAccount,
+        new FindDimensionValueOperation(dimensionRepository));
     serviceRegistry.register(GeneralLedgerApi.class, posting);
     journal = new JournalService(uowFactory, permissions, posting, dimensions,
         serviceRegistry.get(Idempotency.class), findEntry, listLines,

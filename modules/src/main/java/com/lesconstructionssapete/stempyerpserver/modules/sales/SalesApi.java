@@ -11,14 +11,101 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  * Public API of the sales module, published in the ServiceRegistry. Other
  * modules write to the sales register through it (docs/ARCHITECTURE.md
  * §28.12), in the transaction that completes what the entry records: the POS
- * at a transaction's completion (§33.15 step 4d). No permission is checked:
- * the caller checked its own. Entries are recorded as created by
- * {@code rc.userId()}.
+ * at a transaction's completion (§33.15 step 4d). The POS also creates and
+ * posts its sale's invoice through it, and records the payment in the
+ * customer ledger (§33.6). No permission is checked: the caller checked its
+ * own. What it writes is recorded as created by {@code rc.userId()}.
  */
 public interface SalesApi {
 
+  /** What a sales register entry records (docs/ARCHITECTURE.md §28.12). */
+  enum RegisterSourceType {
+    /** A completed POS transaction: a sale, a pickup, a deposit, a return, any mix of them (§33.4). */
+    POS_TRANSACTION,
+    /** A sales order posted outside the POS (§33.8). */
+    SALES_ORDER,
+    /** A back-office invoice or credit note posted. */
+    SALES_INVOICE
+  }
+
+  /** What a sales register entry posted, one link each (docs/ARCHITECTURE.md §28.12). */
+  enum RegisterLinkKind {
+    INVOICE,
+    CREDIT_NOTE,
+    GL_ENTRY,
+    CUSTOMER_LEDGER_ENTRY,
+    STORED_VALUE_ENTRY
+  }
+
+
   /** One register entry, with what it posted; returns its id. */
   long register(UnitOfWork uow, RequestContext rc, RegisterEntry entry);
+
+  /**
+   * Creates an invoice and posts it at once (§28.12): it goes straight to
+   * the posted tables, as a draft posted by POST /sales/invoices/{id}/post
+   * would (taxes recalculated on its date, its gapless number, stock and
+   * cost of goods sold, commissions, the GL entry, the customer ledger's
+   * INVOICE entry, SalesInvoicePosted), but writes no register entry: the
+   * caller writes its own, for the whole transaction. Refusals are posting's
+   * (422 on {@code lines[i]...}, 409 SALES_SETUP_INCOMPLETE,
+   * INVENTORY_SETUP_INCOMPLETE, INSUFFICIENT_STOCK, PERIOD_CLOSED...); the
+   * caller's transaction rolls back with them.
+   */
+  PostedSale postSale(UnitOfWork uow, RequestContext rc, Sale sale);
+
+  /**
+   * A payment in the customer ledger (§33.6), applied to the entry it pays
+   * (an invoice's): a PAYMENT entry below zero; returns its id.
+   */
+  long recordPayment(UnitOfWork uow, RequestContext rc, LedgerPayment payment);
+
+  /**
+   * A sale to invoice and post. Amounts in the currency's; the lines as
+   * priced by the caller, the taxes recalculated at posting.
+   *
+   * @param customerReference shown on the invoice: a POS receipt's number
+   * @param salesStaffId      each line's sales staff member when it names none
+   */
+  record Sale(LocalDate date, long customerId, long currencyId, String placeOfSupply, Long locationId,
+      String customerReference, Long salesStaffId, BigDecimal subtotal, BigDecimal taxTotal, BigDecimal total,
+      List<SaleLine> lines) {
+
+    public Sale {
+      lines = List.copyOf(lines);
+    }
+  }
+
+  /**
+   * A line of a sale: a product in a unit with its conversion to the stock
+   * unit (§33.17), its prices and amount, the tax it had when priced.
+   */
+  record SaleLine(long productId, String description, BigDecimal quantity, Long unitOfMeasureId,
+      BigDecimal unitQuantity, BigDecimal stockQuantity, BigDecimal listPrice, BigDecimal unitPrice,
+      String taxCategoryCode, BigDecimal lineAmount, BigDecimal taxAmount, Long salesStaffId) {
+  }
+
+  /**
+   * The posted invoice.
+   *
+   * @param total                its total in its currency, as posted
+   * @param receivablesAccountId what its entry debited: a payment credits it
+   * @param ledgerEntryId        its INVOICE entry in the customer ledger
+   * @param siteId               its location's site; null when it moved no stock
+   * @param amounts              in the base currency, all of it on account
+   */
+  record PostedSale(long invoiceId, String invoiceNo, BigDecimal total, long journalEntryId, String journalEntryNo,
+      long receivablesAccountId, long ledgerEntryId, Long siteId, RegisterAmounts amounts) {
+  }
+
+  /**
+   * A payment to record. {@code amount} above zero, in the base currency;
+   * {@code sourceId} and {@code sourceNo} the POS transaction and its
+   * receipt.
+   */
+  record LedgerPayment(long customerId, LocalDate date, RegisterSourceType sourceType, long sourceId,
+      String sourceNo, BigDecimal amount, Long appliedToEntryId) {
+  }
 
   /**
    * A sales register entry. Amounts in the base currency, converted as the GL

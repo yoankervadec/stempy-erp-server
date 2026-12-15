@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.pos;
 import java.util.Map;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.IdempotencyKey;
 import com.lesconstructionssapete.stempyerpserver.platform.security.DeviceKeys;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
@@ -29,10 +30,15 @@ import io.javalin.http.Context;
  * POST  /pos/carts/{id}/suspend    {note, version}
  * POST  /pos/carts/{id}/resume
  * POST  /pos/carts/{id}/void       {reasonCode, note, version}: with lines, pos.transaction.void too
+ * POST  /pos/carts/{id}/payments   {tenderTypeId, amount, reference, bank, cardLast4} -> {cart, checkout, warnings};
+ *                                  Idempotency-Key optional
+ * POST  /pos/carts/{id}/payments/{paymentId}/void
+ * POST  /pos/carts/{id}/complete   {version}: the paid cart posted, its receipt numbered; Idempotency-Key optional
  * GET   /pos/catalog?cursor=       the register catalog (§33.17)
  *
- * In the back office, /pos/transactions and /pos/transaction-lines are
- * read-only entity routes (posAdmin.transaction.read), registered by PosModule.
+ * In the back office, /pos/transactions, /pos/transaction-lines and
+ * /pos/payments are read-only entity routes (posAdmin.transaction.read),
+ * registered by PosModule.
  */
 public class PosCartController {
 
@@ -40,11 +46,14 @@ public class PosCartController {
   public static final String CATALOG_PATH = "/pos/catalog";
 
   private final PosCartService carts;
+  private final PosCheckoutService checkout;
   private final PosCatalogService catalog;
   private final PermissionChecker permissions;
 
-  public PosCartController(PosCartService carts, PosCatalogService catalog, PermissionChecker permissions) {
+  public PosCartController(PosCartService carts, PosCheckoutService checkout, PosCatalogService catalog,
+      PermissionChecker permissions) {
     this.carts = carts;
+    this.checkout = checkout;
     this.catalog = catalog;
     this.permissions = permissions;
   }
@@ -86,6 +95,18 @@ public class PosCartController {
       RequestContext rc = require(ctx);
       ctx.json(carts.voidCart(rc, deviceKey(ctx), id(ctx), body(ctx)));
     });
+    routes.post(one + "/payments", ctx -> {
+      RequestContext rc = require(ctx);
+      reply(ctx, checkout.pay(rc, deviceKey(ctx), id(ctx), body(ctx), ctx.header(IdempotencyKey.HEADER)));
+    });
+    routes.post(one + "/payments/{paymentId}/void", ctx -> {
+      RequestContext rc = require(ctx);
+      ctx.json(checkout.voidPayment(rc, deviceKey(ctx), id(ctx), paymentId(ctx)));
+    });
+    routes.post(one + "/complete", ctx -> {
+      RequestContext rc = require(ctx);
+      reply(ctx, checkout.complete(rc, deviceKey(ctx), id(ctx), body(ctx), ctx.header(IdempotencyKey.HEADER)));
+    });
     routes.get(CATALOG_PATH, ctx -> ctx.json(catalog.page(require(ctx), ctx.queryParam("cursor"))));
   }
 
@@ -93,6 +114,27 @@ public class PosCartController {
     RequestContext rc = RequestContexts.require(ctx);
     permissions.require(rc, PosService.SIGN_IN);
     return rc;
+  }
+
+  private static void reply(Context ctx, PosCheckoutService.Answer answer) {
+    if (answer.replayed()) {
+      ctx.header(PosDrawerController.REPLAYED_HEADER, "true");
+    }
+    ctx.json(answer.body());
+  }
+
+  /** The {paymentId} of the path: 404 NOT_FOUND unless a positive id. */
+  private static long paymentId(Context ctx) {
+    String raw = ctx.pathParam("paymentId");
+    try {
+      long id = Long.parseLong(raw);
+      if (id > 0) {
+        return id;
+      }
+    } catch (NumberFormatException e) {
+      // below
+    }
+    throw new ResourceNotFoundException("NOT_FOUND", "Payment " + raw + " not found");
   }
 
   private static long id(Context ctx) {

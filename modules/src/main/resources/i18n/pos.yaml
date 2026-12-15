@@ -449,6 +449,48 @@ posTransaction.field.voidNote:
 posTransaction.field.lines:
   en: Lines
   fr: Lignes
+posTransaction.section.completion:
+  en: Completion
+  fr: Finalisation
+posTransaction.section.payment:
+  en: Payment
+  fr: Paiement
+posTransaction.field.receiptNo:
+  en: Receipt no.
+  fr: No de reçu
+posTransaction.field.businessDate:
+  en: Business date
+  fr: Date d'affaires
+posTransaction.field.completedAt:
+  en: Completed at
+  fr: Terminée le
+posTransaction.field.completedByEmployeeId:
+  en: Completed by
+  fr: Terminée par
+posTransaction.field.invoicedCustomerId:
+  en: Invoiced customer
+  fr: Client facturé
+posTransaction.field.invoiceId:
+  en: Invoice
+  fr: Facture
+posTransaction.field.journalEntryId:
+  en: Tenders entry
+  fr: Écriture des paiements
+posTransaction.field.registerEntryId:
+  en: Sales register entry
+  fr: Écriture du registre des ventes
+posTransaction.field.paidAmount:
+  en: Paid
+  fr: Payé
+posTransaction.field.changeGiven:
+  en: Change given
+  fr: Monnaie rendue
+posTransaction.field.cashRounding:
+  en: Cash rounding
+  fr: Arrondi d'espèces
+posTransaction.field.payments:
+  en: Payments
+  fr: Paiements
 
 posTransactionLine:
   en: POS transaction lines
@@ -528,3 +570,74 @@ error.NOT_PRICED:
   fr: "Le produit {productNo} a son prix dans une autre devise"
 error.NOT_AVAILABLE:
   fr: "Seulement {available} de {productNo} disponible(s) à {siteCode}"
+
+# ---- pay and complete (§33.15 step 4d) ----
+
+numberSeries.value.documentType.pos.receipt:
+  en: POS receipts
+  fr: Reçus PDV
+enum.PaymentStatus.APPROVED:
+  en: Approved
+  fr: Approuvé
+enum.PaymentStatus.VOIDED:
+  en: Voided
+  fr: Annulé
+
+posPayment:
+  en: POS payments
+  fr: Paiements PDV
+posPayment.one:
+  en: POS payment
+  fr: Paiement PDV
+posPayment.field.transactionId:
+  en: Transaction
+  fr: Transaction
+posPayment.field.paymentNo:
+  en: Payment no.
+  fr: No de paiement
+posPayment.field.tenderTypeId:
+  en: Tender type
+  fr: Mode de paiement
+posPayment.field.amount:
+  en: Amount
+  fr: Montant
+posPayment.field.reference:
+  en: Reference
+  fr: Référence
+posPayment.field.bank:
+  en: Bank
+  fr: Banque
+posPayment.field.cardLast4:
+  en: Card last 4
+  fr: 4 derniers chiffres de la carte
+posPayment.field.status:
+  en: Status
+  fr: Statut
+posPayment.field.employeeId:
+  en: Taken by
+  fr: Reçu par
+posPayment.field.voidedAt:
+  en: Voided at
+  fr: Annulé le
+posPayment.field.voidedByEmployeeId:
+  en: Voided by
+  fr: Annulé par
+
+error.ALREADY_PAID:
+  fr: "Cette transaction est payée : terminez-la"
+error.BALANCE_DUE:
+  fr: "Cette transaction n'est pas payée : il reste {balance}"
+error.CART_HAS_PAYMENTS:
+  fr: "Cette transaction a {count} paiement(s) : annulez-les avant de la modifier, de la mettre en attente ou de l'annuler"
+error.CART_TOTAL_CHANGED:
+  fr: "Le total de la facture est {invoiceTotal}, pas celui de la transaction ({cartTotal}) : modifiez la transaction pour la réévaluer"
+error.CHANGE_NOT_ALLOWED:
+  fr: "Dépasse le solde de {balance} : seul le comptant rend la monnaie"
+error.NOT_APPLICABLE:
+  fr: Ce mode de paiement ne le prend pas
+error.NOT_WHOLE_NICKELS:
+  fr: Le comptant se remet en multiples de {multiple}
+error.PAYMENT_NOT_APPROVED:
+  fr: Ce paiement n'est pas approuvé
+error.TENDER_NOT_SUPPORTED:
+  fr: Le mode de paiement {code} n'est pas encore accepté

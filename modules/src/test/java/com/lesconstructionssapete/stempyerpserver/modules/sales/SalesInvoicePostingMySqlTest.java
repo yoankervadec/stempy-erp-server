@@ -327,11 +327,19 @@ class SalesInvoicePostingMySqlTest {
     assertAmount("0", entry.get("paidAmount"));
     assertAmount("402.41", entry.get("onAccount"));
     JsonNode links = entry.get("links");
-    assertEquals(2, links.size());
+    assertEquals(3, links.size());
     assertEquals("INVOICE " + id + " " + inv.get("invoiceNo").asText(), links.get(0).get("kind").asText() + " "
         + links.get(0).get("targetId").asLong() + " " + links.get(0).get("targetNo").asText());
     assertEquals("GL_ENTRY", links.get(1).get("kind").asText());
     assertEquals(inv.get("journalEntryId").asLong(), links.get(1).get("targetId").asLong());
+    assertEquals("CUSTOMER_LEDGER_ENTRY", links.get(2).get("kind").asText());
+    // the customer ledger carries the invoice, open for its whole total (§33.15 step 4d)
+    JsonNode ledger = ok(200, send("GET", SalesModule.LEDGER_PATH + "/" + links.get(2).get("targetId").asLong(),
+        null, admin));
+    assertEquals("INVOICE", ledger.get("entryType").asText());
+    assertEquals(id, ledger.get("sourceId").asLong());
+    assertAmount("402.41", ledger.get("amount"));
+    assertAmount("402.41", ledger.get("openAmount"));
     assertEquals(404, send("PATCH", SalesModule.REGISTER_PATH + "/" + entry.get("id").asLong(), "{\"version\": 0}",
         admin).statusCode());
     // read with its own permission
@@ -576,10 +584,10 @@ class SalesInvoicePostingMySqlTest {
         sourceNo = f.get("drillDown");
       }
     }
-    // (inventory journals post entries too, §30.8)
+    // (inventory journals and the POS's tenders entries post entries too, §30.8, §33.15 step 4d)
     assertEquals("{\"record\":{\"by\":{\"row\":\"sourceType\"},\"resources\":{\"inventory.journal\":"
         + "\"inventoryJournal\",\"sales.invoice\":\"postedSalesInvoice\",\"sales.credit-note\":"
-        + "\"postedSalesInvoice\"}},"
+        + "\"postedSalesInvoice\",\"pos.transaction\":\"posTransaction\"}},"
         + "\"id\":{\"row\":\"sourceId\"}}", sourceNo.toString());
 
     // the receivables ledger: the invoice's line carries what the link reads

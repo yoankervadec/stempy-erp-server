@@ -6,7 +6,35 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-15 (latest): posted invoices and the sales register
+## 2026-12-15 (latest): pay and complete at the till
+
+POS step 4d. Full contract in API_GUIDE §13m (and §13, "The customer ledger"), design in ARCHITECTURE §33.15 step 4d.
+Custom screens at the till, with the POS session's token and the `X-Device-Key`:
+
+- **A pay screen** from the cart: the total, then each payment as it is taken
+  (`POST /pos/carts/{id}/payments`, with an `Idempotency-Key`). Show `checkout` from every cart answer: `balance`,
+  `cashDue` (what to ask for in cash, rounded to the nickel), and once `settled`, `change` to hand back.
+  - Cash: amounts in whole nickels; quick buttons for `cashDue` and the next bills up help.
+  - Card (standalone terminal): the cashier types the amount on the terminal, then enters the approval code
+    (`reference`) and the card's last 4 digits (`cardLast4`), both required.
+  - Cheque: its number (`reference`) and `bank`, both required.
+  - Errors come per field (`NOT_WHOLE_NICKELS`, `CHANGE_NOT_ALLOWED`, `REQUIRED`, `NOT_APPLICABLE`): show them on the
+    field. Gift cards and store credit are refused for now (`TENDER_NOT_SUPPORTED`): hide those tender types.
+- **Void a payment** from the list (`POST .../payments/{paymentId}/void`); a card one is voided on the terminal too.
+  While a cart has approved payments, changing, suspending or voiding it is `409 CART_HAS_PAYMENTS`: lock the cart
+  screen on the pay screen, or offer to void the payments.
+- **Complete** once `settled` (`POST .../complete` with the cart's `version` and an `Idempotency-Key`; retry with the
+  same key after a timeout). Show `change` and `receiptNo`, open the drawer for cash, then start the next cart. The
+  receipt itself comes at 4e. `409 BALANCE_DUE` means a payment is missing; `CART_TOTAL_CHANGED` asks to change the
+  cart so it is priced again; `POS_SETUP_INCOMPLETE` names the missing accounts for a supervisor.
+- **The drawer**: X and Z reports now expect the cash and card takings, and carry `sales` (`transactions`, `total`,
+  `changeGiven`, `cashRounding`): show them on the reports.
+- Back office, generic screens from `/meta`: `posPayment` at `/pos/payments` (read-only), the completion and payment
+  sections of `posTransaction`, and `customerLedgerEntry` at `/sales/customer-ledger` (`sales.customerLedger.read`).
+  Open a register entry's `CUSTOMER_LEDGER_ENTRY` links on `customerLedgerEntry` (back-office postings have one too
+  now). A `pos.transaction` GL entry opens its `posTransaction` from Navigate (the server's drill-down).
+
+## 2026-12-15: posted invoices and the sales register
 
 POS step 3b. Full contract in API_GUIDE §13 ("Posted invoices", "The sales register"), design in ARCHITECTURE §28.12
 and §33.15 step 3b. Generic screens from `/meta`:
