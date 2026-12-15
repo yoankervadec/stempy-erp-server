@@ -1,5 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.masterdata.items;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -7,6 +8,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindByCodeOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.LoadCatalogChangesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindCategoryProductsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindProductsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.SetCurrentPriceOperation;
@@ -20,9 +22,12 @@ public class ItemsApiService implements ItemsApi {
   private final FindByCodeOperation findByCode;
   private final SetCurrentPriceOperation setCurrentPrice;
   private final ProductUsage usage;
+  private final LoadCatalogChangesOperation loadCatalogChanges;
 
   ItemsApiService(FindProductsOperation findProducts, FindCategoryProductsOperation findCategoryProducts,
-      FindByCodeOperation findByCode, SetCurrentPriceOperation setCurrentPrice, ProductUsage usage) {
+      FindByCodeOperation findByCode, SetCurrentPriceOperation setCurrentPrice, ProductUsage usage,
+      LoadCatalogChangesOperation loadCatalogChanges) {
+    this.loadCatalogChanges = loadCatalogChanges;
     this.findProducts = findProducts;
     this.findCategoryProducts = findCategoryProducts;
     this.findByCode = findByCode;
@@ -53,6 +58,13 @@ public class ItemsApiService implements ItemsApi {
   @Override
   public List<Long> productIdsInCategory(UnitOfWork uow, long companyId, long categoryId, int limit) {
     return findCategoryProducts.execute(uow, new FindCategoryProductsOperation.Input(companyId, categoryId, limit));
+  }
+
+  @Override
+  public CatalogChanges catalogChanges(UnitOfWork uow, long companyId, Instant productsAfter, long productsAfterId,
+      Instant barcodesAfter, long barcodesAfterId, int limit) {
+    return loadCatalogChanges.execute(uow, new LoadCatalogChangesOperation.Input(companyId, productsAfter,
+        productsAfterId, barcodesAfter, barcodesAfterId, limit));
   }
 
   @Override

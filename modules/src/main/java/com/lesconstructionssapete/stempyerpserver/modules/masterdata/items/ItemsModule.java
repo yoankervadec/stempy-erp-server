@@ -5,6 +5,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.opera
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindBarcodeOwnerOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindBaseCurrencyOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindByCodeOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.LoadCatalogChangesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.KeepOnePrimaryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindCategoryProductsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindProductsOperation;
@@ -77,7 +78,7 @@ public class ItemsModule implements ERPModule {
     AuditLog audit = serviceRegistry.get(AuditLog.class);
     serviceRegistry.register(ItemsApi.class, new ItemsApiService(new FindProductsOperation(repository),
         new FindCategoryProductsOperation(repository), new FindByCodeOperation(repository),
-        new SetCurrentPriceOperation(repository, audit), usage));
+        new SetCurrentPriceOperation(repository, audit), usage, new LoadCatalogChangesOperation(repository)));
     primaryBarcodes = new PrimaryBarcodeService(new KeepOnePrimaryOperation(repository, audit), findBarcode,
         new DeleteProductBarcodesOperation(repository, audit));
   }

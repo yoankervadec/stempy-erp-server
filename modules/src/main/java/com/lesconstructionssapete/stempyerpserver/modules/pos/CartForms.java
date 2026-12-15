@@ -1,0 +1,225 @@
+package com.lesconstructionssapete.stempyerpserver.modules.pos;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
+import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
+
+/**
+ * The bodies of the cart's own routes (docs/ARCHITECTURE.md §33.4), read and
+ * checked before any transaction: every problem as one 422. Pure.
+ */
+final class CartForms {
+
+  /** Scans one request may carry: a coalesced burst, not a pallet. */
+  static final int MAX_SCANS = 100;
+  static final int MAX_CODE = 50;
+
+  /** What a new cart may say: the rest is the till's. */
+  static final Set<String> START_FIELDS = Set.of("customerId", "salesStaffId", "note", "lines");
+
+  private static final ObjectMapper JSON = JsonMapperFactory.newObjectMapper();
+
+  private CartForms() {
+  }
+
+  /** One scan: a barcode or product number, and how many (default 1). */
+  record Scan(String code, BigDecimal quantity) {
+  }
+
+  /** POST /pos/carts/{id}/suspend {note, version}: both optional. */
+  record Suspend(String note, Long version) {
+  }
+
+  /** POST /pos/carts/{id}/void {reasonCode, note, version}: the reason is required once the cart has lines. */
+  record Void(String reasonCode, String note, Long version) {
+  }
+
+  /** POST /pos/carts {customerId, salesStaffId, note, lines}: as a document body, the till's fields refused. */
+  static Map<String, Object> start(JsonNode body) {
+    JsonNode b = object(body);
+    Validation v = Validation.check();
+    for (Iterator<String> it = b.fieldNames(); it.hasNext();) {
+      String f = it.next();
+      if (!START_FIELDS.contains(f)) {
+        boolean server = PosTransaction.DEF.field(f).isPresent();
+        v.add(f, server ? "READ_ONLY" : "UNKNOWN_FIELD", server ? "is set by the till" : "unknown field '" + f + "'");
+      }
+    }
+    v.throwIfInvalid();
+    return asMap(b);
+  }
+
+  /** A PATCH body, as the document routes take it. */
+  static Map<String, Object> patch(JsonNode body) {
+    return asMap(object(body));
+  }
+
+  /** POST /pos/carts/{id}/scans {"scans": [{"code", "quantity"}]}. */
+  static List<Scan> scans(JsonNode body) {
+    JsonNode b = object(body);
+    Validation v = Validation.check();
+    unknown(v, b, "", Set.of("scans"));
+    JsonNode list = b.get("scans");
+    List<Scan> out = new ArrayList<>();
+    if (list == null || list.isNull()) {
+      v.add("scans", "REQUIRED", "is required: the codes scanned");
+    } else if (!list.isArray() || list.isEmpty()) {
+      v.add("scans", "INVALID_TYPE", "must be a list of {code, quantity}");
+    } else if (list.size() > MAX_SCANS) {
+      v.add("scans", "TOO_MANY", "at most " + MAX_SCANS + " scans", Validation.params("max", MAX_SCANS));
+    } else {
+      for (int i = 0; i < list.size(); i++) {
+        String at = "scans[" + i + "]";
+        JsonNode s = list.get(i);
+        if (!s.isObject()) {
+          v.add(at, "INVALID_TYPE", "must be an object {code, quantity}");
+          continue;
+        }
+        unknown(v, s, at + ".", Set.of("code", "quantity"));
+        JsonNode c = s.get("code");
+        String code = c != null && c.isTextual() ? c.textValue().strip() : null;
+        if (c == null || c.isNull()) {
+          v.add(at + ".code", "REQUIRED", "is required");
+        } else if (code == null) {
+          v.add(at + ".code", "INVALID_TYPE", "must be a string");
+        } else if (code.isEmpty()) {
+          v.add(at + ".code", "REQUIRED", "is required");
+          code = null;
+        } else if (code.length() > MAX_CODE) {
+          v.add(at + ".code", "TOO_LONG", "at most " + MAX_CODE + " characters", Validation.params("max", MAX_CODE));
+          code = null;
+        }
+        BigDecimal quantity = quantity(v, at + ".quantity", s.get("quantity"));
+        if (code != null && quantity != null) {
+          out.add(new Scan(code, quantity));
+        }
+      }
+    }
+    v.throwIfInvalid();
+    return List.copyOf(out);
+  }
+
+  static Suspend suspend(JsonNode body) {
+    JsonNode b = object(body);
+    Validation v = Validation.check();
+    unknown(v, b, "", Set.of("note", "version"));
+    String note = note(v, "note", b.get("note"));
+    Long version = version(v, b.get("version"));
+    v.throwIfInvalid();
+    return new Suspend(note, version);
+  }
+
+  static Void voidCart(JsonNode body) {
+    JsonNode b = object(body);
+    Validation v = Validation.check();
+    unknown(v, b, "", Set.of("reasonCode", "note", "version"));
+    String reason = null;
+    JsonNode r = b.get("reasonCode");
+    if (r != null && !r.isNull()) {
+      if (!r.isTextual()) {
+        v.add("reasonCode", "INVALID_TYPE", "must be a string");
+      } else {
+        reason = r.textValue().strip();
+        v.maxLength("reasonCode", reason, 20);
+        if (reason.isEmpty()) {
+          reason = null;
+        }
+      }
+    }
+    String note = note(v, "note", b.get("note"));
+    Long version = version(v, b.get("version"));
+    v.throwIfInvalid();
+    return new Void(reason, note, version);
+  }
+
+  // ---- values ----
+
+  /** Above zero, at most 4 decimals; 1 when left out. */
+  private static BigDecimal quantity(Validation v, String field, JsonNode n) {
+    if (n == null || n.isNull()) {
+      return BigDecimal.ONE;
+    }
+    BigDecimal q = null;
+    try {
+      q = n.isNumber() ? n.decimalValue() : n.isTextual() ? new BigDecimal(n.textValue().strip()) : null;
+    } catch (NumberFormatException e) {
+      q = null;
+    }
+    if (q == null) {
+      v.add(field, "INVALID_TYPE", "must be a number such as 2 or \"1.5\"");
+      return null;
+    }
+    if (q.signum() <= 0) {
+      v.add(field, "MUST_BE_POSITIVE", "must be above zero");
+      return null;
+    }
+    if (q.stripTrailingZeros().scale() > 4) {
+      v.add(field, "TOO_MANY_DECIMALS", "must have at most 4 decimals", Validation.params("scale", 4));
+      return null;
+    }
+    if (q.compareTo(new BigDecimal("1000000")) > 0) {
+      v.add(field, "TOO_LARGE", "must be at most 1000000", Validation.params("max", 1000000));
+      return null;
+    }
+    return q;
+  }
+
+  private static String note(Validation v, String field, JsonNode n) {
+    if (n == null || n.isNull()) {
+      return null;
+    }
+    if (!n.isTextual()) {
+      v.add(field, "INVALID_TYPE", "must be a string");
+      return null;
+    }
+    String note = n.textValue().strip();
+    v.maxLength(field, note, 255);
+    return note.isEmpty() ? null : note;
+  }
+
+  private static Long version(Validation v, JsonNode n) {
+    if (n == null || n.isNull()) {
+      return null;
+    }
+    if (!n.canConvertToExactIntegral() || !n.canConvertToLong() || n.longValue() < 0) {
+      v.add("version", "INVALID_VALUE", "must be an integer");
+      return null;
+    }
+    return n.longValue();
+  }
+
+  private static void unknown(Validation v, JsonNode node, String prefix, Set<String> known) {
+    for (Iterator<String> it = node.fieldNames(); it.hasNext();) {
+      String f = it.next();
+      if (!known.contains(f)) {
+        v.add(prefix + f, "UNKNOWN_FIELD", "unknown field '" + f + "'");
+      }
+    }
+  }
+
+  private static JsonNode object(JsonNode body) {
+    if (body == null || body.isNull() || body.isMissingNode()) {
+      return JsonNodeFactory.instance.objectNode();
+    }
+    if (!body.isObject()) {
+      throw new ValidationFailedException("The request body must be a JSON object");
+    }
+    return body;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> asMap(JsonNode node) {
+    return new LinkedHashMap<>(JSON.convertValue(node, Map.class));
+  }
+}

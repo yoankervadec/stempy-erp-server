@@ -11,6 +11,7 @@ import java.util.Optional;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.CodeMatch;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
+import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /** What the items module reads beyond its own entities. Raw JDBC, no rules. */
@@ -132,6 +133,41 @@ public class ItemRepository {
     return Jdbc.queryFirst(uow, """
         SELECT id FROM products WHERE company_id = ? AND product_no = ? AND deleted_at IS NULL""",
         rs -> new CodeMatch(rs.getLong("id"), BigDecimal.ONE, null), companyId, code);
+  }
+
+  /**
+   * The register catalog (docs/ARCHITECTURE.md §33.17): the company's products
+   * changed after (changedAt, id), deleted and disabled ones included, in that
+   * order, at most {@code limit}.
+   */
+  public List<ItemsApi.CatalogProduct> changedProducts(UnitOfWork uow, long companyId, Instant after, long afterId,
+      int limit) {
+    return Jdbc.queryList(uow, """
+        SELECT p.id, p.product_no, p.name, p.type, p.unit_of_measure_id, u.code AS unit_code, p.tax_category_code,
+               p.is_enabled, p.deleted_at IS NOT NULL AS is_deleted, p.updated_at
+        FROM products p JOIN units_of_measure u ON u.company_id = p.company_id AND u.id = p.unit_of_measure_id
+        WHERE p.company_id = ? AND (p.updated_at > ? OR (p.updated_at = ? AND p.id > ?))
+        ORDER BY p.updated_at, p.id LIMIT ?""",
+        rs -> new ItemsApi.CatalogProduct(rs.getLong("id"), rs.getString("product_no"), rs.getString("name"),
+            ProductType.valueOf(rs.getString("type")), rs.getLong("unit_of_measure_id"), rs.getString("unit_code"),
+            rs.getString("tax_category_code"), rs.getBoolean("is_enabled"), rs.getBoolean("is_deleted"),
+            Timestamps.read(rs, "updated_at")),
+        companyId, after, after, afterId, limit);
+  }
+
+  /** The register catalog's barcodes changed after (changedAt, id), deleted and disabled ones included. */
+  public List<ItemsApi.CatalogBarcode> changedBarcodes(UnitOfWork uow, long companyId, Instant after, long afterId,
+      int limit) {
+    return Jdbc.queryList(uow, """
+        SELECT id, product_id, barcode, lookup_key, quantity, is_enabled, deleted_at IS NOT NULL AS is_deleted,
+               updated_at
+        FROM product_barcodes
+        WHERE company_id = ? AND (updated_at > ? OR (updated_at = ? AND id > ?))
+        ORDER BY updated_at, id LIMIT ?""",
+        rs -> new ItemsApi.CatalogBarcode(rs.getLong("id"), rs.getLong("product_id"), rs.getString("barcode"),
+            rs.getString("lookup_key"), rs.getBigDecimal("quantity"), rs.getBoolean("is_enabled"),
+            rs.getBoolean("is_deleted"), Timestamps.read(rs, "updated_at")),
+        companyId, after, after, afterId, limit);
   }
 
   private static BarcodeRow barcodeRow(java.sql.ResultSet rs) throws java.sql.SQLException {

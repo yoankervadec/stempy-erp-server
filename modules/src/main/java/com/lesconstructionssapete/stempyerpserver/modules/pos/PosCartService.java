@@ -1,0 +1,522 @@
+package com.lesconstructionssapete.stempyerpserver.modules.pos;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Supplier;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.CodeMatch;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.CartLine;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.StoredCart;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.SuspendedCart;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.TillService.Till;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ChangeCartStatusOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ChangeCartStatusOperation.Change;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ListSuspendedCartsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLinesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Reason;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.ReasonKind;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi.Employee;
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ErpException;
+import com.lesconstructionssapete.stempyerpserver.platform.error.FieldError;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
+import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
+import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
+import com.lesconstructionssapete.stempyerpserver.platform.idempotency.Idempotency;
+import com.lesconstructionssapete.stempyerpserver.platform.idempotency.IdempotencyKey;
+import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
+import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
+import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints.Saved;
+import com.lesconstructionssapete.stempyerpserver.platform.web.ErrorLocalizer;
+import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
+
+/**
+ * ORCHESTRATOR of the cart at the till (docs/ARCHITECTURE.md §33.4, §33.15
+ * step 4c): start one, scan into it, change it, suspend it, resume a
+ * suspended one, void one. Every route works at the request's till
+ * (TillService): the register of its workstation, the POS session's
+ * employee. A register has at most one OPEN cart, which only that register
+ * changes; a SUSPENDED one waits for any register of its store. The cart is
+ * a document (CartCalculationService computes it): its writes go through
+ * DocumentEndpoints, so they are versioned, validated and audited as any
+ * document's. The caller (PosCartController) checked pos.sale.make.
+ *
+ * Answers: {"cart": the document as GET shows it, "warnings": [...]}, the
+ * warnings being the last calculation's (none on a read).
+ */
+public class PosCartService {
+
+  /** Voiding a cart with lines; an empty one is dropped with pos.sale.make. */
+  public static final String VOID = "pos.transaction.void";
+  static final String SCAN_SCOPE = "pos.cart.scans";
+
+  private static final ObjectMapper JSON = JsonMapperFactory.newObjectMapper();
+  private static final TypeReference<List<FieldError>> ERRORS = new TypeReference<>() {
+  };
+
+  private final UnitOfWorkFactory uowFactory;
+  private final DocumentEndpoints documents;
+  private final Document document;
+  private final TillService tills;
+  private final ItemsApi items;
+  private final PricingApi pricing;
+  private final StaffApi staff;
+  private final Idempotency idempotency;
+  private final PermissionChecker permissions;
+  private final ErrorLocalizer localizer;
+  private final Clock clock;
+  private final FindCartOperation findCart;
+  private final LoadCartLinesOperation loadLines;
+  private final ChangeCartStatusOperation changeStatus;
+  private final ListSuspendedCartsOperation listSuspended;
+
+  public PosCartService(UnitOfWorkFactory uowFactory, DocumentEndpoints documents, Document document,
+      TillService tills, ItemsApi items, PricingApi pricing, StaffApi staff, Idempotency idempotency,
+      PermissionChecker permissions, Messages messages, Clock clock, FindCartOperation findCart,
+      LoadCartLinesOperation loadLines, ChangeCartStatusOperation changeStatus,
+      ListSuspendedCartsOperation listSuspended) {
+    this.uowFactory = uowFactory;
+    this.documents = documents;
+    this.document = document;
+    this.tills = tills;
+    this.items = items;
+    this.pricing = pricing;
+    this.staff = staff;
+    this.idempotency = idempotency;
+    this.permissions = permissions;
+    this.localizer = new ErrorLocalizer(messages);
+    this.clock = clock;
+    this.findCart = findCart;
+    this.loadLines = loadLines;
+    this.changeStatus = changeStatus;
+    this.listSuspended = listSuspended;
+  }
+
+  /** A scan's answer: the cart, its warnings, the scans refused, and whether it replays an earlier request. */
+  public record Scanned(Map<String, Object> answer, boolean replayed) {
+  }
+
+  /** A suspended cart in the store's list. */
+  public record SuspendedView(long id, DrawerViews.Ref register, CustomerRef customer, String note,
+      BigDecimal total, int lines, Instant suspendedAt, DrawerViews.EmployeeRef suspendedBy,
+      DrawerViews.EmployeeRef openedBy) {
+  }
+
+  public record CustomerRef(long id, String customerNo, String name) {
+  }
+
+  // ---- routes ----
+
+  /**
+   * POST /pos/carts {customerId, salesStaffId, note, lines}: a new OPEN cart
+   * on the till's register, in its open session (409 NO_OPEN_SESSION), when
+   * the register has none open (409 CART_ALREADY_OPEN, param id).
+   */
+  public Map<String, Object> start(RequestContext rc, String deviceKey, JsonNode body) {
+    Map<String, Object> fields = CartForms.start(body);
+    Saved saved = uowFactory.execute(uow -> {
+      Till till = tills.till(uow, rc, deviceKey, true);
+      long sessionId = tills.openSession(uow, rc, till.register(), false).id();
+      refuseOpenCart(uow, rc, till);
+      fields.put(PosTransaction.STORE_ID.name(), till.register().storeId());
+      fields.put(PosTransaction.REGISTER_ID.name(), till.register().id());
+      fields.put(PosTransaction.SESSION_ID.name(), sessionId);
+      fields.put(PosTransaction.OPENED_BY_EMPLOYEE_ID.name(), tills.employee(rc));
+      Saved s = documents.createSaved(uow, rc, document, fields);
+      StoredCart cart = findCart.execute(uow, FindCartOperation.Input.byId(rc.companyId(), s.id(), true))
+          .orElseThrow();
+      changeStatus.execute(uow, change(rc, cart, Change.MARK_OPEN));
+      return s;
+    });
+    return answer(rc, saved.id(), saved.warnings());
+  }
+
+  /** GET /pos/carts/current: the register's open cart (404 NO_OPEN_CART). */
+  public Map<String, Object> current(RequestContext rc, String deviceKey) {
+    long id = uowFactory.executeReadOnly(uow -> {
+      Till till = tills.till(uow, rc, deviceKey, false);
+      return findCart.execute(uow, FindCartOperation.Input.openOn(rc.companyId(), till.register().id(), false))
+          .map(StoredCart::id).orElseThrow(() -> new ResourceNotFoundException("NO_OPEN_CART",
+              "Register " + till.register().code() + " has no open cart"));
+    });
+    return answer(rc, id, List.of());
+  }
+
+  /** GET /pos/carts/{id}: a cart of the till's store, whatever its status (404 NOT_FOUND). */
+  public Map<String, Object> get(RequestContext rc, String deviceKey, long id) {
+    uowFactory.executeReadOnly(uow -> ofStore(uow, rc, tills.till(uow, rc, deviceKey, false), id, false));
+    return answer(rc, id, List.of());
+  }
+
+  /**
+   * PATCH /pos/carts/{id}: a change to the register's open cart, as a
+   * document's PATCH (version, header fields, lines by id; §23.8): lines
+   * added by product (a search), quantities, the customer, the sales staff,
+   * the note. 409 CART_NOT_OPEN, CART_OF_ANOTHER_REGISTER, VERSION_CONFLICT
+   * (with "current").
+   */
+  public Map<String, Object> update(RequestContext rc, String deviceKey, long id, JsonNode body) {
+    Map<String, Object> patch = CartForms.patch(body);
+    List<FieldError> warnings = withCurrent(rc, id, () -> uowFactory.execute(uow -> {
+      editable(uow, rc, tills.till(uow, rc, deviceKey, false), id);
+      return documents.update(uow, rc, document, id, patch);
+    }));
+    return answer(rc, id, warnings);
+  }
+
+  /**
+   * POST /pos/carts/{id}/scans {"scans": [{code, quantity}]}: what the till
+   * scanned since its last write, in one request (scan coalescing, §33.17).
+   * Each code is a barcode (its quantity multiplies the scan's) or a product
+   * number. A scan of a product already on a line of the same unit with no
+   * sales staff of its own adds to that line; others add lines. A scan that
+   * can't be added is answered in "rejected" (scans[i].code: UNKNOWN_CODE,
+   * PRODUCT_DISABLED, NOT_PRICED; scans[i].quantity: TOO_MANY_DECIMALS) and
+   * the others are added. No version: scans add to whatever the cart is.
+   * With an Idempotency-Key, a retry answers the cart as it is now and the
+   * first request's refusals, adding nothing.
+   */
+  public Scanned scan(RequestContext rc, String deviceKey, long id, JsonNode body, String idempotencyHeader) {
+    List<CartForms.Scan> scans = CartForms.scans(body);
+    IdempotencyKey key = IdempotencyKey.fromHeader(rc.companyId(), rc.userId(), SCAN_SCOPE + "." + id,
+        idempotencyHeader);
+    String hash = Idempotency.hash(body);
+    record Result(List<FieldError> rejected, List<FieldError> warnings, boolean replayed) {
+    }
+    Result result = uowFactory.execute(uow -> {
+      if (key != null) {
+        Optional<String> done = idempotency.begin(uow, key, hash);
+        if (done.isPresent()) {
+          return new Result(readErrors(done.get()), List.of(), true);
+        }
+      }
+      StoredCart cart = editable(uow, rc, tills.till(uow, rc, deviceKey, false), id);
+      List<FieldError> rejected = new ArrayList<>();
+      List<Map<String, Object>> lines = merge(uow, rc, cart, scans, rejected);
+      List<FieldError> warnings = lines == null ? List.of()
+          : documents.update(uow, rc, document, id, body(cart.version(), lines));
+      if (key != null) {
+        idempotency.complete(uow, key, writeErrors(rejected));
+      }
+      return new Result(rejected, warnings, false);
+    });
+    Map<String, Object> out = answer(rc, id, result.warnings());
+    out.put("rejected", localizer.localize(result.rejected(), rc.language()));
+    return new Scanned(out, result.replayed());
+  }
+
+  /**
+   * POST /pos/carts/{id}/suspend {note, version}: the open cart waits for
+   * any register of the store; the register may start another. 409
+   * EMPTY_CART (nothing to keep: void it).
+   */
+  public Map<String, Object> suspend(RequestContext rc, String deviceKey, long id, JsonNode body) {
+    CartForms.Suspend form = CartForms.suspend(body);
+    withCurrent(rc, id, () -> uowFactory.execute(uow -> {
+      StoredCart cart = editable(uow, rc, tills.till(uow, rc, deviceKey, false), id);
+      checkVersion(cart, form.version());
+      if (cart.lines() == 0) {
+        throw new ConflictException("EMPTY_CART", "The cart has no lines: void it instead");
+      }
+      changeStatus.execute(uow, new ChangeCartStatusOperation.Input(rc.companyId(), cart, Change.SUSPEND, null,
+          null, tills.employee(rc), null, form.note() != null ? form.note() : cart.note(), clock.instant(),
+          rc.userId(), rc.requestId()));
+      return null;
+    }));
+    return answer(rc, id, List.of());
+  }
+
+  /** GET /pos/carts/suspended: the till's store's suspended carts, oldest first. */
+  public List<SuspendedView> suspended(RequestContext rc, String deviceKey) {
+    return uowFactory.executeReadOnly(uow -> {
+      Till till = tills.till(uow, rc, deviceKey, false);
+      List<SuspendedCart> carts = listSuspended.execute(uow, new ListSuspendedCartsOperation.Input(rc.companyId(),
+          till.register().storeId()));
+      Set<Long> ids = new HashSet<>();
+      carts.forEach(c -> {
+        ids.add(c.openedByEmployeeId());
+        if (c.suspendedByEmployeeId() != null) {
+          ids.add(c.suspendedByEmployeeId());
+        }
+      });
+      Map<Long, Employee> employees = ids.isEmpty() ? Map.of() : staff.employees(uow, rc.companyId(), ids);
+      return carts.stream().map(c -> new SuspendedView(c.id(), new DrawerViews.Ref(c.registerId(),
+          c.registerCode(), null), c.customerId() == null ? null : new CustomerRef(c.customerId(), c.customerNo(),
+          c.customerName()), c.note(), DrawerViews.money(c.total()), c.lines(), c.suspendedAt(),
+          DrawerViews.employee(employees, c.suspendedByEmployeeId()),
+          DrawerViews.employee(employees, c.openedByEmployeeId()))).toList();
+    });
+  }
+
+  /**
+   * POST /pos/carts/{id}/resume: a suspended cart of the store becomes the
+   * till's register's open cart, in its open session (409 NO_OPEN_SESSION,
+   * CART_ALREADY_OPEN, CART_NOT_SUSPENDED), priced again at today's prices.
+   */
+  public Map<String, Object> resume(RequestContext rc, String deviceKey, long id) {
+    List<FieldError> warnings = uowFactory.execute(uow -> {
+      Till till = tills.till(uow, rc, deviceKey, true);
+      long sessionId = tills.openSession(uow, rc, till.register(), false).id();
+      refuseOpenCart(uow, rc, till);
+      StoredCart cart = ofStore(uow, rc, till, id, true);
+      if (cart.status() != TransactionStatus.SUSPENDED) {
+        throw (ConflictException) new ConflictException("CART_NOT_SUSPENDED", "The cart is " + cart.status()
+            + ", not suspended").param("status", cart.status().name());
+      }
+      changeStatus.execute(uow, new ChangeCartStatusOperation.Input(rc.companyId(), cart, Change.RESUME,
+          till.register().id(), sessionId, null, null, null, clock.instant(), rc.userId(), rc.requestId()));
+      // a save with every line as it is: priced again on today's date
+      StoredCart resumed = findCart.execute(uow, FindCartOperation.Input.byId(rc.companyId(), id, true))
+          .orElseThrow();
+      List<Map<String, Object>> lines = new ArrayList<>();
+      for (CartLine l : loadLines.execute(uow, new LoadCartLinesOperation.Input(rc.companyId(), id))) {
+        lines.add(Map.of("id", l.id()));
+      }
+      return documents.update(uow, rc, document, id, body(resumed.version(), lines));
+    });
+    return answer(rc, id, warnings);
+  }
+
+  /**
+   * POST /pos/carts/{id}/void {reasonCode, note, version}: the register's
+   * open cart, or a suspended one of the store, voided for good. A cart with
+   * lines needs pos.transaction.void and an enabled VOID reason code
+   * (reasonCode: REQUIRED, UNKNOWN_REASON_CODE); an empty one is dropped
+   * with neither. Nothing was posted, so nothing is reversed.
+   */
+  public Map<String, Object> voidCart(RequestContext rc, String deviceKey, long id, JsonNode body) {
+    CartForms.Void form = CartForms.voidCart(body);
+    withCurrent(rc, id, () -> uowFactory.execute(uow -> {
+      Till till = tills.till(uow, rc, deviceKey, false);
+      StoredCart cart = ofStore(uow, rc, till, id, true);
+      if (cart.status() == TransactionStatus.OPEN) {
+        onThisRegister(till, cart);
+      } else if (cart.status() != TransactionStatus.SUSPENDED) {
+        throw notOpen(cart);
+      }
+      checkVersion(cart, form.version());
+      if (cart.lines() > 0) {
+        permissions.require(rc, VOID);
+      }
+      Validation v = Validation.check();
+      if (form.reasonCode() == null && cart.lines() > 0) {
+        v.add("reasonCode", "REQUIRED", "is required: why the cart is voided");
+      } else if (form.reasonCode() != null) {
+        Reason reason = pricing.reasons(uow, rc.companyId(), Set.of(form.reasonCode())).get(form.reasonCode());
+        if (reason == null || !reason.isEnabled() || reason.kind() != ReasonKind.VOID) {
+          v.add("reasonCode", "UNKNOWN_REASON_CODE", "no enabled VOID reason code " + form.reasonCode(),
+              Validation.params("code", form.reasonCode(), "kind", ReasonKind.VOID.name()));
+        }
+      }
+      v.throwIfInvalid();
+      changeStatus.execute(uow, new ChangeCartStatusOperation.Input(rc.companyId(), cart, Change.VOID, null,
+          null, tills.employee(rc), form.reasonCode(), form.note(), clock.instant(), rc.userId(),
+          rc.requestId()));
+      return null;
+    }));
+    return answer(rc, id, List.of());
+  }
+
+  // ---- scans ----
+
+  /**
+   * The cart's lines as a document body after the scans: every stored line
+   * by its id (with its new quantity when a scan adds to it), then the new
+   * lines. Refused scans go to {@code rejected}; null when every scan was.
+   */
+  private List<Map<String, Object>> merge(UnitOfWork uow, RequestContext rc, StoredCart cart,
+      List<CartForms.Scan> scans, List<FieldError> rejected) {
+    List<CodeMatch> matches = new ArrayList<>();
+    Set<Long> productIds = new HashSet<>();
+    for (CartForms.Scan s : scans) {
+      CodeMatch m = items.findByCode(uow, rc.companyId(), s.code()).orElse(null);
+      matches.add(m);
+      if (m != null) {
+        productIds.add(m.productId());
+      }
+    }
+    Map<Long, ProductInfo> products = productIds.isEmpty() ? Map.of()
+        : items.products(uow, rc.companyId(), productIds);
+    List<CartLine> stored = loadLines.execute(uow, new LoadCartLinesOperation.Input(rc.companyId(), cart.id()));
+    Map<Long, BigDecimal> quantities = new LinkedHashMap<>(); // stored line id -> its new quantity
+    List<Map<String, Object>> added = new ArrayList<>();
+    for (int i = 0; i < scans.size(); i++) {
+      CartForms.Scan s = scans.get(i);
+      CodeMatch m = matches.get(i);
+      ProductInfo p = m == null ? null : products.get(m.productId());
+      String at = "scans[" + i + "]";
+      if (p == null) {
+        rejected.add(new FieldError(at + ".code", "UNKNOWN_CODE", "no product has the code " + s.code(),
+            Map.of("code", s.code())));
+        continue;
+      }
+      if (!p.isEnabled()) {
+        rejected.add(new FieldError(at + ".code", "PRODUCT_DISABLED", "product " + p.productNo() + " is disabled",
+            Map.of("productNo", p.productNo())));
+        continue;
+      }
+      if (p.currencyId() != cart.currencyId()) {
+        rejected.add(new FieldError(at + ".code", "NOT_PRICED", "product " + p.productNo()
+            + " is priced in another currency", Map.of("productNo", p.productNo())));
+        continue;
+      }
+      BigDecimal quantity = s.quantity().multiply(m.quantity());
+      if (quantity.stripTrailingZeros().scale() > 4) {
+        rejected.add(new FieldError(at + ".quantity", "TOO_MANY_DECIMALS", "must have at most 4 decimals",
+            Map.of("scale", 4)));
+        continue;
+      }
+      CartLine same = stored.stream().filter(l -> l.productId() == p.id()
+          && l.unitOfMeasureId() == p.unitOfMeasureId() && l.salesStaffId() == null).findFirst().orElse(null);
+      if (same != null) {
+        quantities.merge(same.id(), same.quantity().add(quantity), (old, ignored) -> old.add(quantity));
+        continue;
+      }
+      Map<String, Object> line = added.stream().filter(l -> Long.valueOf(p.id()).equals(l.get("productId")))
+          .findFirst().orElse(null);
+      if (line != null) {
+        line.put("quantity", ((BigDecimal) line.get("quantity")).add(quantity));
+        continue;
+      }
+      line = new LinkedHashMap<>();
+      line.put("productId", p.id());
+      line.put("quantity", quantity);
+      if (m.barcode() != null) {
+        line.put("barcode", m.barcode());
+      }
+      added.add(line);
+    }
+    if (quantities.isEmpty() && added.isEmpty()) {
+      return null;
+    }
+    List<Map<String, Object>> lines = new ArrayList<>();
+    for (CartLine l : stored) {
+      Map<String, Object> line = new LinkedHashMap<>();
+      line.put("id", l.id());
+      if (quantities.containsKey(l.id())) {
+        line.put("quantity", quantities.get(l.id()).toPlainString());
+      }
+      lines.add(line);
+    }
+    for (Map<String, Object> l : added) {
+      l.put("quantity", ((BigDecimal) l.get("quantity")).toPlainString());
+      lines.add(l);
+    }
+    return lines;
+  }
+
+  // ---- checks ----
+
+  /** A cart of the till's store (404 NOT_FOUND otherwise: another store's carts aren't this till's). */
+  private StoredCart ofStore(UnitOfWork uow, RequestContext rc, Till till, long id, boolean lock) {
+    return findCart.execute(uow, FindCartOperation.Input.byId(rc.companyId(), id, lock))
+        .filter(c -> c.storeId() == till.register().storeId())
+        .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "Cart " + id + " not found"));
+  }
+
+  /** The till's register's open cart, locked (CART_NOT_OPEN, CART_OF_ANOTHER_REGISTER). */
+  private StoredCart editable(UnitOfWork uow, RequestContext rc, Till till, long id) {
+    StoredCart cart = ofStore(uow, rc, till, id, true);
+    if (cart.status() != TransactionStatus.OPEN) {
+      throw notOpen(cart);
+    }
+    onThisRegister(till, cart);
+    return cart;
+  }
+
+  private static void onThisRegister(Till till, StoredCart cart) {
+    if (cart.registerId() != till.register().id()) {
+      throw new ConflictException("CART_OF_ANOTHER_REGISTER", "The cart is open on another register");
+    }
+  }
+
+  private static ConflictException notOpen(StoredCart cart) {
+    return (ConflictException) new ConflictException("CART_NOT_OPEN", "The cart is " + cart.status()
+        + ": it no longer changes").param("status", cart.status().name());
+  }
+
+  private void refuseOpenCart(UnitOfWork uow, RequestContext rc, Till till) {
+    findCart.execute(uow, FindCartOperation.Input.openOn(rc.companyId(), till.register().id(), false))
+        .ifPresent(c -> {
+          throw (ConflictException) new ConflictException("CART_ALREADY_OPEN", "Register "
+              + till.register().code() + " already has an open cart: suspend or void it first")
+              .param("id", c.id());
+        });
+  }
+
+  private static void checkVersion(StoredCart cart, Long version) {
+    if (version != null && version != cart.version()) {
+      throw new ConflictException("VERSION_CONFLICT", "The cart changed since it was read");
+    }
+  }
+
+  // ---- answers ----
+
+  private Map<String, Object> answer(RequestContext rc, long id, List<FieldError> warnings) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("cart", documents.read(rc, document, id));
+    out.put("warnings", localizer.localize(warnings, rc.language()));
+    return out;
+  }
+
+  /** A VERSION_CONFLICT carries the cart as it is now, for the till's conflict handling. */
+  private <T> T withCurrent(RequestContext rc, long id, Supplier<T> work) {
+    try {
+      return work.get();
+    } catch (ErpException e) {
+      if ("VERSION_CONFLICT".equals(e.code()) && e.current() == null) {
+        throw e.withCurrent(documents.read(rc, document, id));
+      }
+      throw e;
+    }
+  }
+
+  private static Map<String, Object> body(long version, List<Map<String, Object>> lines) {
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("version", version);
+    body.put(CartCalculationService.LINES, lines);
+    return body;
+  }
+
+  private ChangeCartStatusOperation.Input change(RequestContext rc, StoredCart cart, Change change) {
+    return new ChangeCartStatusOperation.Input(rc.companyId(), cart, change, null, null, null, null, null,
+        clock.instant(), rc.userId(), rc.requestId());
+  }
+
+  private static String writeErrors(List<FieldError> errors) {
+    try {
+      return JSON.writeValueAsString(errors);
+    } catch (JsonProcessingException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private static List<FieldError> readErrors(String json) {
+    try {
+      return JSON.readValue(json, ERRORS);
+    } catch (JsonProcessingException e) {
+      return List.of();
+    }
+  }
+}

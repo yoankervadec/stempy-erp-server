@@ -6,7 +6,26 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-14 (latest): the drawer at the till
+## 2026-12-15 (latest): the cart at the till
+
+POS step 4c. Full contract in API_GUIDE §13l, design in ARCHITECTURE §33.15 step 4c and §33.17. Custom screens at the
+till, with the POS session's token and the `X-Device-Key`; no payment yet (4d):
+
+- **The register catalog**: `GET /pos/catalog` at sign-in, then with the last `cursor` from time to time, paging while
+  `complete` is false. Keep products and barcodes by `id` (the last copy wins), drop disabled and deleted ones. A scan
+  shows its line at once from this cache; the price comes from the cart's answer.
+- **The cart**: start one (`POST /pos/carts`) or pick up `GET /pos/carts/current`. Send scans in bursts
+  (`POST /pos/carts/{id}/scans`): the scans made while a write is in flight go together in the next one, each call with
+  an `Idempotency-Key`. Show `rejected` scans marked on screen; show `warnings` (`NOT_AVAILABLE`) without blocking.
+- **Changes** (quantity, a line by product search, removing a line, customer, sales staff, note) as a `PATCH` of the
+  cart with its `version`; on `409 VERSION_CONFLICT` take `current`.
+- **Suspend**, a **suspended carts** list for the store, **resume** on any register, **void** (with a `VOID` reason
+  code when the cart has lines, and `pos.transaction.void`: hide or ask a supervisor otherwise).
+- Closing the drawer with a cart that has lines answers `409 OPEN_CART`: offer suspend or void first.
+- Back office: `posTransaction` at `/pos/transactions` and `posTransactionLine` at `/pos/transaction-lines`, generic
+  read-only screens (`posAdmin.transaction.read`).
+
+## 2026-12-14: the drawer at the till
 
 POS step 4b. Full contract in API_GUIDE §13k, design in ARCHITECTURE §33.15 step 4b. Custom screens at the till, with
 the POS session's token and the `X-Device-Key`:

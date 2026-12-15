@@ -13,8 +13,6 @@ import java.util.Optional;
 import java.util.Set;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.lesconstructionssapete.stempyerpserver.modules.devices.DevicesApi;
-import com.lesconstructionssapete.stempyerpserver.modules.devices.DevicesApi.PairedWorkstation;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi.JournalEntryRequest;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.DrawerViews.DrawerState;
@@ -24,12 +22,14 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionReposito
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.SessionAccounts;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.StoredMovement;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.StoredSession;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.StoredCart;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.TillRegister;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.TillService.Till;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.CloseSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindLastClosedSessionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ChangeCartStatusOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindMovementOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOpenSessionOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindTillOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LinkJournalEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCountedTendersOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionAccountsOperation;
@@ -74,14 +74,12 @@ public class PosDrawerService {
   static final String MOVEMENT_SCOPE = "pos.cash-movement";
 
   private final UnitOfWorkFactory uowFactory;
-  private final DevicesApi devices;
+  private final TillService tills;
   private final GeneralLedgerApi generalLedger;
   private final PricingApi pricing;
   private final StaffApi staff;
   private final Idempotency idempotency;
   private final Clock clock;
-  private final FindTillOperation findTill;
-  private final FindOpenSessionOperation findOpenSession;
   private final FindLastClosedSessionOperation findLastClosed;
   private final OpenSessionOperation openSession;
   private final RecordCashMovementOperation recordMovement;
@@ -91,23 +89,24 @@ public class PosDrawerService {
   private final CloseSessionOperation closeSession;
   private final LoadSessionOperation loadSession;
   private final FindMovementOperation findMovement;
+  private final FindCartOperation findCart;
+  private final ChangeCartStatusOperation changeCartStatus;
 
-  public PosDrawerService(UnitOfWorkFactory uowFactory, DevicesApi devices, GeneralLedgerApi generalLedger,
-      PricingApi pricing, StaffApi staff, Idempotency idempotency, Clock clock, FindTillOperation findTill,
-      FindOpenSessionOperation findOpenSession, FindLastClosedSessionOperation findLastClosed,
+  public PosDrawerService(UnitOfWorkFactory uowFactory, TillService tills, GeneralLedgerApi generalLedger,
+      PricingApi pricing, StaffApi staff, Idempotency idempotency, Clock clock,
+      FindLastClosedSessionOperation findLastClosed,
       OpenSessionOperation openSession, RecordCashMovementOperation recordMovement,
       LinkJournalEntryOperation linkEntry, LoadCountedTendersOperation loadCountedTenders,
       LoadSessionAccountsOperation loadAccounts, CloseSessionOperation closeSession,
-      LoadSessionOperation loadSession, FindMovementOperation findMovement) {
+      LoadSessionOperation loadSession, FindMovementOperation findMovement, FindCartOperation findCart,
+      ChangeCartStatusOperation changeCartStatus) {
     this.uowFactory = uowFactory;
-    this.devices = devices;
+    this.tills = tills;
     this.generalLedger = generalLedger;
     this.pricing = pricing;
     this.staff = staff;
     this.idempotency = idempotency;
     this.clock = clock;
-    this.findTill = findTill;
-    this.findOpenSession = findOpenSession;
     this.findLastClosed = findLastClosed;
     this.openSession = openSession;
     this.recordMovement = recordMovement;
@@ -117,13 +116,12 @@ public class PosDrawerService {
     this.closeSession = closeSession;
     this.loadSession = loadSession;
     this.findMovement = findMovement;
+    this.findCart = findCart;
+    this.changeCartStatus = changeCartStatus;
   }
 
   /** A movement and whether it replays an earlier request with the same Idempotency-Key. */
   public record Recorded(MovementView movement, boolean replayed) {
-  }
-
-  private record Till(PairedWorkstation workstation, TillRegister register) {
   }
 
   // ---- the till ----
@@ -132,8 +130,7 @@ public class PosDrawerService {
   public DrawerState state(RequestContext rc, String deviceKey) {
     return uowFactory.execute(uow -> {
       Till till = till(uow, rc, deviceKey, false);
-      return state(uow, rc, till, findOpenSession.execute(uow, new FindOpenSessionOperation.Input(rc.companyId(),
-          till.register().id(), false)), List.of());
+      return state(uow, rc, till, tills.findOpenSession(uow, rc, till.register(), false), List.of());
     });
   }
 
@@ -164,7 +161,7 @@ public class PosDrawerService {
             + till.workstation().code() + " isn't at this register's store")
             .param("code", till.workstation().code());
       }
-      if (findOpenSession.execute(uow, new FindOpenSessionOperation.Input(rc.companyId(), register.id(), false))
+      if (tills.findOpenSession(uow, rc, register, false)
           .isPresent()) {
         throw new ConflictException("SESSION_ALREADY_OPEN", "Register " + register.code()
             + " already has an open drawer session: close it first");
@@ -201,8 +198,7 @@ public class PosDrawerService {
             + till.workstation().code() + " has no cash drawer set up: open it by hand",
             Validation.params("code", till.workstation().code())));
       }
-      return state(uow, rc, till, findOpenSession.execute(uow, new FindOpenSessionOperation.Input(
-          rc.companyId(), register.id(), false)), warnings);
+      return state(uow, rc, till, tills.findOpenSession(uow, rc, register, false), warnings);
     });
   }
 
@@ -291,7 +287,9 @@ public class PosDrawerService {
    * closingFloat, what stays in the drawer, is required with a drawer and at
    * most the cash counted (MORE_THAN_COUNTED). Posts each tender's over or
    * short, and the cash counted less the closing float from the till to the
-   * safe; a closed session never reopens.
+   * safe; a closed session never reopens. The register's open cart must be
+   * completed, suspended or voided first (409 OPEN_CART, param id); an open
+   * cart without lines is voided by the close.
    */
   public Report close(RequestContext rc, String deviceKey, JsonNode body) {
     DrawerForms.Close form = DrawerForms.close(body);
@@ -299,6 +297,7 @@ public class PosDrawerService {
       Till till = till(uow, rc, deviceKey, false);
       TillRegister register = till.register();
       StoredSession session = openSession(uow, rc, register, true);
+      closeCart(uow, rc, register);
       List<CountedTender> tenders = loadCountedTenders.execute(uow,
           new LoadCountedTendersOperation.Input(rc.companyId())).stream()
           .filter(t -> t.kind() != TenderKind.CASH || register.hasCashDrawer()).toList();
@@ -397,29 +396,32 @@ public class PosDrawerService {
 
   // ---- helpers ----
 
-  private Till till(UnitOfWork uow, RequestContext rc, String deviceKey, boolean lock) {
-    employee(rc);
-    PairedWorkstation workstation = (deviceKey == null ? Optional.<PairedWorkstation>empty()
-        : devices.workstation(uow, rc.companyId(), deviceKey))
-        .orElseThrow(() -> new ForbiddenException("DEVICE_NOT_PAIRED",
-            "This computer is not paired to a workstation of this company"));
-    TillRegister register = findTill.execute(uow, new FindTillOperation.Input(rc.companyId(), workstation.id(),
-        lock)).orElseThrow(() -> (ConflictException) new ConflictException("NOT_A_REGISTER", "Workstation "
-            + workstation.code() + " is no register's").param("code", workstation.code()));
-    return new Till(workstation, register);
+  /** The register's open cart: one with lines stops the close, an empty one is dropped (§33.3). */
+  private void closeCart(UnitOfWork uow, RequestContext rc, TillRegister register) {
+    Optional<StoredCart> open = findCart.execute(uow, FindCartOperation.Input.openOn(rc.companyId(),
+        register.id(), true));
+    if (open.isEmpty()) {
+      return;
+    }
+    if (open.get().lines() > 0) {
+      throw (ConflictException) new ConflictException("OPEN_CART", "Register " + register.code()
+          + " has an open cart: complete, suspend or void it first").param("id", open.get().id());
+    }
+    changeCartStatus.execute(uow, new ChangeCartStatusOperation.Input(rc.companyId(), open.get(),
+        ChangeCartStatusOperation.Change.VOID, null, null, employee(rc), null, null, clock.instant(), rc.userId(),
+        rc.requestId()));
   }
 
-  private static long employee(RequestContext rc) {
-    if (rc.employeeId() == null) {
-      throw new ForbiddenException("POS_SESSION_REQUIRED", "Sign in to the POS with a staff ID and PIN first");
-    }
-    return rc.employeeId();
+  private Till till(UnitOfWork uow, RequestContext rc, String deviceKey, boolean lock) {
+    return tills.till(uow, rc, deviceKey, lock);
+  }
+
+  private long employee(RequestContext rc) {
+    return tills.employee(rc);
   }
 
   private StoredSession openSession(UnitOfWork uow, RequestContext rc, TillRegister register, boolean lock) {
-    return findOpenSession.execute(uow, new FindOpenSessionOperation.Input(rc.companyId(), register.id(), lock))
-        .orElseThrow(() -> new ConflictException("NO_OPEN_SESSION", "Register " + register.code()
-            + " has no open drawer session: open it first"));
+    return tills.openSession(uow, rc, register, lock);
   }
 
   private List<StoredMovement> movements(UnitOfWork uow, RequestContext rc, StoredSession session) {

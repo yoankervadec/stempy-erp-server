@@ -95,6 +95,7 @@ class SchemaConventionsMySqlTest {
    */
   static final Set<String> NO_IS_ENABLED = Set.of("commission_entries", "inventory_journal_lines",
       "inventory_journals", "inventory_setup", "pos_cash_movements", "pos_session_counts", "pos_sessions",
+      "pos_transaction_lines", "pos_transactions",
       "pos_setup", "price_change_lines", "price_changes",
       "sales_invoice_lines", "sales_invoices", "sales_setup");
 

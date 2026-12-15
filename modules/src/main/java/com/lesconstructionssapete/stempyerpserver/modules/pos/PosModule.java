@@ -3,6 +3,17 @@ package com.lesconstructionssapete.stempyerpserver.modules.pos;
 import java.time.Clock;
 import java.util.Objects;
 
+import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ChangeCartStatusOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartStoreOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ListSuspendedCartsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLinesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
+import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
+import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.DevicesApi;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi;
@@ -54,7 +65,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  * made with a POS session.
  *
  * Drawer sessions at the till (§33.15 step 4b, /pos/drawer: PosDrawerService),
- * read in the back office at /pos/sessions and /pos/cash-movements.
+ * read in the back office at /pos/sessions and /pos/cash-movements. The cart
+ * (§33.15 step 4c, /pos/carts: PosCartService) and the register catalog
+ * (/pos/catalog), read in the back office at /pos/transactions.
  *
  * Uses users (POS sessions), gl (the accounts, the session entries),
  * customers (a store's walk-in customer), devices (the workstation, the store
@@ -71,19 +84,24 @@ public class PosModule implements ERPModule {
   static final String TENDER_TYPE = "posAdmin.tenderType";
   static final String STORE = "posAdmin.store";
   static final String REGISTER = "posAdmin.register";
+  static final String TRANSACTION = "posAdmin.transaction";
   public static final String SETUP_PATH = "/pos/setup";
   public static final String TENDER_TYPES_PATH = "/pos/tender-types";
   public static final String STORES_PATH = "/pos/stores";
   public static final String REGISTERS_PATH = "/pos/registers";
   public static final String CASH_MOVEMENTS_PATH = "/pos/cash-movements";
+  public static final String TRANSACTIONS_PATH = "/pos/transactions";
+  public static final String TRANSACTION_LINES_PATH = "/pos/transaction-lines";
 
   private final PosSetupRepository setupRepository = new PosSetupRepository();
   private final PosSessionRepository sessionRepository = new PosSessionRepository();
+  private final PosCartRepository cartRepository = new PosCartRepository();
 
   private final LoginThrottle tillThrottle;
   private final Clock clock;
   private PosService service; // built in registerServices, used by registerRoutes
   private PosDrawerService drawer; // likewise
+  private TillService tills; // likewise
 
   /**
    * @param tillThrottle failed sign-ins per workstation (TILL_MAX_FAILURES in
@@ -115,13 +133,15 @@ public class PosModule implements ERPModule {
         .declare(PosDrawerController.PAID_IN, "Put cash in the drawer from elsewhere (paid in)")
         .declare(PosDrawerController.PAID_OUT, "Pay a petty expense out of the drawer (paid out)")
         .declare(PosDrawerController.NO_SALE, "Open the drawer without a sale")
-        .declare(PosDrawerController.REPORT, "See the drawer's X report and print the last Z report");
+        .declare(PosDrawerController.REPORT, "See the drawer's X report and print the last Z report")
+        .declare(PosCartService.VOID, "Void a cart with lines at the till, giving a reason")
+        .declareEntity(TRANSACTION, "POS transactions (carts) and their lines, in the back office", Action.READ);
   }
 
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
     entityRegistry.registerAll(PosSetup.class, TenderType.class, PosStore.class, PosRegister.class,
-        PosSession.class, PosCashMovement.class);
+        PosSession.class, PosCashMovement.class, PosTransaction.class, PosTransactionLine.class);
   }
 
   /**
@@ -142,15 +162,17 @@ public class PosModule implements ERPModule {
         serviceRegistry.get(DevicesApi.class), serviceRegistry.get(InventoryApi.class),
         serviceRegistry.get(StaffApi.class), tillThrottle, clock);
     serviceRegistry.register(EmployeeAccess.class, service);
-    drawer = new PosDrawerService(serviceRegistry.get(UnitOfWorkFactory.class), serviceRegistry.get(DevicesApi.class),
+    tills = new TillService(serviceRegistry.get(DevicesApi.class), new FindTillOperation(sessionRepository),
+        new FindOpenSessionOperation(sessionRepository));
+    drawer = new PosDrawerService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
         serviceRegistry.get(GeneralLedgerApi.class), serviceRegistry.get(PricingApi.class),
         serviceRegistry.get(StaffApi.class), serviceRegistry.get(Idempotency.class), clock,
-        new FindTillOperation(sessionRepository), new FindOpenSessionOperation(sessionRepository),
         new FindLastClosedSessionOperation(sessionRepository), new OpenSessionOperation(sessionRepository),
         new RecordCashMovementOperation(sessionRepository), new LinkJournalEntryOperation(sessionRepository),
         new LoadCountedTendersOperation(sessionRepository), new LoadSessionAccountsOperation(sessionRepository),
         new CloseSessionOperation(sessionRepository), new LoadSessionOperation(sessionRepository),
-        new FindMovementOperation(sessionRepository));
+        new FindMovementOperation(sessionRepository), new FindCartOperation(cartRepository),
+        new ChangeCartStatusOperation(cartRepository, serviceRegistry.get(AuditLog.class)));
     var walkIn = new CheckWalkInCustomerOperation(setupRepository);
     serviceRegistry.get(CustomersApi.class).addUsageCheck((uow, companyId, customerId) ->
         walkIn.execute(uow, new CheckWalkInCustomerOperation.Input(companyId, customerId)));
@@ -160,6 +182,7 @@ public class PosModule implements ERPModule {
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
     new PosController(service).register(routes);
     new PosDrawerController(drawer, serviceRegistry.get(PermissionChecker.class)).register(routes);
+    registerCart(routes, serviceRegistry);
 
     EntityEndpoints entities = serviceRegistry.get(EntityEndpoints.class);
     GeneralLedgerApi generalLedger = serviceRegistry.get(GeneralLedgerApi.class);
@@ -215,5 +238,43 @@ public class PosModule implements ERPModule {
         .section("general", 2, PosCashMovement.SESSION_ID, PosCashMovement.MOVEMENT_NO, PosCashMovement.KIND,
             PosCashMovement.AMOUNT, PosCashMovement.GL_ACCOUNT_ID, PosCashMovement.REASON_CODE,
             PosCashMovement.EMPLOYEE_ID, PosCashMovement.JOURNAL_ENTRY_ID, PosCashMovement.NOTE));
+  }
+
+  /**
+   * The cart at the till (§33.4, /pos/carts and /pos/catalog), and carts in
+   * the back office: /pos/transactions and /pos/transaction-lines, read-only.
+   */
+  private void registerCart(Routes routes, ServiceRegistry serviceRegistry) {
+    EntityEndpoints entities = serviceRegistry.get(EntityEndpoints.class);
+    CartCalculationService rules = new CartCalculationService(serviceRegistry.get(ItemsApi.class),
+        serviceRegistry.get(PricingApi.class), serviceRegistry.get(TaxApi.class),
+        serviceRegistry.get(CustomersApi.class), serviceRegistry.get(StaffApi.class),
+        serviceRegistry.get(InventoryApi.class), serviceRegistry.get(CompanyApi.class),
+        new FindCartStoreOperation(cartRepository));
+    Document cart = Document.of(PosTransaction.DEF).collection(PosTransaction.LINES_REL).rules(rules);
+    PosCartService carts = new PosCartService(serviceRegistry.get(UnitOfWorkFactory.class),
+        serviceRegistry.get(DocumentEndpoints.class), cart, tills, serviceRegistry.get(ItemsApi.class),
+        serviceRegistry.get(PricingApi.class), serviceRegistry.get(StaffApi.class),
+        serviceRegistry.get(Idempotency.class), serviceRegistry.get(PermissionChecker.class),
+        serviceRegistry.get(Messages.class), clock, new FindCartOperation(cartRepository),
+        new LoadCartLinesOperation(cartRepository),
+        new ChangeCartStatusOperation(cartRepository, serviceRegistry.get(AuditLog.class)),
+        new ListSuspendedCartsOperation(cartRepository));
+    PosCatalogService catalog = new PosCatalogService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
+        serviceRegistry.get(ItemsApi.class), clock);
+    new PosCartController(carts, catalog, serviceRegistry.get(PermissionChecker.class)).register(routes);
+
+    entities.register(routes, TRANSACTIONS_PATH, PosTransaction.DEF, TRANSACTION, Action.READ);
+    entities.rules(PosTransaction.DEF, rules);
+    entities.layout(PosTransaction.DEF, RecordLayout.of(PosTransaction.DEF)
+        .section("general", 2, PosTransaction.STORE_ID, PosTransaction.REGISTER_ID, PosTransaction.SESSION_ID,
+            PosTransaction.STATUS, PosTransaction.OPENED_BY_EMPLOYEE_ID, PosTransaction.CUSTOMER_ID,
+            PosTransaction.SALES_STAFF_ID, PosTransaction.NOTE)
+        .section("totals", 2, PosTransaction.SUBTOTAL, PosTransaction.GST_AMOUNT, PosTransaction.HST_AMOUNT,
+            PosTransaction.QST_AMOUNT, PosTransaction.PST_AMOUNT, PosTransaction.TAX_TOTAL, PosTransaction.TOTAL)
+        .section("status", 2, PosTransaction.SUSPENDED_AT, PosTransaction.SUSPENDED_BY_EMPLOYEE_ID,
+            PosTransaction.VOIDED_AT, PosTransaction.VOIDED_BY_EMPLOYEE_ID, PosTransaction.VOID_REASON_CODE,
+            PosTransaction.VOID_NOTE));
+    entities.register(routes, TRANSACTION_LINES_PATH, PosTransactionLine.DEF, TRANSACTION, Action.READ);
   }
 }
