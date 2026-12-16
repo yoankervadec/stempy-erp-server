@@ -37,9 +37,11 @@ public interface DevicesApi {
   /**
    * A workstation found by its key or id; siteId null: no store set.
    * cashDrawerWired: a cash drawer is set up on it (cashDrawer isn't NONE).
+   * receiptColumns: the characters a receipt line holds on its printer (32
+   * on 58 mm paper, 48 on 80 mm); null without a receipt printer width.
    */
   record PairedWorkstation(long id, long companyId, String code, Long siteId, boolean isEnabled,
-      boolean cashDrawerWired) {
+      boolean cashDrawerWired, Integer receiptColumns) {
   }
 
   /** A store account: the store (a STORE site) its user belongs to. */

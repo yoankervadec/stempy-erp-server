@@ -1,0 +1,383 @@
+package com.lesconstructionssapete.stempyerpserver.modules.pos;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCheckoutRepository.StoredPayment;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReceiptRepository.JournalQuery;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReceiptRepository.JournalRow;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReceiptRepository.JournalTender;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReceiptRepository.NewPrint;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReceiptRepository.ReceiptSource;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReceiptRepository.StoredPrint;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.TillService.Till;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindReceiptPrintOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPaymentsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReceiptOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordReceiptPrintOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SearchJournalOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi.Employee;
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
+import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
+import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
+import com.lesconstructionssapete.stempyerpserver.platform.idempotency.Idempotency;
+import com.lesconstructionssapete.stempyerpserver.platform.idempotency.IdempotencyKey;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.CompanyHeaders;
+import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
+
+/**
+ * Receipts and the electronic journal (docs/ARCHITECTURE.md §33.14,
+ * §33.15 step 4e), orchestrator.
+ *
+ * <ul>
+ * <li><b>Print</b> at the till: a completed transaction of the till's store,
+ * recorded (pos_receipt_prints) so the first receipt of a kind is the
+ * original and every later one a copy, marked "COPY"; a copy needs
+ * pos.receipt.reprint. Answers the receipt and its layout for the printer.</li>
+ * <li><b>Preview</b> in the back office: the same receipt, always marked
+ * "COPY", recorded nowhere.</li>
+ * <li><b>The journal</b> at the till: the store's completed and voided
+ * transactions, newest first, by register, session, employee, status, date or
+ * receipt number (pos.report.read).</li>
+ * </ul>
+ * The receipt's language: the request's, else the customer's, else the
+ * company's. Its width: the request's, else the workstation's printer, else
+ * 48 columns.
+ */
+public class PosReceiptService {
+
+  public static final String REPRINT = "pos.receipt.reprint";
+  static final String PRINT_SCOPE = "pos.receipt.print";
+  private static final DateTimeFormatter LOCAL_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+  private final UnitOfWorkFactory uowFactory;
+  private final TillService tills;
+  private final StaffApi staff;
+  private final CompanyHeaders companies;
+  private final Messages messages;
+  private final PermissionChecker permissions;
+  private final Idempotency idempotency;
+  private final Clock clock;
+  private final LoadReceiptOperation loadReceipt;
+  private final LoadPaymentsOperation loadPayments;
+  private final RecordReceiptPrintOperation recordPrint;
+  private final FindReceiptPrintOperation findPrint;
+  private final SearchJournalOperation searchJournal;
+
+  public PosReceiptService(UnitOfWorkFactory uowFactory, TillService tills, StaffApi staff,
+      CompanyHeaders companies, Messages messages, PermissionChecker permissions, Idempotency idempotency,
+      Clock clock, LoadReceiptOperation loadReceipt, LoadPaymentsOperation loadPayments,
+      RecordReceiptPrintOperation recordPrint, FindReceiptPrintOperation findPrint,
+      SearchJournalOperation searchJournal) {
+    this.uowFactory = uowFactory;
+    this.tills = tills;
+    this.staff = staff;
+    this.companies = companies;
+    this.messages = messages;
+    this.permissions = permissions;
+    this.idempotency = idempotency;
+    this.clock = clock;
+    this.loadReceipt = loadReceipt;
+    this.loadPayments = loadPayments;
+    this.recordPrint = recordPrint;
+    this.findPrint = findPrint;
+    this.searchJournal = searchJournal;
+  }
+
+  /** An answer, and whether it replays an earlier request (Idempotent-Replayed). */
+  public record Answer(Map<String, Object> body, boolean replayed) {
+  }
+
+  /** A print in the answer and the journal. */
+  public record PrintView(long id, int printNo, ReceiptKind kind, boolean copy, String language, long registerId,
+      long employeeId, Instant printedAt) {
+  }
+
+  // ---- print, at the till ----
+
+  /**
+   * POST /pos/carts/{id}/receipts {gift, language, columns}: 404 NOT_FOUND
+   * (no such transaction in the till's store), 409 NOT_COMPLETED (param
+   * status), 403 PERMISSION_DENIED for a copy without pos.receipt.reprint.
+   * With an Idempotency-Key, a retry answers the same print, recording
+   * nothing more.
+   */
+  public Answer print(RequestContext rc, String deviceKey, long id, JsonNode body, String idempotencyHeader) {
+    ReceiptForms.Print form = ReceiptForms.print(body);
+    IdempotencyKey key = IdempotencyKey.fromHeader(rc.companyId(), rc.userId(), PRINT_SCOPE + "." + id,
+        idempotencyHeader);
+    String hash = Idempotency.hash(body);
+    return uowFactory.execute(uow -> {
+      Till till = tills.till(uow, rc, deviceKey, false);
+      int columns = columns(form, till);
+      if (key != null) {
+        var stored = idempotency.begin(uow, key, hash);
+        if (stored.isPresent()) {
+          StoredPrint print = findPrint.execute(uow, new FindReceiptPrintOperation.Input(rc.companyId(),
+              Long.parseLong(stored.get()))).orElseThrow();
+          LoadReceiptOperation.Output loaded = completed(uow, rc, till, id, false);
+          return new Answer(answer(uow, rc, loaded, view(print), columns), true);
+        }
+      }
+      LoadReceiptOperation.Output loaded = completed(uow, rc, till, id, true);
+      boolean copy = loaded.prints().stream().anyMatch(p -> p.kind() == form.kind());
+      if (copy) {
+        permissions.require(rc, REPRINT);
+      }
+      Language language = language(form, loaded.source());
+      int printNo = loaded.prints().size() + 1;
+      long employee = tills.employee(rc);
+      Instant now = clock.instant();
+      long printId = recordPrint.execute(uow, new RecordReceiptPrintOperation.Input(new NewPrint(rc.companyId(),
+          id, printNo, form.kind(), copy, language.code(), till.register().id(), employee, now, rc.userId()),
+          rc.requestId()));
+      if (key != null) {
+        idempotency.complete(uow, key, String.valueOf(printId));
+      }
+      PrintView print = new PrintView(printId, printNo, form.kind(), copy, language.code(), till.register().id(),
+          employee, now);
+      return new Answer(answer(uow, rc, loaded, print, columns), false);
+    });
+  }
+
+  // ---- preview, in the back office ----
+
+  /**
+   * GET /pos/transactions/{id}/receipt?gift=&language=&columns=: any store's
+   * completed transaction, marked "COPY", recorded nowhere. 404 NOT_FOUND,
+   * 409 NOT_COMPLETED.
+   */
+  public Map<String, Object> preview(RequestContext rc, long id, Function<String, String> query) {
+    ReceiptForms.Print form = ReceiptForms.preview(query);
+    return uowFactory.executeReadOnly(uow -> {
+      LoadReceiptOperation.Output loaded = loadReceipt.execute(uow, new LoadReceiptOperation.Input(
+          rc.companyId(), id, false)).orElseThrow(() -> notFound(id));
+      requireCompleted(loaded.source());
+      Language language = language(form, loaded.source());
+      Receipt receipt = receipt(uow, rc, loaded, form.kind(), true, language);
+      int columns = form.columns() != null ? form.columns() : ReceiptLayout.DEFAULT_COLUMNS;
+      Map<String, Object> out = new LinkedHashMap<>();
+      out.put("receipt", receipt);
+      out.put("layout", ReceiptLayout.of(receipt, labels(language), columns));
+      out.put("prints", loaded.prints().stream().map(PosReceiptService::view).toList());
+      return out;
+    });
+  }
+
+  // ---- the journal, at the till ----
+
+  /** A journal row as answered. */
+  public record JournalView(long id, String receiptNo, TransactionStatus status, java.time.LocalDate businessDate,
+      DrawerViews.Ref register, long sessionId, String sessionNo, Instant completedAt, Instant voidedAt,
+      DrawerViews.EmployeeRef employee, String voidReasonCode, PosCartService.CustomerRef customer,
+      BigDecimal total, BigDecimal paidAmount, BigDecimal changeGiven, BigDecimal cashRounding,
+      List<TenderView> tenders, Long invoiceId, Long registerEntryId, int prints) {
+  }
+
+  public record TenderView(String code, TenderKind kind, BigDecimal amount) {
+  }
+
+  /**
+   * GET /pos/journal: the till's store's completed and voided transactions,
+   * newest first: {data, cursor, complete}. Pass the cursor back for the next
+   * page.
+   */
+  public Map<String, Object> journal(RequestContext rc, String deviceKey, Function<String, String> query) {
+    ReceiptForms.Journal form = ReceiptForms.journal(query);
+    return uowFactory.executeReadOnly(uow -> {
+      Till till = tills.till(uow, rc, deviceKey, false);
+      SearchJournalOperation.Output found = searchJournal.execute(uow, new JournalQuery(rc.companyId(),
+          till.register().storeId(), form.registerId(), form.sessionId(), form.employeeId(), form.status(),
+          form.from(), form.to(), form.receiptNo(), form.beforeId(), form.limit()));
+      boolean complete = found.rows().size() <= form.limit();
+      List<JournalRow> rows = complete ? found.rows() : found.rows().subList(0, form.limit());
+      Set<Long> ids = new HashSet<>();
+      rows.forEach(r -> {
+        if (r.completedByEmployeeId() != null) {
+          ids.add(r.completedByEmployeeId());
+        }
+        if (r.voidedByEmployeeId() != null) {
+          ids.add(r.voidedByEmployeeId());
+        }
+      });
+      Map<Long, Employee> employees = ids.isEmpty() ? Map.of() : staff.employees(uow, rc.companyId(), ids);
+      Map<Long, List<TenderView>> tenders = new LinkedHashMap<>();
+      for (JournalTender t : found.tenders()) {
+        tenders.computeIfAbsent(t.transactionId(), k -> new ArrayList<>())
+            .add(new TenderView(t.tenderCode(), t.kind(), DrawerViews.money(t.amount())));
+      }
+      List<JournalView> data = rows.stream().map(r -> new JournalView(r.id(), r.receiptNo(), r.status(),
+          r.businessDate(), new DrawerViews.Ref(r.registerId(), r.registerCode(), null), r.sessionId(),
+          r.registerCode() + "-" + r.sessionNo(), r.completedAt(), r.voidedAt(),
+          DrawerViews.employee(employees, r.completedByEmployeeId() != null ? r.completedByEmployeeId()
+              : r.voidedByEmployeeId()),
+          r.voidReasonCode(), r.customerId() == null ? null
+              : new PosCartService.CustomerRef(r.customerId(), r.customerNo(), r.customerName()),
+          DrawerViews.money(r.total()), money(r.paidAmount()), money(r.changeGiven()), money(r.cashRounding()),
+          tenders.getOrDefault(r.id(), List.of()), r.invoiceId(), r.registerEntryId(), r.prints())).toList();
+      Map<String, Object> out = new LinkedHashMap<>();
+      out.put("data", data);
+      out.put("cursor", data.isEmpty() ? null : String.valueOf(data.get(data.size() - 1).id()));
+      out.put("complete", complete);
+      return out;
+    });
+  }
+
+  // ---- building ----
+
+  /** The transaction, completed and of the till's store: 404 NOT_FOUND, 409 NOT_COMPLETED. */
+  private LoadReceiptOperation.Output completed(UnitOfWork uow, RequestContext rc, Till till, long id,
+      boolean lock) {
+    LoadReceiptOperation.Output loaded = loadReceipt.execute(uow, new LoadReceiptOperation.Input(rc.companyId(),
+        id, lock)).filter(l -> l.source().storeId() == till.register().storeId())
+        .orElseThrow(() -> notFound(id));
+    requireCompleted(loaded.source());
+    return loaded;
+  }
+
+  private static void requireCompleted(ReceiptSource s) {
+    if (s.status() != TransactionStatus.COMPLETED) {
+      throw (ConflictException) new ConflictException("NOT_COMPLETED", "Transaction " + s.id() + " is "
+          + s.status() + ": only a completed one has a receipt").param("status", s.status().name());
+    }
+  }
+
+  private static ResourceNotFoundException notFound(long id) {
+    return new ResourceNotFoundException("NOT_FOUND", "Transaction " + id + " not found");
+  }
+
+  private Map<String, Object> answer(UnitOfWork uow, RequestContext rc, LoadReceiptOperation.Output loaded,
+      PrintView print, int columns) {
+    Language language = Language.fromCode(print.language()).orElse(Language.DEFAULT);
+    Receipt receipt = receipt(uow, rc, loaded, print.kind(), print.copy(), language);
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("print", print);
+    out.put("receipt", receipt);
+    out.put("layout", ReceiptLayout.of(receipt, labels(language), columns));
+    return out;
+  }
+
+  private Receipt receipt(UnitOfWork uow, RequestContext rc, LoadReceiptOperation.Output loaded, ReceiptKind kind,
+      boolean copy, Language language) {
+    ReceiptSource s = loaded.source();
+    boolean gift = kind == ReceiptKind.GIFT;
+    ReceiptLayout.Labels labels = labels(language);
+    Set<Long> ids = new HashSet<>();
+    if (s.completedByEmployeeId() != null) {
+      ids.add(s.completedByEmployeeId());
+    }
+    if (s.salesStaffId() != null) {
+      ids.add(s.salesStaffId());
+    }
+    Map<Long, Employee> employees = ids.isEmpty() ? Map.of() : staff.employees(uow, rc.companyId(), ids);
+    Receipt.Company company = companies.find(uow, rc.companyId())
+        .map(h -> new Receipt.Company(h.name(), h.addressLines(), h.phone(), h.gstNumber(), h.qstNumber()))
+        .orElse(null);
+
+    List<Receipt.Line> lines = loaded.lines().stream().map(l -> new Receipt.Line(l.lineNo(), l.productNo(),
+        l.description(), l.quantity().stripTrailingZeros(), l.unitCode(), gift ? null : DrawerViews.money(l.unitPrice()),
+        gift ? null : DrawerViews.money(l.lineAmount()))).toList();
+    List<Receipt.Tax> taxes = new ArrayList<>();
+    List<Receipt.Tender> tenders = new ArrayList<>();
+    if (!gift) {
+      String gst = company == null ? null : company.gstNumber();
+      String qst = company == null ? null : company.qstNumber();
+      tax(taxes, labels, "GST", gst, s.gstAmount());
+      tax(taxes, labels, "HST", gst, s.hstAmount());
+      tax(taxes, labels, "QST", qst, s.qstAmount());
+      tax(taxes, labels, "PST", null, s.pstAmount());
+      for (StoredPayment p : loadPayments.execute(uow, new LoadPaymentsOperation.Input(rc.companyId(), s.id()))) {
+        if (p.status() != PaymentStatus.APPROVED) {
+          continue;
+        }
+        String detail = switch (p.kind()) {
+          case CARD -> p.cardLast4() == null ? null : labels.get("card", Map.of("last4", p.cardLast4()));
+          case CHEQUE -> p.reference() == null ? null : labels.get("cheque", Map.of("number", p.reference()));
+          default -> null;
+        };
+        tenders.add(new Receipt.Tender(p.tenderCode(), p.tenderName(), p.kind(), DrawerViews.money(p.amount()),
+            detail));
+      }
+    }
+    Long sold = s.salesStaffId();
+    Receipt.Person salesStaff = sold == null || Objects.equals(sold, s.completedByEmployeeId()) ? null
+        : person(employees.get(sold));
+    Receipt.Party customer = s.invoicedCustomerId() == null || s.invoicedCustomerId() == s.walkInCustomerId()
+        ? null : new Receipt.Party(s.customerNo(), s.customerName());
+    boolean fr = language == Language.FR;
+    String header = firstText(fr ? s.headerFr() : s.headerEn(), fr ? s.headerEn() : s.headerFr());
+    String footer = firstText(fr ? s.footerFr() : s.footerEn(), fr ? s.footerEn() : s.footerFr());
+    String returnPolicy = s.returnDays() > 0 ? labels.get("returnPolicy", Map.of("days", s.returnDays())) : null;
+    return new Receipt(s.receiptNo(), kind, copy, language.code(), s.currencyCode(), company,
+        new Receipt.Store(s.storeCode(), s.storeName(), s.storeAddress()), s.registerCode(),
+        s.registerCode() + "-" + s.sessionNo(), s.businessDate(),
+        s.completedAt() == null ? null : LOCAL_TIME.format(s.completedAt().atZone(rc.companyZone())),
+        person(employees.get(s.completedByEmployeeId())), salesStaff, customer, lines,
+        gift ? null : money(s.subtotal()), taxes, gift ? null : money(s.total()), tenders,
+        gift ? null : money(s.paidAmount()), gift ? null : money(s.changeGiven()),
+        gift ? null : money(s.cashRounding()), header, footer, returnPolicy,
+        new Receipt.Barcode("CODE128", s.receiptNo()));
+  }
+
+  private static void tax(List<Receipt.Tax> taxes, ReceiptLayout.Labels labels, String code, String number,
+      BigDecimal amount) {
+    if (amount != null && amount.signum() != 0) {
+      taxes.add(new Receipt.Tax(code, labels.get("tax." + code), number, DrawerViews.money(amount)));
+    }
+  }
+
+  private static Receipt.Person person(Employee e) {
+    return e == null ? new Receipt.Person(null, "") : new Receipt.Person(e.employeeNo(), e.name());
+  }
+
+  private static String firstText(String a, String b) {
+    return a != null && !a.isBlank() ? a.strip() : b != null && !b.isBlank() ? b.strip() : null;
+  }
+
+  private static BigDecimal money(BigDecimal amount) {
+    return DrawerViews.money(amount == null ? BigDecimal.ZERO : amount);
+  }
+
+  /** The request's language, else the customer's, else the company's. */
+  private static Language language(ReceiptForms.Print form, ReceiptSource s) {
+    if (form.language() != null) {
+      return form.language();
+    }
+    return Language.fromCode(s.customerLanguage())
+        .or(() -> Language.fromCode(s.companyLanguage())).orElse(Language.DEFAULT);
+  }
+
+  /** The request's width, else the workstation's printer's, else 48. */
+  private static int columns(ReceiptForms.Print form, Till till) {
+    if (form.columns() != null) {
+      return form.columns();
+    }
+    Integer printer = till.workstation().receiptColumns();
+    return printer != null ? printer : ReceiptLayout.DEFAULT_COLUMNS;
+  }
+
+  private ReceiptLayout.Labels labels(Language language) {
+    return (key, params) -> messages.text(language, "receipt." + key, params).orElse(key);
+  }
+
+  private static PrintView view(StoredPrint p) {
+    return new PrintView(p.id(), p.printNo(), p.kind(), p.isCopy(), p.language(), p.registerId(), p.employeeId(),
+        p.createdAt());
+  }
+}

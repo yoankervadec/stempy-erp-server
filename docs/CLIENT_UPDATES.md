@@ -6,7 +6,28 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-15 (latest): pay and complete at the till
+## 2026-12-16 (latest): receipts and the electronic journal
+
+POS step 4e, server side. Full contract in API_GUIDE §13n, design in ARCHITECTURE §33.14 and §33.15 step 4e. The
+printing itself is the client's Phase 4 work, waiting for the real printer:
+
+- **After `complete`**, ask for the original: `POST /pos/carts/{id}/receipts` with an `Idempotency-Key`. Until the
+  printer is here, show `layout.plain` in a monospace preview (it is what the paper will show, in the printer's
+  columns).
+- **Printing, once the printer is here**: send `layout.elements` in order as ESC/POS over TCP to
+  `receiptPrinterAddress`: `text` lines as they are (bold when `bold`, double width and height when `large`), the
+  `barcode` element as CODE128, then cut and, for cash, kick the drawer. The server already aligned every line to the
+  printer's width (`receiptPrinterWidth`); only encode the accents for the printer's code page.
+- **Reprint** and **gift receipt** buttons on the completed cart and in the journal (`{"gift": true}`). A reprint by a
+  cashier is `403 PERMISSION_DENIED` (`pos.receipt.reprint`): offer a supervisor's sign-in until 4f's approvals.
+- **The electronic journal** at the till (`GET /pos/journal`, `pos.report.read`): a list of the store's completed and
+  voided transactions with filters (register, session, employee, status, dates, receipt number) and paging by
+  `cursor`; open a row's receipt with the print route.
+- Back office, generic screens from `/meta`: `posReceiptPrint` at `/pos/receipt-prints` (read-only), the
+  `receiptPrints` of a `posTransaction`, and a "Receipt" preview on a completed transaction
+  (`GET /pos/transactions/{id}/receipt`, show `layout.plain`).
+
+## 2026-12-15: pay and complete at the till
 
 POS step 4d. Full contract in API_GUIDE §13m (and §13, "The customer ledger"), design in ARCHITECTURE §33.15 step 4d.
 Custom screens at the till, with the POS session's token and the `X-Device-Key`:

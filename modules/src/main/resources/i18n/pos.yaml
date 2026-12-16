@@ -491,6 +491,9 @@ posTransaction.field.cashRounding:
 posTransaction.field.payments:
   en: Payments
   fr: Paiements
+posTransaction.field.receiptPrints:
+  en: Receipts printed
+  fr: Reçus imprimés
 
 posTransactionLine:
   en: POS transaction lines
@@ -641,3 +644,99 @@ error.PAYMENT_NOT_APPROVED:
   fr: Ce paiement n'est pas approuvé
 error.TENDER_NOT_SUPPORTED:
   fr: Le mode de paiement {code} n'est pas encore accepté
+
+# ---- receipts and the electronic journal (§33.15 step 4e) ----
+
+enum.ReceiptKind.RECEIPT:
+  en: Receipt
+  fr: Reçu
+enum.ReceiptKind.GIFT:
+  en: Gift receipt
+  fr: Reçu-cadeau
+
+posReceiptPrint:
+  en: Receipts printed
+  fr: Reçus imprimés
+posReceiptPrint.one:
+  en: Receipt printed
+  fr: Reçu imprimé
+posReceiptPrint.field.transactionId:
+  en: Transaction
+  fr: Transaction
+posReceiptPrint.field.printNo:
+  en: Print no.
+  fr: No d'impression
+posReceiptPrint.field.kind:
+  en: Kind
+  fr: Type
+posReceiptPrint.field.isCopy:
+  en: Copy
+  fr: Copie
+posReceiptPrint.field.language:
+  en: Language
+  fr: Langue
+posReceiptPrint.field.registerId:
+  en: Register
+  fr: Caisse
+posReceiptPrint.field.employeeId:
+  en: Printed by
+  fr: Imprimé par
+
+# what the paper says, in the receipt's language (PosReceiptService, ReceiptLayout)
+receipt.copy:
+  en: COPY
+  fr: COPIE
+receipt.gift:
+  en: GIFT RECEIPT
+  fr: REÇU-CADEAU
+receipt.receipt:
+  en: "Receipt:"
+  fr: "Reçu :"
+receipt.register:
+  en: "Register:"
+  fr: "Caisse :"
+receipt.cashier:
+  en: "Cashier:"
+  fr: "Caissier :"
+receipt.salesStaff:
+  en: "Sales staff:"
+  fr: "Vendeur :"
+receipt.customer:
+  en: "Customer:"
+  fr: "Client :"
+receipt.subtotal:
+  en: Subtotal
+  fr: Sous-total
+receipt.total:
+  en: TOTAL
+  fr: TOTAL
+receipt.change:
+  en: Change
+  fr: Monnaie
+receipt.rounding:
+  en: Cash rounding
+  fr: Arrondi
+receipt.returnPolicy:
+  en: Returns within {days} days with this receipt.
+  fr: Retours acceptés dans les {days} jours avec ce reçu.
+receipt.card:
+  en: "**** {last4}"
+  fr: "**** {last4}"
+receipt.cheque:
+  en: "No. {number}"
+  fr: "No {number}"
+receipt.tax.GST:
+  en: GST
+  fr: TPS
+receipt.tax.HST:
+  en: HST
+  fr: TVH
+receipt.tax.QST:
+  en: QST
+  fr: TVQ
+receipt.tax.PST:
+  en: PST
+  fr: TVP
+
+error.NOT_COMPLETED:
+  fr: "Cette transaction n'est pas terminée : elle n'a pas de reçu"

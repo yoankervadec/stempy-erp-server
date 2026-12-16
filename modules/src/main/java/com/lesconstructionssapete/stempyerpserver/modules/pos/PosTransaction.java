@@ -150,6 +150,8 @@ public final class PosTransaction extends StandardEntity {
       "invoicedCustomer", () -> Customer.DEF, "invoiced_customer_id");
   public static final Relation<PosTransaction, PosPayment> PAYMENTS_REL = DEF.oneToMany("payments",
       () -> PosPayment.DEF, "transaction_id");
+  public static final Relation<PosTransaction, PosReceiptPrint> RECEIPT_PRINTS_REL = DEF.oneToMany(
+      "receiptPrints", () -> PosReceiptPrint.DEF, "transaction_id");
   public static final Relation<PosTransaction, PosTransactionLine> LINES_REL = DEF.oneToMany("lines",
       () -> PosTransactionLine.DEF, "transaction_id");
 

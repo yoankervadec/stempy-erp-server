@@ -4,64 +4,69 @@ import java.time.Clock;
 import java.util.Objects;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
-import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ChangeCartStatusOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartStoreOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ListSuspendedCartsOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLinesOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
-import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
-import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
-import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.DevicesApi;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ChangeCartStatusOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.CheckWalkInCustomerOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindPosSetupIdOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.CloseSessionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.CompleteCartOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartStoreOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindLastClosedSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindMovementOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOpenSessionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindPosSetupIdOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindReceiptPrintOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindStoreSiteOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindTenderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindTillOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LinkJournalEntryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ListSuspendedCartsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLinesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCompletionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCountedTendersOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPaymentsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReceiptOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionAccountsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionSalesOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.CompleteCartOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindTenderOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCompletionOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPaymentsOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordPaymentOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.VoidPaymentOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesApi;
-import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentNumbers;
-import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentType;
-import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTypes;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.OpenSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordCashMovementOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordPaymentOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordReceiptPrintOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RegisterHasSessionsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SearchJournalOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.VoidPaymentOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesApi;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
 import com.lesconstructionssapete.stempyerpserver.modules.users.UsersApi;
+import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.Idempotency;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentNumbers;
+import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentType;
+import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTypes;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.CompanyHeaders;
 import com.lesconstructionssapete.stempyerpserver.platform.security.EmployeeAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.security.LoginThrottle;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.CompanySetupSteps;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.EntitySetupStep;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
-import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints.Action;
+import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordLayout;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
@@ -104,11 +109,13 @@ public class PosModule implements ERPModule {
   public static final String TRANSACTIONS_PATH = "/pos/transactions";
   public static final String TRANSACTION_LINES_PATH = "/pos/transaction-lines";
   public static final String PAYMENTS_PATH = "/pos/payments";
+  public static final String RECEIPT_PRINTS_PATH = "/pos/receipt-prints";
 
   private final PosSetupRepository setupRepository = new PosSetupRepository();
   private final PosSessionRepository sessionRepository = new PosSessionRepository();
   private final PosCartRepository cartRepository = new PosCartRepository();
   private final PosCheckoutRepository checkoutRepository = new PosCheckoutRepository();
+  private final PosReceiptRepository receiptRepository = new PosReceiptRepository();
 
   private final LoginThrottle tillThrottle;
   private final Clock clock;
@@ -148,13 +155,15 @@ public class PosModule implements ERPModule {
         .declare(PosDrawerController.NO_SALE, "Open the drawer without a sale")
         .declare(PosDrawerController.REPORT, "See the drawer's X report and print the last Z report")
         .declare(PosCartService.VOID, "Void a cart with lines at the till, giving a reason")
+        .declare(PosReceiptService.REPRINT, "Reprint a receipt at the till, marked COPY")
         .declareEntity(TRANSACTION, "POS transactions (carts) and their lines, in the back office", Action.READ);
   }
 
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
     entityRegistry.registerAll(PosSetup.class, TenderType.class, PosStore.class, PosRegister.class,
-        PosSession.class, PosCashMovement.class, PosTransaction.class, PosTransactionLine.class, PosPayment.class);
+        PosSession.class, PosCashMovement.class, PosTransaction.class, PosTransactionLine.class, PosPayment.class,
+        PosReceiptPrint.class);
   }
 
   /**
@@ -319,5 +328,15 @@ public class PosModule implements ERPModule {
     // payments (§33.5), read-only in the back office; the tenders' entries open their cart (§23.15 C12)
     entities.register(routes, PAYMENTS_PATH, PosPayment.DEF, TRANSACTION, Action.READ);
     entities.source(PosTransaction.DEF, CheckoutJournal.SOURCE);
+
+    // receipts and the electronic journal (§33.14); the prints read-only in the back office
+    PosReceiptService receipts = new PosReceiptService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
+        serviceRegistry.get(StaffApi.class), serviceRegistry.get(CompanyHeaders.class),
+        serviceRegistry.get(Messages.class), serviceRegistry.get(PermissionChecker.class),
+        serviceRegistry.get(Idempotency.class), clock, new LoadReceiptOperation(receiptRepository),
+        new LoadPaymentsOperation(checkoutRepository), new RecordReceiptPrintOperation(receiptRepository, audit),
+        new FindReceiptPrintOperation(receiptRepository), new SearchJournalOperation(receiptRepository));
+    new PosReceiptController(receipts, serviceRegistry.get(PermissionChecker.class)).register(routes);
+    entities.register(routes, RECEIPT_PRINTS_PATH, PosReceiptPrint.DEF, TRANSACTION, Action.READ);
   }
 }
