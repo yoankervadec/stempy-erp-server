@@ -3620,6 +3620,7 @@ One model, stored-value accounts, with two kinds:
 - **No expiry date.** Quebec's and Ontario's consumer protection laws forbid expiry dates on gift cards. A card holds its balance until spent.
 - **Selling one is not a sale**: no tax, no revenue; the amount is a liability (gift cards outstanding). Tax applies to what is bought with it.
 - **Pre-printed cards**: a batch of numbers is imported `INACTIVE` (`pos.gift-card.manage`) and activated by selling them. A card can also be issued with its number printed on the receipt.
+  > Pre-printed cards must be managed by the back office. The POS only redeems or issues cards/vouchers.
 - **Store credit** is what a refund turns into when the customer takes credit instead of money (§33.10). It is the "voucher" of the first idea.
 - Balance check at the register (`pos.gift-card.read`); blocking a lost card registered to a customer; `ADJUST` only with `pos.gift-card.adjust` and a reason.
 - Unspent balances (breakage) are accounted as the accountant says (§33.16).
