@@ -1,0 +1,61 @@
+package com.lesconstructionssapete.stempyerpserver.modules.pos;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * A receipt as the till prints it (docs/ARCHITECTURE.md §33.14): what it
+ * says, in its language, without layout. ReceiptLayout lays it out in lines
+ * for the printer. Amounts in the transaction's currency (the base one). A
+ * gift receipt has no prices: the line amounts, the totals, the taxes and the
+ * tenders are null or empty.
+ *
+ * @param copy        an earlier print of this kind exists: the paper says "COPY"
+ * @param completedAt the local date and time in the company's time zone ("2026-12-16 14:05")
+ * @param customer    null for the store's walk-in customer
+ * @param salesStaff  null when it is the cashier
+ * @param header      the store's receipt header in the receipt's language, null for none
+ * @param footer      likewise
+ */
+public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String language, String currencyCode,
+    Company company, Store store, String registerCode, String sessionNo, LocalDate businessDate,
+    String completedAt, Person cashier, Person salesStaff, Party customer, List<Line> lines, BigDecimal subtotal,
+    List<Tax> taxes, BigDecimal total, List<Tender> tenders, BigDecimal paid, BigDecimal change,
+    BigDecimal cashRounding, String header, String footer, String returnPolicy, Barcode barcode) {
+
+  /** The company as its print settings name it (§29); null fields are left out. */
+  public record Company(String name, List<String> addressLines, String phone, String gstNumber,
+      String qstNumber) {
+  }
+
+  public record Store(String code, String name, List<String> addressLines) {
+  }
+
+  public record Person(String employeeNo, String name) {
+  }
+
+  public record Party(String customerNo, String name) {
+  }
+
+  /** @param unitPrice and amount null on a gift receipt */
+  public record Line(int lineNo, String productNo, String description, BigDecimal quantity, String unitCode,
+      BigDecimal unitPrice, BigDecimal amount) {
+  }
+
+  /**
+   * @param code           GST, HST, QST, PST
+   * @param label          as the receipt's language names it (TPS, TVQ...)
+   * @param registrationNo the company's number for it, null when it has none
+   */
+  public record Tax(String code, String label, String registrationNo, BigDecimal amount) {
+  }
+
+  /** @param detail what identifies the payment ("**** 4242", "No 101"), null for cash */
+  public record Tender(String code, String name, TenderKind kind, BigDecimal amount, String detail) {
+  }
+
+  /** The receipt number, to scan back at a return (§33.10). */
+  public record Barcode(String format, String data) {
+  }
+}

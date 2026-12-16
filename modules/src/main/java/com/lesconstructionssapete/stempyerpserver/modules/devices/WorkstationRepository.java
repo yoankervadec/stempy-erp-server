@@ -23,7 +23,7 @@ public class WorkstationRepository {
   /** A live row found by its key. */
   /** @param siteId null: no store set */
   public record KeyMatch(long id, String code, Long siteId, boolean isEnabled, Instant lastSeenAt,
-      boolean cashDrawerWired) {
+      boolean cashDrawerWired, Integer receiptColumns) {
   }
 
   /** What pairing writes. */
@@ -84,24 +84,26 @@ public class WorkstationRepository {
   /** The company's live row holding this key hash. */
   public Optional<KeyMatch> findByKey(UnitOfWork uow, long companyId, byte[] keyHash) {
     return Jdbc.queryFirst(uow, """
-        SELECT id, code, site_id, is_enabled, last_seen_at, cash_drawer
+        SELECT id, code, site_id, is_enabled, last_seen_at, cash_drawer, receipt_printer_width
         FROM workstations
         WHERE device_key_hash = ? AND company_id = ? AND deleted_at IS NULL""",
         rs -> new KeyMatch(rs.getLong("id"), rs.getString("code"), rs.getObject("site_id", Long.class),
             rs.getBoolean("is_enabled"), Timestamps.read(rs, "last_seen_at"),
-            !CashDrawer.NONE.name().equals(rs.getString("cash_drawer"))),
+            !CashDrawer.NONE.name().equals(rs.getString("cash_drawer")),
+            ReceiptPrinterWidth.columnsOf(rs.getString("receipt_printer_width"))),
         keyHash, companyId);
   }
 
   /** The company's live workstation with this id, paired or not: a POS session's, checked on each request. */
   public Optional<KeyMatch> findLive(UnitOfWork uow, long companyId, long id) {
     return Jdbc.queryFirst(uow, """
-        SELECT id, code, site_id, is_enabled, last_seen_at, cash_drawer
+        SELECT id, code, site_id, is_enabled, last_seen_at, cash_drawer, receipt_printer_width
         FROM workstations
         WHERE company_id = ? AND id = ? AND deleted_at IS NULL""",
         rs -> new KeyMatch(rs.getLong("id"), rs.getString("code"), rs.getObject("site_id", Long.class),
             rs.getBoolean("is_enabled"), Timestamps.read(rs, "last_seen_at"),
-            !CashDrawer.NONE.name().equals(rs.getString("cash_drawer"))),
+            !CashDrawer.NONE.name().equals(rs.getString("cash_drawer")),
+            ReceiptPrinterWidth.columnsOf(rs.getString("receipt_printer_width"))),
         companyId, id);
   }
 

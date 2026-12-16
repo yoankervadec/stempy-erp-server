@@ -1,0 +1,260 @@
+package com.lesconstructionssapete.stempyerpserver.modules.pos;
+
+import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+
+import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
+
+/**
+ * What receipts and the electronic journal read and write
+ * (docs/ARCHITECTURE.md §33.14): a transaction as its receipt shows it, the
+ * prints, and the journal's pages. No rules.
+ */
+public class PosReceiptRepository {
+
+  /** A transaction with what its receipt says about the store, the register, the customer and the company. */
+  public record ReceiptSource(long id, TransactionStatus status, long storeId, long registerId, String receiptNo,
+      LocalDate businessDate, Instant completedAt, Long completedByEmployeeId, Long salesStaffId,
+      Long invoicedCustomerId, BigDecimal subtotal, BigDecimal gstAmount, BigDecimal hstAmount,
+      BigDecimal qstAmount, BigDecimal pstAmount, BigDecimal taxTotal, BigDecimal total, BigDecimal paidAmount,
+      BigDecimal changeGiven, BigDecimal cashRounding, String storeCode, String storeName, long walkInCustomerId,
+      int returnDays, String headerFr, String headerEn, String footerFr, String footerEn, List<String> storeAddress,
+      String registerCode, int sessionNo, String customerNo, String customerName, String customerLanguage,
+      String companyLanguage, String currencyCode) {
+  }
+
+  /** A live line of a transaction, with its product's number and its unit's code. */
+  public record ReceiptLine(int lineNo, String productNo, String description, BigDecimal quantity, String unitCode,
+      BigDecimal unitPrice, BigDecimal lineAmount, BigDecimal taxAmount, Long salesStaffId) {
+  }
+
+  /** A print as written. */
+  public record NewPrint(long companyId, long transactionId, int printNo, ReceiptKind kind, boolean isCopy,
+      String language, long registerId, long employeeId, Instant now, long userId) {
+  }
+
+  public record StoredPrint(long id, long transactionId, int printNo, ReceiptKind kind, boolean isCopy,
+      String language, long registerId, long employeeId, Instant createdAt) {
+  }
+
+  /** What the journal searches by; null: any. */
+  public record JournalQuery(long companyId, long storeId, Long registerId, Long sessionId, Long employeeId,
+      TransactionStatus status, LocalDate from, LocalDate to, String receiptNo, Long beforeId, int limit) {
+  }
+
+  /** A completed or voided transaction in the journal. */
+  public record JournalRow(long id, String receiptNo, TransactionStatus status, LocalDate businessDate,
+      long registerId, String registerCode, long sessionId, int sessionNo, Instant completedAt, Instant voidedAt,
+      Long completedByEmployeeId, Long voidedByEmployeeId, String voidReasonCode, Long customerId,
+      String customerNo, String customerName, BigDecimal total, BigDecimal paidAmount, BigDecimal changeGiven,
+      BigDecimal cashRounding, Long invoiceId, Long registerEntryId, int prints) {
+  }
+
+  /** An approved payment of a journal row. */
+  public record JournalTender(long transactionId, String tenderCode, TenderKind kind, BigDecimal amount) {
+  }
+
+  /** Locks the transaction FOR UPDATE; false when there is none. */
+  public boolean lock(UnitOfWork uow, long companyId, long transactionId) {
+    return Jdbc.queryFirst(uow, """
+        SELECT id FROM pos_transactions WHERE company_id = ? AND id = ? AND deleted_at IS NULL FOR UPDATE""",
+        rs -> rs.getLong(1), companyId, transactionId).isPresent();
+  }
+
+  public Optional<ReceiptSource> source(UnitOfWork uow, long companyId, long transactionId) {
+    return Jdbc.queryFirst(uow, """
+        SELECT t.id, t.status, t.store_id, t.register_id, t.receipt_no, t.business_date, t.completed_at,
+               t.completed_by_employee_id, t.sales_staff_id, t.invoiced_customer_id, t.subtotal, t.gst_amount,
+               t.hst_amount, t.qst_amount, t.pst_amount, t.tax_total, t.total, t.paid_amount, t.change_given,
+               t.cash_rounding, s.code AS store_code, s.name AS store_name, s.walk_in_customer_id, s.return_days,
+               s.receipt_header_fr, s.receipt_header_en, s.receipt_footer_fr, s.receipt_footer_en,
+               si.address_line1, si.address_line2, si.city, si.province_code, si.postal_code,
+               r.code AS register_code, ss.session_no, c.customer_no, c.name AS customer_name,
+               c.language AS customer_language, co.default_language, cur.code AS currency_code
+        FROM pos_transactions t
+        JOIN pos_stores s ON s.company_id = t.company_id AND s.id = t.store_id
+        JOIN sites si ON si.company_id = s.company_id AND si.id = s.site_id
+        JOIN pos_registers r ON r.company_id = t.company_id AND r.id = t.register_id
+        JOIN pos_sessions ss ON ss.company_id = t.company_id AND ss.id = t.session_id
+        JOIN companies co ON co.id = t.company_id
+        JOIN currencies cur ON cur.company_id = t.company_id AND cur.id = t.currency_id
+        LEFT JOIN customers c ON c.company_id = t.company_id AND c.id = t.invoiced_customer_id
+        WHERE t.company_id = ? AND t.id = ? AND t.deleted_at IS NULL""",
+        PosReceiptRepository::source, companyId, transactionId);
+  }
+
+  public List<ReceiptLine> lines(UnitOfWork uow, long companyId, long transactionId) {
+    return Jdbc.queryList(uow, """
+        SELECT l.line_no, p.product_no, l.description, l.quantity, u.code AS unit_code, l.unit_price,
+               l.line_amount, l.tax_amount, l.sales_staff_id
+        FROM pos_transaction_lines l
+        JOIN products p ON p.company_id = l.company_id AND p.id = l.product_id
+        JOIN units_of_measure u ON u.company_id = l.company_id AND u.id = l.unit_of_measure_id
+        WHERE l.company_id = ? AND l.transaction_id = ? AND l.deleted_at IS NULL
+        ORDER BY l.line_no""",
+        rs -> new ReceiptLine(rs.getInt("line_no"), rs.getString("product_no"), rs.getString("description"),
+            rs.getBigDecimal("quantity"), rs.getString("unit_code"), rs.getBigDecimal("unit_price"),
+            rs.getBigDecimal("line_amount"), rs.getBigDecimal("tax_amount"),
+            rs.getObject("sales_staff_id", Long.class)),
+        companyId, transactionId);
+  }
+
+  /** The transaction's prints, oldest first. */
+  public List<StoredPrint> prints(UnitOfWork uow, long companyId, long transactionId) {
+    return Jdbc.queryList(uow, """
+        SELECT id, transaction_id, print_no, kind, is_copy, language, register_id, employee_id, created_at
+        FROM pos_receipt_prints WHERE company_id = ? AND transaction_id = ? ORDER BY print_no""",
+        PosReceiptRepository::print, companyId, transactionId);
+  }
+
+  public Optional<StoredPrint> print(UnitOfWork uow, long companyId, long id) {
+    return Jdbc.queryFirst(uow, """
+        SELECT id, transaction_id, print_no, kind, is_copy, language, register_id, employee_id, created_at
+        FROM pos_receipt_prints WHERE company_id = ? AND id = ?""", PosReceiptRepository::print, companyId, id);
+  }
+
+  public long insertPrint(UnitOfWork uow, NewPrint p) {
+    return Jdbc.insert(uow, """
+        INSERT INTO pos_receipt_prints (company_id, version, transaction_id, print_no, kind, is_copy, language,
+                                        register_id, employee_id, created_at, created_by, updated_at, updated_by)
+        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        p.companyId(), p.transactionId(), p.printNo(), p.kind().name(), p.isCopy(), p.language(), p.registerId(),
+        p.employeeId(), p.now(), p.userId(), p.now(), p.userId());
+  }
+
+  /** One page of the store's completed and voided transactions, newest first; one row more than the limit. */
+  public List<JournalRow> journal(UnitOfWork uow, JournalQuery q) {
+    StringBuilder sql = new StringBuilder("""
+        SELECT t.id, t.receipt_no, t.status, COALESCE(t.business_date, ss.business_date) AS business_date,
+               t.register_id, r.code AS register_code, t.session_id, ss.session_no, t.completed_at, t.voided_at,
+               t.completed_by_employee_id, t.voided_by_employee_id, t.void_reason_code,
+               COALESCE(t.invoiced_customer_id, t.customer_id) AS customer_id, c.customer_no,
+               c.name AS customer_name, t.total, t.paid_amount, t.change_given, t.cash_rounding, t.invoice_id,
+               t.register_entry_id,
+               (SELECT COUNT(*) FROM pos_receipt_prints p
+                WHERE p.company_id = t.company_id AND p.transaction_id = t.id) AS prints
+        FROM pos_transactions t
+        JOIN pos_registers r ON r.company_id = t.company_id AND r.id = t.register_id
+        JOIN pos_sessions ss ON ss.company_id = t.company_id AND ss.id = t.session_id
+        LEFT JOIN customers c ON c.company_id = t.company_id
+                             AND c.id = COALESCE(t.invoiced_customer_id, t.customer_id)
+        WHERE t.company_id = ? AND t.store_id = ? AND t.deleted_at IS NULL""");
+    List<Object> params = new ArrayList<>(List.of(q.companyId(), q.storeId()));
+    if (q.status() != null) {
+      sql.append(" AND t.status = ?");
+      params.add(q.status().name());
+    } else {
+      sql.append(" AND t.status IN ('COMPLETED', 'VOIDED')");
+    }
+    if (q.registerId() != null) {
+      sql.append(" AND t.register_id = ?");
+      params.add(q.registerId());
+    }
+    if (q.sessionId() != null) {
+      sql.append(" AND t.session_id = ?");
+      params.add(q.sessionId());
+    }
+    if (q.employeeId() != null) {
+      sql.append(" AND (t.completed_by_employee_id = ? OR t.voided_by_employee_id = ?)");
+      params.add(q.employeeId());
+      params.add(q.employeeId());
+    }
+    if (q.from() != null) {
+      sql.append(" AND COALESCE(t.business_date, ss.business_date) >= ?");
+      params.add(q.from());
+    }
+    if (q.to() != null) {
+      sql.append(" AND COALESCE(t.business_date, ss.business_date) <= ?");
+      params.add(q.to());
+    }
+    if (q.receiptNo() != null) {
+      sql.append(" AND t.receipt_no = ?");
+      params.add(q.receiptNo());
+    }
+    if (q.beforeId() != null) {
+      sql.append(" AND t.id < ?");
+      params.add(q.beforeId());
+    }
+    sql.append(" ORDER BY t.id DESC LIMIT ?");
+    params.add(q.limit() + 1);
+    return Jdbc.queryList(uow, sql.toString(), rs -> new JournalRow(rs.getLong("id"), rs.getString("receipt_no"),
+        TransactionStatus.valueOf(rs.getString("status")), rs.getObject("business_date", LocalDate.class),
+        rs.getLong("register_id"), rs.getString("register_code"), rs.getLong("session_id"),
+        rs.getInt("session_no"), Timestamps.read(rs, "completed_at"), Timestamps.read(rs, "voided_at"),
+        rs.getObject("completed_by_employee_id", Long.class), rs.getObject("voided_by_employee_id", Long.class),
+        rs.getString("void_reason_code"), rs.getObject("customer_id", Long.class), rs.getString("customer_no"),
+        rs.getString("customer_name"), rs.getBigDecimal("total"), rs.getBigDecimal("paid_amount"),
+        rs.getBigDecimal("change_given"), rs.getBigDecimal("cash_rounding"),
+        rs.getObject("invoice_id", Long.class), rs.getObject("register_entry_id", Long.class), rs.getInt("prints")),
+        params.toArray());
+  }
+
+  /** The approved payments of these transactions, in their order. */
+  public List<JournalTender> tenders(UnitOfWork uow, long companyId, Collection<Long> transactionIds) {
+    if (transactionIds.isEmpty()) {
+      return List.of();
+    }
+    String marks = String.join(", ", transactionIds.stream().map(i -> "?").toList());
+    List<Object> params = new ArrayList<>();
+    params.add(companyId);
+    params.addAll(transactionIds);
+    return Jdbc.queryList(uow, """
+        SELECT p.transaction_id, tt.code, tt.kind, p.amount
+        FROM pos_payments p
+        JOIN tender_types tt ON tt.company_id = p.company_id AND tt.id = p.tender_type_id
+        WHERE p.company_id = ? AND p.status = 'APPROVED' AND p.transaction_id IN (%s)
+        ORDER BY p.transaction_id, p.payment_no""".formatted(marks),
+        rs -> new JournalTender(rs.getLong("transaction_id"), rs.getString("code"),
+            TenderKind.valueOf(rs.getString("kind")), rs.getBigDecimal("amount")),
+        params.toArray());
+  }
+
+  private static ReceiptSource source(ResultSet rs) throws SQLException {
+    List<String> address = new ArrayList<>();
+    for (String line : new String[] {rs.getString("address_line1"), rs.getString("address_line2")}) {
+      if (line != null && !line.isBlank()) {
+        address.add(line.strip());
+      }
+    }
+    String city = join(rs.getString("city"), rs.getString("province_code"));
+    String cityLine = join(city, rs.getString("postal_code"));
+    if (!cityLine.isEmpty()) {
+      address.add(cityLine);
+    }
+    return new ReceiptSource(rs.getLong("id"), TransactionStatus.valueOf(rs.getString("status")),
+        rs.getLong("store_id"), rs.getLong("register_id"), rs.getString("receipt_no"),
+        rs.getObject("business_date", LocalDate.class), Timestamps.read(rs, "completed_at"),
+        rs.getObject("completed_by_employee_id", Long.class), rs.getObject("sales_staff_id", Long.class),
+        rs.getObject("invoiced_customer_id", Long.class), rs.getBigDecimal("subtotal"),
+        rs.getBigDecimal("gst_amount"), rs.getBigDecimal("hst_amount"), rs.getBigDecimal("qst_amount"),
+        rs.getBigDecimal("pst_amount"), rs.getBigDecimal("tax_total"), rs.getBigDecimal("total"),
+        rs.getBigDecimal("paid_amount"), rs.getBigDecimal("change_given"), rs.getBigDecimal("cash_rounding"),
+        rs.getString("store_code"), rs.getString("store_name"), rs.getLong("walk_in_customer_id"),
+        rs.getInt("return_days"), rs.getString("receipt_header_fr"), rs.getString("receipt_header_en"),
+        rs.getString("receipt_footer_fr"), rs.getString("receipt_footer_en"), List.copyOf(address),
+        rs.getString("register_code"), rs.getInt("session_no"), rs.getString("customer_no"),
+        rs.getString("customer_name"), rs.getString("customer_language"), rs.getString("default_language"),
+        rs.getString("currency_code"));
+  }
+
+  private static StoredPrint print(ResultSet rs) throws SQLException {
+    return new StoredPrint(rs.getLong("id"), rs.getLong("transaction_id"), rs.getInt("print_no"),
+        ReceiptKind.valueOf(rs.getString("kind")), rs.getBoolean("is_copy"), rs.getString("language"),
+        rs.getLong("register_id"), rs.getLong("employee_id"), Timestamps.read(rs, "created_at"));
+  }
+
+  private static String join(String a, String b) {
+    boolean hasA = a != null && !a.isBlank();
+    boolean hasB = b != null && !b.isBlank();
+    return hasA && hasB ? a.strip() + " " + b.strip() : hasA ? a.strip() : hasB ? b.strip() : "";
+  }
+}
