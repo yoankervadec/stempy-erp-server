@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Limits;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /**
@@ -28,7 +29,8 @@ public interface StaffApi {
   Map<Long, PlanRates> commissionPlans(UnitOfWork uow, long companyId, Collection<Long> planIds);
 
   /**
-   * The employee with this staff ID (case aside), with their POS permissions,
+   * The employee with this staff ID (case aside), with their POS permissions
+   * and limits,
    * when they are enabled, have a PIN and it matches, may work at the site
    * (their home store, or an enabled line of their stores) and hold an
    * enabled POS role that gives {@code permission}. Empty on any failure, so
@@ -39,7 +41,8 @@ public interface StaffApi {
    *
    * @param pin        wiped by the caller, not here
    * @param permission the POS permission the check is for (the sign-in's is
-   *                   pos.sale.make)
+   *                   pos.sale.make; an approval's, the permission it stands
+   *                   in for)
    */
   Optional<PosEmployee> checkPin(UnitOfWork uow, long companyId, String employeeNo, char[] pin, long siteId,
       String permission);
@@ -68,8 +71,13 @@ public interface StaffApi {
   void recordPosSignIn(UnitOfWork uow, long companyId, long employeeId, long workstationId, long userId,
       String requestId, Instant now);
 
-  /** An employee signed in to the POS: who they are, their POS role and what it gives. */
-  record PosEmployee(long id, String employeeNo, String name, PosRoleRef posRole, Set<String> permissions) {
+  /**
+   * An employee signed in to the POS: who they are, their POS role, what it
+   * gives and what it may take off a price (§32.7, §33.15 step 4f): every
+   * limit for an allPermissions role.
+   */
+  record PosEmployee(long id, String employeeNo, String name, PosRoleRef posRole, Set<String> permissions,
+      Limits limits) {
   }
 
   /** A POS role, as the POS shows it. */

@@ -1,22 +1,20 @@
-package com.lesconstructionssapete.stempyerpserver.modules.sales;
+package com.lesconstructionssapete.stempyerpserver.shared;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.lesconstructionssapete.stempyerpserver.shared.Money;
-
 /**
  * The arithmetic of discounts (docs/ARCHITECTURE.md §32.5), pure: a line's
  * discount from a percentage or an amount, a document's discount spread over
  * its lines, and the percentages the limits are checked on.
  */
-final class SalesDiscounts {
+public final class Discounts {
 
   private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
-  private SalesDiscounts() {
+  private Discounts() {
   }
 
   /**
@@ -25,7 +23,7 @@ final class SalesDiscounts {
    * refuse that). Never more than the base when it is positive, nothing off
    * a base that isn't.
    */
-  static Money discount(Money base, BigDecimal percent, BigDecimal amount) {
+  public static Money discount(Money base, BigDecimal percent, BigDecimal amount) {
     Money zero = Money.zero(base.currency());
     if (!base.isPositive() || (percent != null && amount != null)) {
       return zero;
@@ -46,7 +44,7 @@ final class SalesDiscounts {
    * remainders (Money.allocate). Lines at zero or below (and missing ones,
    * null) take nothing. All zero when there is nothing to spread over.
    */
-  static List<Money> spread(Money discount, List<Money> amounts) {
+  public static List<Money> spread(Money discount, List<Money> amounts) {
     List<BigDecimal> weights = new ArrayList<>();
     BigDecimal total = BigDecimal.ZERO;
     for (Money m : amounts) {
@@ -63,7 +61,7 @@ final class SalesDiscounts {
   }
 
   /** {@code part} in percent of {@code whole}, to 4 decimals (limits compare on it); 0 for a whole of 0 or less. */
-  static BigDecimal percent(BigDecimal part, BigDecimal whole) {
+  public static BigDecimal percent(BigDecimal part, BigDecimal whole) {
     if (whole == null || whole.signum() <= 0 || part == null) {
       return BigDecimal.ZERO.setScale(4);
     }
@@ -71,7 +69,7 @@ final class SalesDiscounts {
   }
 
   /** The base of the document's discount: the sum of the lines' positive amounts. */
-  static Money positiveTotal(Money zero, List<Money> amounts) {
+  public static Money positiveTotal(Money zero, List<Money> amounts) {
     Money total = zero;
     for (Money m : amounts) {
       if (m != null && m.isPositive()) {

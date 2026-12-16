@@ -6,7 +6,30 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-16 (latest): receipts and the electronic journal
+## 2026-12-16 (latest): approvals at the till, discounts and price overrides
+
+POS step 4f. Full contract in API_GUIDE §13o (and §13f, §13i, §13k, §13l, §13n), design in ARCHITECTURE §33.15 step
+4f. No new route: an approval is sent again with the refused request.
+
+- **The approval dialog**: on `403 PERMISSION_DENIED` for a void, a reprint, a paid out or a no sale, and on `422`
+  with `APPROVAL_REQUIRED` from a cart change, ask for a supervisor's employee number and PIN, then send the same
+  request with `"approval": {"employeeNo": "...", "pin": "..."}`.
+  `approval: INVALID_APPROVAL` is a wrong number or PIN (say no more); `approval: APPROVER_LIMIT_EXCEEDED` means that
+  supervisor's own limits don't cover it. Wipe the PIN from memory after sending.
+- **Limits up front**: the sign-in and `GET /pos/session` answer `employee.limits`; use them to open the dialog
+  before sending, and to show `params.limit` when refused (`params.what`: `LINE_DISCOUNT`, `DOCUMENT_DISCOUNT`,
+  `PRICE_OVERRIDE`, `BELOW_COST`; never a cost figure).
+- **Discount and price buttons on the cart**: a line's `discountPercent` or `discountAmount` with a
+  `discountReasonCode`, the cart's the same, and a line's `unitPrice` with a `priceOverrideReasonCode` (reason codes
+  by kind from `/pricing/reason-codes`). Show `orderDiscountAmount`, `lineDiscountTotal` and `orderDiscountTotal`.
+  An override stays through rescans and resume; clear its reason to go back to the list price.
+- **The receipt and the journal**: lines carry `discount` and `discountPercent`, the receipt `discount` before the
+  subtotal; `layout` already prints them. Journal rows gain `voidApprovedBy`, `discountTotal`, `discountsApproved`;
+  prints and drawer movements name their approver (`approvedByEmployeeId`, `approvedBy`).
+- Back office, generic screens from `/meta`: the POS role's `limits` section; the cart's `discount` section and the
+  approvers in the transaction and movement screens.
+
+## 2026-12-16: receipts and the electronic journal
 
 POS step 4e, server side. Full contract in API_GUIDE §13n, design in ARCHITECTURE §33.14 and §33.15 step 4e. The
 printing itself is the client's Phase 4 work, waiting for the real printer:

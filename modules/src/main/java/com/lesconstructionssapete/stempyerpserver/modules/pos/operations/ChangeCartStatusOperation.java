@@ -33,9 +33,11 @@ public class ChangeCartStatusOperation implements Operation<ChangeCartStatusOper
    * @param employeeId SUSPEND, VOID: who did it
    * @param reasonCode VOID: the reason code, null for a cart without lines
    * @param note       SUSPEND: the cart's note (null keeps none); VOID: the void's note
+   * @param approvedBy VOID: who approved it when the cashier may not void; null otherwise
    */
   public record Input(long companyId, StoredCart cart, Change change, Long registerId, Long sessionId,
-      Long employeeId, String reasonCode, String note, Instant at, long userId, String requestId) {
+      Long employeeId, String reasonCode, String note, Long approvedBy, Instant at, long userId,
+      String requestId) {
   }
 
   private final PosCartRepository carts;
@@ -77,7 +79,7 @@ public class ChangeCartStatusOperation implements Operation<ChangeCartStatusOper
       }
       case VOID -> {
         carts.voidCart(uow, in.companyId(), c.id(), in.at(), in.employeeId(), in.reasonCode(), in.note(),
-            in.userId());
+            in.approvedBy(), in.userId());
         action = "VOIDED";
         status(changes, c.status(), TransactionStatus.VOIDED);
         changes.put(PosTransaction.VOIDED_BY_EMPLOYEE_ID.name(), new FieldChange(null, str(in.employeeId())));
@@ -86,6 +88,10 @@ public class ChangeCartStatusOperation implements Operation<ChangeCartStatusOper
         }
         if (in.note() != null) {
           changes.put(PosTransaction.VOID_NOTE.name(), new FieldChange(null, in.note()));
+        }
+        if (in.approvedBy() != null) {
+          changes.put(PosTransaction.VOID_APPROVED_BY_EMPLOYEE_ID.name(), new FieldChange(null,
+              str(in.approvedBy())));
         }
       }
       default -> throw new IllegalStateException(in.change().name());

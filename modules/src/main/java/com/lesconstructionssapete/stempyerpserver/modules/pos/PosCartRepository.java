@@ -86,13 +86,49 @@ public class PosCartRepository {
   }
 
   /** OPEN or SUSPENDED to VOIDED, for good. */
+  /** @param approvedBy who approved the void when the cashier may not void; null otherwise */
   public void voidCart(UnitOfWork uow, long companyId, long id, Instant at, long employeeId, String reasonCode,
-      String note, long userId) {
+      String note, Long approvedBy, long userId) {
     Jdbc.update(uow, """
         UPDATE pos_transactions SET status = 'VOIDED', open_key = NULL, voided_at = ?, voided_by_employee_id = ?,
-          void_reason_code = ?, void_note = ?, version = version + 1, updated_at = ?, updated_by = ?
+          void_reason_code = ?, void_note = ?, void_approved_by_employee_id = ?, version = version + 1,
+          updated_at = ?, updated_by = ?
         WHERE company_id = ? AND id = ? AND status IN ('OPEN', 'SUSPENDED')""",
-        at, employeeId, reasonCode, note, at, userId, companyId, id);
+        at, employeeId, reasonCode, note, approvedBy, at, userId, companyId, id);
+  }
+
+  /** The cart and its live lines as the limits read them (CartLimits), by line number. */
+  public Optional<CartLimits.CartState> limitState(UnitOfWork uow, long companyId, long id) {
+    List<CartLimits.LineState> lines = Jdbc.queryList(uow, """
+        SELECT id, product_id, quantity, list_price, unit_price, discount_percent, line_amount,
+               order_discount_amount, approved_by_employee_id
+        FROM pos_transaction_lines
+        WHERE company_id = ? AND transaction_id = ? AND deleted_at IS NULL ORDER BY line_no, id""",
+        rs -> new CartLimits.LineState(rs.getLong("id"), rs.getLong("product_id"), rs.getBigDecimal("quantity"),
+            rs.getBigDecimal("list_price"), rs.getBigDecimal("unit_price"), rs.getBigDecimal("discount_percent"),
+            rs.getBigDecimal("line_amount"), rs.getBigDecimal("order_discount_amount"),
+            rs.getObject("approved_by_employee_id", Long.class)),
+        companyId, id);
+    return Jdbc.queryFirst(uow, """
+        SELECT c.code, t.subtotal, t.order_discount_total, t.discount_percent, t.discount_approved_by_employee_id
+        FROM pos_transactions t JOIN currencies c ON c.company_id = t.company_id AND c.id = t.currency_id
+        WHERE t.company_id = ? AND t.id = ? AND t.deleted_at IS NULL""",
+        rs -> new CartLimits.CartState(rs.getString("code"), rs.getBigDecimal("subtotal"),
+            rs.getBigDecimal("order_discount_total"), rs.getBigDecimal("discount_percent"),
+            rs.getObject("discount_approved_by_employee_id", Long.class), lines),
+        companyId, id);
+  }
+
+  /** A line's approver: who approved what it asks above the cashier's limits; null: nobody needed to. */
+  public void setLineApprover(UnitOfWork uow, long companyId, long lineId, Long employeeId) {
+    Jdbc.update(uow, "UPDATE pos_transaction_lines SET approved_by_employee_id = ? WHERE company_id = ? AND id = ?",
+        employeeId, companyId, lineId);
+  }
+
+  /** The cart's discount's approver. */
+  public void setDiscountApprover(UnitOfWork uow, long companyId, long id, Long employeeId) {
+    Jdbc.update(uow, "UPDATE pos_transactions SET discount_approved_by_employee_id = ? WHERE company_id = ? AND id = ?",
+        employeeId, companyId, id);
   }
 
   /** The store's SUSPENDED carts, oldest suspension first. */

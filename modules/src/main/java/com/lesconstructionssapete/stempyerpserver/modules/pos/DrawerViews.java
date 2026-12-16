@@ -47,8 +47,8 @@ final class DrawerViews {
   }
 
   record MovementView(long id, long sessionId, String movementNo, CashMovementKind kind, BigDecimal amount,
-      Long accountId, String reasonCode, String note, EmployeeRef employee, Instant createdAt,
-      Long journalEntryId) {
+      Long accountId, String reasonCode, String note, EmployeeRef employee, EmployeeRef approvedBy,
+      Instant createdAt, Long journalEntryId) {
   }
 
   record Totals(int drops, BigDecimal dropTotal, int paidIns, BigDecimal paidInTotal, int paidOuts,
@@ -123,7 +123,8 @@ final class DrawerViews {
   static MovementView movement(StoredMovement m, StoredSession s, TillRegister r, Map<Long, Employee> employees) {
     return new MovementView(m.id(), s.id(), SessionJournal.movementNo(SessionJournal.sessionNo(r.code(),
         s.sessionNo()), m.movementNo()), m.kind(), money(m.amount()), m.glAccountId(), m.reasonCode(), m.note(),
-        employee(employees, m.employeeId()), m.createdAt(), m.journalEntryId());
+        employee(employees, m.employeeId()), m.approvedByEmployeeId() == null ? null
+            : employee(employees, m.approvedByEmployeeId()), m.createdAt(), m.journalEntryId());
   }
 
   /** What the session's completed carts took, from what was loaded. */

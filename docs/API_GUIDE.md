@@ -1515,11 +1515,12 @@ POST /staff/employees
 | `QUERY` / `GET` | `/staff/pos-roles`, `/staff/pos-roles/{id}`, `.../history` | generic | `staff.posRole.read` | as any resource |
 | `GET` | `/staff/pos-roles/{id}/permissions` | – | `staff.posRole.read` | `200 { posRoleId, code, version, allPermissions, permissions: [{ name, description, declared, group }] }` |
 | `GET` | `/staff/pos-permissions` | – | `staff.posRole.read` | `200 { data: [{ name, description, declared, group }] }`: what a POS role can name |
-| `POST` | `/staff/pos-roles` | `code`, `name`, `allPermissions`?, `isEnabled`?, `permissions`? | `staff.posRole.manage` | `201` the role |
-| `PATCH` | `/staff/pos-roles/{id}` | `version`, and any of `name`, `allPermissions`, `isEnabled`, `permissions` (the whole new list) | `staff.posRole.manage` | `200` the role |
+| `POST` | `/staff/pos-roles` | `code`, `name`, `allPermissions`?, `isEnabled`?, `permissions`?, the limits? | `staff.posRole.manage` | `201` the role |
+| `PATCH` | `/staff/pos-roles/{id}` | `version`, and any of `name`, `allPermissions`, `isEnabled`, `permissions` (the whole new list), the limits | `staff.posRole.manage` | `200` the role |
 
 - **`code`**: upper case, create-only, once per company.
-- **`allPermissions`**: every POS permission, including ones added later.
+- **`allPermissions`**: every POS permission, including ones added later, and every limit.
+- **The limits** (since 4f, §13o), what an employee may take off a price at the till without an approval: `maxLineDiscountPercent`, `maxDocumentDiscountPercent`, `maxPriceOverridePercent` (below the list price) from 0 to 100 with at most 2 decimals (`TOO_SMALL`, `TOO_LARGE`, `TOO_MANY_DECIMALS`), `mayOverridePrice` and `maySellBelowCost` (booleans). All default to 0 and false: no discount. In the `limits` section of the layout.
 - **Refusals:** a back-office permission in `permissions` is `422 NOT_A_POS_PERMISSION`, an unknown one `UNKNOWN_PERMISSION`; `ALREADY_EXISTS`, `VERSION_CONFLICT`.
 - **Disabled, never deleted:** a disabled POS role gives nothing.
 - **None is seeded.** No POS permission is declared yet: the POS will declare them (`pos.*`), so `/staff/pos-permissions` is empty for now.
@@ -1669,7 +1670,9 @@ X-Device-Key: Qm9...
   "token": "Zx8...43 characters",
   "expiresAt": "2026-12-19T15:00:00Z",
   "idleTimeoutSeconds": 1800,
-  "employee": { "id": 4, "employeeNo": "C-1", "name": "Chloe", "posRole": { "id": 2, "code": "CASHIER", "name": "Cashier" } },
+  "employee": { "id": 4, "employeeNo": "C-1", "name": "Chloe", "posRole": { "id": 2, "code": "CASHIER", "name": "Cashier" },
+                "limits": { "unlimited": false, "maxLineDiscountPercent": "10.00", "maxDocumentDiscountPercent": "5.00",
+                            "mayOverridePrice": true, "maxPriceOverridePercent": "10.00", "maySellBelowCost": false } },
   "workstation": { "id": 7, "code": "POS-01" },
   "store": { "id": 3, "code": "MTL", "name": "Montreal" },
   "companyId": 2
@@ -1679,6 +1682,7 @@ X-Device-Key: Qm9...
 - The token is shown only here (`Cache-Control: no-store`). Keep the account's token too: the POS session runs under it.
 - `employeeNo` is matched case aside. Each sign-in on the same account session replaces the POS session before it.
 - Audited as `POS_SIGNED_IN` on the employee, with the workstation.
+- `employee.limits` (since 4f) are the POS role's (§13f, §13o): ask for an approval before sending what is above them. `unlimited` for a role with `allPermissions`.
 
 Refused, in this order:
 
@@ -1711,7 +1715,9 @@ With a POS token (and its `X-Device-Key`): who is signed in and where, for a til
 {
   "expiresAt": "2026-12-19T15:00:00Z",
   "idleTimeoutSeconds": 1800,
-  "employee": { "id": 4, "employeeNo": "C-1", "name": "Chloe", "posRole": { "id": 2, "code": "CASHIER", "name": "Cashier" } },
+  "employee": { "id": 4, "employeeNo": "C-1", "name": "Chloe", "posRole": { "id": 2, "code": "CASHIER", "name": "Cashier" },
+                "limits": { "unlimited": false, "maxLineDiscountPercent": "10.00", "maxDocumentDiscountPercent": "5.00",
+                            "mayOverridePrice": true, "maxPriceOverridePercent": "10.00", "maySellBelowCost": false } },
   "workstation": { "id": 7, "code": "POS-01" },
   "store": { "id": 3, "code": "MTL", "name": "Montreal" },
   "companyId": 2
@@ -1752,7 +1758,7 @@ The back office side of the POS (docs/ARCHITECTURE.md §33.2, §33.5, §33.15 st
 
 ## 13k. POS drawer sessions
 
-The drawer at the till (docs/ARCHITECTURE.md §33.3, §33.15 step 4b). Every `/pos/drawer` route takes a POS session's token (§13i) and the workstation's `X-Device-Key`; it works on the register standing on that workstation (`409 NOT_A_REGISTER`, `params.code`, when none), with the signed-in employee. `403 POS_SESSION_REQUIRED` with a user's token, `403 DEVICE_NOT_PAIRED` without a paired workstation. The permission is checked before the body is read. Amounts are numbers or strings with at most 2 decimals, answered as `"150.00"`.
+The drawer at the till (docs/ARCHITECTURE.md §33.3, §33.15 step 4b). Every `/pos/drawer` route takes a POS session's token (§13i) and the workstation's `X-Device-Key`; it works on the register standing on that workstation (`409 NOT_A_REGISTER`, `params.code`, when none), with the signed-in employee. `403 POS_SESSION_REQUIRED` with a user's token, `403 DEVICE_NOT_PAIRED` without a paired workstation. The permission is checked before the body is read; paid outs and no sales take `pos.sale.make` there, then their own permission or an approval in the body (§13o). Amounts are numbers or strings with at most 2 decimals, answered as `"150.00"`.
 
 | Route | Permission | Body | Answer |
 | --- | --- | --- | --- |
@@ -1760,8 +1766,8 @@ The drawer at the till (docs/ARCHITECTURE.md §33.3, §33.15 step 4b). Every `/p
 | `POST /pos/drawer/open` | `pos.session.open` | `{openingFloat}` | `200` the drawer |
 | `POST /pos/drawer/drops` | `pos.cash.drop` | `{amount, note}` | `201` the movement |
 | `POST /pos/drawer/paid-ins` | `pos.cash.paidIn` | `{amount, accountId, note}` | `201` the movement |
-| `POST /pos/drawer/paid-outs` | `pos.cash.paidOut` | `{amount, accountId, reasonCode, note}` | `201` the movement |
-| `POST /pos/drawer/no-sales` | `pos.cash.noSale` | `{reasonCode, note}` | `201` the movement |
+| `POST /pos/drawer/paid-outs` | `pos.cash.paidOut`, or an approval (§13o) | `{amount, accountId, reasonCode, note, approval}` | `201` the movement |
+| `POST /pos/drawer/no-sales` | `pos.cash.noSale`, or an approval (§13o) | `{reasonCode, note, approval}` | `201` the movement |
 | `GET /pos/drawer/x-report` | `pos.report.read` | | the X report |
 | `POST /pos/drawer/close` | `pos.session.close` | `{counts, closingFloat}` | `200` the Z report |
 | `GET /pos/drawer/last-report` | `pos.report.read` | | the last Z report (`404 NO_CLOSED_SESSION`) |
@@ -1770,7 +1776,7 @@ The drawer at the till (docs/ARCHITECTURE.md §33.3, §33.15 step 4b). Every `/p
 - **The drawer**: `{register: {id, code, name}, hasCashDrawer, store: {id, code, name}, session, lastClosingFloat, warnings}`. `session` is the open one, `{id, sessionNo, businessDate, openedAt, openedBy: {id, employeeNo, name}, openingFloat}`, or null. `lastClosingFloat` is what the last session left in the drawer, the float to count. `sessionNo` reads `REG-N` (the register's code and its Nth session).
 - **A count** (a float, a tender at the close) is `{"amount": "150.00"}` or `{"denominations": [{"value": "20.00", "count": 5}, ...]}`, never both (`422 AMOUNT_OR_DENOMINATIONS`; `DUPLICATE_DENOMINATION`). Denominations are kept and summed.
 - **Open**: `openingFloat` optional (none: 0); none at all on a register without a cash drawer (`422 openingFloat: NO_CASH_DRAWER`). `409 SESSION_ALREADY_OPEN`, `REGISTER_DISABLED`, `STORE_DISABLED`, `WORKSTATION_OF_ANOTHER_STORE`. A float other than `lastClosingFloat` posts the difference between the till and the safe. Warning `register: CASH_DRAWER_NOT_WIRED` when the workstation's `cashDrawer` is `NONE` (§13h): the drawer opens by hand.
-- **Movements** need an open session (`409 NO_OPEN_SESSION`) on a register with a drawer (`409 NO_CASH_DRAWER`); `amount` above 0 (`MUST_BE_POSITIVE`). A paid out names an enabled reason code of type `PAID_OUT` (§13, reason codes) and the expense account; a paid in the account the cash comes from, not the till (`TILL_ACCOUNT`); a no sale an enabled `NO_SALE` reason code. `422 UNKNOWN_REASON_CODE`, `INVALID_REFERENCE`, `HEADING_ACCOUNT`, `ACCOUNT_DISABLED`. Each but a no sale posts its journal entry at once. Answer: `{id, sessionId, movementNo ("REG-N/M"), kind, amount, accountId, reasonCode, note, employee, createdAt, journalEntryId}`. With an `Idempotency-Key`, a retry answers the first movement, `201` with `Idempotent-Replayed: true`.
+- **Movements** need an open session (`409 NO_OPEN_SESSION`) on a register with a drawer (`409 NO_CASH_DRAWER`); `amount` above 0 (`MUST_BE_POSITIVE`). A paid out names an enabled reason code of type `PAID_OUT` (§13, reason codes) and the expense account; a paid in the account the cash comes from, not the till (`TILL_ACCOUNT`); a no sale an enabled `NO_SALE` reason code. `422 UNKNOWN_REASON_CODE`, `INVALID_REFERENCE`, `HEADING_ACCOUNT`, `ACCOUNT_DISABLED`. Each but a no sale posts its journal entry at once. Answer: `{id, sessionId, movementNo ("REG-N/M"), kind, amount, accountId, reasonCode, note, employee, approvedBy, createdAt, journalEntryId}` (`approvedBy` `{id, employeeNo, name}` or null, §13o). With an `Idempotency-Key`, a retry answers the first movement, `201` with `Idempotent-Replayed: true`.
 - **Close** (a blind count: the client shows no expected amount before it): `counts`, one per enabled tender type with `isCounted`, cash only on a register with a drawer: `[{tenderTypeId, amount | denominations}]` (`422 counts: COUNT_MISSING`, `params.codes`; `counts[i].tenderTypeId: NOT_COUNTED`, `DUPLICATE_TENDER`). `closingFloat`, the cash left in the drawer for the next session: required with a drawer, at most the cash counted (`MORE_THAN_COUNTED`). Posts one entry: each tender's over or short against the over/short account, and the cash counted less the closing float from the till to the safe. A closed session never reopens.
 - **Reports**: `{report: "X" | "Z", sessionId, sessionNo, status, register, store, businessDate, openedAt, openedBy, closedAt, closedBy, openingFloat, floatFromSafe, movements, totals: {drops, dropTotal, paidIns, paidInTotal, paidOuts, paidOutTotal, noSales}, tenders: [{tenderTypeId, code, name, kind, expected, counted, overShort}], cashExpected, cashCounted, cashOverShort, closingFloat, cashToSafe, openingJournalEntryId, closingJournalEntryId}`. On an X report `counted`, `overShort` and the cash figures past `cashExpected` are null. The expected cash is the float plus paid ins, less paid outs and drops, plus the cash kept from sales (taken less change); every other tender is expected at its takings (§13m). `sales: {transactions, total, changeGiven, cashRounding}` sums the session's completed carts.
 - `409 POS_SETUP_INCOMPLETE` (`params.missing`: `cashAccountId`, `safeAccountId`, `overShortAccountId`) when a posting needs an account the register or the POS setup (§13j) lacks.
@@ -1782,28 +1788,28 @@ The cart at the till (docs/ARCHITECTURE.md §33.4, §33.15 step 4c, §33.17). Li
 
 | Route | Body | Answer |
 | --- | --- | --- |
-| `POST /pos/carts` | `{customerId, salesStaffId, note}`, all optional | `201 {cart, warnings}` |
+| `POST /pos/carts` | `{customerId, salesStaffId, note, discountPercent, discountAmount, discountReasonCode, lines, approval}`, all optional | `201 {cart, warnings}` |
 | `GET /pos/carts/current` | | `{cart, warnings}` (`404 NO_OPEN_CART`) |
 | `GET /pos/carts/suspended` | | `{data: [...]}`, the store's suspended carts, oldest first |
 | `GET /pos/carts/{id}` | | `{cart, warnings}`, any cart of the store |
-| `PATCH /pos/carts/{id}` | the document, with `version` | `{cart, warnings}` |
+| `PATCH /pos/carts/{id}` | the document, with `version`; `approval` (§13o) | `{cart, warnings}` |
 | `POST /pos/carts/{id}/scans` | `{scans: [{code, quantity}]}` | `{cart, warnings, rejected}` |
 | `POST /pos/carts/{id}/suspend` | `{note, version}`, optional | `{cart, warnings}` |
 | `POST /pos/carts/{id}/resume` | | `{cart, warnings}` |
-| `POST /pos/carts/{id}/void` | `{reasonCode, note, version}` | `{cart, warnings}` |
+| `POST /pos/carts/{id}/void` | `{reasonCode, note, version, approval}` | `{cart, warnings}` |
 | `GET /pos/catalog?cursor=` | | a catalog page |
 
-- **The cart** is a document (§13, Drafts): `{id, version, storeId, registerId, sessionId, status, openedByEmployeeId, customerId, salesStaffId, currencyId, placeOfSupply, locationId, note, subtotal, gstAmount, hstAmount, qstAmount, pstAmount, taxTotal, total, suspendedAt, suspendedByEmployeeId, voidedAt, voidedByEmployeeId, voidReasonCode, voidNote, lines, _refs}`. `status` is `OPEN`, `SUSPENDED`, `COMPLETED` (§13m) or `VOIDED`. A line: `{id, lineNo, lineKind ("SALE"), productId, barcode, description, quantity, unitOfMeasureId, unitQuantity, stockQuantity, priceUnitPrice, listPrice, unitPrice, taxCategoryCode, lineAmount, taxAmount, salesStaffId}`. One open cart per register (`409 CART_ALREADY_OPEN`, `params.id`). A new cart takes the store's place of supply and location, and the cashier as sales staff; `registerId` and the like in the start body are `READ_ONLY`.
-- **Every write prices the cart**: prices, taxes and totals are the server's; send `version` and the fields you change. `warnings` never stop a save: `lines[i].quantity: NOT_AVAILABLE` (`params.available`, `productNo`, `siteCode`) when the store's site has less on hand than the line, `placeOfSupply: PLACE_OF_SUPPLY_REQUIRED`, a tax problem. Refused (`422`): `MUST_BE_POSITIVE`, `READ_ONLY` (prices, units, amounts), a product newly named that is disabled (`PRODUCT_DISABLED`) or without a price (`NOT_PRICED`), a disabled customer or sales staff. `409 VERSION_CONFLICT` carries `current`, the cart as it is now.
+- **The cart** is a document (§13, Drafts): `{id, version, storeId, registerId, sessionId, status, openedByEmployeeId, customerId, salesStaffId, currencyId, placeOfSupply, locationId, note, discountPercent, discountAmount, discountReasonCode, discountApprovedByEmployeeId, lineDiscountTotal, orderDiscountTotal, subtotal, gstAmount, hstAmount, qstAmount, pstAmount, taxTotal, total, suspendedAt, suspendedByEmployeeId, voidedAt, voidedByEmployeeId, voidApprovedByEmployeeId, voidReasonCode, voidNote, lines, _refs}`. `status` is `OPEN`, `SUSPENDED`, `COMPLETED` (§13m) or `VOIDED`. A line: `{id, lineNo, lineKind ("SALE"), productId, barcode, description, quantity, unitOfMeasureId, unitQuantity, stockQuantity, priceUnitPrice, listPrice, unitPrice, priceOverrideReasonCode, discountPercent, discountAmount, discountReasonCode, orderDiscountAmount, approvedByEmployeeId, taxCategoryCode, lineAmount, taxAmount, salesStaffId}`. One open cart per register (`409 CART_ALREADY_OPEN`, `params.id`). A new cart takes the store's place of supply and location, and the cashier as sales staff; `registerId` and the like in the start body are `READ_ONLY`.
+- **Every write prices the cart**: prices, taxes and totals are the server's; send `version` and the fields you change. `warnings` never stop a save: `lines[i].quantity: NOT_AVAILABLE` (`params.available`, `productNo`, `siteCode`) when the store's site has less on hand than the line, `placeOfSupply: PLACE_OF_SUPPLY_REQUIRED`, a tax problem. Refused (`422`): `MUST_BE_POSITIVE`, `READ_ONLY` (list prices, units, amounts), a discount or price override refused (§13o), a product newly named that is disabled (`PRODUCT_DISABLED`) or without a price (`NOT_PRICED`), a disabled customer or sales staff. `409 VERSION_CONFLICT` carries `current`, the cart as it is now.
 - **Scans**: up to 100 per call; `code` is a barcode or a product number (at most 50 characters), `quantity` above 0, at most 4 decimals, default 1; a barcode's own quantity multiplies it (a case of 6). A scan of a product already on a line in the same unit (and without its own sales staff) adds to that line. Send the scans made while a write is in flight together in the next call. `rejected` lists the scans not added, `{field: "scans[i].code", code, message, params}`: `UNKNOWN_CODE`, `PRODUCT_DISABLED`, `NOT_PRICED`, `TOO_MANY_DECIMALS`; the rest are saved. Keep a rejected scan on screen, marked. With an `Idempotency-Key`, a retry adds once and answers the same `rejected` (`Idempotent-Replayed: true`; the same key with another body is `409 IDEMPOTENCY_KEY_REUSED`).
 - **A line by search**: `PATCH` with `lines` holding every line kept (`{id}` alone keeps one unchanged) and the new one as `{productId, quantity}`. A line left out is removed.
 - **Writes need an open cart** of this register: `409 CART_NOT_OPEN` (`params.status`), `CART_OF_ANOTHER_REGISTER`. A cart with approved payments can't be changed, suspended or voided: `409 CART_HAS_PAYMENTS` (`params.count`); void the payments first (§13m).
 - Every answer also carries `checkout` (§13m).
 - **Suspend**: `409 EMPTY_CART`. The register is then free for another cart. A suspended cart in the list: `{id, register: {id, code, name}, customer, note, total, lines (a count), suspendedAt, suspendedBy, openedBy}`. **Resume** on any register of the store whose open cart is none (`409 CART_ALREADY_OPEN`): the cart moves to that register and its lines are priced again (prices may have changed). `409 CART_NOT_SUSPENDED`.
-- **Void**: an empty cart needs no body. One with lines needs `pos.transaction.void` (`403 PERMISSION_DENIED`; a supervisor signs in, or an approval at 4f) and an enabled reason code of type `VOID` (`422 reasonCode: REQUIRED`, `UNKNOWN_REASON_CODE`). A voided cart keeps its lines.
+- **Void**: an empty cart needs no body. One with lines needs `pos.transaction.void` (`403 PERMISSION_DENIED`), or an approval (§13o) and an enabled reason code of type `VOID` (`422 reasonCode: REQUIRED`, `UNKNOWN_REASON_CODE`). A voided cart keeps its lines.
 - **The drawer's close** (§13k) is `409 OPEN_CART` (`params.id`) while the open cart has lines; an empty open cart is voided for you. Suspended carts don't stop a close.
 - **The catalog**: `{products: [{id, productNo, name, type, unitOfMeasureId, unitCode, taxCategoryCode, isEnabled, isDeleted, changedAt}], barcodes: [{id, productId, barcode, lookupKey, quantity, isEnabled, isDeleted, changedAt}], cursor, complete}`. No prices: the cart gives them. Start without `cursor`, keep the `cursor` of each answer and ask again while `complete` is false; later, ask with the last cursor for what changed. Rows may come again (the last minute is read twice): keep the last copy by `id`. Disabled and deleted rows come so the cache can drop them. The cursor is opaque; a bad one is `422 cursor: INVALID_VALUE`.
-- **Back office**: `/pos/transactions` (`posTransaction`) and `/pos/transaction-lines` (`posTransactionLine`), read-only entity routes (§5) under `posAdmin.transaction.read`, with history (`CREATED`, `SUSPENDED`, `RESUMED`, `VOIDED`, `COMPLETED`).
+- **Back office**: `/pos/transactions` (`posTransaction`) and `/pos/transaction-lines` (`posTransactionLine`), read-only entity routes (§5) under `posAdmin.transaction.read`, with history (`CREATED`, `SUSPENDED`, `RESUMED`, `VOIDED`, `COMPLETED`, `APPROVED`).
 
 ## 13m. POS payments and completion
 
@@ -1839,16 +1845,41 @@ Receipts for completed carts and the store's electronic journal (docs/ARCHITECTU
 
 | Route | Permission | Body / query | Answer |
 | --- | --- | --- | --- |
-| `POST /pos/carts/{id}/receipts` | `pos.sale.make`; a copy `pos.receipt.reprint` | `{gift, language, columns}`, all optional | `{print, receipt, layout}` |
+| `POST /pos/carts/{id}/receipts` | `pos.sale.make`; a copy `pos.receipt.reprint` or an approval (§13o) | `{gift, language, columns, approval}`, all optional | `{print, receipt, layout}` |
 | `GET /pos/journal` | `pos.report.read` | `?registerId=&sessionId=&employeeId=&status=&from=&to=&receiptNo=&cursor=&limit=` | `{data, cursor, complete}` |
 | `GET /pos/transactions/{id}/receipt` | `posAdmin.transaction.read` (back office) | `?gift=&language=&columns=` | `{receipt, layout, prints}` |
 
-- **Printing** records the print: the first of a kind (`RECEIPT`, or `GIFT` with `"gift": true`) is the original, every later one of that kind a copy (`print.copy` true), marked COPY at the top and the bottom, and refused without `pos.receipt.reprint` (`403 PERMISSION_DENIED`: a supervisor reprints). Call it once right after `complete` for the original. A completed cart of the till's store only: `404 NOT_FOUND`, `409 NOT_COMPLETED` (`params.status`). `422`: `gift` `INVALID_TYPE`, `language` `INVALID_VALUE` (`fr`, `en`), `columns` `TOO_SMALL` / `TOO_LARGE` (32 to 64), `UNKNOWN_FIELD`. With an `Idempotency-Key`, a retry answers the same print (`Idempotent-Replayed: true`).
-- **`print`**: `{id, printNo, kind, copy, language, registerId, employeeId, printedAt}`.
-- **`receipt`**, the model: `{receiptNo, kind, copy, language, currencyCode, company: {name, addressLines, phone, gstNumber, qstNumber}, store: {code, name, addressLines}, registerCode, sessionNo, businessDate, completedAt ("2026-12-16 14:05", the company's time zone), cashier: {employeeNo, name}, salesStaff (null when the cashier), customer: {customerNo, name} (null for the walk-in), lines: [{lineNo, productNo, description, quantity, unitCode, unitPrice, amount}], subtotal, taxes: [{code, label, registrationNo, amount}], total, tenders: [{code, name, kind, amount, detail}], paid, change, cashRounding, header, footer, returnPolicy, barcode: {format: "CODE128", data}}`. A gift receipt's `unitPrice`, `amount`, `subtotal`, `total`, `paid`, `change`, `cashRounding` are null and `taxes`, `tenders` empty. Language: the one asked, else the customer's, else the company's.
+- **Printing** records the print: the first of a kind (`RECEIPT`, or `GIFT` with `"gift": true`) is the original, every later one of that kind a copy (`print.copy` true), marked COPY at the top and the bottom, and refused without `pos.receipt.reprint` (`403 PERMISSION_DENIED`: send a supervisor's approval, §13o). Call it once right after `complete` for the original. A completed cart of the till's store only: `404 NOT_FOUND`, `409 NOT_COMPLETED` (`params.status`). `422`: `gift` `INVALID_TYPE`, `language` `INVALID_VALUE` (`fr`, `en`), `columns` `TOO_SMALL` / `TOO_LARGE` (32 to 64), `UNKNOWN_FIELD`. With an `Idempotency-Key`, a retry answers the same print (`Idempotent-Replayed: true`).
+- **`print`**: `{id, printNo, kind, copy, language, registerId, employeeId, approvedByEmployeeId, printedAt}`.
+- **`receipt`**, the model: `{receiptNo, kind, copy, language, currencyCode, company: {name, addressLines, phone, gstNumber, qstNumber}, store: {code, name, addressLines}, registerCode, sessionNo, businessDate, completedAt ("2026-12-16 14:05", the company's time zone), cashier: {employeeNo, name}, salesStaff (null when the cashier), customer: {customerNo, name} (null for the walk-in), lines: [{lineNo, productNo, description, quantity, unitCode, unitPrice, amount, discountPercent, discount}], discountPercent, discount, subtotal, taxes: [{code, label, registrationNo, amount}], total, tenders: [{code, name, kind, amount, detail}], paid, change, cashRounding, header, footer, returnPolicy, barcode: {format: "CODE128", data}}`. A line's `amount` is quantity x unit price; `discount` (null: none) is what came off it, its own discount and its share of the cart's, `discountPercent` its own percentage when given as one; the receipt's `discount` and `discountPercent` are the cart's, printed before the subtotal. The approvers are never on the customer's receipt. A gift receipt's `unitPrice`, `amount`, `discount`, `subtotal`, `total`, `paid`, `change`, `cashRounding` are null and `taxes`, `tenders` empty. Language: the one asked, else the customer's, else the company's.
 - **`layout`**, what to print: `{columns, elements: [{type, text, bold, large}], plain}`. Send the elements in order: a `text` element is one printed line, already aligned (plain spaces, no trailing ones); print it bold when `bold`, at double width and height when `large` (its text is then at most half the columns); a `barcode` element is the receipt number (`text`) as CODE128; cut after the last one. `plain` is the whole receipt as text (a large line's characters spaced out, the barcode as `*number*`) for a preview on screen. `columns`: the one asked, else the workstation's printer (`receiptPrinterWidth` `MM_58`: 32, `MM_80`: 48, §13h), else 48. Accents are kept: encode for the printer's code page (CP863 or CP850).
-- **The journal**: the till's store's `COMPLETED` and `VOIDED` transactions, newest first; never an open or suspended cart. Filters: `registerId`, `sessionId`, `employeeId` (who completed or voided it), `status` (`COMPLETED`, `VOIDED`), `from` and `to` (business dates), `receiptNo` (exact). `limit` 1 to 200 (default 50); pass `cursor` back for the next page while `complete` is false. A bad value is `422 INVALID_VALUE` on its name (`to: BEFORE_FROM`). A row: `{id, receiptNo, status, businessDate, register: {id, code}, sessionId, sessionNo, completedAt, voidedAt, employee: {id, employeeNo, name}, voidReasonCode, customer: {id, customerNo, name}, total, paidAmount, changeGiven, cashRounding, tenders: [{code, kind, amount}], invoiceId, registerEntryId, prints}`. Reprint from a row with `POST /pos/carts/{id}/receipts`.
+- **The journal**: the till's store's `COMPLETED` and `VOIDED` transactions, newest first; never an open or suspended cart. Filters: `registerId`, `sessionId`, `employeeId` (who completed or voided it), `status` (`COMPLETED`, `VOIDED`), `from` and `to` (business dates), `receiptNo` (exact). `limit` 1 to 200 (default 50); pass `cursor` back for the next page while `complete` is false. A bad value is `422 INVALID_VALUE` on its name (`to: BEFORE_FROM`). A row: `{id, receiptNo, status, businessDate, register: {id, code}, sessionId, sessionNo, completedAt, voidedAt, employee: {id, employeeNo, name}, voidReasonCode, voidApprovedBy: {id, employeeNo, name}, customer: {id, customerNo, name}, discountTotal, discountsApproved, total, paidAmount, changeGiven, cashRounding, tenders: [{code, kind, amount}], invoiceId, registerEntryId, prints}`. `discountTotal` is what came off the lines and the cart; `discountsApproved` true when any of it took an approval. Reprint from a row with `POST /pos/carts/{id}/receipts`.
 - **Back office**: the preview answers the same receipt and layout, always marked COPY and recorded nowhere, with `prints` (every print so far). `/pos/receipt-prints` (`posReceiptPrint`) lists the prints, read-only (`posAdmin.transaction.read`); a transaction's history shows each as `RECEIPT_PRINTED`.
+
+## 13o. POS approvals, discounts and price overrides
+
+What a cashier may not do alone, done with a supervisor's employee number and PIN at the same till (docs/ARCHITECTURE.md §32.7, §33.15 step 4f). There is no approval route: the refused request is sent again with an `approval` in its body.
+
+```json
+PATCH /pos/carts/42
+{ "version": 3, "lines": [ { "id": 77, "discountPercent": "20", "discountReasonCode": "DISC" } ],
+  "approval": { "employeeNo": "S-1", "pin": "1234" } }
+```
+
+- **`approval`**: `{employeeNo, pin}`, both strings (`REQUIRED`, `INVALID_TYPE`, `TOO_LONG`, `UNKNOWN_FIELD` under `approval.`). The approver must be enabled, have a PIN, be allowed at the till's store and have a POS role giving what is asked; anything else, a wrong PIN included, is `422 approval: INVALID_APPROVAL`, and nothing says which. Each failure counts on the till's sign-in throttle (`429 LOGIN_RATE_LIMITED`, §13i) and on the approver's staff ID. The PIN is never part of an idempotency key's body: a retry with or without it is the same request.
+- **An approval with nothing to approve is ignored**: the cashier's own permission or limits cover it, so it isn't checked. Send one only after a refusal, or when the till already knows (`employee.limits`, §13i).
+- **Who is recorded**: the cashier stays the one who did it (`employeeId`, `voidedByEmployeeId`...); the approver is on the row (`approvedByEmployeeId`, `voidApprovedByEmployeeId`, `discountApprovedByEmployeeId`, a movement's `approvedBy`) and in the history.
+
+**Permissions an approval stands in for** (`403 PERMISSION_DENIED` without one): voiding a cart with lines (`pos.transaction.void`, §13l), a receipt copy (`pos.receipt.reprint`, §13n), a paid out (`pos.cash.paidOut`) and a no sale (`pos.cash.noSale`, §13k). The approver's POS role must give that permission.
+
+**Discounts and price overrides on the cart**, as on a sales invoice (§13e):
+
+- A line: `discountPercent` **or** `discountAmount` (for the line) with `discountReasonCode` (an enabled `DISCOUNT` reason code); a `unitPrice` other than `listPrice` with `priceOverrideReasonCode` (an enabled `PRICE_OVERRIDE` one). The cart: `discountPercent` or `discountAmount` with `discountReasonCode`, spread over the lines (`orderDiscountAmount` on each). `lineAmount` is after both; `lineDiscountTotal` and `orderDiscountTotal` say what came off; `subtotal` and the taxes are on what is left. Refusals: `DISCOUNT_PERCENT_AND_AMOUNT`, `NOTHING_TO_DISCOUNT`, `DISCOUNT_EXCEEDS_AMOUNT`, `REQUIRED`, `UNKNOWN_REASON_CODE`.
+- **A price override stays** while its line has `priceOverrideReasonCode`, through scans and a resume that reprice the cart; set the reason to null and the line follows the list price again. A `unitPrice` equal to the list price clears the reason.
+- **Limits**: the cashier's POS role's (§13f). Above them the save is refused, nothing kept: `422 APPROVAL_REQUIRED` on each field that asks too much (`lines[i].discountPercent` or `discountAmount`, `lines[i].unitPrice` for a price below the list or a net price below cost, `discountPercent` or `discountAmount` for the cart), with `params` `what` (`LINE_DISCOUNT`, `PRICE_OVERRIDE`, `DOCUMENT_DISCOUNT`, `BELOW_COST`), `value` and `limit` in percent (no figures for `BELOW_COST`: the cost is never told). A line's discount is counted in percent of quantity x unit price, the cart's in percent of the lines after their own discounts.
+- **With an approval**, the approver's limits are checked instead: what they don't cover is `APPROVAL_REQUIRED` with their limits, plus `approval: APPROVER_LIMIT_EXCEEDED` (`params.employeeNo`). Approving limits takes `pos.sale.make`.
+- **What was approved stays** while it doesn't grow: a line of the same product at a unit price no lower and a discount no larger in percent (more units at the same percentage keep it), the cart's discount no larger in percent. It keeps its approver; more is asked again. A line or cart discount within the cashier's own limits clears the approver.
+- **Completing** posts the discounts and overrides with their reason codes on the invoice (§13m), as a back-office invoice does.
 
 ## 14. Optional: a second user and company, to test permissions
 

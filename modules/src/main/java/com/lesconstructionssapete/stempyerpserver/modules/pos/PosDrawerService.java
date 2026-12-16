@@ -80,6 +80,7 @@ public class PosDrawerService {
   private final GeneralLedgerApi generalLedger;
   private final PricingApi pricing;
   private final StaffApi staff;
+  private final TillApprovals approvals;
   private final Idempotency idempotency;
   private final Clock clock;
   private final FindLastClosedSessionOperation findLastClosed;
@@ -101,8 +102,9 @@ public class PosDrawerService {
       LinkJournalEntryOperation linkEntry, LoadCountedTendersOperation loadCountedTenders,
       LoadSessionAccountsOperation loadAccounts, CloseSessionOperation closeSession,
       LoadSessionOperation loadSession, FindMovementOperation findMovement, FindCartOperation findCart,
-      ChangeCartStatusOperation changeCartStatus, LoadSessionSalesOperation loadSales) {
+      ChangeCartStatusOperation changeCartStatus, LoadSessionSalesOperation loadSales, TillApprovals approvals) {
     this.uowFactory = uowFactory;
+    this.approvals = approvals;
     this.loadSales = loadSales;
     this.tills = tills;
     this.generalLedger = generalLedger;
@@ -220,13 +222,27 @@ public class PosDrawerService {
    * INVALID_REFERENCE, HEADING_ACCOUNT, ACCOUNT_DISABLED, TILL_ACCOUNT). Each
    * but a no sale posts its entry at once. With an Idempotency-Key, a retry
    * of the same request answers the first movement instead of a second one.
+   * A paid out needs pos.cash.paidOut and a no sale pos.cash.noSale, or an
+   * approval by an employee whose POS role gives it (TillApprovals, §33.15
+   * step 4f), recorded on the movement; the PIN is no part of the key's hash.
    */
   Recorded movement(RequestContext rc, String deviceKey, CashMovementKind kind, JsonNode body,
       String idempotencyHeader) {
     DrawerForms.Movement form = DrawerForms.movement(body, kind);
     IdempotencyKey key = IdempotencyKey.fromHeader(rc.companyId(), rc.userId(), MOVEMENT_SCOPE + "." + kind.name(),
         idempotencyHeader);
-    String hash = Idempotency.hash(body);
+    String hash = Idempotency.hash(TillApprovals.withoutApproval(body));
+    try {
+      return movement(rc, deviceKey, kind, form, key, hash);
+    } finally {
+      if (form.approval() != null) {
+        form.approval().wipe();
+      }
+    }
+  }
+
+  private Recorded movement(RequestContext rc, String deviceKey, CashMovementKind kind, DrawerForms.Movement form,
+      IdempotencyKey key, String hash) {
     return uowFactory.execute(uow -> {
       if (key != null) {
         Optional<String> done = idempotency.begin(uow, key, hash);
@@ -235,6 +251,11 @@ public class PosDrawerService {
         }
       }
       Till till = till(uow, rc, deviceKey, false);
+      Long approvedBy = switch (kind) {
+        case PAID_OUT -> approvals.requireOrApprove(uow, rc, till, PosDrawerController.PAID_OUT, form.approval());
+        case NO_SALE -> approvals.requireOrApprove(uow, rc, till, PosDrawerController.NO_SALE, form.approval());
+        default -> null;
+      };
       TillRegister register = till.register();
       StoredSession session = openSession(uow, rc, register, true);
       if (!register.hasCashDrawer()) {
@@ -263,7 +284,7 @@ public class PosDrawerService {
       }
       StoredMovement movement = recordMovement.execute(uow, new RecordCashMovementOperation.Input(rc.companyId(),
           session.id(), kind, kind == CashMovementKind.NO_SALE ? zero() : form.amount(), form.accountId(),
-          form.reasonCode(), form.note(), employee(rc), clock.instant(), rc.userId()));
+          form.reasonCode(), form.note(), employee(rc), approvedBy, clock.instant(), rc.userId()));
       String no = SessionJournal.movementNo(SessionJournal.sessionNo(register.code(), session.sessionNo()),
           movement.movementNo());
       Optional<JournalEntryRequest> entry = SessionJournal.movement(rc.today(), movement.id(), no, kind,
@@ -432,8 +453,8 @@ public class PosDrawerService {
           + " has an open cart: complete, suspend or void it first").param("id", open.get().id());
     }
     changeCartStatus.execute(uow, new ChangeCartStatusOperation.Input(rc.companyId(), open.get(),
-        ChangeCartStatusOperation.Change.VOID, null, null, employee(rc), null, null, clock.instant(), rc.userId(),
-        rc.requestId()));
+        ChangeCartStatusOperation.Change.VOID, null, null, employee(rc), null, null, null, clock.instant(),
+        rc.userId(), rc.requestId()));
   }
 
   private Till till(UnitOfWork uow, RequestContext rc, String deviceKey, boolean lock) {
@@ -498,8 +519,11 @@ public class PosDrawerService {
         .orElseThrow();
     SessionData d = loadSession.execute(uow, new LoadSessionOperation.Input(rc.companyId(), m.sessionId()))
         .orElseThrow();
-    return DrawerViews.movement(m, d.session(), d.register(), staff.employees(uow, rc.companyId(),
-        Set.of(m.employeeId())));
+    Set<Long> ids = new HashSet<>(Set.of(m.employeeId()));
+    if (m.approvedByEmployeeId() != null) {
+      ids.add(m.approvedByEmployeeId());
+    }
+    return DrawerViews.movement(m, d.session(), d.register(), staff.employees(uow, rc.companyId(), ids));
   }
 
   private Report report(UnitOfWork uow, RequestContext rc, long sessionId) {
@@ -510,7 +534,12 @@ public class PosDrawerService {
     if (d.session().closedByEmployeeId() != null) {
       ids.add(d.session().closedByEmployeeId());
     }
-    d.movements().forEach(m -> ids.add(m.employeeId()));
+    d.movements().forEach(m -> {
+      ids.add(m.employeeId());
+      if (m.approvedByEmployeeId() != null) {
+        ids.add(m.approvedByEmployeeId());
+      }
+    });
     return DrawerViews.report(d.session(), d.register(), d.movements(), d.counts(), d.tenders(),
         takings(uow, rc, sessionId), staff.employees(uow, rc.companyId(), ids));
   }

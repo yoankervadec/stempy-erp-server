@@ -43,7 +43,9 @@ final class DrawerForms {
   }
 
   /** POST /pos/drawer/drops, /paid-ins, /paid-outs, /no-sales. */
-  record Movement(BigDecimal amount, Long accountId, String reasonCode, String note) {
+  /** @param approval a paid out's or no sale's approval (§33.15 step 4f); null: none */
+  record Movement(BigDecimal amount, Long accountId, String reasonCode, String note,
+      TillApprovals.Approval approval) {
   }
 
   /** One counted tender of POST /pos/drawer/close. */
@@ -69,8 +71,8 @@ final class DrawerForms {
     Set<String> fields = switch (kind) {
       case DROP -> Set.of("amount", "note");
       case PAID_IN -> Set.of("amount", "accountId", "note");
-      case PAID_OUT -> Set.of("amount", "accountId", "reasonCode", "note");
-      case NO_SALE -> Set.of("reasonCode", "note");
+      case PAID_OUT -> Set.of("amount", "accountId", "reasonCode", "note", TillApprovals.FIELD);
+      case NO_SALE -> Set.of("reasonCode", "note", TillApprovals.FIELD);
     };
     unknown(v, b, "", fields);
     BigDecimal amount = null;
@@ -93,8 +95,12 @@ final class DrawerForms {
     }
     String note = text(v, "note", b.get("note"));
     v.maxLength("note", note, 255);
+    TillApprovals.Approval approval = fields.contains(TillApprovals.FIELD) ? TillApprovals.read(v, b) : null;
+    if (!v.isValid() && approval != null) {
+      approval.wipe();
+    }
     v.throwIfInvalid();
-    return new Movement(amount, accountId, reason, note == null || note.isBlank() ? null : note.strip());
+    return new Movement(amount, accountId, reason, note == null || note.isBlank() ? null : note.strip(), approval);
   }
 
   static Close close(JsonNode body) {

@@ -15,9 +15,11 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity
 
 /**
  * A line of a POS transaction (docs/ARCHITECTURE.md §33.4): a product, by
- * barcode or search, and its quantity. Everything else is the server's: the
- * description, unit and tax category from the product, the price from
- * PricingApi on the business date, the amounts. The unit and its conversion
+ * barcode or search, its quantity, and the cashier's price override and
+ * discount with their reasons (§32.5, step 4f). Everything else is the
+ * server's: the description, unit and tax category from the product, the
+ * list price from PricingApi on the business date, the amounts, the share of
+ * the cart's discount, the approver. The unit and its conversion
  * to the product's stock unit are the ones in force when the line was made
  * (§33.17): the stock unit, 1 = 1, until units with conversions (step 6).
  */
@@ -51,11 +53,33 @@ public final class PosTransactionLine extends StandardEntity {
   /** The product's price on the business date, in its price unit (the stock unit until step 6). */
   public static final Field<PosTransactionLine, BigDecimal> PRICE_UNIT_PRICE = DEF.unitPrice("priceUnitPrice",
       "price_unit_price", l -> l.priceUnitPrice, (l, v) -> l.priceUnitPrice = v).readOnly();
-  /** That price in the line's unit, to the cent: what the line charges until discounts (step 4f). */
+  /** That price in the line's unit, to the cent: what the line charges unless overridden. */
   public static final Field<PosTransactionLine, BigDecimal> LIST_PRICE = DEF.unitPrice("listPrice", "list_price",
       l -> l.listPrice, (l, v) -> l.listPrice = v).readOnly();
+  /**
+   * The price charged before the discount: the list price, or an override,
+   * kept while the line has a price override reason (§32.5, step 4f).
+   */
   public static final Field<PosTransactionLine, BigDecimal> UNIT_PRICE = DEF.unitPrice("unitPrice", "unit_price",
-      l -> l.unitPrice, (l, v) -> l.unitPrice = v).readOnly();
+      l -> l.unitPrice, (l, v) -> l.unitPrice = v).min("0");
+  public static final Field<PosTransactionLine, String> PRICE_OVERRIDE_REASON_CODE = DEF.string(
+      "priceOverrideReasonCode", "price_override_reason_code", l -> l.priceOverrideReasonCode,
+      (l, v) -> l.priceOverrideReasonCode = v).maxLength(20);
+  /** The line's discount, a percentage of quantity x unit price, or an amount for the line: one or the other. */
+  public static final Field<PosTransactionLine, BigDecimal> DISCOUNT_PERCENT = DEF.percent("discountPercent",
+      "discount_percent", l -> l.discountPercent, (l, v) -> l.discountPercent = v).scale(2).min("0").max("100");
+  public static final Field<PosTransactionLine, BigDecimal> DISCOUNT_AMOUNT = DEF.amount("discountAmount",
+      "discount_amount", l -> l.discountAmount, (l, v) -> l.discountAmount = v).min("0");
+  public static final Field<PosTransactionLine, String> DISCOUNT_REASON_CODE = DEF.string("discountReasonCode",
+      "discount_reason_code", l -> l.discountReasonCode, (l, v) -> l.discountReasonCode = v).maxLength(20);
+  /** The line's share of the cart's discount. */
+  public static final Field<PosTransactionLine, BigDecimal> ORDER_DISCOUNT_AMOUNT = DEF.amount(
+      "orderDiscountAmount", "order_discount_amount", l -> l.orderDiscountAmount,
+      (l, v) -> l.orderDiscountAmount = v).readOnly();
+  /** Who approved what the line asks above the cashier's limits (§33.15 step 4f); none: within them. */
+  public static final Field<PosTransactionLine, Long> APPROVED_BY_EMPLOYEE_ID = DEF.integer(
+      "approvedByEmployeeId", "approved_by_employee_id", l -> l.approvedByEmployeeId,
+      (l, v) -> l.approvedByEmployeeId = v).readOnly();
   public static final Field<PosTransactionLine, String> TAX_CATEGORY_CODE = DEF.string("taxCategoryCode",
       "tax_category_code", l -> l.taxCategoryCode, (l, v) -> l.taxCategoryCode = v).readOnly();
   public static final Field<PosTransactionLine, BigDecimal> LINE_AMOUNT = DEF.amount("lineAmount", "line_amount",
@@ -74,17 +98,23 @@ public final class PosTransactionLine extends StandardEntity {
       "unitOfMeasure", () -> UnitOfMeasure.DEF, "unit_of_measure_id");
   public static final Relation<PosTransactionLine, Employee> SALES_STAFF_REL = DEF.manyToOne("salesStaff",
       () -> Employee.DEF, "sales_staff_id");
+  public static final Relation<PosTransactionLine, Employee> APPROVED_BY_REL = DEF.manyToOne("approvedByEmployee",
+      () -> Employee.DEF, "approved_by_employee_id");
 
   static {
     LINE_KIND.defaultValue(LineKind.SALE);
     for (Field<PosTransactionLine, BigDecimal> f : List.of(PRICE_UNIT_PRICE, LIST_PRICE, UNIT_PRICE)) {
       f.money(TRANSACTION_REL, PosTransaction.CURRENCY_ID);
     }
+    for (Field<PosTransactionLine, BigDecimal> f : List.of(DISCOUNT_AMOUNT, ORDER_DISCOUNT_AMOUNT)) {
+      f.money(TRANSACTION_REL, PosTransaction.CURRENCY_ID).rounded();
+    }
+    ORDER_DISCOUNT_AMOUNT.defaultValue(BigDecimal.ZERO);
     for (Field<PosTransactionLine, BigDecimal> f : List.of(LINE_AMOUNT, TAX_AMOUNT)) {
       f.money(TRANSACTION_REL, PosTransaction.CURRENCY_ID).rounded();
       f.defaultValue(BigDecimal.ZERO);
     }
-    DEF.listColumns(LINE_NO, PRODUCT_ID, DESCRIPTION, QUANTITY, UNIT_PRICE, LINE_AMOUNT)
+    DEF.listColumns(LINE_NO, PRODUCT_ID, DESCRIPTION, QUANTITY, UNIT_PRICE, DISCOUNT_PERCENT, LINE_AMOUNT)
         .defaultSort(SortKey.asc(LINE_NO));
   }
 
@@ -101,6 +131,12 @@ public final class PosTransactionLine extends StandardEntity {
   private BigDecimal priceUnitPrice;
   private BigDecimal listPrice;
   private BigDecimal unitPrice;
+  private String priceOverrideReasonCode;
+  private BigDecimal discountPercent;
+  private BigDecimal discountAmount;
+  private String discountReasonCode;
+  private BigDecimal orderDiscountAmount;
+  private Long approvedByEmployeeId;
   private String taxCategoryCode;
   private BigDecimal lineAmount;
   private BigDecimal taxAmount;

@@ -40,12 +40,18 @@ public final class PosReceiptPrint extends StandardEntity {
   public static final Field<PosReceiptPrint, Long> EMPLOYEE_ID = DEF.integer("employeeId", "employee_id",
       p -> p.employeeId, (p, v) -> p.employeeId = v).readOnly();
 
+  /** Who approved a copy the cashier's POS role doesn't allow (pos.receipt.reprint, §33.15 step 4f). */
+  public static final Field<PosReceiptPrint, Long> APPROVED_BY_EMPLOYEE_ID = DEF.integer("approvedByEmployeeId",
+      "approved_by_employee_id", p -> p.approvedByEmployeeId, (p, v) -> p.approvedByEmployeeId = v).readOnly();
+
   public static final Relation<PosReceiptPrint, PosTransaction> TRANSACTION_REL = DEF.manyToOne("transaction",
       () -> PosTransaction.DEF, "transaction_id");
   public static final Relation<PosReceiptPrint, PosRegister> REGISTER_REL = DEF.manyToOne("register",
       () -> PosRegister.DEF, "register_id");
   public static final Relation<PosReceiptPrint, Employee> EMPLOYEE_REL = DEF.manyToOne("employee",
       () -> Employee.DEF, "employee_id");
+  public static final Relation<PosReceiptPrint, Employee> APPROVED_BY_REL = DEF.manyToOne("approvedByEmployee",
+      () -> Employee.DEF, "approved_by_employee_id");
 
   /** UI hints (docs/ARCHITECTURE.md §23.4): newest first. */
   static {
@@ -60,4 +66,5 @@ public final class PosReceiptPrint extends StandardEntity {
   private String language;
   private Long registerId;
   private Long employeeId;
+  private Long approvedByEmployeeId;
 }

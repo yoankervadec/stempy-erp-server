@@ -39,6 +39,10 @@ public class RecordReceiptPrintOperation implements Operation<RecordReceiptPrint
     changes.put(PosReceiptPrint.PRINT_NO.name(), new FieldChange(null, String.valueOf(p.printNo())));
     changes.put(PosReceiptPrint.KIND.name(), new FieldChange(null, p.kind().name()));
     changes.put(PosReceiptPrint.IS_COPY.name(), new FieldChange(null, String.valueOf(p.isCopy())));
+    if (p.approvedByEmployeeId() != null) {
+      changes.put(PosReceiptPrint.APPROVED_BY_EMPLOYEE_ID.name(), new FieldChange(null,
+          String.valueOf(p.approvedByEmployeeId())));
+    }
     audit.record(uow, new AuditEntry(PosTransaction.DEF.name(), p.transactionId(), p.companyId(),
         "RECEIPT_PRINTED", p.userId(), in.requestId(), p.now(), changes));
     return id;

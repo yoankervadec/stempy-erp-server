@@ -174,12 +174,14 @@ public class SalesPostingService {
       SalesApi.SaleLine l = sale.lines().get(i);
       lines.add(new SalesRepository.SaleDraftLine(i + 1, l.productId(), l.description(), l.quantity(),
           l.unitOfMeasureId(), l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.unitPrice(),
-          l.taxCategoryCode(), l.lineAmount(), l.taxAmount(), l.salesStaffId()));
+          l.priceOverrideReasonCode(), l.discountPercent(), l.discountAmount(), l.discountReasonCode(),
+          l.orderDiscountAmount(), l.taxCategoryCode(), l.lineAmount(), l.taxAmount(), l.salesStaffId()));
     }
     long id = insertSaleDraft.execute(uow, new InsertSaleDraftOperation.Input(new SalesRepository.SaleDraft(
         rc.companyId(), sale.customerId(), sale.currencyId(), sale.date(), sale.placeOfSupply(), sale.locationId(),
-        sale.customerReference(), sale.salesStaffId(), sale.subtotal(), sale.taxTotal(), sale.total(), now,
-        rc.userId()), lines));
+        sale.customerReference(), sale.salesStaffId(), sale.discountPercent(), sale.discountAmount(),
+        sale.discountReasonCode(), sale.lineDiscountTotal(), sale.orderDiscountTotal(), sale.subtotal(),
+        sale.taxTotal(), sale.total(), now, rc.userId()), lines));
     Outcome o = post(uow, rc, id, null, false);
     return new SalesApi.PostedSale(o.invoiceId(), o.invoiceNo(), o.total(), o.entry().id(), o.entry().entryNo(),
         o.receivablesAccountId(), o.ledgerEntryId(), o.siteId(), o.amounts());

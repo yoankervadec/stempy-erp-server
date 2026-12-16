@@ -21,9 +21,10 @@ import io.javalin.http.Context;
  * POST /pos/drawer/open            pos.session.open     {openingFloat} -> 200 the drawer
  * POST /pos/drawer/drops           pos.cash.drop        {amount, note} -> 201 the movement
  * POST /pos/drawer/paid-ins        pos.cash.paidIn      {amount, accountId, note}
- * POST /pos/drawer/paid-outs       pos.cash.paidOut     {amount, accountId, reasonCode, note}
- * POST /pos/drawer/no-sales        pos.cash.noSale      {reasonCode, note}
+ * POST /pos/drawer/paid-outs       pos.cash.paidOut     {amount, accountId, reasonCode, note, approval}
+ * POST /pos/drawer/no-sales        pos.cash.noSale      {reasonCode, note, approval}
  *      (the four: Idempotency-Key optional; a replay answers 201 with Idempotent-Replayed: true)
+ *      (a paid out and a no sale: or an approval, TillApprovals; the route checks pos.sale.make first)
  * GET  /pos/drawer/x-report        pos.report.read      the open session so far
  * POST /pos/drawer/close           pos.session.close    {counts, closingFloat} -> 200 the Z report
  * GET  /pos/drawer/last-report     pos.report.read      the last Z report, to print again
@@ -67,8 +68,9 @@ public class PosDrawerController {
     });
     movement(routes, "/drops", DROP, CashMovementKind.DROP);
     movement(routes, "/paid-ins", PAID_IN, CashMovementKind.PAID_IN);
-    movement(routes, "/paid-outs", PAID_OUT, CashMovementKind.PAID_OUT);
-    movement(routes, "/no-sales", NO_SALE, CashMovementKind.NO_SALE);
+    // a paid out and a no sale may be approved (§33.15 step 4f): the service checks their permission
+    movement(routes, "/paid-outs", PosService.SIGN_IN, CashMovementKind.PAID_OUT);
+    movement(routes, "/no-sales", PosService.SIGN_IN, CashMovementKind.NO_SALE);
     routes.get(DRAWER_PATH + "/x-report", ctx -> {
       RequestContext rc = require(ctx, REPORT);
       ctx.json(service.xReport(rc, deviceKey(ctx)));

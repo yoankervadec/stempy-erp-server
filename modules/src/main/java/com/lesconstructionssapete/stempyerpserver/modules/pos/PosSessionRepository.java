@@ -32,8 +32,10 @@ public class PosSessionRepository {
       BigDecimal closingFloat, Long closingJournalEntryId) {
   }
 
+  /** @param approvedByEmployeeId who approved it when the cashier's role doesn't allow it; null otherwise */
   public record StoredMovement(long id, long sessionId, int movementNo, CashMovementKind kind, BigDecimal amount, Long glAccountId,
-      String reasonCode, String note, long employeeId, Long journalEntryId, Instant createdAt) {
+      String reasonCode, String note, long employeeId, Long approvedByEmployeeId, Long journalEntryId,
+      Instant createdAt) {
   }
 
   public record StoredCount(long tenderTypeId, BigDecimal expected, BigDecimal counted, BigDecimal overShort) {
@@ -144,15 +146,17 @@ public class PosSessionRepository {
   // ---- cash movements ----
 
   public long insertMovement(UnitOfWork uow, long companyId, long sessionId, CashMovementKind kind,
-      BigDecimal amount, Long glAccountId, String reasonCode, String note, long employeeId, Instant at,
-      long userId) {
+      BigDecimal amount, Long glAccountId, String reasonCode, String note, long employeeId, Long approvedBy,
+      Instant at, long userId) {
     int no = Jdbc.queryFirst(uow, "SELECT COALESCE(MAX(movement_no), 0) + 1 FROM pos_cash_movements"
         + " WHERE company_id = ? AND session_id = ?", rs -> rs.getInt(1), companyId, sessionId).orElse(1);
     return Jdbc.insert(uow, """
         INSERT INTO pos_cash_movements (company_id, version, session_id, movement_no, kind, amount, gl_account_id,
-          reason_code, note, employee_id, created_at, created_by, updated_at, updated_by, live_key)
-        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
-        companyId, sessionId, no, kind, amount, glAccountId, reasonCode, note, employeeId, at, userId, at, userId);
+          reason_code, note, employee_id, approved_by_employee_id, created_at, created_by, updated_at, updated_by,
+          live_key)
+        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+        companyId, sessionId, no, kind, amount, glAccountId, reasonCode, note, employeeId, approvedBy, at, userId, at,
+        userId);
   }
 
   public void setMovementEntry(UnitOfWork uow, long companyId, long movementId, long journalEntryId) {
@@ -163,26 +167,28 @@ public class PosSessionRepository {
   /** The session's movements, in order. */
   public List<StoredMovement> movements(UnitOfWork uow, long companyId, long sessionId) {
     return Jdbc.queryList(uow, """
-        SELECT id, session_id, movement_no, kind, amount, gl_account_id, reason_code, note, employee_id, journal_entry_id,
-               created_at
+        SELECT id, session_id, movement_no, kind, amount, gl_account_id, reason_code, note, employee_id,
+               approved_by_employee_id, journal_entry_id, created_at
         FROM pos_cash_movements WHERE company_id = ? AND session_id = ? ORDER BY movement_no""",
         rs -> new StoredMovement(rs.getLong("id"), rs.getLong("session_id"), rs.getInt("movement_no"),
             CashMovementKind.valueOf(rs.getString("kind")), rs.getBigDecimal("amount"),
             rs.getObject("gl_account_id", Long.class), rs.getString("reason_code"), rs.getString("note"),
-            rs.getLong("employee_id"), rs.getObject("journal_entry_id", Long.class),
+            rs.getLong("employee_id"), rs.getObject("approved_by_employee_id", Long.class),
+            rs.getObject("journal_entry_id", Long.class),
             Timestamps.read(rs, "created_at")),
         companyId, sessionId);
   }
 
   public Optional<StoredMovement> movement(UnitOfWork uow, long companyId, long id) {
     return Jdbc.queryFirst(uow, """
-        SELECT id, session_id, movement_no, kind, amount, gl_account_id, reason_code, note, employee_id, journal_entry_id,
-               created_at
+        SELECT id, session_id, movement_no, kind, amount, gl_account_id, reason_code, note, employee_id,
+               approved_by_employee_id, journal_entry_id, created_at
         FROM pos_cash_movements WHERE company_id = ? AND id = ?""",
         rs -> new StoredMovement(rs.getLong("id"), rs.getLong("session_id"), rs.getInt("movement_no"),
             CashMovementKind.valueOf(rs.getString("kind")), rs.getBigDecimal("amount"),
             rs.getObject("gl_account_id", Long.class), rs.getString("reason_code"), rs.getString("note"),
-            rs.getLong("employee_id"), rs.getObject("journal_entry_id", Long.class),
+            rs.getLong("employee_id"), rs.getObject("approved_by_employee_id", Long.class),
+            rs.getObject("journal_entry_id", Long.class),
             Timestamps.read(rs, "created_at")),
         companyId, id);
   }

@@ -4,6 +4,7 @@ import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields
 import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields.requireObject;
 import static com.lesconstructionssapete.stempyerpserver.platform.web.FormFields.text;
 
+import java.math.BigDecimal;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -16,11 +17,13 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRe
 /**
  * Turns a POS role POST or PATCH body into checked values, as the user role
  * form does (every problem reported at once; PATCH: a field left out keeps its
- * value). {@code permissions} may only name declared POS permissions.
+ * value). {@code permissions} may only name declared POS permissions; the
+ * limits (§32.7) are percentages from 0 to 100 with at most 2 decimals.
  */
 final class PosRoleForms {
 
   private static final Pattern CODE = Pattern.compile(PosRole.CODE_PATTERN);
+  private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
   private static final Set<String> READ_ONLY = Set.of("id", "createdAt", "createdBy", "updatedAt", "updatedBy",
       "deletedAt");
 
@@ -46,6 +49,11 @@ final class PosRoleForms {
     String name = creating ? null : base.name();
     boolean all = !creating && base.allPermissions();
     boolean enabled = creating || base.isEnabled();
+    BigDecimal maxLine = creating ? BigDecimal.ZERO : base.maxLineDiscountPercent();
+    BigDecimal maxDocument = creating ? BigDecimal.ZERO : base.maxDocumentDiscountPercent();
+    boolean mayOverride = !creating && base.mayOverridePrice();
+    BigDecimal maxOverride = creating ? BigDecimal.ZERO : base.maxPriceOverridePercent();
+    boolean belowCost = !creating && base.maySellBelowCost();
     Integer version = null;
     Set<String> permissions = null;
     for (Map.Entry<String, JsonNode> e : body.properties()) {
@@ -62,6 +70,11 @@ final class PosRoleForms {
         case "name" -> name = text(v, f, n, false, name);
         case "allPermissions" -> all = bool(v, f, n, all);
         case "isEnabled" -> enabled = bool(v, f, n, enabled);
+        case "maxLineDiscountPercent" -> maxLine = percent(v, f, n, maxLine);
+        case "maxDocumentDiscountPercent" -> maxDocument = percent(v, f, n, maxDocument);
+        case "mayOverridePrice" -> mayOverride = bool(v, f, n, mayOverride);
+        case "maxPriceOverridePercent" -> maxOverride = percent(v, f, n, maxOverride);
+        case "maySellBelowCost" -> belowCost = bool(v, f, n, belowCost);
         case "permissions" -> permissions = permissions(v, f, n, declared);
         case "version" -> version = version(v, n, creating);
         default -> v.add(f, READ_ONLY.contains(f) ? "READ_ONLY" : "UNKNOWN_FIELD",
@@ -82,7 +95,26 @@ final class PosRoleForms {
     }
     v.maxLength("name", name, 255);
     v.throwIfInvalid();
-    return new Result(new PosRoleFields(code, name, all, enabled), version, permissions);
+    return new Result(new PosRoleFields(code, name, all, maxLine, maxDocument, mayOverride, maxOverride, belowCost,
+        enabled), version, permissions);
+  }
+
+  /** A limit's percentage: 0 to 100, at most 2 decimals, a number or a string; null is refused. */
+  private static BigDecimal percent(Validation v, String field, JsonNode n, BigDecimal current) {
+    BigDecimal p = null;
+    try {
+      p = n.isNumber() ? n.decimalValue() : n.isTextual() ? new BigDecimal(n.textValue().strip()) : null;
+    } catch (NumberFormatException e) {
+      p = null;
+    }
+    if (p == null) {
+      v.add(field, n.isNull() ? "REQUIRED" : "INVALID_TYPE", n.isNull() ? "is required (0 for none)"
+          : "must be a number such as 10 or \"12.5\"");
+      return current;
+    }
+    int before = v.errors().size();
+    v.min(field, p, BigDecimal.ZERO).max(field, p, HUNDRED).maxScale(field, p, 2);
+    return v.errors().size() > before ? current : p;
   }
 
   private static Set<String> permissions(Validation v, String field, JsonNode n, Set<String> declared) {

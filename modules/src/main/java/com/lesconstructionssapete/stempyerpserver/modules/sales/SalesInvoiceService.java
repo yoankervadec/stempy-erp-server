@@ -46,6 +46,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentRules;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Draft;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordRules;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
+import com.lesconstructionssapete.stempyerpserver.shared.Discounts;
 import com.lesconstructionssapete.stempyerpserver.shared.Money;
 
 /**
@@ -224,14 +225,14 @@ public class SalesInvoiceService implements DocumentRules {
         afterLine.add(null);
         continue;
       }
-      Money off = SalesDiscounts.discount(gross, draft.decimal(LINES, i, SalesInvoiceLine.DISCOUNT_PERCENT.name()),
+      Money off = Discounts.discount(gross, draft.decimal(LINES, i, SalesInvoiceLine.DISCOUNT_PERCENT.name()),
           draft.decimal(LINES, i, SalesInvoiceLine.DISCOUNT_AMOUNT.name()));
       lineDiscounts = lineDiscounts.plus(off);
       afterLine.add(gross.minus(off));
     }
-    Money orderDiscount = SalesDiscounts.discount(SalesDiscounts.positiveTotal(subtotal, afterLine),
+    Money orderDiscount = Discounts.discount(Discounts.positiveTotal(subtotal, afterLine),
         draft.decimal(SalesInvoice.DISCOUNT_PERCENT.name()), draft.decimal(SalesInvoice.DISCOUNT_AMOUNT.name()));
-    List<Money> shares = SalesDiscounts.spread(orderDiscount, afterLine);
+    List<Money> shares = Discounts.spread(orderDiscount, afterLine);
     draft.set(SalesInvoice.LINE_DISCOUNT_TOTAL.name(), lineDiscounts);
     draft.set(SalesInvoice.ORDER_DISCOUNT_TOTAL.name(), orderDiscount);
 

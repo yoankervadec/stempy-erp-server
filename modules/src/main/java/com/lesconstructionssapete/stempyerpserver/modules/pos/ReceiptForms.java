@@ -31,7 +31,7 @@ final class ReceiptForms {
    * @param language null: the customer's, else the company's
    * @param columns  null: the workstation's printer, else 48
    */
-  record Print(ReceiptKind kind, Language language, Integer columns) {
+  record Print(ReceiptKind kind, Language language, Integer columns, TillApprovals.Approval approval) {
   }
 
   /** The journal's search; null: any. */
@@ -39,13 +39,13 @@ final class ReceiptForms {
       LocalDate to, String receiptNo, Long beforeId, int limit) {
   }
 
-  /** POST /pos/carts/{id}/receipts {gift, language, columns}, all optional. */
+  /** POST /pos/carts/{id}/receipts {gift, language, columns, approval}, all optional. */
   static Print print(JsonNode body) {
     JsonNode b = object(body);
     Validation v = Validation.check();
     for (Iterator<String> it = b.fieldNames(); it.hasNext();) {
       String f = it.next();
-      if (!Set.of("gift", "language", "columns").contains(f)) {
+      if (!Set.of("gift", "language", "columns", TillApprovals.FIELD).contains(f)) {
         v.add(f, "UNKNOWN_FIELD", "unknown field '" + f + "'");
       }
     }
@@ -69,8 +69,12 @@ final class ReceiptForms {
         v.add("columns", "INVALID_TYPE", "must be a whole number");
       }
     }
+    TillApprovals.Approval approval = TillApprovals.read(v, b);
+    if (!v.isValid() && approval != null) {
+      approval.wipe();
+    }
     v.throwIfInvalid();
-    return new Print(gift ? ReceiptKind.GIFT : ReceiptKind.RECEIPT, language, columns);
+    return new Print(gift ? ReceiptKind.GIFT : ReceiptKind.RECEIPT, language, columns, approval);
   }
 
   /** GET /pos/transactions/{id}/receipt?gift=&language=&columns=. */
@@ -96,7 +100,7 @@ final class ReceiptForms {
       }
     }
     v.throwIfInvalid();
-    return new Print(gift ? ReceiptKind.GIFT : ReceiptKind.RECEIPT, language, columns);
+    return new Print(gift ? ReceiptKind.GIFT : ReceiptKind.RECEIPT, language, columns, null);
   }
 
   /**

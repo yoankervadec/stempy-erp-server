@@ -145,6 +145,8 @@ public class StaffModule implements ERPModule {
         posRoleService::update);
     entities.layout(PosRole.DEF, RecordLayout.of(PosRole.DEF)
         .section("general", 2, PosRole.CODE, PosRole.NAME, PosRole.ALL_PERMISSIONS, PosRole.IS_ENABLED)
+        .section("limits", 2, PosRole.MAX_LINE_DISCOUNT_PERCENT, PosRole.MAX_DOCUMENT_DISCOUNT_PERCENT,
+            PosRole.MAY_OVERRIDE_PRICE, PosRole.MAX_PRICE_OVERRIDE_PERCENT, PosRole.MAY_SELL_BELOW_COST)
         // the client's: GET / PATCH {permissions} on the POS role (GET /staff/pos-roles/{id}/permissions)
         .customTab("permissions", "permission", "description"));
     new StaffController(pinService, posRoleService, documents, employees).register(routes);

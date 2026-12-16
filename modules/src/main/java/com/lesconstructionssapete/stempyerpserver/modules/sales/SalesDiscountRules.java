@@ -21,6 +21,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Draft;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
+import com.lesconstructionssapete.stempyerpserver.shared.Discounts;
 import com.lesconstructionssapete.stempyerpserver.shared.Money;
 
 /**
@@ -109,7 +110,7 @@ final class SalesDiscountRules {
     BigDecimal percent = draft.decimal(SalesInvoice.DISCOUNT_PERCENT.name());
     BigDecimal amount = draft.decimal(SalesInvoice.DISCOUNT_AMOUNT.name());
     Optional<java.util.Currency> currency = draft.currency(SalesInvoice.TOTAL.name());
-    Money base = currency.map(c -> SalesDiscounts.positiveTotal(Money.zero(c), afterLineDiscounts(draft, c)))
+    Money base = currency.map(c -> Discounts.positiveTotal(Money.zero(c), afterLineDiscounts(draft, c)))
         .orElse(null);
     checkDiscount(v, "", percent, amount, base, SalesInvoice.DISCOUNT_PERCENT.name(),
         SalesInvoice.DISCOUNT_AMOUNT.name());
@@ -250,10 +251,10 @@ final class SalesDiscountRules {
       return false;
     }
     Money storedGross = Money.of(storedPrice, currency).times(storedQuantity).rounded();
-    Money storedOff = SalesDiscounts.discount(storedGross,
+    Money storedOff = Discounts.discount(storedGross,
         decimal(draft.stored(LINES, i, SalesInvoiceLine.DISCOUNT_PERCENT.name())),
         decimal(draft.stored(LINES, i, SalesInvoiceLine.DISCOUNT_AMOUNT.name())));
-    BigDecimal before = SalesDiscounts.percent(storedOff.amount(), storedGross.amount());
+    BigDecimal before = Discounts.percent(storedOff.amount(), storedGross.amount());
     return s.asks().stream().filter(a -> a.kind() == Limits.Kind.LINE_DISCOUNT)
         .allMatch(a -> a.value().compareTo(before) <= 0);
   }
@@ -286,7 +287,7 @@ final class SalesDiscountRules {
   }
 
   private static BigDecimal lineDiscountPercent(Money gross, Money after) {
-    return SalesDiscounts.percent(gross.minus(after).amount(), gross.amount());
+    return Discounts.percent(gross.minus(after).amount(), gross.amount());
   }
 
   /** The invoice's discount in percent of the lines before it (the subtotal is after it). */
@@ -294,7 +295,7 @@ final class SalesDiscountRules {
     if (orderDiscount == null || subtotal == null) {
       return BigDecimal.ZERO;
     }
-    return SalesDiscounts.percent(orderDiscount, subtotal.add(orderDiscount));
+    return Discounts.percent(orderDiscount, subtotal.add(orderDiscount));
   }
 
   /** A unit price other than a known list price. */

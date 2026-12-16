@@ -26,7 +26,8 @@ final class CartForms {
   static final int MAX_CODE = 50;
 
   /** What a new cart may say: the rest is the till's. */
-  static final Set<String> START_FIELDS = Set.of("customerId", "salesStaffId", "note", "lines");
+  static final Set<String> START_FIELDS = Set.of("customerId", "salesStaffId", "note", "discountPercent",
+      "discountAmount", "discountReasonCode", "lines", TillApprovals.FIELD);
 
   private static final ObjectMapper JSON = JsonMapperFactory.newObjectMapper();
 
@@ -41,12 +42,22 @@ final class CartForms {
   record Suspend(String note, Long version) {
   }
 
-  /** POST /pos/carts/{id}/void {reasonCode, note, version}: the reason is required once the cart has lines. */
-  record Void(String reasonCode, String note, Long version) {
+  /**
+   * POST /pos/carts/{id}/void {reasonCode, note, version, approval}: the
+   * reason is required once the cart has lines.
+   */
+  record Void(String reasonCode, String note, Long version, TillApprovals.Approval approval) {
   }
 
-  /** POST /pos/carts {customerId, salesStaffId, note, lines}: as a document body, the till's fields refused. */
-  static Map<String, Object> start(JsonNode body) {
+  /** A document body for the cart, and the approval that came with it (null: none). */
+  record Change(Map<String, Object> fields, TillApprovals.Approval approval) {
+  }
+
+  /**
+   * POST /pos/carts {customerId, salesStaffId, note, discount..., lines,
+   * approval}: as a document body, the till's fields refused.
+   */
+  static Change start(JsonNode body) {
     JsonNode b = object(body);
     Validation v = Validation.check();
     for (Iterator<String> it = b.fieldNames(); it.hasNext();) {
@@ -56,13 +67,18 @@ final class CartForms {
         v.add(f, server ? "READ_ONLY" : "UNKNOWN_FIELD", server ? "is set by the till" : "unknown field '" + f + "'");
       }
     }
+    TillApprovals.Approval approval = TillApprovals.read(v, b);
     v.throwIfInvalid();
-    return asMap(b);
+    return new Change(asMap(TillApprovals.withoutApproval(b)), approval);
   }
 
-  /** A PATCH body, as the document routes take it. */
-  static Map<String, Object> patch(JsonNode body) {
-    return asMap(object(body));
+  /** A PATCH body, as the document routes take it, and its approval. */
+  static Change patch(JsonNode body) {
+    JsonNode b = object(body);
+    Validation v = Validation.check();
+    TillApprovals.Approval approval = TillApprovals.read(v, b);
+    v.throwIfInvalid();
+    return new Change(asMap(TillApprovals.withoutApproval(b)), approval);
   }
 
   /** POST /pos/carts/{id}/scans {"scans": [{"code", "quantity"}]}. */
@@ -123,7 +139,7 @@ final class CartForms {
   static Void voidCart(JsonNode body) {
     JsonNode b = object(body);
     Validation v = Validation.check();
-    unknown(v, b, "", Set.of("reasonCode", "note", "version"));
+    unknown(v, b, "", Set.of("reasonCode", "note", "version", TillApprovals.FIELD));
     String reason = null;
     JsonNode r = b.get("reasonCode");
     if (r != null && !r.isNull()) {
@@ -139,8 +155,12 @@ final class CartForms {
     }
     String note = note(v, "note", b.get("note"));
     Long version = version(v, b.get("version"));
+    TillApprovals.Approval approval = TillApprovals.read(v, b);
+    if (!v.isValid() && approval != null) {
+      approval.wipe();
+    }
     v.throwIfInvalid();
-    return new Void(reason, note, version);
+    return new Void(reason, note, version, approval);
   }
 
   // ---- values ----
