@@ -56,6 +56,7 @@ class MigrationChecksumsTest {
     APPLIED.put("V18__posted_sales_invoices.sql", "24c87640fbf17ce0a9873d1eee21456c48c6c945e5282244b7dc13a8e7702930");
     APPLIED.put("V19__pos_payments.sql", "de1df0451dbe90d42cbca8d9608d63f0d83c8eb8870889c6b24e260eea3895eb");
     APPLIED.put("V20__pos_receipts.sql", "876e156985ace55b2283e24d4e6ccc4f2aa515117cf5c76df28161805f3223f4");
+    APPLIED.put("V21__pos_approvals.sql", "889fc963e3035bafa99d1843c8e2dd6e4503f8e90099da1d95de677d68d86669");
   }
 
   @Test

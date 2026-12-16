@@ -24,7 +24,8 @@ public class PosReceiptRepository {
   /** A transaction with what its receipt says about the store, the register, the customer and the company. */
   public record ReceiptSource(long id, TransactionStatus status, long storeId, long registerId, String receiptNo,
       LocalDate businessDate, Instant completedAt, Long completedByEmployeeId, Long salesStaffId,
-      Long invoicedCustomerId, BigDecimal subtotal, BigDecimal gstAmount, BigDecimal hstAmount,
+      Long invoicedCustomerId, BigDecimal discountPercent, BigDecimal orderDiscountTotal, BigDecimal subtotal,
+      BigDecimal gstAmount, BigDecimal hstAmount,
       BigDecimal qstAmount, BigDecimal pstAmount, BigDecimal taxTotal, BigDecimal total, BigDecimal paidAmount,
       BigDecimal changeGiven, BigDecimal cashRounding, String storeCode, String storeName, long walkInCustomerId,
       int returnDays, String headerFr, String headerEn, String footerFr, String footerEn, List<String> storeAddress,
@@ -33,17 +34,23 @@ public class PosReceiptRepository {
   }
 
   /** A live line of a transaction, with its product's number and its unit's code. */
+  /**
+   * A line as the receipt prints it: its amount after its own discount is
+   * lineAmount + orderDiscountAmount (its share of the cart's discount).
+   */
   public record ReceiptLine(int lineNo, String productNo, String description, BigDecimal quantity, String unitCode,
-      BigDecimal unitPrice, BigDecimal lineAmount, BigDecimal taxAmount, Long salesStaffId) {
+      BigDecimal unitPrice, BigDecimal discountPercent, BigDecimal orderDiscountAmount, BigDecimal lineAmount,
+      BigDecimal taxAmount, Long salesStaffId) {
   }
 
   /** A print as written. */
   public record NewPrint(long companyId, long transactionId, int printNo, ReceiptKind kind, boolean isCopy,
-      String language, long registerId, long employeeId, Instant now, long userId) {
+      String language, long registerId, long employeeId, Long approvedByEmployeeId, Instant now, long userId) {
   }
 
+  /** @param approvedByEmployeeId who approved a copy the cashier's role doesn't allow; null otherwise */
   public record StoredPrint(long id, long transactionId, int printNo, ReceiptKind kind, boolean isCopy,
-      String language, long registerId, long employeeId, Instant createdAt) {
+      String language, long registerId, long employeeId, Long approvedByEmployeeId, Instant createdAt) {
   }
 
   /** What the journal searches by; null: any. */
@@ -54,9 +61,10 @@ public class PosReceiptRepository {
   /** A completed or voided transaction in the journal. */
   public record JournalRow(long id, String receiptNo, TransactionStatus status, LocalDate businessDate,
       long registerId, String registerCode, long sessionId, int sessionNo, Instant completedAt, Instant voidedAt,
-      Long completedByEmployeeId, Long voidedByEmployeeId, String voidReasonCode, Long customerId,
-      String customerNo, String customerName, BigDecimal total, BigDecimal paidAmount, BigDecimal changeGiven,
-      BigDecimal cashRounding, Long invoiceId, Long registerEntryId, int prints) {
+      Long completedByEmployeeId, Long voidedByEmployeeId, String voidReasonCode, Long voidApprovedByEmployeeId,
+      Long customerId, String customerNo, String customerName, BigDecimal discountTotal, boolean discountsApproved,
+      BigDecimal total, BigDecimal paidAmount, BigDecimal changeGiven, BigDecimal cashRounding, Long invoiceId,
+      Long registerEntryId, int prints) {
   }
 
   /** An approved payment of a journal row. */
@@ -73,7 +81,8 @@ public class PosReceiptRepository {
   public Optional<ReceiptSource> source(UnitOfWork uow, long companyId, long transactionId) {
     return Jdbc.queryFirst(uow, """
         SELECT t.id, t.status, t.store_id, t.register_id, t.receipt_no, t.business_date, t.completed_at,
-               t.completed_by_employee_id, t.sales_staff_id, t.invoiced_customer_id, t.subtotal, t.gst_amount,
+               t.completed_by_employee_id, t.sales_staff_id, t.invoiced_customer_id, t.discount_percent,
+               t.order_discount_total, t.subtotal, t.gst_amount,
                t.hst_amount, t.qst_amount, t.pst_amount, t.tax_total, t.total, t.paid_amount, t.change_given,
                t.cash_rounding, s.code AS store_code, s.name AS store_name, s.walk_in_customer_id, s.return_days,
                s.receipt_header_fr, s.receipt_header_en, s.receipt_footer_fr, s.receipt_footer_en,
@@ -95,7 +104,7 @@ public class PosReceiptRepository {
   public List<ReceiptLine> lines(UnitOfWork uow, long companyId, long transactionId) {
     return Jdbc.queryList(uow, """
         SELECT l.line_no, p.product_no, l.description, l.quantity, u.code AS unit_code, l.unit_price,
-               l.line_amount, l.tax_amount, l.sales_staff_id
+               l.discount_percent, l.order_discount_amount, l.line_amount, l.tax_amount, l.sales_staff_id
         FROM pos_transaction_lines l
         JOIN products p ON p.company_id = l.company_id AND p.id = l.product_id
         JOIN units_of_measure u ON u.company_id = l.company_id AND u.id = l.unit_of_measure_id
@@ -103,6 +112,7 @@ public class PosReceiptRepository {
         ORDER BY l.line_no""",
         rs -> new ReceiptLine(rs.getInt("line_no"), rs.getString("product_no"), rs.getString("description"),
             rs.getBigDecimal("quantity"), rs.getString("unit_code"), rs.getBigDecimal("unit_price"),
+            rs.getBigDecimal("discount_percent"), rs.getBigDecimal("order_discount_amount"),
             rs.getBigDecimal("line_amount"), rs.getBigDecimal("tax_amount"),
             rs.getObject("sales_staff_id", Long.class)),
         companyId, transactionId);
@@ -111,24 +121,27 @@ public class PosReceiptRepository {
   /** The transaction's prints, oldest first. */
   public List<StoredPrint> prints(UnitOfWork uow, long companyId, long transactionId) {
     return Jdbc.queryList(uow, """
-        SELECT id, transaction_id, print_no, kind, is_copy, language, register_id, employee_id, created_at
+        SELECT id, transaction_id, print_no, kind, is_copy, language, register_id, employee_id,
+               approved_by_employee_id, created_at
         FROM pos_receipt_prints WHERE company_id = ? AND transaction_id = ? ORDER BY print_no""",
         PosReceiptRepository::print, companyId, transactionId);
   }
 
   public Optional<StoredPrint> print(UnitOfWork uow, long companyId, long id) {
     return Jdbc.queryFirst(uow, """
-        SELECT id, transaction_id, print_no, kind, is_copy, language, register_id, employee_id, created_at
+        SELECT id, transaction_id, print_no, kind, is_copy, language, register_id, employee_id,
+               approved_by_employee_id, created_at
         FROM pos_receipt_prints WHERE company_id = ? AND id = ?""", PosReceiptRepository::print, companyId, id);
   }
 
   public long insertPrint(UnitOfWork uow, NewPrint p) {
     return Jdbc.insert(uow, """
         INSERT INTO pos_receipt_prints (company_id, version, transaction_id, print_no, kind, is_copy, language,
-                                        register_id, employee_id, created_at, created_by, updated_at, updated_by)
-        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                        register_id, employee_id, approved_by_employee_id, created_at, created_by,
+                                        updated_at, updated_by)
+        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         p.companyId(), p.transactionId(), p.printNo(), p.kind().name(), p.isCopy(), p.language(), p.registerId(),
-        p.employeeId(), p.now(), p.userId(), p.now(), p.userId());
+        p.employeeId(), p.approvedByEmployeeId(), p.now(), p.userId(), p.now(), p.userId());
   }
 
   /** One page of the store's completed and voided transactions, newest first; one row more than the limit. */
@@ -137,8 +150,13 @@ public class PosReceiptRepository {
         SELECT t.id, t.receipt_no, t.status, COALESCE(t.business_date, ss.business_date) AS business_date,
                t.register_id, r.code AS register_code, t.session_id, ss.session_no, t.completed_at, t.voided_at,
                t.completed_by_employee_id, t.voided_by_employee_id, t.void_reason_code,
-               COALESCE(t.invoiced_customer_id, t.customer_id) AS customer_id, c.customer_no,
-               c.name AS customer_name, t.total, t.paid_amount, t.change_given, t.cash_rounding, t.invoice_id,
+               t.void_approved_by_employee_id, COALESCE(t.invoiced_customer_id, t.customer_id) AS customer_id,
+               c.customer_no, c.name AS customer_name,
+               t.line_discount_total + t.order_discount_total AS discount_total,
+               (t.discount_approved_by_employee_id IS NOT NULL OR EXISTS (SELECT 1 FROM pos_transaction_lines l
+                  WHERE l.company_id = t.company_id AND l.transaction_id = t.id AND l.deleted_at IS NULL
+                    AND l.approved_by_employee_id IS NOT NULL)) AS discounts_approved,
+               t.total, t.paid_amount, t.change_given, t.cash_rounding, t.invoice_id,
                t.register_entry_id,
                (SELECT COUNT(*) FROM pos_receipt_prints p
                 WHERE p.company_id = t.company_id AND p.transaction_id = t.id) AS prints
@@ -191,8 +209,10 @@ public class PosReceiptRepository {
         rs.getLong("register_id"), rs.getString("register_code"), rs.getLong("session_id"),
         rs.getInt("session_no"), Timestamps.read(rs, "completed_at"), Timestamps.read(rs, "voided_at"),
         rs.getObject("completed_by_employee_id", Long.class), rs.getObject("voided_by_employee_id", Long.class),
-        rs.getString("void_reason_code"), rs.getObject("customer_id", Long.class), rs.getString("customer_no"),
-        rs.getString("customer_name"), rs.getBigDecimal("total"), rs.getBigDecimal("paid_amount"),
+        rs.getString("void_reason_code"), rs.getObject("void_approved_by_employee_id", Long.class),
+        rs.getObject("customer_id", Long.class), rs.getString("customer_no"), rs.getString("customer_name"),
+        rs.getBigDecimal("discount_total"), rs.getBoolean("discounts_approved"), rs.getBigDecimal("total"),
+        rs.getBigDecimal("paid_amount"),
         rs.getBigDecimal("change_given"), rs.getBigDecimal("cash_rounding"),
         rs.getObject("invoice_id", Long.class), rs.getObject("register_entry_id", Long.class), rs.getInt("prints")),
         params.toArray());
@@ -234,7 +254,8 @@ public class PosReceiptRepository {
         rs.getLong("store_id"), rs.getLong("register_id"), rs.getString("receipt_no"),
         rs.getObject("business_date", LocalDate.class), Timestamps.read(rs, "completed_at"),
         rs.getObject("completed_by_employee_id", Long.class), rs.getObject("sales_staff_id", Long.class),
-        rs.getObject("invoiced_customer_id", Long.class), rs.getBigDecimal("subtotal"),
+        rs.getObject("invoiced_customer_id", Long.class), rs.getBigDecimal("discount_percent"),
+        rs.getBigDecimal("order_discount_total"), rs.getBigDecimal("subtotal"),
         rs.getBigDecimal("gst_amount"), rs.getBigDecimal("hst_amount"), rs.getBigDecimal("qst_amount"),
         rs.getBigDecimal("pst_amount"), rs.getBigDecimal("tax_total"), rs.getBigDecimal("total"),
         rs.getBigDecimal("paid_amount"), rs.getBigDecimal("change_given"), rs.getBigDecimal("cash_rounding"),
@@ -249,7 +270,8 @@ public class PosReceiptRepository {
   private static StoredPrint print(ResultSet rs) throws SQLException {
     return new StoredPrint(rs.getLong("id"), rs.getLong("transaction_id"), rs.getInt("print_no"),
         ReceiptKind.valueOf(rs.getString("kind")), rs.getBoolean("is_copy"), rs.getString("language"),
-        rs.getLong("register_id"), rs.getLong("employee_id"), Timestamps.read(rs, "created_at"));
+        rs.getLong("register_id"), rs.getLong("employee_id"), rs.getObject("approved_by_employee_id", Long.class),
+        Timestamps.read(rs, "created_at"));
   }
 
   private static String join(String a, String b) {

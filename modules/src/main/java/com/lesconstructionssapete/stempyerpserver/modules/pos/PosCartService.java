@@ -4,10 +4,12 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -19,6 +21,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.CodeMatch;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.CartLimits.CartState;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.CartLimits.Subject;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.CartLine;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.StoredCart;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.SuspendedCart;
@@ -26,10 +30,13 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.TillService.Till;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ChangeCartStatusOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ChangeCartStatusOperation.Change;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLimitStateOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ListSuspendedCartsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPaymentsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SetCartApproversOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Limits;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Reason;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.ReasonKind;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi;
@@ -44,7 +51,6 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.Idempotency;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.IdempotencyKey;
-import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints.Saved;
@@ -63,6 +69,14 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  * DocumentEndpoints, so they are versioned, validated and audited as any
  * document's. The caller (PosCartController) checked pos.sale.make.
  *
+ * Discounts and price overrides (§32.5) are the cart's own fields; after
+ * every save, what they ask is checked against the cashier's POS role's
+ * limits (CartLimits, §33.15 step 4f): what grew beyond them is 422
+ * APPROVAL_REQUIRED on its field, unless the request carries an approval
+ * whose approver's limits cover it (TillApprovals). The transaction rolls
+ * back with the refusal, so nothing above the limits is ever stored.
+ *
+ * <p>
  * Answers: {"cart": the document as GET shows it, "checkout": its payments
  * and what they come to (CheckoutViews, §33.15 step 4d), "warnings": [...]},
  * the warnings being the last calculation's (none on a read). A cart with an
@@ -87,7 +101,6 @@ public class PosCartService {
   private final PricingApi pricing;
   private final StaffApi staff;
   private final Idempotency idempotency;
-  private final PermissionChecker permissions;
   private final ErrorLocalizer localizer;
   private final Clock clock;
   private final FindCartOperation findCart;
@@ -95,12 +108,16 @@ public class PosCartService {
   private final ChangeCartStatusOperation changeStatus;
   private final ListSuspendedCartsOperation listSuspended;
   private final LoadPaymentsOperation loadPayments;
+  private final TillApprovals approvals;
+  private final LoadCartLimitStateOperation loadLimits;
+  private final SetCartApproversOperation setApprovers;
 
   public PosCartService(UnitOfWorkFactory uowFactory, DocumentEndpoints documents, Document document,
       TillService tills, ItemsApi items, PricingApi pricing, StaffApi staff, Idempotency idempotency,
-      PermissionChecker permissions, Messages messages, Clock clock, FindCartOperation findCart,
-      LoadCartLinesOperation loadLines, ChangeCartStatusOperation changeStatus,
-      ListSuspendedCartsOperation listSuspended, LoadPaymentsOperation loadPayments) {
+      Messages messages, Clock clock, FindCartOperation findCart, LoadCartLinesOperation loadLines,
+      ChangeCartStatusOperation changeStatus, ListSuspendedCartsOperation listSuspended,
+      LoadPaymentsOperation loadPayments, TillApprovals approvals, LoadCartLimitStateOperation loadLimits,
+      SetCartApproversOperation setApprovers) {
     this.uowFactory = uowFactory;
     this.documents = documents;
     this.document = document;
@@ -109,7 +126,6 @@ public class PosCartService {
     this.pricing = pricing;
     this.staff = staff;
     this.idempotency = idempotency;
-    this.permissions = permissions;
     this.localizer = new ErrorLocalizer(messages);
     this.clock = clock;
     this.findCart = findCart;
@@ -117,6 +133,9 @@ public class PosCartService {
     this.changeStatus = changeStatus;
     this.listSuspended = listSuspended;
     this.loadPayments = loadPayments;
+    this.approvals = approvals;
+    this.loadLimits = loadLimits;
+    this.setApprovers = setApprovers;
   }
 
   /** A scan's answer: the cart, its warnings, the scans refused, and whether it replays an earlier request. */
@@ -140,7 +159,8 @@ public class PosCartService {
    * the register has none open (409 CART_ALREADY_OPEN, param id).
    */
   public Map<String, Object> start(RequestContext rc, String deviceKey, JsonNode body) {
-    Map<String, Object> fields = CartForms.start(body);
+    CartForms.Change change = CartForms.start(body);
+    Map<String, Object> fields = change.fields();
     Saved saved = uowFactory.execute(uow -> {
       Till till = tills.till(uow, rc, deviceKey, true);
       long sessionId = tills.openSession(uow, rc, till.register(), false).id();
@@ -153,6 +173,7 @@ public class PosCartService {
       StoredCart cart = findCart.execute(uow, FindCartOperation.Input.byId(rc.companyId(), s.id(), true))
           .orElseThrow();
       changeStatus.execute(uow, change(rc, cart, Change.MARK_OPEN));
+      checkLimits(uow, rc, till, s.id(), null, change.approval());
       return s;
     });
     return answer(rc, saved.id(), saved.warnings());
@@ -179,14 +200,20 @@ public class PosCartService {
    * PATCH /pos/carts/{id}: a change to the register's open cart, as a
    * document's PATCH (version, header fields, lines by id; §23.8): lines
    * added by product (a search), quantities, the customer, the sales staff,
-   * the note. 409 CART_NOT_OPEN, CART_OF_ANOTHER_REGISTER, VERSION_CONFLICT
-   * (with "current").
+   * the note, price overrides and discounts. 409 CART_NOT_OPEN,
+   * CART_OF_ANOTHER_REGISTER, VERSION_CONFLICT (with "current"); 422
+   * APPROVAL_REQUIRED, approval: INVALID_APPROVAL, APPROVER_LIMIT_EXCEEDED
+   * (checkLimits).
    */
   public Map<String, Object> update(RequestContext rc, String deviceKey, long id, JsonNode body) {
-    Map<String, Object> patch = CartForms.patch(body);
+    CartForms.Change patch = CartForms.patch(body);
     List<FieldError> warnings = withCurrent(rc, id, () -> uowFactory.execute(uow -> {
-      editable(uow, rc, tills.till(uow, rc, deviceKey, false), id);
-      return documents.update(uow, rc, document, id, patch);
+      Till till = tills.till(uow, rc, deviceKey, false);
+      editable(uow, rc, till, id);
+      CartState before = state(uow, rc, id);
+      List<FieldError> w = documents.update(uow, rc, document, id, patch.fields());
+      checkLimits(uow, rc, till, id, before, patch.approval());
+      return w;
     }));
     return answer(rc, id, warnings);
   }
@@ -217,11 +244,16 @@ public class PosCartService {
           return new Result(readErrors(done.get()), List.of(), true);
         }
       }
-      StoredCart cart = editable(uow, rc, tills.till(uow, rc, deviceKey, false), id);
+      Till till = tills.till(uow, rc, deviceKey, false);
+      StoredCart cart = editable(uow, rc, till, id);
       List<FieldError> rejected = new ArrayList<>();
       List<Map<String, Object>> lines = merge(uow, rc, cart, scans, rejected);
-      List<FieldError> warnings = lines == null ? List.of()
-          : documents.update(uow, rc, document, id, body(cart.version(), lines));
+      List<FieldError> warnings = List.of();
+      if (lines != null) {
+        CartState before = state(uow, rc, id);
+        warnings = documents.update(uow, rc, document, id, body(cart.version(), lines));
+        checkLimits(uow, rc, till, id, before, null);
+      }
       if (key != null) {
         idempotency.complete(uow, key, writeErrors(rejected));
       }
@@ -246,7 +278,7 @@ public class PosCartService {
         throw new ConflictException("EMPTY_CART", "The cart has no lines: void it instead");
       }
       changeStatus.execute(uow, new ChangeCartStatusOperation.Input(rc.companyId(), cart, Change.SUSPEND, null,
-          null, tills.employee(rc), null, form.note() != null ? form.note() : cart.note(), clock.instant(),
+          null, tills.employee(rc), null, form.note() != null ? form.note() : cart.note(), null, clock.instant(),
           rc.userId(), rc.requestId()));
       return null;
     }));
@@ -291,7 +323,7 @@ public class PosCartService {
             + ", not suspended").param("status", cart.status().name());
       }
       changeStatus.execute(uow, new ChangeCartStatusOperation.Input(rc.companyId(), cart, Change.RESUME,
-          till.register().id(), sessionId, null, null, null, clock.instant(), rc.userId(), rc.requestId()));
+          till.register().id(), sessionId, null, null, null, null, clock.instant(), rc.userId(), rc.requestId()));
       // a save with every line as it is: priced again on today's date
       StoredCart resumed = findCart.execute(uow, FindCartOperation.Input.byId(rc.companyId(), id, true))
           .orElseThrow();
@@ -299,7 +331,10 @@ public class PosCartService {
       for (CartLine l : loadLines.execute(uow, new LoadCartLinesOperation.Input(rc.companyId(), id))) {
         lines.add(Map.of("id", l.id()));
       }
-      return documents.update(uow, rc, document, id, body(resumed.version(), lines));
+      CartState before = state(uow, rc, id);
+      List<FieldError> w = documents.update(uow, rc, document, id, body(resumed.version(), lines));
+      checkLimits(uow, rc, till, id, before, null); // what was saved stays: an override at a higher list price too
+      return w;
     });
     return answer(rc, id, warnings);
   }
@@ -307,9 +342,11 @@ public class PosCartService {
   /**
    * POST /pos/carts/{id}/void {reasonCode, note, version}: the register's
    * open cart, or a suspended one of the store, voided for good. A cart with
-   * lines needs pos.transaction.void and an enabled VOID reason code
-   * (reasonCode: REQUIRED, UNKNOWN_REASON_CODE); an empty one is dropped
-   * with neither. Nothing was posted, so nothing is reversed.
+   * lines needs pos.transaction.void, or an approval by an employee whose
+   * POS role gives it (TillApprovals: recorded as voidApprovedByEmployeeId),
+   * and an enabled VOID reason code (reasonCode: REQUIRED,
+   * UNKNOWN_REASON_CODE); an empty one is dropped with neither. Nothing was
+   * posted, so nothing is reversed.
    */
   public Map<String, Object> voidCart(RequestContext rc, String deviceKey, long id, JsonNode body) {
     CartForms.Void form = CartForms.voidCart(body);
@@ -323,8 +360,11 @@ public class PosCartService {
       }
       checkVersion(cart, form.version());
       refusePayments(uow, rc, cart);
+      Long approvedBy = null;
       if (cart.lines() > 0) {
-        permissions.require(rc, VOID);
+        approvedBy = approvals.requireOrApprove(uow, rc, till, VOID, form.approval());
+      } else if (form.approval() != null) {
+        form.approval().wipe(); // nothing to approve
       }
       Validation v = Validation.check();
       if (form.reasonCode() == null && cart.lines() > 0) {
@@ -338,7 +378,7 @@ public class PosCartService {
       }
       v.throwIfInvalid();
       changeStatus.execute(uow, new ChangeCartStatusOperation.Input(rc.companyId(), cart, Change.VOID, null,
-          null, tills.employee(rc), form.reasonCode(), form.note(), clock.instant(), rc.userId(),
+          null, tills.employee(rc), form.reasonCode(), form.note(), approvedBy, clock.instant(), rc.userId(),
           rc.requestId()));
       return null;
     }));
@@ -431,6 +471,109 @@ public class PosCartService {
       lines.add(l);
     }
     return lines;
+  }
+
+  // ---- limits and approvals (§32.7, §33.15 step 4f) ----
+
+  private CartState state(UnitOfWork uow, RequestContext rc, long id) {
+    return loadLimits.execute(uow, new LoadCartLimitStateOperation.Input(rc.companyId(), id)).orElseThrow();
+  }
+
+  /**
+   * After a save of the cart: what each line and the cart ask (CartLimits)
+   * against the cashier's POS role's limits. What asks nothing, or no more
+   * than it did when saved (keeping its approver), or what the cashier's
+   * limits cover passes; the rest needs {@code approval}. Without one: 422
+   * APPROVAL_REQUIRED on each field asking too much (params what, value,
+   * limit; no figures below cost). With one: the approver (TillApprovals,
+   * with pos.sale.make: anyone who may sell at this store) must cover it
+   * all, else 422 approval: APPROVER_LIMIT_EXCEEDED (param employeeNo) and
+   * APPROVAL_REQUIRED on what they don't cover with their limits. Then each
+   * approver is written where it changed, and an approval given is audited.
+   * An approval with nothing to approve is ignored, unchecked.
+   *
+   * @param before the cart before the save; null for a new one
+   */
+  private void checkLimits(UnitOfWork uow, RequestContext rc, Till till, long id, CartState before,
+      TillApprovals.Approval approval) {
+    try {
+      CartState after = state(uow, rc, id);
+      Set<Long> productIds = new HashSet<>();
+      after.lines().forEach(l -> productIds.add(l.productId()));
+      Map<Long, BigDecimal> costs = new HashMap<>();
+      if (!productIds.isEmpty()) {
+        items.products(uow, rc.companyId(), productIds).forEach((pid, p) -> {
+          if (p.unitCost() != null) {
+            costs.put(pid, p.unitCost());
+          }
+        });
+      }
+      List<Subject> subjects = CartLimits.subjects(before, after, costs);
+      Limits mine = subjects.stream().allMatch(s -> s.asks().isEmpty()) ? Limits.NONE
+          : staff.posEmployee(uow, rc.companyId(), tills.employee(rc), till.register().storeSiteId())
+              .map(StaffApi.PosEmployee::limits).orElse(Limits.NONE);
+      Map<Subject, Long> wanted = new LinkedHashMap<>();
+      List<Subject> asking = new ArrayList<>();
+      for (Subject s : subjects) {
+        if (s.asks().isEmpty()) {
+          wanted.put(s, null);
+        } else if (s.kept()) {
+          wanted.put(s, s.approvedBefore());
+        } else if (s.beyond(mine).isEmpty()) {
+          wanted.put(s, null); // the cashier answers for it
+        } else {
+          asking.add(s);
+        }
+      }
+      Long approverId = null;
+      List<String> approved = new ArrayList<>();
+      if (!asking.isEmpty()) {
+        Validation v = Validation.check();
+        if (approval == null) {
+          asking.forEach(s -> s.beyond(mine).forEach(a -> v.add(a.path(), "APPROVAL_REQUIRED",
+              "is above your limit: an approval is needed", CartLimits.params(a, mine))));
+          v.throwIfInvalid();
+        }
+        StaffApi.PosEmployee approver = approvals.approver(uow, till, rc.companyId(), approval, PosService.SIGN_IN);
+        for (Subject s : asking) {
+          s.beyond(approver.limits()).forEach(a -> v.add(a.path(), "APPROVAL_REQUIRED",
+              "is above the approver's limit too", CartLimits.params(a, approver.limits())));
+        }
+        if (!v.isValid()) {
+          v.add(TillApprovals.FIELD, "APPROVER_LIMIT_EXCEEDED", approver.employeeNo()
+              + "'s limits don't cover it", Validation.params("employeeNo", approver.employeeNo()));
+          v.throwIfInvalid();
+        }
+        approverId = approver.id();
+        for (Subject s : asking) {
+          wanted.put(s, approverId);
+          s.beyond(mine).forEach(a -> approved.add(a.path()));
+        }
+      }
+      Map<Long, Long> lines = new LinkedHashMap<>();
+      boolean cartChanged = false;
+      Long cartApprover = null;
+      for (Map.Entry<Subject, Long> e : wanted.entrySet()) {
+        Subject s = e.getKey();
+        if (Objects.equals(s.approvedBefore(), e.getValue())) {
+          continue;
+        }
+        if (s.cart()) {
+          cartChanged = true;
+          cartApprover = e.getValue();
+        } else {
+          lines.put(s.lineId(), e.getValue());
+        }
+      }
+      if (!lines.isEmpty() || cartChanged || approverId != null) {
+        setApprovers.execute(uow, new SetCartApproversOperation.Input(rc.companyId(), id, lines, cartChanged,
+            cartApprover, approverId, approved, clock.instant(), rc.userId(), rc.requestId()));
+      }
+    } finally {
+      if (approval != null) {
+        approval.wipe();
+      }
+    }
   }
 
   // ---- checks ----
@@ -535,7 +678,7 @@ public class PosCartService {
   }
 
   private ChangeCartStatusOperation.Input change(RequestContext rc, StoredCart cart, Change change) {
-    return new ChangeCartStatusOperation.Input(rc.companyId(), cart, change, null, null, null, null, null,
+    return new ChangeCartStatusOperation.Input(rc.companyId(), cart, change, null, null, null, null, null, null,
         clock.instant(), rc.userId(), rc.requestId());
   }
 

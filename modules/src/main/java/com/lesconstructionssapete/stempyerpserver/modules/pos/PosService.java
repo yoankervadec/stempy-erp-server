@@ -36,8 +36,8 @@ public class PosService implements EmployeeAccess {
   /** Selling at the POS, and so signing in to a till: an employee's POS role must give it. */
   public static final String SIGN_IN = "pos.sale.make";
 
-  private static final int MAX_EMPLOYEE_NO_LENGTH = 20; // employees.employee_no
-  private static final int MAX_PIN_LENGTH = 64; // a PIN is 4 to 8 digits: don't hash junk
+  static final int MAX_EMPLOYEE_NO_LENGTH = 20; // employees.employee_no
+  static final int MAX_PIN_LENGTH = 64; // a PIN is 4 to 8 digits: don't hash junk
 
   private final UnitOfWorkFactory uowFactory;
   private final UsersApi users;
@@ -180,7 +180,8 @@ public class PosService implements EmployeeAccess {
 
   private static PosSignIn.SignedInEmployee signedIn(PosEmployee e) {
     return new PosSignIn.SignedInEmployee(e.id(), e.employeeNo(), e.name(),
-        new PosSignIn.PosRole(e.posRole().id(), e.posRole().code(), e.posRole().name()));
+        new PosSignIn.PosRole(e.posRole().id(), e.posRole().code(), e.posRole().name()),
+        PosSignIn.Limits.of(e.limits()));
   }
 
   private PosSignIn.Store store(UnitOfWork uow, long companyId, long siteId) {

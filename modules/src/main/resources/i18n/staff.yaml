@@ -88,12 +88,30 @@ posRole.field.name:
 posRole.field.allPermissions:
   en: All POS permissions
   fr: Toutes les permissions du PDV
+posRole.field.maxLineDiscountPercent:
+  en: Largest line discount (%)
+  fr: Remise maximale sur une ligne (%)
+posRole.field.maxDocumentDiscountPercent:
+  en: Largest discount on a sale (%)
+  fr: Remise maximale sur une vente (%)
+posRole.field.mayOverridePrice:
+  en: May change a price
+  fr: Peut changer un prix
+posRole.field.maxPriceOverridePercent:
+  en: Largest price change below the list price (%)
+  fr: Baisse de prix maximale sous le prix courant (%)
+posRole.field.maySellBelowCost:
+  en: May sell below cost
+  fr: Peut vendre sous le coûtant
 posRole.field.isEnabled:
   en: Enabled
   fr: Actif
 posRole.section.general:
   en: General
   fr: Général
+posRole.section.limits:
+  en: Limits at the till
+  fr: Limites à la caisse
 posRole.tab.permissions:
   en: Permissions
   fr: Permissions

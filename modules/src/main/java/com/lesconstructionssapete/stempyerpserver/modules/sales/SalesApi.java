@@ -62,14 +62,21 @@ public interface SalesApi {
 
   /**
    * A sale to invoice and post. Amounts in the currency's; the lines as
-   * priced by the caller, the taxes recalculated at posting.
+   * priced by the caller, with their discounts already taken off and the
+   * document's discount spread over them (§32.5), the taxes recalculated at
+   * posting. The discounts are kept on the invoice as they were given: the
+   * caller checked its own limits.
    *
    * @param customerReference shown on the invoice: a POS receipt's number
    * @param salesStaffId      each line's sales staff member when it names none
+   * @param discountPercent   the document's discount as given, or null
+   * @param discountAmount    likewise
+   * @param subtotal          after every discount
    */
   record Sale(LocalDate date, long customerId, long currencyId, String placeOfSupply, Long locationId,
-      String customerReference, Long salesStaffId, BigDecimal subtotal, BigDecimal taxTotal, BigDecimal total,
-      List<SaleLine> lines) {
+      String customerReference, Long salesStaffId, BigDecimal discountPercent, BigDecimal discountAmount,
+      String discountReasonCode, BigDecimal lineDiscountTotal, BigDecimal orderDiscountTotal, BigDecimal subtotal,
+      BigDecimal taxTotal, BigDecimal total, List<SaleLine> lines) {
 
     public Sale {
       lines = List.copyOf(lines);
@@ -78,11 +85,14 @@ public interface SalesApi {
 
   /**
    * A line of a sale: a product in a unit with its conversion to the stock
-   * unit (§33.17), its prices and amount, the tax it had when priced.
+   * unit (§33.17), its prices, its discount as given and its share of the
+   * document's (§32.5), its amount after both, the tax it had when priced.
    */
   record SaleLine(long productId, String description, BigDecimal quantity, Long unitOfMeasureId,
       BigDecimal unitQuantity, BigDecimal stockQuantity, BigDecimal listPrice, BigDecimal unitPrice,
-      String taxCategoryCode, BigDecimal lineAmount, BigDecimal taxAmount, Long salesStaffId) {
+      String priceOverrideReasonCode, BigDecimal discountPercent, BigDecimal discountAmount,
+      String discountReasonCode, BigDecimal orderDiscountAmount, String taxCategoryCode, BigDecimal lineAmount,
+      BigDecimal taxAmount, Long salesStaffId) {
   }
 
   /**

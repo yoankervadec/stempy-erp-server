@@ -8,8 +8,8 @@ import java.util.List;
  * A receipt as the till prints it (docs/ARCHITECTURE.md §33.14): what it
  * says, in its language, without layout. ReceiptLayout lays it out in lines
  * for the printer. Amounts in the transaction's currency (the base one). A
- * gift receipt has no prices: the line amounts, the totals, the taxes and the
- * tenders are null or empty.
+ * gift receipt has no prices: the line amounts, the discounts, the totals, the
+ * taxes and the tenders are null or empty.
  *
  * @param copy        an earlier print of this kind exists: the paper says "COPY"
  * @param completedAt the local date and time in the company's time zone ("2026-12-16 14:05")
@@ -17,10 +17,14 @@ import java.util.List;
  * @param salesStaff  null when it is the cashier
  * @param header      the store's receipt header in the receipt's language, null for none
  * @param footer      likewise
+ * @param discount    what the sale's own discount took off (§32.5), null for none
+ * @param discountPercent the sale's discount as a percentage, null when given as an amount
+ * @param subtotal    after every discount
  */
 public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String language, String currencyCode,
     Company company, Store store, String registerCode, String sessionNo, LocalDate businessDate,
-    String completedAt, Person cashier, Person salesStaff, Party customer, List<Line> lines, BigDecimal subtotal,
+    String completedAt, Person cashier, Person salesStaff, Party customer, List<Line> lines,
+    BigDecimal discountPercent, BigDecimal discount, BigDecimal subtotal,
     List<Tax> taxes, BigDecimal total, List<Tender> tenders, BigDecimal paid, BigDecimal change,
     BigDecimal cashRounding, String header, String footer, String returnPolicy, Barcode barcode) {
 
@@ -38,9 +42,15 @@ public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String l
   public record Party(String customerNo, String name) {
   }
 
-  /** @param unitPrice and amount null on a gift receipt */
+  /**
+   * @param unitPrice       what was charged per unit before the discount (an override shows as charged)
+   * @param amount          quantity x unit price, before the line's discount
+   * @param discountPercent the line's discount as a percentage, null when given as an amount
+   * @param discount        what the line's discount took off, null for none
+   *                        (unitPrice, amount and discount null on a gift receipt)
+   */
   public record Line(int lineNo, String productNo, String description, BigDecimal quantity, String unitCode,
-      BigDecimal unitPrice, BigDecimal amount) {
+      BigDecimal unitPrice, BigDecimal amount, BigDecimal discountPercent, BigDecimal discount) {
   }
 
   /**

@@ -302,6 +302,9 @@ posCashMovement.field.note:
 posCashMovement.field.employeeId:
   en: Employee
   fr: Employé
+posCashMovement.field.approvedByEmployeeId:
+  en: Approved by
+  fr: Approuvé par
 posCashMovement.field.journalEntryId:
   en: Journal entry
   fr: Écriture
@@ -374,6 +377,9 @@ posTransaction.section.totals:
 posTransaction.section.status:
   en: Suspended and voided
   fr: Mise en attente et annulation
+posTransaction.section.discount:
+  en: Discount
+  fr: Remise
 posTransaction.field.storeId:
   en: Store
   fr: Magasin
@@ -407,6 +413,24 @@ posTransaction.field.locationId:
 posTransaction.field.note:
   en: Note
   fr: Note
+posTransaction.field.discountPercent:
+  en: Discount (%)
+  fr: Remise (%)
+posTransaction.field.discountAmount:
+  en: Discount amount
+  fr: Montant de la remise
+posTransaction.field.discountReasonCode:
+  en: Discount reason
+  fr: Motif de la remise
+posTransaction.field.discountApprovedByEmployeeId:
+  en: Discount approved by
+  fr: Remise approuvée par
+posTransaction.field.lineDiscountTotal:
+  en: Line discounts
+  fr: Remises sur les lignes
+posTransaction.field.orderDiscountTotal:
+  en: Transaction discount
+  fr: Remise sur la transaction
 posTransaction.field.subtotal:
   en: Subtotal
   fr: Sous-total
@@ -446,6 +470,9 @@ posTransaction.field.voidReasonCode:
 posTransaction.field.voidNote:
   en: Void note
   fr: Note d'annulation
+posTransaction.field.voidApprovedByEmployeeId:
+  en: Void approved by
+  fr: Annulation approuvée par
 posTransaction.field.lines:
   en: Lines
   fr: Lignes
@@ -540,6 +567,24 @@ posTransactionLine.field.listPrice:
 posTransactionLine.field.unitPrice:
   en: Unit price
   fr: Prix unitaire
+posTransactionLine.field.priceOverrideReasonCode:
+  en: Price override reason
+  fr: Motif du changement de prix
+posTransactionLine.field.discountPercent:
+  en: Discount (%)
+  fr: Remise (%)
+posTransactionLine.field.discountAmount:
+  en: Discount amount
+  fr: Montant de la remise
+posTransactionLine.field.discountReasonCode:
+  en: Discount reason
+  fr: Motif de la remise
+posTransactionLine.field.orderDiscountAmount:
+  en: Share of the transaction discount
+  fr: Part de la remise sur la transaction
+posTransactionLine.field.approvedByEmployeeId:
+  en: Approved by
+  fr: Approuvé par
 posTransactionLine.field.taxCategoryCode:
   en: Tax category
   fr: Catégorie de taxe
@@ -573,6 +618,12 @@ error.NOT_PRICED:
   fr: "Le produit {productNo} a son prix dans une autre devise"
 error.NOT_AVAILABLE:
   fr: "Seulement {available} de {productNo} disponible(s) à {siteCode}"
+error.APPROVAL_REQUIRED:
+  fr: "Au-delà de votre limite : une approbation est nécessaire"
+error.INVALID_APPROVAL:
+  fr: "Le code d'employé ou le NIP de l'approbateur est erroné, ou il ne peut pas approuver ceci"
+error.APPROVER_LIMIT_EXCEEDED:
+  fr: "Les limites de {employeeNo} ne le permettent pas non plus"
 
 # ---- pay and complete (§33.15 step 4d) ----
 
@@ -681,6 +732,9 @@ posReceiptPrint.field.registerId:
 posReceiptPrint.field.employeeId:
   en: Printed by
   fr: Imprimé par
+posReceiptPrint.field.approvedByEmployeeId:
+  en: Approved by
+  fr: Approuvé par
 
 # what the paper says, in the receipt's language (PosReceiptService, ReceiptLayout)
 receipt.copy:
@@ -716,6 +770,12 @@ receipt.change:
 receipt.rounding:
   en: Cash rounding
   fr: Arrondi
+receipt.discount:
+  en: Discount
+  fr: Remise
+receipt.cartDiscount:
+  en: Discount on the sale
+  fr: Remise sur la vente
 receipt.returnPolicy:
   en: Returns within {days} days with this receipt.
   fr: Retours acceptés dans les {days} jours avec ce reçu.

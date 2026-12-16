@@ -383,11 +383,13 @@ public class PosCheckoutService {
     List<SalesApi.SaleLine> out = new ArrayList<>();
     for (CompletingLine l : lines) {
       out.add(new SalesApi.SaleLine(l.productId(), l.description(), l.quantity(), l.unitOfMeasureId(),
-          l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.unitPrice(), l.taxCategoryCode(), l.lineAmount(),
-          l.taxAmount(), l.salesStaffId()));
+          l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.unitPrice(), l.priceOverrideReasonCode(),
+          l.discountPercent(), l.discountAmount(), l.discountReasonCode(), l.orderDiscountAmount(),
+          l.taxCategoryCode(), l.lineAmount(), l.taxAmount(), l.salesStaffId()));
     }
     return new SalesApi.Sale(date, customerId, cart.currencyId(), cart.placeOfSupply(), cart.locationId(),
-        receiptNo, cart.salesStaffId(), cart.subtotal(), cart.taxTotal(), cart.total(), out);
+        receiptNo, cart.salesStaffId(), cart.discountPercent(), cart.discountAmount(), cart.discountReasonCode(),
+        cart.lineDiscountTotal(), cart.orderDiscountTotal(), cart.subtotal(), cart.taxTotal(), cart.total(), out);
   }
 
   /** The tenders' entry with the store's dimension; the GL's refusals as 409 JOURNAL_ENTRY_REFUSED. */

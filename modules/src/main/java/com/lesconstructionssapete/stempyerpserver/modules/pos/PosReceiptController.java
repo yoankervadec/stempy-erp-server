@@ -17,7 +17,7 @@ import io.javalin.http.Context;
  * routes take a POS session's token and the workstation's X-Device-Key:
  *
  * <pre>
- * POST /pos/carts/{id}/receipts        pos.sale.make (a copy: pos.receipt.reprint)
+ * POST /pos/carts/{id}/receipts        pos.sale.make (a copy: pos.receipt.reprint, or an approval)
  *      {gift, language, columns} -> {print, receipt, layout}; Idempotency-Key optional
  * GET  /pos/journal                    pos.report.read
  *      ?registerId=&amp;sessionId=&amp;employeeId=&amp;status=&amp;from=&amp;to=&amp;receiptNo=&amp;cursor=&amp;limit=

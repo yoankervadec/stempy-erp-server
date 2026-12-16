@@ -39,13 +39,17 @@ public class PosCheckoutRepository {
 
   /** A cart's header as completing it reads it. */
   public record CompletingCart(long id, long version, Long customerId, Long salesStaffId, long currencyId,
-      String placeOfSupply, Long locationId, BigDecimal subtotal, BigDecimal taxTotal, BigDecimal total) {
+      String placeOfSupply, Long locationId, BigDecimal discountPercent, BigDecimal discountAmount,
+      String discountReasonCode, BigDecimal lineDiscountTotal, BigDecimal orderDiscountTotal, BigDecimal subtotal,
+      BigDecimal taxTotal, BigDecimal total) {
   }
 
   /** A cart's live line as its invoice line takes it. */
   public record CompletingLine(long id, long productId, String description, BigDecimal quantity,
       long unitOfMeasureId, BigDecimal unitQuantity, BigDecimal stockQuantity, BigDecimal listPrice,
-      BigDecimal unitPrice, String taxCategoryCode, BigDecimal lineAmount, BigDecimal taxAmount, Long salesStaffId) {
+      BigDecimal unitPrice, String priceOverrideReasonCode, BigDecimal discountPercent, BigDecimal discountAmount,
+      String discountReasonCode, BigDecimal orderDiscountAmount, String taxCategoryCode, BigDecimal lineAmount,
+      BigDecimal taxAmount, Long salesStaffId) {
   }
 
   /** What completing writes on the cart. */
@@ -105,26 +109,33 @@ public class PosCheckoutRepository {
 
   public Optional<CompletingCart> completingCart(UnitOfWork uow, long companyId, long id) {
     return Jdbc.queryFirst(uow, """
-        SELECT id, version, customer_id, sales_staff_id, currency_id, place_of_supply, location_id, subtotal,
-               tax_total, total
+        SELECT id, version, customer_id, sales_staff_id, currency_id, place_of_supply, location_id,
+               discount_percent, discount_amount, discount_reason_code, line_discount_total, order_discount_total,
+               subtotal, tax_total, total
         FROM pos_transactions WHERE company_id = ? AND id = ? AND deleted_at IS NULL""",
         rs -> new CompletingCart(rs.getLong("id"), rs.getLong("version"), rs.getObject("customer_id", Long.class),
             rs.getObject("sales_staff_id", Long.class), rs.getLong("currency_id"), rs.getString("place_of_supply"),
-            rs.getObject("location_id", Long.class), rs.getBigDecimal("subtotal"), rs.getBigDecimal("tax_total"),
-            rs.getBigDecimal("total")),
+            rs.getObject("location_id", Long.class), rs.getBigDecimal("discount_percent"),
+            rs.getBigDecimal("discount_amount"), rs.getString("discount_reason_code"),
+            rs.getBigDecimal("line_discount_total"), rs.getBigDecimal("order_discount_total"),
+            rs.getBigDecimal("subtotal"), rs.getBigDecimal("tax_total"), rs.getBigDecimal("total")),
         companyId, id);
   }
 
   public List<CompletingLine> completingLines(UnitOfWork uow, long companyId, long transactionId) {
     return Jdbc.queryList(uow, """
         SELECT id, product_id, description, quantity, unit_of_measure_id, unit_quantity, stock_quantity, list_price,
-               unit_price, tax_category_code, line_amount, tax_amount, sales_staff_id
+               unit_price, price_override_reason_code, discount_percent, discount_amount, discount_reason_code,
+               order_discount_amount, tax_category_code, line_amount, tax_amount, sales_staff_id
         FROM pos_transaction_lines
         WHERE company_id = ? AND transaction_id = ? AND deleted_at IS NULL ORDER BY line_no, id""",
         rs -> new CompletingLine(rs.getLong("id"), rs.getLong("product_id"), rs.getString("description"),
             rs.getBigDecimal("quantity"), rs.getLong("unit_of_measure_id"), rs.getBigDecimal("unit_quantity"),
             rs.getBigDecimal("stock_quantity"), rs.getBigDecimal("list_price"), rs.getBigDecimal("unit_price"),
-            rs.getString("tax_category_code"), rs.getBigDecimal("line_amount"), rs.getBigDecimal("tax_amount"),
+            rs.getString("price_override_reason_code"), rs.getBigDecimal("discount_percent"),
+            rs.getBigDecimal("discount_amount"), rs.getString("discount_reason_code"),
+            rs.getBigDecimal("order_discount_amount"), rs.getString("tax_category_code"),
+            rs.getBigDecimal("line_amount"), rs.getBigDecimal("tax_amount"),
             rs.getObject("sales_staff_id", Long.class)),
         companyId, transactionId);
   }

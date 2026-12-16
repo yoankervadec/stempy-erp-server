@@ -103,7 +103,7 @@ class StaffApiService implements StaffApi {
     throttle.recordSuccess(throttleKey);
     PosGrant g = grant.get();
     return Optional.of(new PosEmployee(employee.id(), employee.employeeNo(), employee.name(),
-        new PosRoleRef(g.roleId(), g.roleCode(), g.roleName()), permissions));
+        new PosRoleRef(g.roleId(), g.roleCode(), g.roleName()), permissions, g.limits()));
   }
 
   @Override
@@ -123,7 +123,7 @@ class StaffApiService implements StaffApi {
     }
     PosGrant g = grant.get();
     return Optional.of(new PosEmployee(employee.id(), employee.employeeNo(), employee.name(),
-        new PosRoleRef(g.roleId(), g.roleCode(), g.roleName()), permissions(g)));
+        new PosRoleRef(g.roleId(), g.roleCode(), g.roleName()), permissions(g), g.limits()));
   }
 
   @Override

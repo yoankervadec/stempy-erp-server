@@ -104,11 +104,19 @@ public final class ReceiptLayout {
       } else if (!gift && !one) {
         w.left("  " + w.quantity(l.quantity()) + " " + l.unitCode() + " x " + w.money(l.unitPrice()));
       }
+      if (!gift && l.discount() != null) {
+        w.sides("  " + discountLabel(labels.get("discount"), l.discountPercent(), w), "-" + w.money(l.discount()),
+            false);
+      }
     }
     w.rule();
 
     // how much, and how it was paid
     if (!gift) {
+      if (r.discount() != null) {
+        w.sides(discountLabel(labels.get("cartDiscount"), r.discountPercent(), w), "-" + w.money(r.discount()),
+            false);
+      }
       w.sides(labels.get("subtotal"), w.money(r.subtotal()), false);
       for (Receipt.Tax t : r.taxes()) {
         String name = t.registrationNo() == null ? t.label() : t.label() + " " + t.registrationNo();
@@ -142,6 +150,11 @@ public final class ReceiptLayout {
       w.large(labels.get("copy"));
     }
     return new Layout(columns, List.copyOf(w.elements), w.plain.toString().stripTrailing());
+  }
+
+  /** "Discount 10 %" with a percentage, "Discount" for an amount. */
+  private static String discountLabel(String label, BigDecimal percent, Writer w) {
+    return percent == null ? label : label + " " + w.quantity(percent) + " %";
   }
 
   /** The decimal mark of a receipt's language: "," in French, "." otherwise. */
@@ -268,12 +281,15 @@ public final class ReceiptLayout {
         }
         return;
       }
-      // at least two spaces before the right text, so a number ending the left one stays apart
-      List<String> lines = wrap(left, Math.max(1, width - right.length() - 2));
-      String first = lines.get(0);
+      // at least two spaces before the right text, so a number ending the left one stays apart; the left
+      // text's leading spaces indent every line of it
+      int indent = left.length() - left.stripLeading().length();
+      String pad = " ".repeat(indent);
+      List<String> lines = wrap(left, Math.max(1, width - right.length() - 2 - indent));
+      String first = pad + lines.get(0);
       add(first + " ".repeat(width - first.length() - right.length()) + right, bold, large);
       for (String line : lines.subList(1, lines.size())) {
-        add(line, bold, large);
+        add(pad + line, bold, large);
       }
     }
 

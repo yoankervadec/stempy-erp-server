@@ -42,6 +42,9 @@ public final class PosCashMovement extends StandardEntity {
       (m, v) -> m.note = v).readOnly().maxLength(255);
   public static final Field<PosCashMovement, Long> EMPLOYEE_ID = DEF.integer("employeeId", "employee_id",
       m -> m.employeeId, (m, v) -> m.employeeId = v).readOnly();
+  /** Who approved a paid out or no sale the cashier's POS role doesn't allow (§33.15 step 4f). */
+  public static final Field<PosCashMovement, Long> APPROVED_BY_EMPLOYEE_ID = DEF.integer("approvedByEmployeeId",
+      "approved_by_employee_id", m -> m.approvedByEmployeeId, (m, v) -> m.approvedByEmployeeId = v).readOnly();
   public static final Field<PosCashMovement, Long> JOURNAL_ENTRY_ID = DEF.integer("journalEntryId",
       "journal_entry_id", m -> m.journalEntryId, (m, v) -> m.journalEntryId = v).readOnly();
 
@@ -51,6 +54,8 @@ public final class PosCashMovement extends StandardEntity {
       () -> Account.DEF, "gl_account_id");
   public static final Relation<PosCashMovement, Employee> EMPLOYEE_REL = DEF.manyToOne("employee",
       () -> Employee.DEF, "employee_id");
+  public static final Relation<PosCashMovement, Employee> APPROVED_BY_REL = DEF.manyToOne("approvedByEmployee",
+      () -> Employee.DEF, "approved_by_employee_id");
 
   /** UI hints (docs/ARCHITECTURE.md §23.4): newest first. */
   static {
@@ -68,5 +73,6 @@ public final class PosCashMovement extends StandardEntity {
   private String reasonCode;
   private String note;
   private Long employeeId;
+  private Long approvedByEmployeeId;
   private Long journalEntryId;
 }

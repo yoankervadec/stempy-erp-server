@@ -179,8 +179,8 @@ class PosCartMySqlTest {
     assertEquals("VERSION_CONFLICT", stale.get("code").asText());
     assertEquals(changed.get("version").asLong(), stale.get("current").get("version").asLong());
 
-    // the server's fields stay the server's
-    assertEquals(List.of("lines[0].unitPrice:READ_ONLY"), errors(pos("PATCH", CARTS + "/" + id, t, """
+    // a price of its own takes a reason (§33.15 step 4f)
+    assertEquals(List.of("lines[0].priceOverrideReasonCode:REQUIRED"), errors(pos("PATCH", CARTS + "/" + id, t, """
         {"version": %d, "lines": [{"id": %d, "unitPrice": 1}, {"id": %d}, {"id": %d}]}""".formatted(
         changed.get("version").asLong(), id(changed.get("lines").get(0)), id(changed.get("lines").get(1)),
         id(changed.get("lines").get(2))))));

@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.pos;
 
 import java.time.Clock;
+import java.util.Map;
 import java.util.Objects;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
@@ -25,6 +26,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindTen
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindTillOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LinkJournalEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ListSuspendedCartsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLimitStateOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCompletionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCountedTendersOperation;
@@ -38,9 +40,12 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordC
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordPaymentOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordReceiptPrintOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RegisterHasSessionsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SetCartApproversOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SearchJournalOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.VoidPaymentOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.ReasonKind;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.ReasonCode;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesApi;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
@@ -48,7 +53,9 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.UsersApi;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.Idempotency;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
@@ -122,6 +129,7 @@ public class PosModule implements ERPModule {
   private PosService service; // built in registerServices, used by registerRoutes
   private PosDrawerService drawer; // likewise
   private TillService tills; // likewise
+  private TillApprovals approvals; // likewise
 
   /**
    * @param tillThrottle failed sign-ins per workstation (TILL_MAX_FAILURES in
@@ -199,6 +207,9 @@ public class PosModule implements ERPModule {
     tills = new TillService(serviceRegistry.get(DevicesApi.class), serviceRegistry.get(GeneralLedgerApi.class),
         new FindTillOperation(sessionRepository),
         new FindOpenSessionOperation(sessionRepository));
+    // approvals at the till count on the sign-in's throttle: both are PINs typed at that till
+    approvals = new TillApprovals(serviceRegistry.get(StaffApi.class), tillThrottle,
+        serviceRegistry.get(PermissionChecker.class));
     drawer = new PosDrawerService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
         serviceRegistry.get(GeneralLedgerApi.class), serviceRegistry.get(PricingApi.class),
         serviceRegistry.get(StaffApi.class), serviceRegistry.get(Idempotency.class), clock,
@@ -208,7 +219,7 @@ public class PosModule implements ERPModule {
         new CloseSessionOperation(sessionRepository), new LoadSessionOperation(sessionRepository),
         new FindMovementOperation(sessionRepository), new FindCartOperation(cartRepository),
         new ChangeCartStatusOperation(cartRepository, serviceRegistry.get(AuditLog.class)),
-        new LoadSessionSalesOperation(checkoutRepository));
+        new LoadSessionSalesOperation(checkoutRepository), approvals);
     var walkIn = new CheckWalkInCustomerOperation(setupRepository);
     serviceRegistry.get(CustomersApi.class).addUsageCheck((uow, companyId, customerId) ->
         walkIn.execute(uow, new CheckWalkInCustomerOperation.Input(companyId, customerId)));
@@ -273,7 +284,8 @@ public class PosModule implements ERPModule {
     entities.layout(PosCashMovement.DEF, RecordLayout.of(PosCashMovement.DEF)
         .section("general", 2, PosCashMovement.SESSION_ID, PosCashMovement.MOVEMENT_NO, PosCashMovement.KIND,
             PosCashMovement.AMOUNT, PosCashMovement.GL_ACCOUNT_ID, PosCashMovement.REASON_CODE,
-            PosCashMovement.EMPLOYEE_ID, PosCashMovement.JOURNAL_ENTRY_ID, PosCashMovement.NOTE));
+            PosCashMovement.EMPLOYEE_ID, PosCashMovement.APPROVED_BY_EMPLOYEE_ID, PosCashMovement.JOURNAL_ENTRY_ID,
+            PosCashMovement.NOTE));
   }
 
   /**
@@ -291,11 +303,12 @@ public class PosModule implements ERPModule {
     PosCartService carts = new PosCartService(serviceRegistry.get(UnitOfWorkFactory.class),
         serviceRegistry.get(DocumentEndpoints.class), cart, tills, serviceRegistry.get(ItemsApi.class),
         serviceRegistry.get(PricingApi.class), serviceRegistry.get(StaffApi.class),
-        serviceRegistry.get(Idempotency.class), serviceRegistry.get(PermissionChecker.class),
-        serviceRegistry.get(Messages.class), clock, new FindCartOperation(cartRepository),
-        new LoadCartLinesOperation(cartRepository),
+        serviceRegistry.get(Idempotency.class), serviceRegistry.get(Messages.class), clock,
+        new FindCartOperation(cartRepository), new LoadCartLinesOperation(cartRepository),
         new ChangeCartStatusOperation(cartRepository, serviceRegistry.get(AuditLog.class)),
-        new ListSuspendedCartsOperation(cartRepository), new LoadPaymentsOperation(checkoutRepository));
+        new ListSuspendedCartsOperation(cartRepository), new LoadPaymentsOperation(checkoutRepository), approvals,
+        new LoadCartLimitStateOperation(cartRepository),
+        new SetCartApproversOperation(cartRepository, serviceRegistry.get(AuditLog.class)));
     AuditLog audit = serviceRegistry.get(AuditLog.class);
     PosCheckoutService checkout = new PosCheckoutService(serviceRegistry.get(UnitOfWorkFactory.class), tills, carts,
         serviceRegistry.get(SalesApi.class), serviceRegistry.get(GeneralLedgerApi.class),
@@ -314,17 +327,25 @@ public class PosModule implements ERPModule {
         .section("general", 2, PosTransaction.STORE_ID, PosTransaction.REGISTER_ID, PosTransaction.SESSION_ID,
             PosTransaction.STATUS, PosTransaction.OPENED_BY_EMPLOYEE_ID, PosTransaction.CUSTOMER_ID,
             PosTransaction.SALES_STAFF_ID, PosTransaction.NOTE)
-        .section("totals", 2, PosTransaction.SUBTOTAL, PosTransaction.GST_AMOUNT, PosTransaction.HST_AMOUNT,
+        .section("discount", 2, PosTransaction.DISCOUNT_PERCENT, PosTransaction.DISCOUNT_AMOUNT,
+            PosTransaction.DISCOUNT_REASON_CODE, PosTransaction.DISCOUNT_APPROVED_BY_EMPLOYEE_ID)
+        .section("totals", 2, PosTransaction.LINE_DISCOUNT_TOTAL, PosTransaction.ORDER_DISCOUNT_TOTAL,
+            PosTransaction.SUBTOTAL, PosTransaction.GST_AMOUNT, PosTransaction.HST_AMOUNT,
             PosTransaction.QST_AMOUNT, PosTransaction.PST_AMOUNT, PosTransaction.TAX_TOTAL, PosTransaction.TOTAL)
         .section("status", 2, PosTransaction.SUSPENDED_AT, PosTransaction.SUSPENDED_BY_EMPLOYEE_ID,
             PosTransaction.VOIDED_AT, PosTransaction.VOIDED_BY_EMPLOYEE_ID, PosTransaction.VOID_REASON_CODE,
-            PosTransaction.VOID_NOTE)
+            PosTransaction.VOID_NOTE, PosTransaction.VOID_APPROVED_BY_EMPLOYEE_ID)
         .section("completion", 2, PosTransaction.RECEIPT_NO, PosTransaction.BUSINESS_DATE,
             PosTransaction.COMPLETED_AT, PosTransaction.COMPLETED_BY_EMPLOYEE_ID, PosTransaction.INVOICED_CUSTOMER_ID,
             PosTransaction.INVOICE_ID, PosTransaction.JOURNAL_ENTRY_ID, PosTransaction.REGISTER_ENTRY_ID)
         .section("payment", 2, PosTransaction.PAID_AMOUNT, PosTransaction.CHANGE_GIVEN,
             PosTransaction.CASH_ROUNDING));
     entities.register(routes, TRANSACTION_LINES_PATH, PosTransactionLine.DEF, TRANSACTION, Action.READ);
+    // the reason pickers of the till's discounts and overrides (§32.5): enabled codes of their kind
+    reasonLookup(entities, PosTransaction.DEF, PosTransaction.DISCOUNT_REASON_CODE, ReasonKind.DISCOUNT);
+    reasonLookup(entities, PosTransactionLine.DEF, PosTransactionLine.DISCOUNT_REASON_CODE, ReasonKind.DISCOUNT);
+    reasonLookup(entities, PosTransactionLine.DEF, PosTransactionLine.PRICE_OVERRIDE_REASON_CODE,
+        ReasonKind.PRICE_OVERRIDE);
     // payments (§33.5), read-only in the back office; the tenders' entries open their cart (§23.15 C12)
     entities.register(routes, PAYMENTS_PATH, PosPayment.DEF, TRANSACTION, Action.READ);
     entities.source(PosTransaction.DEF, CheckoutJournal.SOURCE);
@@ -332,11 +353,18 @@ public class PosModule implements ERPModule {
     // receipts and the electronic journal (§33.14); the prints read-only in the back office
     PosReceiptService receipts = new PosReceiptService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
         serviceRegistry.get(StaffApi.class), serviceRegistry.get(CompanyHeaders.class),
-        serviceRegistry.get(Messages.class), serviceRegistry.get(PermissionChecker.class),
+        serviceRegistry.get(Messages.class), approvals,
         serviceRegistry.get(Idempotency.class), clock, new LoadReceiptOperation(receiptRepository),
         new LoadPaymentsOperation(checkoutRepository), new RecordReceiptPrintOperation(receiptRepository, audit),
         new FindReceiptPrintOperation(receiptRepository), new SearchJournalOperation(receiptRepository));
     new PosReceiptController(receipts, serviceRegistry.get(PermissionChecker.class)).register(routes);
     entities.register(routes, RECEIPT_PRINTS_PATH, PosReceiptPrint.DEF, TRANSACTION, Action.READ);
+  }
+
+  /** The codes of that kind; /meta keeps the picker to enabled ones, as for every lookup. */
+  private static <E> void reasonLookup(EntityEndpoints entities, EntityDefinition<E> entity,
+      Field<E, String> field, ReasonKind kind) {
+    entities.lookup(entity, field, () -> ReasonCode.DEF, ReasonCode.CODE.name(),
+        Map.of(ReasonCode.KIND.name(), kind.name()));
   }
 }

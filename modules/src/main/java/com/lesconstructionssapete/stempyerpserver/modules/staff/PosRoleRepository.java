@@ -16,7 +16,9 @@ public class PosRoleRepository {
   public record StoredPosRole(long id, int version, PosRoleFields fields) {
   }
 
-  private static final String COLUMNS = "id, version, code, name, all_permissions, is_enabled";
+  private static final String COLUMNS = "id, version, code, name, all_permissions, max_line_discount_percent,"
+      + " max_document_discount_percent, may_override_price, max_price_override_percent, may_sell_below_cost,"
+      + " is_enabled";
 
   public Optional<StoredPosRole> find(UnitOfWork uow, long companyId, long id) {
     return Jdbc.queryFirst(uow, "SELECT " + COLUMNS + " FROM pos_roles WHERE company_id = ? AND id = ?"
@@ -36,10 +38,13 @@ public class PosRoleRepository {
 
   public long insert(UnitOfWork uow, long companyId, PosRoleFields f, long userId, Instant now) {
     return Jdbc.insert(uow, """
-        INSERT INTO pos_roles (company_id, version, code, name, all_permissions, is_enabled, created_at, created_by,
-          updated_at, updated_by, live_key)
-        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
-        companyId, f.code(), f.name(), f.allPermissions(), f.isEnabled(), now, userId, now, userId);
+        INSERT INTO pos_roles (company_id, version, code, name, all_permissions, max_line_discount_percent,
+          max_document_discount_percent, may_override_price, max_price_override_percent, may_sell_below_cost,
+          is_enabled, created_at, created_by, updated_at, updated_by, live_key)
+        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+        companyId, f.code(), f.name(), f.allPermissions(), f.maxLineDiscountPercent(),
+        f.maxDocumentDiscountPercent(), f.mayOverridePrice(), f.maxPriceOverridePercent(), f.maySellBelowCost(),
+        f.isEnabled(), now, userId, now, userId);
   }
 
   /** Replaces the editable columns and bumps the version if the row is still at {@code version}. */
@@ -47,9 +52,13 @@ public class PosRoleRepository {
       Instant now) {
     return Jdbc.update(uow, """
         UPDATE pos_roles
-        SET name = ?, all_permissions = ?, is_enabled = ?, version = version + 1, updated_at = ?, updated_by = ?
+        SET name = ?, all_permissions = ?, max_line_discount_percent = ?, max_document_discount_percent = ?,
+          may_override_price = ?, max_price_override_percent = ?, may_sell_below_cost = ?, is_enabled = ?,
+          version = version + 1, updated_at = ?, updated_by = ?
         WHERE company_id = ? AND id = ? AND version = ? AND deleted_at IS NULL""",
-        f.name(), f.allPermissions(), f.isEnabled(), now, userId, companyId, id, version);
+        f.name(), f.allPermissions(), f.maxLineDiscountPercent(), f.maxDocumentDiscountPercent(),
+        f.mayOverridePrice(), f.maxPriceOverridePercent(), f.maySellBelowCost(), f.isEnabled(), now, userId,
+        companyId, id, version);
   }
 
   /** Stored names, sorted; may include names the code no longer declares. */
@@ -73,6 +82,9 @@ public class PosRoleRepository {
 
   private static StoredPosRole stored(ResultSet rs) throws SQLException {
     return new StoredPosRole(rs.getLong("id"), rs.getInt("version"), new PosRoleFields(rs.getString("code"),
-        rs.getString("name"), rs.getBoolean("all_permissions"), rs.getBoolean("is_enabled")));
+        rs.getString("name"), rs.getBoolean("all_permissions"), rs.getBigDecimal("max_line_discount_percent"),
+        rs.getBigDecimal("max_document_discount_percent"), rs.getBoolean("may_override_price"),
+        rs.getBigDecimal("max_price_override_percent"), rs.getBoolean("may_sell_below_cost"),
+        rs.getBoolean("is_enabled")));
   }
 }

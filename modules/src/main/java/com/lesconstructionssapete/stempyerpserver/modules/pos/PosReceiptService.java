@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Currency;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,6 +20,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReceiptReposito
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReceiptRepository.JournalRow;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReceiptRepository.JournalTender;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReceiptRepository.NewPrint;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReceiptRepository.ReceiptLine;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReceiptRepository.ReceiptSource;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReceiptRepository.StoredPrint;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.TillService.Till;
@@ -38,8 +40,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.Idempotency;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.IdempotencyKey;
 import com.lesconstructionssapete.stempyerpserver.platform.pdf.CompanyHeaders;
-import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
+import com.lesconstructionssapete.stempyerpserver.shared.Money;
 
 /**
  * Receipts and the electronic journal (docs/ARCHITECTURE.md §33.14,
@@ -71,7 +73,7 @@ public class PosReceiptService {
   private final StaffApi staff;
   private final CompanyHeaders companies;
   private final Messages messages;
-  private final PermissionChecker permissions;
+  private final TillApprovals approvals;
   private final Idempotency idempotency;
   private final Clock clock;
   private final LoadReceiptOperation loadReceipt;
@@ -81,7 +83,7 @@ public class PosReceiptService {
   private final SearchJournalOperation searchJournal;
 
   public PosReceiptService(UnitOfWorkFactory uowFactory, TillService tills, StaffApi staff,
-      CompanyHeaders companies, Messages messages, PermissionChecker permissions, Idempotency idempotency,
+      CompanyHeaders companies, Messages messages, TillApprovals approvals, Idempotency idempotency,
       Clock clock, LoadReceiptOperation loadReceipt, LoadPaymentsOperation loadPayments,
       RecordReceiptPrintOperation recordPrint, FindReceiptPrintOperation findPrint,
       SearchJournalOperation searchJournal) {
@@ -90,7 +92,7 @@ public class PosReceiptService {
     this.staff = staff;
     this.companies = companies;
     this.messages = messages;
-    this.permissions = permissions;
+    this.approvals = approvals;
     this.idempotency = idempotency;
     this.clock = clock;
     this.loadReceipt = loadReceipt;
@@ -106,7 +108,7 @@ public class PosReceiptService {
 
   /** A print in the answer and the journal. */
   public record PrintView(long id, int printNo, ReceiptKind kind, boolean copy, String language, long registerId,
-      long employeeId, Instant printedAt) {
+      long employeeId, Long approvedByEmployeeId, Instant printedAt) {
   }
 
   // ---- print, at the till ----
@@ -114,15 +116,28 @@ public class PosReceiptService {
   /**
    * POST /pos/carts/{id}/receipts {gift, language, columns}: 404 NOT_FOUND
    * (no such transaction in the till's store), 409 NOT_COMPLETED (param
-   * status), 403 PERMISSION_DENIED for a copy without pos.receipt.reprint.
-   * With an Idempotency-Key, a retry answers the same print, recording
-   * nothing more.
+   * status), 403 PERMISSION_DENIED for a copy without pos.receipt.reprint
+   * and without an approval by an employee whose POS role gives it
+   * (TillApprovals, §33.15 step 4f; recorded on the print). With an
+   * Idempotency-Key, a retry answers the same print, recording nothing more;
+   * the PIN is no part of the key's hash.
    */
   public Answer print(RequestContext rc, String deviceKey, long id, JsonNode body, String idempotencyHeader) {
     ReceiptForms.Print form = ReceiptForms.print(body);
     IdempotencyKey key = IdempotencyKey.fromHeader(rc.companyId(), rc.userId(), PRINT_SCOPE + "." + id,
         idempotencyHeader);
-    String hash = Idempotency.hash(body);
+    String hash = Idempotency.hash(TillApprovals.withoutApproval(body));
+    try {
+      return print(rc, deviceKey, id, form, key, hash);
+    } finally {
+      if (form.approval() != null) {
+        form.approval().wipe();
+      }
+    }
+  }
+
+  private Answer print(RequestContext rc, String deviceKey, long id, ReceiptForms.Print form, IdempotencyKey key,
+      String hash) {
     return uowFactory.execute(uow -> {
       Till till = tills.till(uow, rc, deviceKey, false);
       int columns = columns(form, till);
@@ -137,21 +152,20 @@ public class PosReceiptService {
       }
       LoadReceiptOperation.Output loaded = completed(uow, rc, till, id, true);
       boolean copy = loaded.prints().stream().anyMatch(p -> p.kind() == form.kind());
-      if (copy) {
-        permissions.require(rc, REPRINT);
-      }
+      Long approvedBy = copy ? approvals.requireOrApprove(uow, rc, till, REPRINT, form.approval()) : null;
       Language language = language(form, loaded.source());
       int printNo = loaded.prints().size() + 1;
       long employee = tills.employee(rc);
       Instant now = clock.instant();
       long printId = recordPrint.execute(uow, new RecordReceiptPrintOperation.Input(new NewPrint(rc.companyId(),
-          id, printNo, form.kind(), copy, language.code(), till.register().id(), employee, now, rc.userId()),
+          id, printNo, form.kind(), copy, language.code(), till.register().id(), employee, approvedBy, now,
+          rc.userId()),
           rc.requestId()));
       if (key != null) {
         idempotency.complete(uow, key, String.valueOf(printId));
       }
       PrintView print = new PrintView(printId, printNo, form.kind(), copy, language.code(), till.register().id(),
-          employee, now);
+          employee, approvedBy, now);
       return new Answer(answer(uow, rc, loaded, print, columns), false);
     });
   }
@@ -185,9 +199,10 @@ public class PosReceiptService {
   /** A journal row as answered. */
   public record JournalView(long id, String receiptNo, TransactionStatus status, java.time.LocalDate businessDate,
       DrawerViews.Ref register, long sessionId, String sessionNo, Instant completedAt, Instant voidedAt,
-      DrawerViews.EmployeeRef employee, String voidReasonCode, PosCartService.CustomerRef customer,
-      BigDecimal total, BigDecimal paidAmount, BigDecimal changeGiven, BigDecimal cashRounding,
-      List<TenderView> tenders, Long invoiceId, Long registerEntryId, int prints) {
+      DrawerViews.EmployeeRef employee, String voidReasonCode, DrawerViews.EmployeeRef voidApprovedBy,
+      PosCartService.CustomerRef customer, BigDecimal discountTotal, boolean discountsApproved, BigDecimal total,
+      BigDecimal paidAmount, BigDecimal changeGiven, BigDecimal cashRounding, List<TenderView> tenders,
+      Long invoiceId, Long registerEntryId, int prints) {
   }
 
   public record TenderView(String code, TenderKind kind, BigDecimal amount) {
@@ -215,6 +230,9 @@ public class PosReceiptService {
         if (r.voidedByEmployeeId() != null) {
           ids.add(r.voidedByEmployeeId());
         }
+        if (r.voidApprovedByEmployeeId() != null) {
+          ids.add(r.voidApprovedByEmployeeId());
+        }
       });
       Map<Long, Employee> employees = ids.isEmpty() ? Map.of() : staff.employees(uow, rc.companyId(), ids);
       Map<Long, List<TenderView>> tenders = new LinkedHashMap<>();
@@ -227,9 +245,11 @@ public class PosReceiptService {
           r.registerCode() + "-" + r.sessionNo(), r.completedAt(), r.voidedAt(),
           DrawerViews.employee(employees, r.completedByEmployeeId() != null ? r.completedByEmployeeId()
               : r.voidedByEmployeeId()),
-          r.voidReasonCode(), r.customerId() == null ? null
+          r.voidReasonCode(), r.voidApprovedByEmployeeId() == null ? null
+              : DrawerViews.employee(employees, r.voidApprovedByEmployeeId()),
+          r.customerId() == null ? null
               : new PosCartService.CustomerRef(r.customerId(), r.customerNo(), r.customerName()),
-          DrawerViews.money(r.total()), money(r.paidAmount()), money(r.changeGiven()), money(r.cashRounding()),
+          DrawerViews.money(r.discountTotal()), r.discountsApproved(), DrawerViews.money(r.total()), money(r.paidAmount()), money(r.changeGiven()), money(r.cashRounding()),
           tenders.getOrDefault(r.id(), List.of()), r.invoiceId(), r.registerEntryId(), r.prints())).toList();
       Map<String, Object> out = new LinkedHashMap<>();
       out.put("data", data);
@@ -290,9 +310,7 @@ public class PosReceiptService {
         .map(h -> new Receipt.Company(h.name(), h.addressLines(), h.phone(), h.gstNumber(), h.qstNumber()))
         .orElse(null);
 
-    List<Receipt.Line> lines = loaded.lines().stream().map(l -> new Receipt.Line(l.lineNo(), l.productNo(),
-        l.description(), l.quantity().stripTrailingZeros(), l.unitCode(), gift ? null : DrawerViews.money(l.unitPrice()),
-        gift ? null : DrawerViews.money(l.lineAmount()))).toList();
+    List<Receipt.Line> lines = loaded.lines().stream().map(l -> line(l, gift, s.currencyCode())).toList();
     List<Receipt.Tax> taxes = new ArrayList<>();
     List<Receipt.Tender> tenders = new ArrayList<>();
     if (!gift) {
@@ -329,6 +347,8 @@ public class PosReceiptService {
         s.registerCode() + "-" + s.sessionNo(), s.businessDate(),
         s.completedAt() == null ? null : LOCAL_TIME.format(s.completedAt().atZone(rc.companyZone())),
         person(employees.get(s.completedByEmployeeId())), salesStaff, customer, lines,
+        gift || s.orderDiscountTotal().signum() == 0 ? null : percent(s.discountPercent()),
+        gift || s.orderDiscountTotal().signum() == 0 ? null : money(s.orderDiscountTotal()),
         gift ? null : money(s.subtotal()), taxes, gift ? null : money(s.total()), tenders,
         gift ? null : money(s.paidAmount()), gift ? null : money(s.changeGiven()),
         gift ? null : money(s.cashRounding()), header, footer, returnPolicy,
@@ -352,6 +372,34 @@ public class PosReceiptService {
 
   private static BigDecimal money(BigDecimal amount) {
     return DrawerViews.money(amount == null ? BigDecimal.ZERO : amount);
+  }
+
+  /**
+   * A receipt line: its amount before its own discount (quantity x unit
+   * price, rounded), and what that discount took off: the amount less the
+   * line after it (lineAmount + its share of the sale's discount).
+   */
+  private static Receipt.Line line(ReceiptLine l, boolean gift, String currencyCode) {
+    if (gift) {
+      return new Receipt.Line(l.lineNo(), l.productNo(), l.description(), l.quantity().stripTrailingZeros(),
+          l.unitCode(), null, null, null, null);
+    }
+    BigDecimal gross = Money.of(l.unitPrice(), Currency.getInstance(currencyCode)).times(l.quantity())
+        .rounded().amount();
+    BigDecimal off = gross.subtract(l.lineAmount().add(l.orderDiscountAmount()));
+    boolean discounted = off.signum() > 0;
+    return new Receipt.Line(l.lineNo(), l.productNo(), l.description(), l.quantity().stripTrailingZeros(),
+        l.unitCode(), money(l.unitPrice()), money(gross), discounted ? percent(l.discountPercent()) : null,
+        discounted ? money(off) : null);
+  }
+
+  /** A discount's percentage as the receipt shows it ("10", "12.5"); null when given as an amount. */
+  private static BigDecimal percent(BigDecimal p) {
+    if (p == null) {
+      return null;
+    }
+    BigDecimal stripped = p.stripTrailingZeros();
+    return stripped.scale() < 0 ? stripped.setScale(0) : stripped;
   }
 
   /** The request's language, else the customer's, else the company's. */
@@ -378,6 +426,6 @@ public class PosReceiptService {
 
   private static PrintView view(StoredPrint p) {
     return new PrintView(p.id(), p.printNo(), p.kind(), p.isCopy(), p.language(), p.registerId(), p.employeeId(),
-        p.createdAt());
+        p.approvedByEmployeeId(), p.createdAt());
   }
 }

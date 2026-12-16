@@ -16,7 +16,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 public class RecordCashMovementOperation implements Operation<RecordCashMovementOperation.Input, StoredMovement> {
 
   public record Input(long companyId, long sessionId, CashMovementKind kind, BigDecimal amount, Long glAccountId,
-      String reasonCode, String note, long employeeId, Instant at, long userId) {
+      String reasonCode, String note, long employeeId, Long approvedBy, Instant at, long userId) {
   }
 
   private final PosSessionRepository sessions;
@@ -28,7 +28,7 @@ public class RecordCashMovementOperation implements Operation<RecordCashMovement
   @Override
   public StoredMovement execute(UnitOfWork uow, Input in) {
     long id = sessions.insertMovement(uow, in.companyId(), in.sessionId(), in.kind(), in.amount(), in.glAccountId(),
-        in.reasonCode(), in.note(), in.employeeId(), in.at(), in.userId());
+        in.reasonCode(), in.note(), in.employeeId(), in.approvedBy(), in.at(), in.userId());
     return sessions.movement(uow, in.companyId(), id).orElseThrow();
   }
 }

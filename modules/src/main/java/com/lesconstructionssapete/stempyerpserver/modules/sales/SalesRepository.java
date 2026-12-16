@@ -313,13 +313,17 @@ public class SalesRepository {
    * moves it at once, so no other transaction ever sees it.
    */
   public record SaleDraft(long companyId, long customerId, long currencyId, LocalDate date, String placeOfSupply,
-      Long locationId, String customerReference, Long salesStaffId, BigDecimal subtotal, BigDecimal taxTotal,
-      BigDecimal total, Instant at, long userId) {
+      Long locationId, String customerReference, Long salesStaffId, BigDecimal discountPercent,
+      BigDecimal discountAmount, String discountReasonCode, BigDecimal lineDiscountTotal,
+      BigDecimal orderDiscountTotal, BigDecimal subtotal, BigDecimal taxTotal, BigDecimal total, Instant at,
+      long userId) {
   }
 
   public record SaleDraftLine(long lineNo, long productId, String description, BigDecimal quantity,
       Long unitOfMeasureId, BigDecimal unitQuantity, BigDecimal stockQuantity, BigDecimal listPrice,
-      BigDecimal unitPrice, String taxCategoryCode, BigDecimal lineAmount, BigDecimal taxAmount, Long salesStaffId) {
+      BigDecimal unitPrice, String priceOverrideReasonCode, BigDecimal discountPercent, BigDecimal discountAmount,
+      String discountReasonCode, BigDecimal orderDiscountAmount, String taxCategoryCode, BigDecimal lineAmount,
+      BigDecimal taxAmount, Long salesStaffId) {
   }
 
   /** Writes the draft and its lines; returns its id. */
@@ -330,11 +334,12 @@ public class SalesRepository {
           discount_percent, discount_amount, discount_reason_code, subtotal, line_discount_total, order_discount_total,
           gst_amount, hst_amount, qst_amount, pst_amount, tax_total, total, created_at, created_by, updated_at,
           updated_by, deleted_at, live_key)
-        VALUES (?, 0, 'INVOICE', 'DRAFT', ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, 0, 0, 0, 0, 0, 0, ?,
+        VALUES (?, 0, 'INVOICE', 'DRAFT', ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?,
           ?, ?, ?, ?, ?, NULL, 1)""",
         d.companyId(), d.customerId(), d.currencyId(), d.date(), d.date(), d.placeOfSupply(), d.locationId(),
-        d.customerReference(), d.salesStaffId(), d.subtotal(), d.taxTotal(), d.total(), d.at(), d.userId(), d.at(),
-        d.userId());
+        d.customerReference(), d.salesStaffId(), d.discountPercent(), d.discountAmount(), d.discountReasonCode(),
+        d.subtotal(), d.lineDiscountTotal(), d.orderDiscountTotal(), d.taxTotal(), d.total(), d.at(), d.userId(),
+        d.at(), d.userId());
     for (SaleDraftLine l : lines) {
       Jdbc.insert(uow, """
           INSERT INTO sales_invoice_lines (company_id, version, invoice_id, line_no, product_id, credited_line_id,
@@ -342,11 +347,13 @@ public class SalesRepository {
             unit_price, price_override_reason_code, discount_percent, discount_amount, discount_reason_code,
             order_discount_amount, tax_category_code, line_amount, tax_amount, sales_staff_id, created_at, created_by,
             updated_at, updated_by, deleted_at, live_key)
-          VALUES (?, 0, ?, ?, ?, NULL, TRUE, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, 0, ?, ?, ?, ?, ?, ?, ?, ?,
+          VALUES (?, 0, ?, ?, ?, NULL, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
             NULL, 1)""",
           d.companyId(), id, l.lineNo(), l.productId(), l.description(), l.quantity(), l.unitOfMeasureId(),
-          l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.unitPrice(), l.taxCategoryCode(), l.lineAmount(),
-          l.taxAmount(), l.salesStaffId(), d.at(), d.userId(), d.at(), d.userId());
+          l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.unitPrice(), l.priceOverrideReasonCode(),
+          l.discountPercent(), l.discountAmount(), l.discountReasonCode(), l.orderDiscountAmount(),
+          l.taxCategoryCode(), l.lineAmount(), l.taxAmount(), l.salesStaffId(), d.at(), d.userId(), d.at(),
+          d.userId());
     }
     return id;
   }

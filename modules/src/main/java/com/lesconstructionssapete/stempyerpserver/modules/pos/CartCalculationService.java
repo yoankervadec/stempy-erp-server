@@ -43,6 +43,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentRules;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Draft;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordRules;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
+import com.lesconstructionssapete.stempyerpserver.shared.Discounts;
 import com.lesconstructionssapete.stempyerpserver.shared.Money;
 
 /**
@@ -54,10 +55,16 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * of supply (the store site's province) and default location, and its
  * opener as the sales staff. Each line takes from its product the
  * description, the stock unit (1 = 1 until units with conversions, §33.17)
- * and the tax category, and its price on the business date (the company's
- * today): PricingApi's, else the product's current one. Every save prices
- * again: a cart resumed the next day takes that day's prices. The line
- * amount is quantity x unit price, rounded; taxes through TaxApi; totals.
+ * and the tax category, and its list price on the business date (the
+ * company's today): PricingApi's, else the product's current one. Every save
+ * prices again: a cart resumed the next day takes that day's prices. The
+ * unit price is the list price, unless the line has a price override reason
+ * code (or the request changes the unit price, which validate then asks a
+ * reason for): an override stays through later saves until its reason is
+ * cleared (§32.5, step 4f). A line's discount is taken off quantity x unit
+ * price, then the cart's discount is spread over the lines in proportion
+ * (Discounts); the line amount is what is left, rounded; taxes through
+ * TaxApi on it; totals.
  * Warnings: taxes that can't be computed (PLACE_OF_SUPPLY_REQUIRED, the tax
  * engine's codes), stock not available at the store (NOT_AVAILABLE, never
  * blocking: the customer holds it).
@@ -66,7 +73,10 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * validate: a quantity above zero; a product newly put on a line enabled
  * (PRODUCT_DISABLED) and priced in the cart's currency (NOT_PRICED); a
  * customer or sales staff member newly named enabled (CUSTOMER_DISABLED,
- * SALES_STAFF_DISABLED).
+ * SALES_STAFF_DISABLED); discounts and overrides well formed, each with an
+ * enabled reason code of its kind (CartDiscounts). Limits are not checked
+ * here: PosCartService checks them after the save, against the cashier's
+ * POS role, and records an approval (CartLimits).
  *
  * <p>
  * Only an OPEN cart changes: anything else is locked.
@@ -92,6 +102,7 @@ public class CartCalculationService implements DocumentRules {
   private final InventoryApi inventory;
   private final CompanyApi company;
   private final FindCartStoreOperation findStore;
+  private final CartDiscounts discounts;
 
   public CartCalculationService(ItemsApi items, PricingApi pricing, TaxApi taxes, CustomersApi customers,
       StaffApi staff, InventoryApi inventory, CompanyApi company, FindCartStoreOperation findStore) {
@@ -103,6 +114,7 @@ public class CartCalculationService implements DocumentRules {
     this.inventory = inventory;
     this.company = company;
     this.findStore = findStore;
+    this.discounts = new CartDiscounts(pricing);
   }
 
   // ---- record rules ----
@@ -159,15 +171,33 @@ public class CartCalculationService implements DocumentRules {
       return; // no currency: nothing to compute
     }
     Money subtotal = Money.zero(currency.get());
+    // each line's quantity x price less its own discount, then the cart's discount spread over them (§32.5)
+    List<Money> afterLine = new ArrayList<>();
+    Money lineDiscounts = subtotal;
+    for (int i = 0; i < draft.size(LINES); i++) {
+      Money gross = CartDiscounts.gross(draft, i);
+      if (gross == null) {
+        afterLine.add(null);
+        continue;
+      }
+      Money off = Discounts.discount(gross, draft.decimal(LINES, i, PosTransactionLine.DISCOUNT_PERCENT.name()),
+          draft.decimal(LINES, i, PosTransactionLine.DISCOUNT_AMOUNT.name()));
+      lineDiscounts = lineDiscounts.plus(off);
+      afterLine.add(gross.minus(off));
+    }
+    Money orderDiscount = Discounts.discount(Discounts.positiveTotal(subtotal, afterLine),
+        draft.decimal(PosTransaction.DISCOUNT_PERCENT.name()), draft.decimal(PosTransaction.DISCOUNT_AMOUNT.name()));
+    List<Money> shares = Discounts.spread(orderDiscount, afterLine);
+    draft.set(PosTransaction.LINE_DISCOUNT_TOTAL.name(), lineDiscounts);
+    draft.set(PosTransaction.ORDER_DISCOUNT_TOTAL.name(), orderDiscount);
     List<TaxLine> taxLines = new ArrayList<>();
     Map<String, Boolean> categories = new HashMap<>();
     for (int i = 0; i < draft.size(LINES); i++) {
-      BigDecimal quantity = draft.decimal(LINES, i, PosTransactionLine.QUANTITY.name());
-      Money price = draft.money(LINES, i, PosTransactionLine.UNIT_PRICE.name());
-      if (quantity == null || price == null) {
+      if (afterLine.get(i) == null) {
         continue;
       }
-      Money amount = price.times(quantity).rounded();
+      Money amount = afterLine.get(i).minus(shares.get(i));
+      draft.set(LINES, i, PosTransactionLine.ORDER_DISCOUNT_AMOUNT.name(), shares.get(i));
       draft.set(LINES, i, PosTransactionLine.LINE_AMOUNT.name(), amount);
       draft.set(LINES, i, PosTransactionLine.TAX_AMOUNT.name(), Money.zero(currency.get()));
       subtotal = subtotal.plus(amount);
@@ -216,7 +246,25 @@ public class CartCalculationService implements DocumentRules {
     draft.set(LINES, i, PosTransactionLine.PRICE_UNIT_PRICE.name(), price);
     BigDecimal inLineUnit = price == null ? null : converted(price, BigDecimal.ONE, BigDecimal.ONE);
     draft.set(LINES, i, PosTransactionLine.LIST_PRICE.name(), inLineUnit);
-    draft.set(LINES, i, PosTransactionLine.UNIT_PRICE.name(), inLineUnit);
+    BigDecimal given = draft.decimal(LINES, i, PosTransactionLine.UNIT_PRICE.name());
+    boolean keep = inLineUnit != null && given != null && (hasText(draft.get(LINES, i,
+        PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name())) || changed(given, draft.stored(LINES, i,
+            PosTransactionLine.UNIT_PRICE.name())));
+    if (keep && given.compareTo(inLineUnit) == 0) {
+      // no override after all: the line follows the list price again
+      keep = false;
+      draft.set(LINES, i, PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name(), null);
+    }
+    draft.set(LINES, i, PosTransactionLine.UNIT_PRICE.name(), keep ? given : inLineUnit);
+  }
+
+  /** A unit price the request set: none was stored, or another one. */
+  private static boolean changed(BigDecimal given, Object stored) {
+    return !(stored instanceof BigDecimal s) || s.compareTo(given) != 0;
+  }
+
+  static boolean hasText(Object o) {
+    return o instanceof String s && !s.isBlank();
   }
 
   /**
@@ -337,6 +385,7 @@ public class CartCalculationService implements DocumentRules {
             + " is priced in another currency", Validation.params("productNo", p.productNo()));
       }
     }
+    discounts.validate(uow, rc, draft, v);
     String customerField = PosTransaction.CUSTOMER_ID.name();
     if (draft.get(customerField) instanceof Long id && !id.equals(draft.stored(customerField))) {
       customers.customer(uow, rc.companyId(), id).filter(c -> !c.isEnabled()).ifPresent(c -> v.add(customerField,

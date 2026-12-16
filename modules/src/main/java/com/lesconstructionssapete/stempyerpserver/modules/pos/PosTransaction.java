@@ -67,9 +67,27 @@ public final class PosTransaction extends StandardEntity {
       t -> t.locationId, (t, v) -> t.locationId = v).readOnly();
   public static final Field<PosTransaction, String> NOTE = DEF.string("note", "note", t -> t.note,
       (t, v) -> t.note = v).maxLength(255);
+  /** The cart's discount, a percentage of the lines' amounts or an amount: one or the other (§32.5). */
+  public static final Field<PosTransaction, BigDecimal> DISCOUNT_PERCENT = DEF.percent("discountPercent",
+      "discount_percent", t -> t.discountPercent, (t, v) -> t.discountPercent = v).scale(2).min("0").max("100");
+  public static final Field<PosTransaction, BigDecimal> DISCOUNT_AMOUNT = DEF.amount("discountAmount",
+      "discount_amount", t -> t.discountAmount, (t, v) -> t.discountAmount = v).min("0");
+  public static final Field<PosTransaction, String> DISCOUNT_REASON_CODE = DEF.string("discountReasonCode",
+      "discount_reason_code", t -> t.discountReasonCode, (t, v) -> t.discountReasonCode = v).maxLength(20);
+  /** Who approved the cart's discount above the cashier's limit (§33.15 step 4f); none: within it. */
+  public static final Field<PosTransaction, Long> DISCOUNT_APPROVED_BY_EMPLOYEE_ID = DEF.integer(
+      "discountApprovedByEmployeeId", "discount_approved_by_employee_id", t -> t.discountApprovedByEmployeeId,
+      (t, v) -> t.discountApprovedByEmployeeId = v).readOnly();
 
+  /** The lines' amounts, after every discount. */
   public static final Field<PosTransaction, BigDecimal> SUBTOTAL = DEF.amount("subtotal", "subtotal",
       t -> t.subtotal, (t, v) -> t.subtotal = v).readOnly();
+  /** What the lines' own discounts took off. */
+  public static final Field<PosTransaction, BigDecimal> LINE_DISCOUNT_TOTAL = DEF.amount("lineDiscountTotal",
+      "line_discount_total", t -> t.lineDiscountTotal, (t, v) -> t.lineDiscountTotal = v).readOnly();
+  /** What the cart's discount took off, spread over the lines. */
+  public static final Field<PosTransaction, BigDecimal> ORDER_DISCOUNT_TOTAL = DEF.amount("orderDiscountTotal",
+      "order_discount_total", t -> t.orderDiscountTotal, (t, v) -> t.orderDiscountTotal = v).readOnly();
   public static final Field<PosTransaction, BigDecimal> GST_AMOUNT = DEF.amount("gstAmount", "gst_amount",
       t -> t.gstAmount, (t, v) -> t.gstAmount = v).readOnly();
   public static final Field<PosTransaction, BigDecimal> HST_AMOUNT = DEF.amount("hstAmount", "hst_amount",
@@ -97,6 +115,10 @@ public final class PosTransaction extends StandardEntity {
       "void_reason_code", t -> t.voidReasonCode, (t, v) -> t.voidReasonCode = v).readOnly();
   public static final Field<PosTransaction, String> VOID_NOTE = DEF.string("voidNote", "void_note",
       t -> t.voidNote, (t, v) -> t.voidNote = v).readOnly();
+  /** Who approved the void when the cashier may not void (pos.transaction.void). */
+  public static final Field<PosTransaction, Long> VOID_APPROVED_BY_EMPLOYEE_ID = DEF.integer(
+      "voidApprovedByEmployeeId", "void_approved_by_employee_id", t -> t.voidApprovedByEmployeeId,
+      (t, v) -> t.voidApprovedByEmployeeId = v).readOnly();
 
   public static final Field<PosTransaction, Instant> COMPLETED_AT = DEF.instant("completedAt", "completed_at",
       t -> t.completedAt, (t, v) -> t.completedAt = v).readOnly();
@@ -144,6 +166,10 @@ public final class PosTransaction extends StandardEntity {
       () -> Employee.DEF, "suspended_by_employee_id");
   public static final Relation<PosTransaction, Employee> VOIDED_BY_REL = DEF.manyToOne("voidedByEmployee",
       () -> Employee.DEF, "voided_by_employee_id");
+  public static final Relation<PosTransaction, Employee> DISCOUNT_APPROVED_BY_REL = DEF.manyToOne(
+      "discountApprovedByEmployee", () -> Employee.DEF, "discount_approved_by_employee_id");
+  public static final Relation<PosTransaction, Employee> VOID_APPROVED_BY_REL = DEF.manyToOne(
+      "voidApprovedByEmployee", () -> Employee.DEF, "void_approved_by_employee_id");
   public static final Relation<PosTransaction, Employee> COMPLETED_BY_REL = DEF.manyToOne(
       "completedByEmployee", () -> Employee.DEF, "completed_by_employee_id");
   public static final Relation<PosTransaction, Customer> INVOICED_CUSTOMER_REL = DEF.manyToOne(
@@ -156,13 +182,13 @@ public final class PosTransaction extends StandardEntity {
       () -> PosTransactionLine.DEF, "transaction_id");
 
   static {
-    List<Field<PosTransaction, BigDecimal>> amounts = List.of(SUBTOTAL, GST_AMOUNT, HST_AMOUNT, QST_AMOUNT,
-        PST_AMOUNT, TAX_TOTAL, TOTAL);
+    List<Field<PosTransaction, BigDecimal>> amounts = List.of(SUBTOTAL, LINE_DISCOUNT_TOTAL, ORDER_DISCOUNT_TOTAL,
+        GST_AMOUNT, HST_AMOUNT, QST_AMOUNT, PST_AMOUNT, TAX_TOTAL, TOTAL);
     for (Field<PosTransaction, BigDecimal> f : amounts) {
       f.money(CURRENCY_ID).rounded();
       f.defaultValue(BigDecimal.ZERO); // computed on every save; zero until the first lines
     }
-    for (Field<PosTransaction, BigDecimal> f : List.of(PAID_AMOUNT, CHANGE_GIVEN, CASH_ROUNDING)) {
+    for (Field<PosTransaction, BigDecimal> f : List.of(DISCOUNT_AMOUNT, PAID_AMOUNT, CHANGE_GIVEN, CASH_ROUNDING)) {
       f.money(CURRENCY_ID).rounded();
     }
     INVOICE_ID.references(() -> PostedSalesInvoice.DEF);
@@ -185,6 +211,13 @@ public final class PosTransaction extends StandardEntity {
   private String placeOfSupply;
   private Long locationId;
   private String note;
+  private BigDecimal discountPercent;
+  private BigDecimal discountAmount;
+  private String discountReasonCode;
+  private Long discountApprovedByEmployeeId;
+  private BigDecimal lineDiscountTotal;
+  private BigDecimal orderDiscountTotal;
+  private Long voidApprovedByEmployeeId;
   private BigDecimal subtotal;
   private BigDecimal gstAmount;
   private BigDecimal hstAmount;
