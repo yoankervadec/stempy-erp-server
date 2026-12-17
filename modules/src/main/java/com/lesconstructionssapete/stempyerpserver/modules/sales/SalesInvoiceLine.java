@@ -39,6 +39,15 @@ public final class SalesInvoiceLine extends StandardEntity {
   public static final Field<SalesInvoiceLine, Long> CREDITED_LINE_ID = DEF.integer("creditedLineId",
       "credited_line_id", l -> l.creditedLineId, (l, v) -> l.creditedLineId = v);
   /**
+   * On a credit note, with creditedLineId: RETURN (the default) credits units
+   * of the line as sold, its price, amount and taxes the server's, pro rata
+   * of what remains of the line; PRICE credits money only, at the price
+   * given, its taxes pro rata of the line's, without stock (§28.7, §33.10).
+   * Null on any other line.
+   */
+  public static final Field<SalesInvoiceLine, CreditKind> CREDIT_KIND = DEF.enumeration("creditKind", "credit_kind",
+      CreditKind.class, l -> l.creditKind, (l, v) -> l.creditKind = v);
+  /**
    * On a credit note: an inventory line brings its goods back to the credit
    * note's location; unchecked, it credits money only (a price adjustment).
    * Ignored on an invoice.
@@ -115,6 +124,7 @@ public final class SalesInvoiceLine extends StandardEntity {
     PRICE_OVERRIDE_REASON_CODE.quickEntry(false);
     RETURN_TO_STOCK.defaultValue(Boolean.TRUE);
     CREDITED_LINE_ID.quickEntry(false); // only on a credit note
+    CREDIT_KIND.quickEntry(false);
     RETURN_TO_STOCK.quickEntry(false);
     for (Field<SalesInvoiceLine, BigDecimal> f : List.of(ORDER_DISCOUNT_AMOUNT, LINE_AMOUNT, TAX_AMOUNT)) {
       f.defaultValue(BigDecimal.ZERO);
@@ -129,6 +139,7 @@ public final class SalesInvoiceLine extends StandardEntity {
   private Long lineNo;
   private Long productId;
   private Long creditedLineId;
+  private CreditKind creditKind;
   private Boolean returnToStock;
   private String description;
   private BigDecimal quantity;

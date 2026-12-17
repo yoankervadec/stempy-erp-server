@@ -47,9 +47,6 @@ public final class PosStore extends StandardEntity {
   public static final Field<PosStore, BigDecimal> MINIMUM_DEPOSIT_PERCENT = DEF.percent("minimumDepositPercent",
       "minimum_deposit_percent", s -> s.minimumDepositPercent, (s, v) -> s.minimumDepositPercent = v).scale(2)
       .min("0").max("100");
-  /** Above it a cash refund needs an approval; none: no limit (§33.10). In the company's currency. */
-  public static final Field<PosStore, BigDecimal> MAX_CASH_REFUND = DEF.amount("maxCashRefund",
-      "max_cash_refund", s -> s.maxCashRefund, (s, v) -> s.maxCashRefund = v).min("0");
   public static final Field<PosStore, String> RECEIPT_HEADER_FR = DEF.string("receiptHeaderFr",
       "receipt_header_fr", s -> s.receiptHeaderFr, (s, v) -> s.receiptHeaderFr = v).maxLength(500);
   public static final Field<PosStore, String> RECEIPT_HEADER_EN = DEF.string("receiptHeaderEn",
@@ -76,7 +73,6 @@ public final class PosStore extends StandardEntity {
   static {
     RETURN_DAYS.defaultValue(30L);
     PRICE_ADJUSTMENT_DAYS.defaultValue(14L);
-    MAX_CASH_REFUND.money().rounded();
     for (Field<PosStore, String> f : java.util.List.of(RECEIPT_HEADER_FR, RECEIPT_HEADER_EN, RECEIPT_FOOTER_FR,
         RECEIPT_FOOTER_EN)) {
       f.multiline().quickEntry(false);
@@ -93,7 +89,6 @@ public final class PosStore extends StandardEntity {
   private Long returnDays;
   private Long priceAdjustmentDays;
   private BigDecimal minimumDepositPercent;
-  private BigDecimal maxCashRefund;
   private String receiptHeaderFr;
   private String receiptHeaderEn;
   private String receiptFooterFr;

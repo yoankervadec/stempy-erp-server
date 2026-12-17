@@ -3,7 +3,9 @@ package com.lesconstructionssapete.stempyerpserver.modules.sales;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
+import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxKind;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 
@@ -61,6 +63,35 @@ public interface SalesApi {
   long recordPayment(UnitOfWork uow, RequestContext rc, LedgerPayment payment);
 
   /**
+   * Money given back in the customer ledger (§33.6, §33.10), applied to the
+   * entry it refunds (a credit note's): a REFUND entry above zero; returns
+   * its id. {@code payment.amount()} above zero.
+   */
+  long recordRefund(UnitOfWork uow, RequestContext rc, LedgerPayment payment);
+
+  /**
+   * What returning units of posted invoice lines comes to (§28.7, §33.10),
+   * as a credit note of them would credit it if it posted now: per ask, in
+   * order, each from what the asks before it left of its line. A quantity of
+   * 0 gives what remains. Asks of lines of several invoices are fine. One
+   * quote per ask, in the asks' order: null for an unknown line, or one of a
+   * credit note.
+   */
+  List<ReturnQuote> quoteReturns(UnitOfWork uow, long companyId, List<ReturnAsk> asks);
+
+  /**
+   * Creates a credit note of a posted invoice and posts it at once (§28.12),
+   * as postSale does an invoice: its lines RETURN credits of the invoice's,
+   * priced from what remains of them (§28.7: the amount and the taxes pro
+   * rata, the last units taking the rest), the stock back at the cost it
+   * left at to {@code locationId}, the commissions clawed back, the credit
+   * note's GL entry and its customer ledger entry applied to the invoice's.
+   * No register entry. Refusals are posting's (422 lines[i].quantity
+   * CREDIT_EXCEEDS_SOLD, 409 INVOICE_NOT_CREDITABLE...).
+   */
+  PostedSale postCredit(UnitOfWork uow, RequestContext rc, Credit credit);
+
+  /**
    * A sale to invoice and post. Amounts in the currency's; the lines as
    * priced by the caller, with their discounts already taken off and the
    * document's discount spread over them (§32.5), the taxes recalculated at
@@ -95,6 +126,50 @@ public interface SalesApi {
       BigDecimal taxAmount, Long salesStaffId) {
   }
 
+  /** Units of a posted invoice line to price as returned. */
+  record ReturnAsk(long invoiceLineId, BigDecimal quantity) {
+  }
+
+  /**
+   * A return priced (§28.7).
+   *
+   * @param invoiceStatus   POSTED, or CANCELLED once credited in full
+   * @param salesStaffId    who the line was allocated to
+   * @param sold            the units sold
+   * @param remaining       the units that remained before this ask
+   * @param unitPrice       what remained per unit remaining, 4 decimals; null when none remain
+   * @param amount          what the ask's units come to
+   * @param taxes           their taxes by kind, from the line's snapshot
+   * @param exceeds         more units asked than remain
+   */
+  record ReturnQuote(long invoiceLineId, long invoiceId, String invoiceNo, String invoiceStatus, long customerId,
+      LocalDate invoiceDate, Long productId, String description, Long unitOfMeasureId, BigDecimal unitQuantity,
+      BigDecimal stockQuantity, String taxCategoryCode, Long salesStaffId, BigDecimal sold, BigDecimal remaining,
+      BigDecimal unitPrice, BigDecimal amount, Map<TaxKind, BigDecimal> taxes, BigDecimal taxAmount,
+      boolean exceeds) {
+  }
+
+  /**
+   * A credit note of {@code creditedInvoiceId} to create and post, dated
+   * {@code date}, bringing its stock back to {@code locationId}.
+   *
+   * @param customerReference shown on the credit note: a POS receipt's number
+   */
+  record Credit(LocalDate date, long creditedInvoiceId, Long locationId, String customerReference,
+      List<CreditLine> lines) {
+
+    public Credit {
+      lines = List.copyOf(lines);
+    }
+  }
+
+  /**
+   * Units of a line of the credited invoice returned; {@code salesStaffId}
+   * null: the line's own, so its commission is clawed back from who earned it.
+   */
+  record CreditLine(long creditedLineId, BigDecimal quantity, boolean returnToStock, Long salesStaffId) {
+  }
+
   /**
    * The posted invoice.
    *
@@ -103,9 +178,17 @@ public interface SalesApi {
    * @param ledgerEntryId        its INVOICE entry in the customer ledger
    * @param siteId               its location's site; null when it moved no stock
    * @param amounts              in the base currency, all of it on account
+   *                             (a credit note's below zero)
+   * @param customerId           who it was made to
+   * @param lineIds              its lines' ids, in the order given
    */
   record PostedSale(long invoiceId, String invoiceNo, BigDecimal total, long journalEntryId, String journalEntryNo,
-      long receivablesAccountId, long ledgerEntryId, Long siteId, RegisterAmounts amounts) {
+      long receivablesAccountId, long ledgerEntryId, Long siteId, RegisterAmounts amounts, long customerId,
+      List<Long> lineIds) {
+
+    public PostedSale {
+      lineIds = List.copyOf(lineIds);
+    }
   }
 
   /**

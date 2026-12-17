@@ -932,3 +932,24 @@ enum.LedgerEntryType.CREDIT_NOTE:
 enum.LedgerEntryType.PAYMENT:
   en: Payment
   fr: Paiement
+enum.LedgerEntryType.REFUND:
+  en: Refund
+  fr: Remboursement
+salesInvoiceLine.field.creditKind:
+  en: Credit of
+  fr: Crédit de
+postedSalesInvoiceLine.field.creditKind:
+  en: Credit of
+  fr: Crédit de
+enum.CreditKind.RETURN:
+  en: Units returned
+  fr: Unités retournées
+enum.CreditKind.PRICE:
+  en: Price only
+  fr: Prix seulement
+error.CREDIT_EXCEEDS_SOLD:
+  fr: Il ne reste que {remaining} à créditer sur la ligne {lineNo}
+error.CREDIT_EXCEEDS_LINE:
+  fr: Il ne reste que {remaining} à créditer sur la ligne {lineNo}
+error.CREDITED_LINE_REQUIRED:
+  fr: Seule une ligne qui nomme la ligne créditée a un type de crédit

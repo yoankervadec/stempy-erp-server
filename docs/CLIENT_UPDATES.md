@@ -6,7 +6,26 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-16 (latest): approvals at the till, discounts and price overrides
+## 2026-12-17 (latest): returns with a receipt, and refunds
+
+POS step 5a. Full contract in API_GUIDE §13p (and §13e for credit notes), design in ARCHITECTURE §33.10 and §33.15
+step 5a.
+
+- **A Return button**: search receipts with `GET /pos/receipts?receiptNo=` (or `customerId`, `date`, `total`), open
+  one with `GET /pos/receipts/{id}`, show each line's `remaining` and `refundable`, and warn when `late` is true.
+- **Bring lines back**: `POST /pos/carts/{id}/returns {lines: [{lineId, quantity, locationId}], version}`. On
+  `403 PERMISSION_DENIED` open the approval dialog (as for a void) and send again with `approval`. Show return lines
+  (`lineKind: RETURN`) with their amounts below zero, and offer a "defective" location picker for `locationId`.
+- **Refund instead of pay** when the cart's total is below zero: the same payment dialog, the amount entered as
+  given back (positive). Offer the original receipt's tenders first; another tender may answer `403` and need an
+  approval. Refusals: `REFUND_EXCEEDS_DUE`, `TENDER_NOT_REFUNDABLE`.
+- **The receipt** prints "Return - receipt ..." under each return line; `layout` already has it.
+- A cart is sales or returns, not both, until exchanges (`MIXED_CART`).
+- Back office: credit note lines gain `creditKind` (`RETURN` or `PRICE`); a `RETURN` line's price is computed, so
+  make `unitPrice` read-only on it. The warning on the quantity is now `CREDIT_EXCEEDS_SOLD`. The store's
+  `maxCashRefund` is gone.
+
+## 2026-12-16: approvals at the till, discounts and price overrides
 
 POS step 4f. Full contract in API_GUIDE §13o (and §13f, §13i, §13k, §13l, §13n), design in ARCHITECTURE §33.15 step
 4f. No new route: an approval is sent again with the refused request.

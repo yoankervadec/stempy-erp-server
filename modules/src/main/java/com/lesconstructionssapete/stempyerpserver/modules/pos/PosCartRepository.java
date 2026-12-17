@@ -32,8 +32,8 @@ public class PosCartRepository {
   }
 
   /** A live line, as a scan merging into it needs it. */
-  public record CartLine(long id, long productId, long unitOfMeasureId, BigDecimal quantity, BigDecimal unitQuantity,
-      BigDecimal stockQuantity, Long salesStaffId) {
+  public record CartLine(long id, LineKind kind, long productId, long unitOfMeasureId, BigDecimal quantity,
+      BigDecimal unitQuantity, BigDecimal stockQuantity, Long salesStaffId) {
   }
 
   /** The store a cart is calculated for. */
@@ -97,13 +97,17 @@ public class PosCartRepository {
         at, employeeId, reasonCode, note, approvedBy, at, userId, companyId, id);
   }
 
-  /** The cart and its live lines as the limits read them (CartLimits), by line number. */
+  /**
+   * The cart and its live SALE lines as the limits read them (CartLimits), by
+   * line number: a return asks no limit (its approvals are PosCartService's).
+   */
   public Optional<CartLimits.CartState> limitState(UnitOfWork uow, long companyId, long id) {
     List<CartLimits.LineState> lines = Jdbc.queryList(uow, """
         SELECT id, product_id, quantity, list_price, unit_price, discount_percent, line_amount,
                order_discount_amount, approved_by_employee_id
         FROM pos_transaction_lines
-        WHERE company_id = ? AND transaction_id = ? AND deleted_at IS NULL ORDER BY line_no, id""",
+        WHERE company_id = ? AND transaction_id = ? AND line_kind = 'SALE' AND deleted_at IS NULL
+        ORDER BY line_no, id""",
         rs -> new CartLimits.LineState(rs.getLong("id"), rs.getLong("product_id"), rs.getBigDecimal("quantity"),
             rs.getBigDecimal("list_price"), rs.getBigDecimal("unit_price"), rs.getBigDecimal("discount_percent"),
             rs.getBigDecimal("line_amount"), rs.getBigDecimal("order_discount_amount"),
@@ -154,10 +158,11 @@ public class PosCartRepository {
   /** A cart's live lines, by line number. */
   public List<CartLine> lines(UnitOfWork uow, long companyId, long transactionId) {
     return Jdbc.queryList(uow, """
-        SELECT id, product_id, unit_of_measure_id, quantity, unit_quantity, stock_quantity, sales_staff_id
+        SELECT id, line_kind, product_id, unit_of_measure_id, quantity, unit_quantity, stock_quantity,
+               sales_staff_id
         FROM pos_transaction_lines
         WHERE company_id = ? AND transaction_id = ? AND deleted_at IS NULL ORDER BY line_no, id""",
-        rs -> new CartLine(rs.getLong("id"), rs.getLong("product_id"), rs.getLong("unit_of_measure_id"),
+        rs -> new CartLine(rs.getLong("id"), LineKind.valueOf(rs.getString("line_kind")), rs.getLong("product_id"), rs.getLong("unit_of_measure_id"),
             rs.getBigDecimal("quantity"), rs.getBigDecimal("unit_quantity"), rs.getBigDecimal("stock_quantity"),
             rs.getObject("sales_staff_id", Long.class)),
         companyId, transactionId);

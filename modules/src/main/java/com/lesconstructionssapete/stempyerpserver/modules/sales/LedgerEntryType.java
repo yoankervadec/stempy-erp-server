@@ -2,7 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
 /**
  * What a customer ledger entry records (docs/ARCHITECTURE.md §33.6). DEPOSIT
- * and REFUND come with customer orders and returns.
+ * comes with customer orders.
  */
 public enum LedgerEntryType {
   /** A posted invoice: owed, above zero. */
@@ -10,5 +10,7 @@ public enum LedgerEntryType {
   /** A posted credit note: below zero, applied to the invoice it credits. */
   CREDIT_NOTE,
   /** A payment taken at the till: below zero, applied to the invoice it paid. */
-  PAYMENT
+  PAYMENT,
+  /** Money given back at the till (§33.10): above zero, applied to the credit note it refunds. */
+  REFUND
 }

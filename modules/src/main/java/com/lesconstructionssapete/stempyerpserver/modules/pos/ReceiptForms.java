@@ -148,6 +148,44 @@ final class ReceiptForms {
     return new Journal(register, session, employee, status, from, to, receiptNo, before, limit);
   }
 
+  /**
+   * GET /pos/receipts?receiptNo=&customerId=&date=&total=&limit=: what a
+   * return looks for (§33.10); each filter optional.
+   */
+  static PosReturnRepository.ReceiptSearch receipts(Function<String, String> query) {
+    Validation v = Validation.check();
+    String receiptNo = blankToNull(query.apply("receiptNo"));
+    if (receiptNo != null) {
+      receiptNo = receiptNo.strip();
+      v.maxLength("receiptNo", receiptNo, 50);
+    }
+    Long customer = id(v, "customerId", query.apply("customerId"));
+    LocalDate date = date(v, "date", query.apply("date"));
+    java.math.BigDecimal total = null;
+    String t = blankToNull(query.apply("total"));
+    if (t != null) {
+      try {
+        total = new java.math.BigDecimal(t.strip());
+      } catch (NumberFormatException e) {
+        v.add("total", "INVALID_VALUE", "must be an amount such as 12.34");
+      }
+    }
+    int limit = DEFAULT_LIMIT;
+    String l = blankToNull(query.apply("limit"));
+    if (l != null) {
+      try {
+        limit = Integer.parseInt(l);
+        if (limit < 1 || limit > MAX_LIMIT) {
+          v.add("limit", "INVALID_VALUE", "must be from 1 to " + MAX_LIMIT, Validation.params("max", MAX_LIMIT));
+        }
+      } catch (NumberFormatException e) {
+        v.add("limit", "INVALID_VALUE", "must be a whole number");
+      }
+    }
+    v.throwIfInvalid();
+    return new PosReturnRepository.ReceiptSearch(receiptNo, customer, date, total, limit);
+  }
+
   private static Language language(Validation v, String code) {
     if (code == null) {
       return null;

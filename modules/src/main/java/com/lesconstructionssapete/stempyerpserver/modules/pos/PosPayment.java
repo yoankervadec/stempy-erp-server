@@ -31,6 +31,7 @@ public final class PosPayment extends StandardEntity {
       p -> p.paymentNo, (p, v) -> p.paymentNo = v).readOnly();
   public static final Field<PosPayment, Long> TENDER_TYPE_ID = DEF.integer("tenderTypeId", "tender_type_id",
       p -> p.tenderTypeId, (p, v) -> p.tenderTypeId = v).readOnly();
+  /** Below zero: a refund (§33.10). */
   public static final Field<PosPayment, BigDecimal> AMOUNT = DEF.amount("amount", "amount", p -> p.amount,
       (p, v) -> p.amount = v).readOnly();
   /** A cheque's number; a card's approval code. */
@@ -47,6 +48,9 @@ public final class PosPayment extends StandardEntity {
   /** Who took it. */
   public static final Field<PosPayment, Long> EMPLOYEE_ID = DEF.integer("employeeId", "employee_id",
       p -> p.employeeId, (p, v) -> p.employeeId = v).readOnly();
+  /** Who approved a refund on a tender the original receipts weren't paid with (§33.10); none: not needed. */
+  public static final Field<PosPayment, Long> APPROVED_BY_EMPLOYEE_ID = DEF.integer("approvedByEmployeeId",
+      "approved_by_employee_id", p -> p.approvedByEmployeeId, (p, v) -> p.approvedByEmployeeId = v).readOnly();
   public static final Field<PosPayment, Instant> VOIDED_AT = DEF.instant("voidedAt", "voided_at",
       p -> p.voidedAt, (p, v) -> p.voidedAt = v).readOnly();
   public static final Field<PosPayment, Long> VOIDED_BY_EMPLOYEE_ID = DEF.integer("voidedByEmployeeId",
@@ -58,6 +62,8 @@ public final class PosPayment extends StandardEntity {
       () -> TenderType.DEF, "tender_type_id");
   public static final Relation<PosPayment, Employee> EMPLOYEE_REL = DEF.manyToOne("employee",
       () -> Employee.DEF, "employee_id");
+  public static final Relation<PosPayment, Employee> APPROVED_BY_REL = DEF.manyToOne("approvedByEmployee",
+      () -> Employee.DEF, "approved_by_employee_id");
   public static final Relation<PosPayment, Employee> VOIDED_BY_REL = DEF.manyToOne("voidedByEmployee",
       () -> Employee.DEF, "voided_by_employee_id");
 
@@ -77,6 +83,7 @@ public final class PosPayment extends StandardEntity {
   private String cardLast4;
   private PaymentStatus status;
   private Long employeeId;
+  private Long approvedByEmployeeId;
   private Instant voidedAt;
   private Long voidedByEmployeeId;
 }

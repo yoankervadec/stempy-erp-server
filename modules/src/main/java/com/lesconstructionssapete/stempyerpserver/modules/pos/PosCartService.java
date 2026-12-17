@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.pos;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -26,14 +27,19 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.CartLimits.Subject
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.CartLine;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.StoredCart;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.SuspendedCart;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReturnRepository.OriginalLine;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReturnRepository.ReturnLine;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.TillService.Till;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ChangeCartStatusOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ChangeCartStatusOperation.Change;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLimitStateOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ListSuspendedCartsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindReturnDaysOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPaymentsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReturnLinesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReturnOriginalsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SetCartApproversOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Limits;
@@ -79,12 +85,23 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  * <p>
  * Answers: {"cart": the document as GET shows it, "checkout": its payments
  * and what they come to (CheckoutViews, §33.15 step 4d), "warnings": [...]},
- * the warnings being the last calculation's (none on a read). A cart with an
+ * the warnings being the last calculation's (none on a read).
+ *
+ * <p>
+ * Returns (§33.10, §33.15 step 5a) are RETURN lines (CartReturns): a line
+ * added, or one whose quantity grows, needs pos.return.make, and
+ * pos.return.late when its receipt's business date is more than the store's
+ * return days before the session's; what the cashier lacks, an approval by
+ * one employee holding it all gives (recorded on the line, audited). A cart with an
  * approved payment no longer changes (409 CART_HAS_PAYMENTS): its total is
  * what was paid; void the payments first.
  */
 public class PosCartService {
 
+  /** Taking goods back on a receipt (§33.10). */
+  public static final String RETURN = "pos.return.make";
+  /** Taking goods back after the store's return days. */
+  public static final String RETURN_LATE = "pos.return.late";
   /** Voiding a cart with lines; an empty one is dropped with pos.sale.make. */
   public static final String VOID = "pos.transaction.void";
   static final String SCAN_SCOPE = "pos.cart.scans";
@@ -111,13 +128,17 @@ public class PosCartService {
   private final TillApprovals approvals;
   private final LoadCartLimitStateOperation loadLimits;
   private final SetCartApproversOperation setApprovers;
+  private final LoadReturnLinesOperation loadReturns;
+  private final LoadReturnOriginalsOperation loadOriginals;
+  private final FindReturnDaysOperation findReturnDays;
 
   public PosCartService(UnitOfWorkFactory uowFactory, DocumentEndpoints documents, Document document,
       TillService tills, ItemsApi items, PricingApi pricing, StaffApi staff, Idempotency idempotency,
       Messages messages, Clock clock, FindCartOperation findCart, LoadCartLinesOperation loadLines,
       ChangeCartStatusOperation changeStatus, ListSuspendedCartsOperation listSuspended,
       LoadPaymentsOperation loadPayments, TillApprovals approvals, LoadCartLimitStateOperation loadLimits,
-      SetCartApproversOperation setApprovers) {
+      SetCartApproversOperation setApprovers, LoadReturnLinesOperation loadReturns,
+      LoadReturnOriginalsOperation loadOriginals, FindReturnDaysOperation findReturnDays) {
     this.uowFactory = uowFactory;
     this.documents = documents;
     this.document = document;
@@ -136,6 +157,9 @@ public class PosCartService {
     this.approvals = approvals;
     this.loadLimits = loadLimits;
     this.setApprovers = setApprovers;
+    this.loadReturns = loadReturns;
+    this.loadOriginals = loadOriginals;
+    this.findReturnDays = findReturnDays;
   }
 
   /** A scan's answer: the cart, its warnings, the scans refused, and whether it replays an earlier request. */
@@ -173,6 +197,7 @@ public class PosCartService {
       StoredCart cart = findCart.execute(uow, FindCartOperation.Input.byId(rc.companyId(), s.id(), true))
           .orElseThrow();
       changeStatus.execute(uow, change(rc, cart, Change.MARK_OPEN));
+      checkReturns(uow, rc, till, s.id(), List.of(), change.approval());
       checkLimits(uow, rc, till, s.id(), null, change.approval());
       return s;
     });
@@ -211,7 +236,9 @@ public class PosCartService {
       Till till = tills.till(uow, rc, deviceKey, false);
       editable(uow, rc, till, id);
       CartState before = state(uow, rc, id);
+      List<ReturnLine> returnsBefore = returnLines(uow, rc, id);
       List<FieldError> w = documents.update(uow, rc, document, id, patch.fields());
+      checkReturns(uow, rc, till, id, returnsBefore, patch.approval());
       checkLimits(uow, rc, till, id, before, patch.approval());
       return w;
     }));
@@ -262,6 +289,78 @@ public class PosCartService {
     Map<String, Object> out = answer(rc, id, result.warnings());
     out.put("rejected", localizer.localize(result.rejected(), rc.language()));
     return new Scanned(out, result.replayed());
+  }
+
+  /**
+   * POST /pos/carts/{id}/returns {"lines": [{lineId, quantity, locationId}],
+   * version, approval}: sale lines of completed receipts (GET
+   * /pos/receipts/{id}) brought back into the register's open cart as RETURN
+   * lines. A line already brought back to the same location (or to any, with
+   * none given) takes the quantity on; others add lines. Saved as a PATCH
+   * (the cart's rules price them: CartReturns), then checkReturns. 409 as
+   * PATCH; 403 PERMISSION_DENIED (pos.return.make, pos.return.late) without
+   * an approval; 422 approval: INVALID_APPROVAL.
+   */
+  public Map<String, Object> returns(RequestContext rc, String deviceKey, long id, JsonNode body) {
+    CartForms.Returns form = CartForms.returns(body);
+    List<FieldError> warnings = withCurrent(rc, id, () -> uowFactory.execute(uow -> {
+      try {
+        Till till = tills.till(uow, rc, deviceKey, false);
+        StoredCart cart = editable(uow, rc, till, id);
+        checkVersion(cart, form.version());
+        CartState before = state(uow, rc, id);
+        List<ReturnLine> returnsBefore = returnLines(uow, rc, id);
+        Map<Long, BigDecimal> grown = new LinkedHashMap<>();
+        List<Map<String, Object>> added = new ArrayList<>();
+        for (CartForms.Return r : form.lines()) {
+          ReturnLine same = returnsBefore.stream().filter(l -> l.returnOfLineId() == r.lineId()
+              && (r.locationId() == null || r.locationId().equals(l.locationId()))).findFirst().orElse(null);
+          if (same != null) {
+            grown.merge(same.id(), same.quantity().add(r.quantity()), (old, ignored) -> old.add(r.quantity()));
+            continue;
+          }
+          Map<String, Object> line = added.stream().filter(l -> Long.valueOf(r.lineId()).equals(
+              l.get(PosTransactionLine.RETURN_OF_LINE_ID.name())) && Objects.equals(r.locationId(),
+                  l.get(PosTransactionLine.LOCATION_ID.name()))).findFirst().orElse(null);
+          if (line != null) {
+            line.put(PosTransactionLine.QUANTITY.name(),
+                ((BigDecimal) line.get(PosTransactionLine.QUANTITY.name())).add(r.quantity()));
+            continue;
+          }
+          line = new LinkedHashMap<>();
+          line.put(PosTransactionLine.LINE_KIND.name(), LineKind.RETURN.name());
+          line.put(PosTransactionLine.RETURN_OF_LINE_ID.name(), r.lineId());
+          line.put(PosTransactionLine.QUANTITY.name(), r.quantity());
+          if (r.locationId() != null) {
+            line.put(PosTransactionLine.LOCATION_ID.name(), r.locationId());
+          }
+          added.add(line);
+        }
+        List<Map<String, Object>> lines = new ArrayList<>();
+        for (CartLine l : loadLines.execute(uow, new LoadCartLinesOperation.Input(rc.companyId(), id))) {
+          Map<String, Object> line = new LinkedHashMap<>();
+          line.put("id", l.id());
+          if (grown.containsKey(l.id())) {
+            line.put(PosTransactionLine.QUANTITY.name(), grown.get(l.id()).toPlainString());
+          }
+          lines.add(line);
+        }
+        for (Map<String, Object> l : added) {
+          l.put(PosTransactionLine.QUANTITY.name(), ((BigDecimal) l.get(PosTransactionLine.QUANTITY.name()))
+              .toPlainString());
+          lines.add(l);
+        }
+        List<FieldError> w = documents.update(uow, rc, document, id, body(cart.version(), lines));
+        checkReturns(uow, rc, till, id, returnsBefore, form.approval());
+        checkLimits(uow, rc, till, id, before, null);
+        return w;
+      } finally {
+        if (form.approval() != null) {
+          form.approval().wipe();
+        }
+      }
+    }));
+    return answer(rc, id, warnings);
   }
 
   /**
@@ -434,7 +533,7 @@ public class PosCartService {
             Map.of("scale", 4)));
         continue;
       }
-      CartLine same = stored.stream().filter(l -> l.productId() == p.id()
+      CartLine same = stored.stream().filter(l -> l.kind() == LineKind.SALE && l.productId() == p.id()
           && l.unitOfMeasureId() == p.unitOfMeasureId() && l.salesStaffId() == null).findFirst().orElse(null);
       if (same != null) {
         quantities.merge(same.id(), same.quantity().add(quantity), (old, ignored) -> old.add(quantity));
@@ -471,6 +570,70 @@ public class PosCartService {
       lines.add(l);
     }
     return lines;
+  }
+
+  // ---- returns (§33.10, §33.15 step 5a) ----
+
+  private List<ReturnLine> returnLines(UnitOfWork uow, RequestContext rc, long id) {
+    return loadReturns.execute(uow, new LoadReturnLinesOperation.Input(rc.companyId(), id));
+  }
+
+  /**
+   * After a save of the cart: each RETURN line added, or whose quantity grew,
+   * needs pos.return.make, and pos.return.late when the receipt it comes
+   * from is past the store's return days (its business date + return days
+   * before the session's). The cashier's POS role, or else {@code approval}:
+   * one approver holding every permission the cashier lacks (403
+   * PERMISSION_DENIED without one; 422 approval: INVALID_APPROVAL). The
+   * approver (none: the cashier) is written on those lines and an approval
+   * audited. A line that shrank or stayed keeps its approver. An approval
+   * with nothing to approve is left for checkLimits.
+   *
+   * @param before the cart's RETURN lines before the save
+   */
+  private void checkReturns(UnitOfWork uow, RequestContext rc, Till till, long id, List<ReturnLine> before,
+      TillApprovals.Approval approval) {
+    Map<Long, BigDecimal> was = new HashMap<>();
+    before.forEach(l -> was.put(l.id(), l.quantity()));
+    List<ReturnLine> grown = returnLines(uow, rc, id).stream().filter(l -> !was.containsKey(l.id())
+        || l.quantity().compareTo(was.get(l.id())) > 0).toList();
+    if (grown.isEmpty()) {
+      return;
+    }
+    List<String> needed = new ArrayList<>(List.of(RETURN));
+    Map<Long, OriginalLine> originals = loadOriginals.execute(uow, new LoadReturnOriginalsOperation.Input(
+        rc.companyId(), grown.stream().map(ReturnLine::returnOfLineId).distinct().toList()));
+    int days = findReturnDays.execute(uow, new FindReturnDaysOperation.Input(rc.companyId(),
+        till.register().storeId())).orElse(0);
+    LocalDate today = tills.openSession(uow, rc, till.register(), false).businessDate();
+    boolean late = grown.stream().map(l -> originals.get(l.returnOfLineId())).anyMatch(o -> o != null
+        && o.businessDate() != null && o.businessDate().plusDays(days).isBefore(today));
+    if (late) {
+      needed.add(RETURN_LATE);
+    }
+    List<String> missing = needed.stream().filter(p -> !rc.hasPermission(p)).toList();
+    Long approverId = null;
+    if (!missing.isEmpty()) {
+      if (approval == null) {
+        missing.forEach(p -> approvals.requireOrApprove(uow, rc, till, p, null)); // 403 PERMISSION_DENIED
+      } else {
+        StaffApi.PosEmployee approver = approvals.approver(uow, till, rc.companyId(), approval, missing.get(0));
+        if (!approver.permissions().containsAll(missing)) {
+          throw TillApprovals.invalid();
+        }
+        approverId = approver.id();
+      }
+    }
+    Map<Long, Long> lines = new LinkedHashMap<>();
+    for (ReturnLine l : grown) {
+      if (!Objects.equals(l.approvedByEmployeeId(), approverId)) {
+        lines.put(l.id(), approverId);
+      }
+    }
+    if (!lines.isEmpty() || approverId != null) {
+      setApprovers.execute(uow, new SetCartApproversOperation.Input(rc.companyId(), id, lines, false, null,
+          approverId, missing, clock.instant(), rc.userId(), rc.requestId()));
+    }
   }
 
   // ---- limits and approvals (§32.7, §33.15 step 4f) ----

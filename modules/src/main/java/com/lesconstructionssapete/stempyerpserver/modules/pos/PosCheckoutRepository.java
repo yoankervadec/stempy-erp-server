@@ -23,7 +23,7 @@ public class PosCheckoutRepository {
 
   /** A tender type of the company, live or not, as a payment needs it. */
   public record Tender(long id, String code, String name, TenderKind kind, Long glAccountId, boolean isEnabled,
-      boolean isLive) {
+      boolean isLive, boolean mayRefund) {
   }
 
   /** A payment of a cart, with its tender type. */
@@ -32,9 +32,14 @@ public class PosCheckoutRepository {
       PaymentStatus status, long employeeId, Instant createdAt, Instant voidedAt, Long voidedByEmployeeId) {
   }
 
-  /** A new payment. */
+  /**
+   * A new payment; below zero, a refund.
+   *
+   * @param approvedByEmployeeId who approved a refund on another tender (pos.refund.otherTender); null: none
+   */
   public record NewPayment(long companyId, long transactionId, long tenderTypeId, BigDecimal amount,
-      String reference, String bank, String cardLast4, long employeeId, Instant at, long userId) {
+      String reference, String bank, String cardLast4, long employeeId, Long approvedByEmployeeId, Instant at,
+      long userId) {
   }
 
   /** A cart's header as completing it reads it. */
@@ -45,7 +50,8 @@ public class PosCheckoutRepository {
   }
 
   /** A cart's live line as its invoice line takes it. */
-  public record CompletingLine(long id, long productId, String description, BigDecimal quantity,
+  public record CompletingLine(long id, LineKind kind, Long returnOfLineId, Long locationId, long productId,
+      String description, BigDecimal quantity,
       long unitOfMeasureId, BigDecimal unitQuantity, BigDecimal stockQuantity, BigDecimal listPrice,
       BigDecimal unitPrice, String priceOverrideReasonCode, BigDecimal discountPercent, BigDecimal discountAmount,
       String discountReasonCode, BigDecimal orderDiscountAmount, String taxCategoryCode, BigDecimal lineAmount,
@@ -54,7 +60,7 @@ public class PosCheckoutRepository {
 
   /** What completing writes on the cart. */
   public record Completion(long companyId, long id, String receiptNo, LocalDate businessDate, Instant at,
-      long employeeId, long invoicedCustomerId, long invoiceId, long journalEntryId, long registerEntryId,
+      long employeeId, long invoicedCustomerId, Long invoiceId, long journalEntryId, long registerEntryId,
       BigDecimal paidAmount, BigDecimal changeGiven, BigDecimal cashRounding, long userId) {
   }
 
@@ -66,11 +72,11 @@ public class PosCheckoutRepository {
 
   public Optional<Tender> tender(UnitOfWork uow, long companyId, long tenderTypeId) {
     return Jdbc.queryFirst(uow, """
-        SELECT id, code, name, kind, gl_account_id, is_enabled, deleted_at IS NULL AS is_live
+        SELECT id, code, name, kind, gl_account_id, is_enabled, deleted_at IS NULL AS is_live, may_refund
         FROM tender_types WHERE company_id = ? AND id = ?""",
         rs -> new Tender(rs.getLong("id"), rs.getString("code"), rs.getString("name"),
             TenderKind.valueOf(rs.getString("kind")), rs.getObject("gl_account_id", Long.class),
-            rs.getBoolean("is_enabled"), rs.getBoolean("is_live")),
+            rs.getBoolean("is_enabled"), rs.getBoolean("is_live"), rs.getBoolean("may_refund")),
         companyId, tenderTypeId);
   }
 
@@ -90,11 +96,11 @@ public class PosCheckoutRepository {
         rs -> rs.getInt(1), p.companyId(), p.transactionId()).orElse(1);
     return Jdbc.insert(uow, """
         INSERT INTO pos_payments (company_id, version, transaction_id, payment_no, tender_type_id, amount, reference,
-          bank, card_last4, status, employee_id, voided_at, voided_by_employee_id, created_at, created_by,
-          updated_at, updated_by)
-        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, 'APPROVED', ?, NULL, NULL, ?, ?, ?, ?)""",
+          bank, card_last4, status, employee_id, approved_by_employee_id, voided_at, voided_by_employee_id,
+          created_at, created_by, updated_at, updated_by)
+        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, 'APPROVED', ?, ?, NULL, NULL, ?, ?, ?, ?)""",
         p.companyId(), p.transactionId(), no, p.tenderTypeId(), p.amount(), p.reference(), p.bank(),
-        p.cardLast4(), p.employeeId(), p.at(), p.userId(), p.at(), p.userId());
+        p.cardLast4(), p.employeeId(), p.approvedByEmployeeId(), p.at(), p.userId(), p.at(), p.userId());
   }
 
   /** APPROVED to VOIDED; 0 when it wasn't approved. */
@@ -124,12 +130,14 @@ public class PosCheckoutRepository {
 
   public List<CompletingLine> completingLines(UnitOfWork uow, long companyId, long transactionId) {
     return Jdbc.queryList(uow, """
-        SELECT id, product_id, description, quantity, unit_of_measure_id, unit_quantity, stock_quantity, list_price,
+        SELECT id, line_kind, return_of_line_id, location_id, product_id, description, quantity, unit_of_measure_id, unit_quantity, stock_quantity, list_price,
                unit_price, price_override_reason_code, discount_percent, discount_amount, discount_reason_code,
                order_discount_amount, tax_category_code, line_amount, tax_amount, sales_staff_id
         FROM pos_transaction_lines
         WHERE company_id = ? AND transaction_id = ? AND deleted_at IS NULL ORDER BY line_no, id""",
-        rs -> new CompletingLine(rs.getLong("id"), rs.getLong("product_id"), rs.getString("description"),
+        rs -> new CompletingLine(rs.getLong("id"), LineKind.valueOf(rs.getString("line_kind")),
+            rs.getObject("return_of_line_id", Long.class), rs.getObject("location_id", Long.class),
+            rs.getLong("product_id"), rs.getString("description"),
             rs.getBigDecimal("quantity"), rs.getLong("unit_of_measure_id"), rs.getBigDecimal("unit_quantity"),
             rs.getBigDecimal("stock_quantity"), rs.getBigDecimal("list_price"), rs.getBigDecimal("unit_price"),
             rs.getString("price_override_reason_code"), rs.getBigDecimal("discount_percent"),

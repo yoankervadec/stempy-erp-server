@@ -14,6 +14,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi;
@@ -28,6 +30,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.PostingInvoice;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindDefaultLocationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCreditOriginalsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCreditedLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi.Employee;
@@ -116,10 +119,12 @@ public class SalesInvoiceService implements DocumentRules {
   private final InventoryApi inventory;
   private final FindDefaultLocationOperation findDefaultLocation;
   private final LoadCreditedLinesOperation loadCreditedLines;
+  private final LoadCreditOriginalsOperation loadOriginals;
 
   public SalesInvoiceService(CustomersApi customers, ItemsApi items, PricingApi pricing, TaxApi taxes,
       CompanyApi company, FindInvoiceOperation findInvoice, StaffApi staff, InventoryApi inventory,
-      FindDefaultLocationOperation findDefaultLocation, LoadCreditedLinesOperation loadCreditedLines) {
+      FindDefaultLocationOperation findDefaultLocation, LoadCreditedLinesOperation loadCreditedLines,
+      LoadCreditOriginalsOperation loadOriginals) {
     this.customers = customers;
     this.items = items;
     this.pricing = pricing;
@@ -130,6 +135,7 @@ public class SalesInvoiceService implements DocumentRules {
     this.inventory = inventory;
     this.findDefaultLocation = findDefaultLocation;
     this.loadCreditedLines = loadCreditedLines;
+    this.loadOriginals = loadOriginals;
   }
 
   // ---- record rules ----
@@ -191,6 +197,7 @@ public class SalesInvoiceService implements DocumentRules {
           .ifPresent(id -> draft.set(SalesInvoice.LOCATION_ID.name(), id));
     }
     Map<Long, CreditedLine> creditedLines = creditedLines(uow, rc, draft, credited);
+    fillCreditKinds(draft);
     fillCreditedLines(draft, creditedLines);
     Optional<CustomerInfo> customer = customer(uow, rc, draft);
     fillHeader(draft, customer);
@@ -209,18 +216,23 @@ public class SalesInvoiceService implements DocumentRules {
       draft.set(LINES, i, SalesInvoiceLine.LINE_NO.name(), (long) i + 1);
       fillLine(draft, i, products, prices, creditNote);
     }
-    stockWarnings(draft, products, creditNote, creditedLines);
+    stockWarnings(draft, products, creditNote);
 
     Optional<Currency> currency = draft.currency(SalesInvoice.TOTAL.name());
     if (currency.isEmpty()) {
       return; // no customer or currency yet: nothing to compute
     }
     Money subtotal = Money.zero(currency.get());
-    // each line's quantity x price less its own discount, then the invoice's discount spread over them (§32.5)
+    // credited lines are priced from the lines they credit (§28.7): only with the invoice in the draft's currency
+    Map<Integer, CreditPricing.Credit> credits = credits(draft, credited.filter(inv -> inv.currencyId()
+        == currencyId(draft)).isPresent() ? creditedLines : Map.of());
+    // each line's quantity x price less its own discount, then the invoice's discount spread over them (§32.5);
+    // a RETURN is credited as it was sold: no discount of its own, no share of the credit note's
     List<Money> afterLine = new ArrayList<>();
     Money lineDiscounts = subtotal;
     for (int i = 0; i < draft.size(LINES); i++) {
-      Money gross = gross(draft, i);
+      Money gross = credits.get(i) instanceof CreditPricing.Credit c && c.kind() == CreditKind.RETURN ? null
+          : gross(draft, i);
       if (gross == null) {
         afterLine.add(null);
         continue;
@@ -236,18 +248,25 @@ public class SalesInvoiceService implements DocumentRules {
     draft.set(SalesInvoice.LINE_DISCOUNT_TOTAL.name(), lineDiscounts);
     draft.set(SalesInvoice.ORDER_DISCOUNT_TOTAL.name(), orderDiscount);
 
+    SortedMap<Integer, CreditPricing.Priced> priced = priceCredits(uow, rc, draft, credited, creditedLines, credits,
+        afterLine, shares, currency.get());
     List<TaxLine> taxLines = new ArrayList<>();
     Map<String, Boolean> categories = new HashMap<>();
     for (int i = 0; i < draft.size(LINES); i++) {
-      if (afterLine.get(i) == null) {
+      Money amount;
+      if (priced.get(i) instanceof CreditPricing.Priced p && credits.get(i).kind() == CreditKind.RETURN) {
+        amount = Money.of(p.amount(), currency.get());
+        draft.set(LINES, i, SalesInvoiceLine.ORDER_DISCOUNT_AMOUNT.name(), Money.zero(currency.get()));
+      } else if (afterLine.get(i) != null) {
+        amount = afterLine.get(i).minus(shares.get(i));
+        draft.set(LINES, i, SalesInvoiceLine.ORDER_DISCOUNT_AMOUNT.name(), shares.get(i));
+      } else {
         continue;
       }
-      Money amount = afterLine.get(i).minus(shares.get(i));
-      draft.set(LINES, i, SalesInvoiceLine.ORDER_DISCOUNT_AMOUNT.name(), shares.get(i));
       draft.set(LINES, i, SalesInvoiceLine.LINE_AMOUNT.name(), amount);
       draft.set(LINES, i, SalesInvoiceLine.TAX_AMOUNT.name(), Money.zero(currency.get()));
       subtotal = subtotal.plus(amount);
-      if (draft.get(LINES, i, SalesInvoiceLine.TAX_CATEGORY_CODE.name()) instanceof String category
+      if (!priced.containsKey(i) && draft.get(LINES, i, SalesInvoiceLine.TAX_CATEGORY_CODE.name()) instanceof String category
           && categories.computeIfAbsent(category, c -> taxes.isCategory(uow, rc.companyId(), c))) {
         taxLines.add(new TaxLine(String.valueOf(i), amount, category)); // an unknown one: validate says so
       }
@@ -258,7 +277,10 @@ public class SalesInvoiceService implements DocumentRules {
     // a credit note of an invoice is taxed as the invoice was: at its date
     LocalDate taxDate = credited.map(PostingInvoice::invoiceDate)
         .orElse(draft.get(SalesInvoice.INVOICE_DATE.name()) instanceof LocalDate d ? d : null);
-    Optional<TaxResult> result = taxes(uow, rc.companyId(), draft, currency.get(), taxLines, taxDate);
+    Optional<TaxResult> computed = taxes(uow, rc.companyId(), draft, currency.get(), taxLines, taxDate);
+    // a credited line keeps the taxes of the line it credits (§19's snapshot), pro rata
+    Optional<TaxResult> result = priced.isEmpty() ? computed
+        : Optional.of(Credits.combine(currency.get(), computed.orElse(null), priced));
     if (result.isPresent()) {
       taxTotal = result.get().taxTotal();
       for (RateTotal rate : result.get().rates()) {
@@ -300,7 +322,8 @@ public class SalesInvoiceService implements DocumentRules {
       fill(draft, i, SalesInvoiceLine.DESCRIPTION.name(), c.description());
       fill(draft, i, SalesInvoiceLine.UNIT_OF_MEASURE_ID.name(), c.unitOfMeasureId());
       fill(draft, i, SalesInvoiceLine.TAX_CATEGORY_CODE.name(), c.taxCategoryCode());
-      if (c.quantity().signum() != 0) {
+      if (!isPriceCredit(draft, i) && c.quantity().signum() != 0) {
+        // a RETURN's price is set again by priceCredits, from what remains of the line
         fill(draft, i, SalesInvoiceLine.UNIT_PRICE.name(),
             c.lineAmount().divide(c.quantity(), 4, RoundingMode.HALF_UP));
       }
@@ -308,31 +331,118 @@ public class SalesInvoiceService implements DocumentRules {
   }
 
   /**
-   * What posting would refuse about the stock, as warnings while editing: no
-   * location while lines move stock, a return of more than remains on the
-   * invoice line (§30.8).
+   * A line naming the invoice line it credits credits units of it (RETURN)
+   * unless it says PRICE; a PRICE credit brings no stock back.
    */
-  private static void stockWarnings(Draft draft, Map<Long, ProductInfo> products, boolean creditNote,
-      Map<Long, CreditedLine> credited) {
-    boolean moves = false;
-    Map<Long, BigDecimal> returning = new HashMap<>();
+  private static void fillCreditKinds(Draft draft) {
     for (int i = 0; i < draft.size(LINES); i++) {
-      ProductInfo p = draft.get(LINES, i, SalesInvoiceLine.PRODUCT_ID.name()) instanceof Long id
-          ? products.get(id) : null;
-      BigDecimal quantity = draft.decimal(LINES, i, SalesInvoiceLine.QUANTITY.name());
-      if (!SalesStockService.movesStock(p, creditNote, returnToStock(draft, i), quantity)) {
+      if (!(draft.get(LINES, i, SalesInvoiceLine.CREDITED_LINE_ID.name()) instanceof Long)) {
         continue;
       }
-      moves = true;
+      if (draft.get(LINES, i, SalesInvoiceLine.CREDIT_KIND.name()) == null) {
+        draft.set(LINES, i, SalesInvoiceLine.CREDIT_KIND.name(), CreditKind.RETURN);
+      }
+      if (isPriceCredit(draft, i)) {
+        draft.set(LINES, i, SalesInvoiceLine.RETURN_TO_STOCK.name(), Boolean.FALSE);
+      }
+    }
+  }
+
+  static boolean isPriceCredit(Draft draft, int i) {
+    return CreditKind.PRICE.name().equals(String.valueOf(draft.get(LINES, i, SalesInvoiceLine.CREDIT_KIND.name())));
+  }
+
+  /** The credited lines of a draft by index, of lines of {@code creditedLines}: RETURN with its units, PRICE. */
+  private static Map<Integer, CreditPricing.Credit> credits(Draft draft, Map<Long, CreditedLine> creditedLines) {
+    Map<Integer, CreditPricing.Credit> out = new HashMap<>();
+    for (int i = 0; i < draft.size(LINES); i++) {
       if (draft.get(LINES, i, SalesInvoiceLine.CREDITED_LINE_ID.name()) instanceof Long id
-          && credited.get(id) instanceof CreditedLine c && p != null && Objects.equals(c.productId(), p.id())) {
-        BigDecimal remaining = c.quantity().subtract(c.returned());
-        if (returning.merge(id, quantity, BigDecimal::add).compareTo(remaining) > 0) {
-          draft.warn(LINES + "[" + i + "]." + SalesInvoiceLine.QUANTITY.name(), "RETURN_EXCEEDS_SOLD", "only "
-              + remaining.stripTrailingZeros().toPlainString() + " of line " + c.lineNo()
-              + " remain to bring back", Map.of("lineNo", c.lineNo(), "remaining", remaining));
+          && creditedLines.containsKey(id)) {
+        BigDecimal quantity = draft.decimal(LINES, i, SalesInvoiceLine.QUANTITY.name());
+        boolean price = isPriceCredit(draft, i);
+        if (quantity != null || price) {
+          out.put(i, new CreditPricing.Credit(id, price ? CreditKind.PRICE : CreditKind.RETURN, quantity, null));
         }
       }
+    }
+    return out;
+  }
+
+  /**
+   * The credited lines priced (CreditPricing): a RETURN's unit price and
+   * amount set from what remains of its line, a PRICE credit at its amount
+   * after discounts; more than remains is a warning (CREDIT_EXCEEDS_SOLD on
+   * the quantity, CREDIT_EXCEEDS_LINE on the unit price; errors at posting).
+   * A PRICE credit without its amount yet is left out.
+   */
+  private SortedMap<Integer, CreditPricing.Priced> priceCredits(UnitOfWork uow, RequestContext rc, Draft draft,
+      Optional<PostingInvoice> credited, Map<Long, CreditedLine> creditedLines,
+      Map<Integer, CreditPricing.Credit> credits, List<Money> afterLine,
+      List<Money> shares, Currency currency) {
+    SortedMap<Integer, CreditPricing.Priced> out = new TreeMap<>();
+    if (credits.isEmpty()) {
+      return out;
+    }
+    List<Integer> order = new ArrayList<>();
+    List<CreditPricing.Credit> asks = new ArrayList<>();
+    for (int i = 0; i < draft.size(LINES); i++) {
+      CreditPricing.Credit c = credits.get(i);
+      if (c == null) {
+        continue;
+      }
+      if (c.kind() == CreditKind.PRICE) {
+        if (afterLine.get(i) == null) {
+          continue;
+        }
+        c = new CreditPricing.Credit(c.lineId(), c.kind(), c.quantity(), afterLine.get(i).minus(shares.get(i))
+            .amount());
+      }
+      order.add(i);
+      asks.add(c);
+    }
+    List<CreditPricing.Priced> priced = CreditPricing.price(loadOriginals.execute(uow,
+        new LoadCreditOriginalsOperation.Input(rc.companyId(), credited.orElseThrow().id())), asks,
+        currency.getDefaultFractionDigits());
+    for (int k = 0; k < order.size(); k++) {
+      int i = order.get(k);
+      CreditPricing.Priced p = priced.get(k);
+      out.put(i, p);
+      if (asks.get(k).kind() == CreditKind.RETURN && p.unitPrice() != null) {
+        draft.set(LINES, i, SalesInvoiceLine.UNIT_PRICE.name(), p.unitPrice());
+      }
+      warnCredit(draft, i, p, creditedLines.get(asks.get(k).lineId()).lineNo(), currency);
+    }
+    return out;
+  }
+
+  private static void warnCredit(Draft draft, int i, CreditPricing.Priced p, long lineNo, Currency currency) {
+    if (p.problem() == null) {
+      return;
+    }
+    if (p.problem() == CreditPricing.Problem.EXCEEDS_SOLD) {
+      draft.warn(LINES + "[" + i + "]." + SalesInvoiceLine.QUANTITY.name(), "CREDIT_EXCEEDS_SOLD", "only "
+          + p.remainingUnits().stripTrailingZeros().toPlainString() + " remain to credit on the line",
+          Map.of("remaining", p.remainingUnits(), "lineNo", lineNo));
+    } else {
+      draft.warn(LINES + "[" + i + "]." + SalesInvoiceLine.UNIT_PRICE.name(), "CREDIT_EXCEEDS_LINE", "only "
+          + p.remainingAmount().toPlainString() + " remain to credit on the line",
+          Map.of("remaining", Money.of(p.remainingAmount(), currency), "lineNo", lineNo));
+    }
+  }
+
+  /**
+   * What posting would refuse about the stock, as a warning while editing: no
+   * location while lines move stock (§30.8). A return of more than remains
+   * on its line is CREDIT_EXCEEDS_SOLD (priceCredits): only RETURN credits
+   * bring stock back.
+   */
+  private static void stockWarnings(Draft draft, Map<Long, ProductInfo> products, boolean creditNote) {
+    boolean moves = false;
+    for (int i = 0; i < draft.size(LINES) && !moves; i++) {
+      ProductInfo p = draft.get(LINES, i, SalesInvoiceLine.PRODUCT_ID.name()) instanceof Long id
+          ? products.get(id) : null;
+      moves = SalesStockService.movesStock(p, creditNote, returnToStock(draft, i),
+          draft.decimal(LINES, i, SalesInvoiceLine.QUANTITY.name()));
     }
     if (moves && draft.get(SalesInvoice.LOCATION_ID.name()) == null) {
       draft.warn(SalesInvoice.LOCATION_ID.name(), "LOCATION_REQUIRED", "the location the stock "
@@ -519,7 +629,19 @@ public class SalesInvoiceService implements DocumentRules {
             + "be above zero: take stock back with a credit note");
       }
       if (!(draft.get(LINES, i, creditedField) instanceof Long lineId)) {
+        if (draft.get(LINES, i, SalesInvoiceLine.CREDIT_KIND.name()) != null) {
+          v.add(at + SalesInvoiceLine.CREDIT_KIND.name(), "CREDITED_LINE_REQUIRED", "only a line naming the line "
+              + "it credits has a kind of credit");
+        }
         continue;
+      }
+      if (!isPriceCredit(draft, i)) {
+        // a RETURN is credited as it was sold, its discounts with it
+        for (String f : List.of(SalesInvoiceLine.DISCOUNT_PERCENT.name(), SalesInvoiceLine.DISCOUNT_AMOUNT.name())) {
+          if (draft.get(LINES, i, f) != null) {
+            v.add(at + f, "NOT_APPLICABLE", "a line returning units is credited at what they were sold for");
+          }
+        }
       }
       if (!creditNote) {
         v.add(at + creditedField, "NOT_A_CREDIT_NOTE", "only a credit note credits an invoice line");

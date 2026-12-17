@@ -4,8 +4,10 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.Location;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Product;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.units.UnitOfMeasure;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.PostedSalesInvoiceLine;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.Employee;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
@@ -32,8 +34,19 @@ public final class PosTransactionLine extends StandardEntity {
       "transaction_id", l -> l.transactionId, (l, v) -> l.transactionId = v).required().immutable();
   public static final Field<PosTransactionLine, Long> LINE_NO = DEF.integer("lineNo", "line_no", l -> l.lineNo,
       (l, v) -> l.lineNo = v).readOnly();
+  /** SALE (the default) or RETURN, given when the line is added (§33.10). */
   public static final Field<PosTransactionLine, LineKind> LINE_KIND = DEF.enumeration("lineKind", "line_kind",
-      LineKind.class, l -> l.lineKind, (l, v) -> l.lineKind = v).readOnly();
+      LineKind.class, l -> l.lineKind, (l, v) -> l.lineKind = v).immutable();
+  /**
+   * A RETURN's: the SALE line of a completed transaction it brings back
+   * (§33.10). Its product, description, unit, tax category, sales staff and
+   * price are that line's, as it was paid for.
+   */
+  public static final Field<PosTransactionLine, Long> RETURN_OF_LINE_ID = DEF.integer("returnOfLineId",
+      "return_of_line_id", l -> l.returnOfLineId, (l, v) -> l.returnOfLineId = v).immutable();
+  /** A RETURN's: the location of the store's site its goods go back to; none: the cart's (the store's default). */
+  public static final Field<PosTransactionLine, Long> LOCATION_ID = DEF.integer("locationId", "location_id",
+      l -> l.locationId, (l, v) -> l.locationId = v);
   public static final Field<PosTransactionLine, Long> PRODUCT_ID = DEF.integer("productId", "product_id",
       l -> l.productId, (l, v) -> l.productId = v).required().immutable();
   /** The barcode scanned, as stored; none when the product was searched or typed. */
@@ -86,9 +99,12 @@ public final class PosTransactionLine extends StandardEntity {
       l -> l.lineAmount, (l, v) -> l.lineAmount = v).readOnly();
   public static final Field<PosTransactionLine, BigDecimal> TAX_AMOUNT = DEF.amount("taxAmount", "tax_amount",
       l -> l.taxAmount, (l, v) -> l.taxAmount = v).readOnly();
-  /** Who this line is allocated to (§33.11); none: the transaction's. */
+  /** Who this line is allocated to (§33.11); none: the transaction's. A RETURN's is the line it brings back's. */
   public static final Field<PosTransactionLine, Long> SALES_STAFF_ID = DEF.integer("salesStaffId",
       "sales_staff_id", l -> l.salesStaffId, (l, v) -> l.salesStaffId = v);
+  /** Once completed: the invoice line (a SALE) or credit note line (a RETURN) it was posted as. */
+  public static final Field<PosTransactionLine, Long> POSTED_LINE_ID = DEF.integer("postedLineId",
+      "posted_line_id", l -> l.postedLineId, (l, v) -> l.postedLineId = v).readOnly();
 
   public static final Relation<PosTransactionLine, PosTransaction> TRANSACTION_REL = DEF.manyToOne("transaction",
       () -> PosTransaction.DEF, "transaction_id");
@@ -100,6 +116,12 @@ public final class PosTransactionLine extends StandardEntity {
       () -> Employee.DEF, "sales_staff_id");
   public static final Relation<PosTransactionLine, Employee> APPROVED_BY_REL = DEF.manyToOne("approvedByEmployee",
       () -> Employee.DEF, "approved_by_employee_id");
+  public static final Relation<PosTransactionLine, PosTransactionLine> RETURN_OF_REL = DEF.manyToOne("returnOf",
+      () -> PosTransactionLine.DEF, "return_of_line_id");
+  public static final Relation<PosTransactionLine, Location> LOCATION_REL = DEF.manyToOne("location",
+      () -> Location.DEF, "location_id");
+  public static final Relation<PosTransactionLine, PostedSalesInvoiceLine> POSTED_LINE_REL = DEF.manyToOne(
+      "postedLine", () -> PostedSalesInvoiceLine.DEF, "posted_line_id");
 
   static {
     LINE_KIND.defaultValue(LineKind.SALE);
@@ -121,6 +143,8 @@ public final class PosTransactionLine extends StandardEntity {
   private Long transactionId;
   private Long lineNo;
   private LineKind lineKind;
+  private Long returnOfLineId;
+  private Long locationId;
   private Long productId;
   private String barcode;
   private String description;
@@ -141,4 +165,5 @@ public final class PosTransactionLine extends StandardEntity {
   private BigDecimal lineAmount;
   private BigDecimal taxAmount;
   private Long salesStaffId;
+  private Long postedLineId;
 }

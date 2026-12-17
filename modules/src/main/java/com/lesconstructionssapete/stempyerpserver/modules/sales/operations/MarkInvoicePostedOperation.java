@@ -28,8 +28,11 @@ public class MarkInvoicePostedOperation implements Operation<MarkInvoicePostedOp
   /**
    * @param lineTaxes line id -> its tax, every line
    * @param snapshots one row per line and rate
+   * @param credited  line id -> a RETURN credit's unit price and amount as
+   *                  posting priced them (§28.7)
    */
-  public record Input(Posted posted, Map<Long, BigDecimal> lineTaxes, List<LineTaxRow> snapshots, String requestId) {
+  public record Input(Posted posted, Map<Long, BigDecimal> lineTaxes, List<LineTaxRow> snapshots,
+      Map<Long, SalesRepository.CreditedAmount> credited, String requestId) {
   }
 
   private final SalesRepository sales;
@@ -46,6 +49,7 @@ public class MarkInvoicePostedOperation implements Operation<MarkInvoicePostedOp
     if (sales.movePosted(uow, p) != 1) {
       throw new IllegalStateException("Invoice " + p.id() + " changed while it was being posted under its lock");
     }
+    in.credited().forEach((line, c) -> sales.updateCreditedAmount(uow, line, c.unitPrice(), c.amount()));
     in.lineTaxes().forEach((line, tax) -> sales.updateLineTax(uow, line, tax));
     in.snapshots().forEach(row -> sales.insertLineTax(uow, p.companyId(), row, p.postedBy(), p.postedAt()));
 

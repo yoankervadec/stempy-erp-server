@@ -49,6 +49,14 @@ final class CartForms {
   record Void(String reasonCode, String note, Long version, TillApprovals.Approval approval) {
   }
 
+  /** One line to bring back: a sale line of a completed receipt, how many, and where its goods go (null: the cart's). */
+  record Return(long lineId, BigDecimal quantity, Long locationId) {
+  }
+
+  /** POST /pos/carts/{id}/returns {lines, version, approval}. */
+  record Returns(List<Return> lines, Long version, TillApprovals.Approval approval) {
+  }
+
   /** A document body for the cart, and the approval that came with it (null: none). */
   record Change(Map<String, Object> fields, TillApprovals.Approval approval) {
   }
@@ -163,7 +171,64 @@ final class CartForms {
     return new Void(reason, note, version, approval);
   }
 
+  /**
+   * POST /pos/carts/{id}/returns {"lines": [{lineId, quantity, locationId}],
+   * version, approval}: at most MAX_SCANS lines, each quantity above zero
+   * (default 1).
+   */
+  static Returns returns(JsonNode body) {
+    JsonNode b = object(body);
+    Validation v = Validation.check();
+    unknown(v, b, "", Set.of("lines", "version", TillApprovals.FIELD));
+    JsonNode list = b.get("lines");
+    List<Return> out = new ArrayList<>();
+    if (list == null || list.isNull()) {
+      v.add("lines", "REQUIRED", "is required: the lines to bring back");
+    } else if (!list.isArray() || list.isEmpty()) {
+      v.add("lines", "INVALID_TYPE", "must be a list of {lineId, quantity, locationId}");
+    } else if (list.size() > MAX_SCANS) {
+      v.add("lines", "TOO_MANY", "at most " + MAX_SCANS + " lines", Validation.params("max", MAX_SCANS));
+    } else {
+      for (int i = 0; i < list.size(); i++) {
+        String at = "lines[" + i + "]";
+        JsonNode l = list.get(i);
+        if (!l.isObject()) {
+          v.add(at, "INVALID_TYPE", "must be an object {lineId, quantity, locationId}");
+          continue;
+        }
+        unknown(v, l, at + ".", Set.of("lineId", "quantity", "locationId"));
+        Long lineId = id(v, at + ".lineId", l.get("lineId"), true);
+        Long locationId = id(v, at + ".locationId", l.get("locationId"), false);
+        BigDecimal quantity = quantity(v, at + ".quantity", l.get("quantity"));
+        if (lineId != null && quantity != null) {
+          out.add(new Return(lineId, quantity, locationId));
+        }
+      }
+    }
+    Long version = version(v, b.get("version"));
+    TillApprovals.Approval approval = TillApprovals.read(v, b);
+    if (!v.isValid() && approval != null) {
+      approval.wipe();
+    }
+    v.throwIfInvalid();
+    return new Returns(List.copyOf(out), version, approval);
+  }
+
   // ---- values ----
+
+  private static Long id(Validation v, String field, JsonNode n, boolean required) {
+    if (n == null || n.isNull()) {
+      if (required) {
+        v.add(field, "REQUIRED", "is required");
+      }
+      return null;
+    }
+    if (!n.canConvertToExactIntegral() || !n.canConvertToLong() || n.longValue() <= 0) {
+      v.add(field, "INVALID_TYPE", "must be an id");
+      return null;
+    }
+    return n.longValue();
+  }
 
   /** Above zero, at most 4 decimals; 1 when left out. */
   private static BigDecimal quantity(Validation v, String field, JsonNode n) {

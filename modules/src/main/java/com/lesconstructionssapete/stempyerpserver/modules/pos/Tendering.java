@@ -17,6 +17,9 @@ import java.util.List;
  * cart is paid, the change is the rest, and the cash rounding is the rounded
  * amount less the exact one (below zero when rounded down). Cash that falls
  * short is taken as it is, unrounded: a card may pay the exact rest.</li>
+ * <li>A cart below zero (a return, §33.10) is refunded the same way, signs
+ * turned: refunds are payments below zero, cash refunded rounded to $0.05,
+ * and every figure of its State is below zero or zero.</li>
  * </ul>
  */
 final class Tendering {
@@ -54,6 +57,15 @@ final class Tendering {
   }
 
   static State of(BigDecimal total, List<Paid> payments) {
+    if (total.signum() >= 0) {
+      return paying(total, payments);
+    }
+    State s = paying(total.negate(), payments.stream().map(p -> new Paid(p.cash(), p.amount().negate())).toList());
+    return new State(s.total().negate(), s.paid().negate(), s.balance().negate(), s.cashDue().negate(),
+        s.change().negate(), s.cashRounding().negate(), s.kept().negate(), s.settled());
+  }
+
+  private static State paying(BigDecimal total, List<Paid> payments) {
     BigDecimal t = money(total);
     BigDecimal nonCash = zero(), cash = zero();
     boolean anyCash = false;
