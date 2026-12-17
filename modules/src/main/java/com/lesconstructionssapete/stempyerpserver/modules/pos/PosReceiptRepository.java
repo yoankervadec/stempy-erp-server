@@ -40,7 +40,7 @@ public class PosReceiptRepository {
    */
   public record ReceiptLine(int lineNo, String productNo, String description, BigDecimal quantity, String unitCode,
       BigDecimal unitPrice, BigDecimal discountPercent, BigDecimal orderDiscountAmount, BigDecimal lineAmount,
-      BigDecimal taxAmount, Long salesStaffId) {
+      BigDecimal taxAmount, Long salesStaffId, String returnOf) {
   }
 
   /** A print as written. */
@@ -104,17 +104,20 @@ public class PosReceiptRepository {
   public List<ReceiptLine> lines(UnitOfWork uow, long companyId, long transactionId) {
     return Jdbc.queryList(uow, """
         SELECT l.line_no, p.product_no, l.description, l.quantity, u.code AS unit_code, l.unit_price,
-               l.discount_percent, l.order_discount_amount, l.line_amount, l.tax_amount, l.sales_staff_id
+               l.discount_percent, l.order_discount_amount, l.line_amount, l.tax_amount, l.sales_staff_id,
+               ot.receipt_no AS return_of
         FROM pos_transaction_lines l
         JOIN products p ON p.company_id = l.company_id AND p.id = l.product_id
         JOIN units_of_measure u ON u.company_id = l.company_id AND u.id = l.unit_of_measure_id
+        LEFT JOIN pos_transaction_lines o ON o.company_id = l.company_id AND o.id = l.return_of_line_id
+        LEFT JOIN pos_transactions ot ON ot.company_id = o.company_id AND ot.id = o.transaction_id
         WHERE l.company_id = ? AND l.transaction_id = ? AND l.deleted_at IS NULL
         ORDER BY l.line_no""",
         rs -> new ReceiptLine(rs.getInt("line_no"), rs.getString("product_no"), rs.getString("description"),
             rs.getBigDecimal("quantity"), rs.getString("unit_code"), rs.getBigDecimal("unit_price"),
             rs.getBigDecimal("discount_percent"), rs.getBigDecimal("order_discount_amount"),
             rs.getBigDecimal("line_amount"), rs.getBigDecimal("tax_amount"),
-            rs.getObject("sales_staff_id", Long.class)),
+            rs.getObject("sales_staff_id", Long.class), rs.getString("return_of")),
         companyId, transactionId);
   }
 

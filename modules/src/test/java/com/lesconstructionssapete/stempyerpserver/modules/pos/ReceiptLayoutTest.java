@@ -31,9 +31,9 @@ class ReceiptLayoutTest {
         new Receipt.Store("MILL", "Comptoir de la scierie", List.of()), "C1", "C1-1", LocalDate.of(2026, 12, 16),
         "2026-12-16 14:05", new Receipt.Person("E1", "Marie"), new Receipt.Person("E2", "Luc"), null,
         List.of(new Receipt.Line(1, "P-1", "Planche 2x6x12 epinette no 2 sechee au four", new BigDecimal("2"), "UN",
-            gift ? null : new BigDecimal("10.00"), gift ? null : new BigDecimal("20.00"), null, null),
+            gift ? null : new BigDecimal("10.00"), gift ? null : new BigDecimal("20.00"), null, null, null),
             new Receipt.Line(2, "P-2", "Coupe", BigDecimal.ONE, "UN", gift ? null : new BigDecimal("2.50"),
-                gift ? null : new BigDecimal("2.50"), null, null)),
+                gift ? null : new BigDecimal("2.50"), null, null, null)),
         null, null, gift ? null : new BigDecimal("22.50"),
         gift ? List.of() : List.of(new Receipt.Tax("GST", "TPS", "123456789RT0001", new BigDecimal("1.13")),
             new Receipt.Tax("QST", "TVQ", "1234567890TQ0001", new BigDecimal("2.24"))),
@@ -116,9 +116,9 @@ class ReceiptLayoutTest {
     // the plank 10 % off (2.00), the cut 0.50 off as an amount, then 5 % off the sale (1.00)
     List<Receipt.Line> lines = List.of(
         new Receipt.Line(1, "P-1", "Planche", new BigDecimal("2"), "UN", new BigDecimal("10.00"),
-            new BigDecimal("20.00"), new BigDecimal("10"), new BigDecimal("2.00")),
+            new BigDecimal("20.00"), new BigDecimal("10"), new BigDecimal("2.00"), null),
         new Receipt.Line(2, "P-2", "Coupe", BigDecimal.ONE, "UN", new BigDecimal("2.50"), new BigDecimal("2.50"),
-            null, new BigDecimal("0.50")));
+            null, new BigDecimal("0.50"), null));
     Receipt discounted = new Receipt(r.receiptNo(), r.kind(), false, r.language(), r.currencyCode(), r.company(),
         r.store(), r.registerCode(), r.sessionNo(), r.businessDate(), r.completedAt(), r.cashier(), null, null,
         lines, new BigDecimal("5"), new BigDecimal("1.00"), new BigDecimal("19.00"), r.taxes(), r.total(),

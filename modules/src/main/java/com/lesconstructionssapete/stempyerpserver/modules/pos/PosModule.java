@@ -32,6 +32,13 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCom
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCountedTendersOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPaymentsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReceiptOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReturnOriginalsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SearchReceiptsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindReceiptForReturnOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadKeptByTenderOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SetPostedLinesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReturnLinesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindReturnDaysOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionAccountsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionSalesOperation;
@@ -123,6 +130,7 @@ public class PosModule implements ERPModule {
   private final PosCartRepository cartRepository = new PosCartRepository();
   private final PosCheckoutRepository checkoutRepository = new PosCheckoutRepository();
   private final PosReceiptRepository receiptRepository = new PosReceiptRepository();
+  private final PosReturnRepository returnRepository = new PosReturnRepository();
 
   private final LoginThrottle tillThrottle;
   private final Clock clock;
@@ -163,6 +171,10 @@ public class PosModule implements ERPModule {
         .declare(PosDrawerController.NO_SALE, "Open the drawer without a sale")
         .declare(PosDrawerController.REPORT, "See the drawer's X report and print the last Z report")
         .declare(PosCartService.VOID, "Void a cart with lines at the till, giving a reason")
+        .declare(PosCartService.RETURN, "Take goods back at the till on their receipt, refunding them")
+        .declare(PosCartService.RETURN_LATE, "Take goods back after the store's return days")
+        .declare(PosCheckoutService.REFUND_OTHER_TENDER,
+            "Refund on a tender the original receipts weren't paid with, or beyond what they kept on it")
         .declare(PosReceiptService.REPRINT, "Reprint a receipt at the till, marked COPY")
         .declareEntity(TRANSACTION, "POS transactions (carts) and their lines, in the back office", Action.READ);
   }
@@ -255,7 +267,7 @@ public class PosModule implements ERPModule {
         .section("general", 2, PosStore.CODE, PosStore.NAME, PosStore.SITE_ID, PosStore.WALK_IN_CUSTOMER_ID,
             PosStore.DEFAULT_SALES_STAFF_ID, PosStore.GL_DIMENSION_VALUE_ID, PosStore.IS_ENABLED)
         .section("policies", 2, PosStore.RETURN_DAYS, PosStore.PRICE_ADJUSTMENT_DAYS,
-            PosStore.MINIMUM_DEPOSIT_PERCENT, PosStore.MAX_CASH_REFUND)
+            PosStore.MINIMUM_DEPOSIT_PERCENT)
         .section("receipt", 2, PosStore.RECEIPT_HEADER_FR, PosStore.RECEIPT_HEADER_EN, PosStore.RECEIPT_FOOTER_FR,
             PosStore.RECEIPT_FOOTER_EN));
 
@@ -298,7 +310,8 @@ public class PosModule implements ERPModule {
         serviceRegistry.get(PricingApi.class), serviceRegistry.get(TaxApi.class),
         serviceRegistry.get(CustomersApi.class), serviceRegistry.get(StaffApi.class),
         serviceRegistry.get(InventoryApi.class), serviceRegistry.get(CompanyApi.class),
-        new FindCartStoreOperation(cartRepository));
+        serviceRegistry.get(SalesApi.class), new FindCartStoreOperation(cartRepository),
+        new LoadReturnOriginalsOperation(returnRepository));
     Document cart = Document.of(PosTransaction.DEF).collection(PosTransaction.LINES_REL).rules(rules);
     PosCartService carts = new PosCartService(serviceRegistry.get(UnitOfWorkFactory.class),
         serviceRegistry.get(DocumentEndpoints.class), cart, tills, serviceRegistry.get(ItemsApi.class),
@@ -308,7 +321,9 @@ public class PosModule implements ERPModule {
         new ChangeCartStatusOperation(cartRepository, serviceRegistry.get(AuditLog.class)),
         new ListSuspendedCartsOperation(cartRepository), new LoadPaymentsOperation(checkoutRepository), approvals,
         new LoadCartLimitStateOperation(cartRepository),
-        new SetCartApproversOperation(cartRepository, serviceRegistry.get(AuditLog.class)));
+        new SetCartApproversOperation(cartRepository, serviceRegistry.get(AuditLog.class)),
+        new LoadReturnLinesOperation(returnRepository), new LoadReturnOriginalsOperation(returnRepository),
+        new FindReturnDaysOperation(returnRepository));
     AuditLog audit = serviceRegistry.get(AuditLog.class);
     PosCheckoutService checkout = new PosCheckoutService(serviceRegistry.get(UnitOfWorkFactory.class), tills, carts,
         serviceRegistry.get(SalesApi.class), serviceRegistry.get(GeneralLedgerApi.class),
@@ -316,7 +331,9 @@ public class PosModule implements ERPModule {
         new FindTenderOperation(checkoutRepository), new LoadPaymentsOperation(checkoutRepository),
         new RecordPaymentOperation(checkoutRepository, audit), new VoidPaymentOperation(checkoutRepository, audit),
         new LoadCompletionOperation(checkoutRepository), new LoadSessionAccountsOperation(sessionRepository),
-        new CompleteCartOperation(checkoutRepository, audit));
+        new CompleteCartOperation(checkoutRepository, audit), approvals,
+        new LoadReturnOriginalsOperation(returnRepository), new LoadKeptByTenderOperation(returnRepository),
+        new SetPostedLinesOperation(returnRepository));
     PosCatalogService catalog = new PosCatalogService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
         serviceRegistry.get(ItemsApi.class), clock);
     new PosCartController(carts, checkout, catalog, serviceRegistry.get(PermissionChecker.class)).register(routes);
@@ -358,6 +375,11 @@ public class PosModule implements ERPModule {
         new LoadPaymentsOperation(checkoutRepository), new RecordReceiptPrintOperation(receiptRepository, audit),
         new FindReceiptPrintOperation(receiptRepository), new SearchJournalOperation(receiptRepository));
     new PosReceiptController(receipts, serviceRegistry.get(PermissionChecker.class)).register(routes);
+    // the receipts a return starts from (§33.10)
+    new PosReturnController(new PosReturnService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
+        serviceRegistry.get(SalesApi.class), new SearchReceiptsOperation(returnRepository),
+        new FindReceiptForReturnOperation(returnRepository), new FindReturnDaysOperation(returnRepository)),
+        serviceRegistry.get(PermissionChecker.class)).register(routes);
     entities.register(routes, RECEIPT_PRINTS_PATH, PosReceiptPrint.DEF, TRANSACTION, Action.READ);
   }
 

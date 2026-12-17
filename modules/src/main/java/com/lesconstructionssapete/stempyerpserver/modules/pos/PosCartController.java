@@ -27,6 +27,8 @@ import io.javalin.http.Context;
  * PATCH /pos/carts/{id}            a document change: version, header fields, lines
  * POST  /pos/carts/{id}/scans      {scans: [{code, quantity}]} -> {cart, warnings, rejected};
  *                                  Idempotency-Key optional (a replay: Idempotent-Replayed: true)
+ * POST  /pos/carts/{id}/returns    {lines: [{lineId, quantity, locationId}], version, approval}: lines of
+ *                                  completed receipts brought back (pos.return.make, pos.return.late)
  * POST  /pos/carts/{id}/suspend    {note, version}
  * POST  /pos/carts/{id}/resume
  * POST  /pos/carts/{id}/void       {reasonCode, note, version}: with lines, pos.transaction.void too
@@ -82,6 +84,10 @@ public class PosCartController {
         ctx.header(PosDrawerController.REPLAYED_HEADER, "true");
       }
       ctx.json(scanned.answer());
+    });
+    routes.post(one + "/returns", ctx -> {
+      RequestContext rc = require(ctx);
+      ctx.json(carts.returns(rc, deviceKey(ctx), id(ctx), body(ctx)));
     });
     routes.post(one + "/suspend", ctx -> {
       RequestContext rc = require(ctx);

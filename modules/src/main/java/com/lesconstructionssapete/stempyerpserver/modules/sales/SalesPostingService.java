@@ -6,12 +6,15 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
@@ -31,7 +34,11 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.
 import com.lesconstructionssapete.stempyerpserver.modules.sales.events.SalesInvoicePosted;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyCreditOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindLedgerEntryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.InsertCreditDraftOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.InsertSaleDraftOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.InvoicesOfLinesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCreditOriginalsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCreditedLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordLedgerEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordRegisterEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
@@ -111,6 +118,10 @@ public class SalesPostingService {
   private final RecordLedgerEntryOperation recordLedgerEntry;
   private final FindLedgerEntryOperation findLedgerEntry;
   private final InsertSaleDraftOperation insertSaleDraft;
+  private final LoadCreditOriginalsOperation loadOriginals;
+  private final LoadCreditedLinesOperation loadCreditedLines;
+  private final InsertCreditDraftOperation insertCreditDraft;
+  private final InvoicesOfLinesOperation invoicesOfLines;
 
   SalesPostingService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, CustomersApi customers,
       ItemsApi items, TaxApi taxes, CompanyApi company, CurrencyResolver currencies, GeneralLedgerApi generalLedger,
@@ -119,7 +130,9 @@ public class SalesPostingService {
       ApplyCreditOperation applyCredit, CommissionPostingService commissions, SalesStockService stock,
       InventoryApi inventory, RecordRegisterEntryOperation recordRegisterEntry,
       RecordLedgerEntryOperation recordLedgerEntry, FindLedgerEntryOperation findLedgerEntry,
-      InsertSaleDraftOperation insertSaleDraft) {
+      InsertSaleDraftOperation insertSaleDraft, LoadCreditOriginalsOperation loadOriginals,
+      LoadCreditedLinesOperation loadCreditedLines, InsertCreditDraftOperation insertCreditDraft,
+      InvoicesOfLinesOperation invoicesOfLines) {
     this.uowFactory = uowFactory;
     this.permissions = permissions;
     this.customers = customers;
@@ -143,6 +156,10 @@ public class SalesPostingService {
     this.recordLedgerEntry = recordLedgerEntry;
     this.findLedgerEntry = findLedgerEntry;
     this.insertSaleDraft = insertSaleDraft;
+    this.loadOriginals = loadOriginals;
+    this.loadCreditedLines = loadCreditedLines;
+    this.insertCreditDraft = insertCreditDraft;
+    this.invoicesOfLines = invoicesOfLines;
   }
 
   /**
@@ -150,7 +167,7 @@ public class SalesPostingService {
    * {@code amounts} in the base currency, signed as the sale.
    */
   record Outcome(long invoiceId, String invoiceNo, BigDecimal total, JournalEntryRef entry, long receivablesAccountId,
-      long ledgerEntryId, Long siteId, SalesApi.RegisterAmounts amounts) {
+      long ledgerEntryId, Long siteId, SalesApi.RegisterAmounts amounts, long customerId, List<Long> lineIds) {
   }
 
   /**
@@ -182,9 +199,95 @@ public class SalesPostingService {
         sale.customerReference(), sale.salesStaffId(), sale.discountPercent(), sale.discountAmount(),
         sale.discountReasonCode(), sale.lineDiscountTotal(), sale.orderDiscountTotal(), sale.subtotal(),
         sale.taxTotal(), sale.total(), now, rc.userId()), lines));
-    Outcome o = post(uow, rc, id, null, false);
+    return posted(post(uow, rc, id, null, false));
+  }
+
+  private static SalesApi.PostedSale posted(Outcome o) {
     return new SalesApi.PostedSale(o.invoiceId(), o.invoiceNo(), o.total(), o.entry().id(), o.entry().entryNo(),
-        o.receivablesAccountId(), o.ledgerEntryId(), o.siteId(), o.amounts());
+        o.receivablesAccountId(), o.ledgerEntryId(), o.siteId(), o.amounts(), o.customerId(), o.lineIds());
+  }
+
+  /**
+   * SalesApi.postCredit (§28.7, §28.12): a credit note of a posted invoice,
+   * its lines RETURN credits of the invoice's lines (their product,
+   * description, unit, tax category and sales staff the line's), written as
+   * a draft in the caller's transaction and posted as any credit note:
+   * posting locks the invoice and prices the lines from what remains of
+   * theirs. 409 INVOICE_NOT_CREDITABLE for an invoice that isn't a posted
+   * one; 422 lines[i].creditedLineId NOT_A_LINE_OF_THE_INVOICE.
+   */
+  SalesApi.PostedSale postCredit(UnitOfWork uow, RequestContext rc, SalesApi.Credit credit) {
+    long companyId = rc.companyId();
+    PostingInvoice invoice = findInvoice.execute(uow, new FindInvoiceOperation.Input(companyId,
+        credit.creditedInvoiceId(), true)).filter(inv -> inv.kind() == InvoiceKind.INVOICE
+            && inv.status() == InvoiceStatus.POSTED)
+        .orElseThrow(() -> (ConflictException) new ConflictException("INVOICE_NOT_CREDITABLE", "Only a posted "
+            + "invoice not credited in full can be credited").param("invoiceNo",
+                String.valueOf(credit.creditedInvoiceId())));
+    Map<Long, SalesRepository.CreditedLine> originals = loadCreditedLines.execute(uow,
+        new LoadCreditedLinesOperation.Input(companyId, invoice.id()));
+    Validation v = Validation.check();
+    List<SalesRepository.CreditDraftLine> lines = new ArrayList<>();
+    for (int i = 0; i < credit.lines().size(); i++) {
+      SalesApi.CreditLine l = credit.lines().get(i);
+      SalesRepository.CreditedLine o = originals.get(l.creditedLineId());
+      if (o == null) {
+        v.add(SalesInvoiceService.LINES + "[" + i + "]." + SalesInvoiceLine.CREDITED_LINE_ID.name(),
+            "NOT_A_LINE_OF_THE_INVOICE", "the line credited isn't a line of the credited invoice");
+        continue;
+      }
+      lines.add(new SalesRepository.CreditDraftLine(i + 1, o.id(), o.productId(), o.description(), l.quantity(),
+          o.unitOfMeasureId(), o.unitQuantity(), o.stockQuantity(), o.unitPrice(), o.taxCategoryCode(),
+          l.returnToStock(), l.salesStaffId() != null ? l.salesStaffId() : o.salesStaffId()));
+    }
+    v.throwIfInvalid();
+    long id = insertCreditDraft.execute(uow, new InsertCreditDraftOperation.Input(companyId, invoice, credit.date(),
+        credit.locationId(), credit.customerReference(), lines, clock.instant(), rc.userId()));
+    return posted(post(uow, rc, id, null, false));
+  }
+
+  /**
+   * SalesApi.quoteReturns: each ask priced by CreditPricing against what
+   * remains of its line, asks of one invoice taken in order together.
+   */
+  List<SalesApi.ReturnQuote> quoteReturns(UnitOfWork uow, long companyId, List<SalesApi.ReturnAsk> asks) {
+    Map<Long, Long> invoices = invoicesOfLines.execute(uow, new InvoicesOfLinesOperation.Input(companyId,
+        asks.stream().map(SalesApi.ReturnAsk::invoiceLineId).distinct().toList()));
+    Map<Long, List<Integer>> byInvoice = new LinkedHashMap<>();
+    for (int k = 0; k < asks.size(); k++) {
+      Long invoiceId = invoices.get(asks.get(k).invoiceLineId());
+      if (invoiceId != null) {
+        byInvoice.computeIfAbsent(invoiceId, x -> new ArrayList<>()).add(k);
+      }
+    }
+    SalesApi.ReturnQuote[] out = new SalesApi.ReturnQuote[asks.size()];
+    for (Map.Entry<Long, List<Integer>> e : byInvoice.entrySet()) {
+      PostingInvoice inv = findInvoice.execute(uow, new FindInvoiceOperation.Input(companyId, e.getKey(), false))
+          .orElse(null);
+      if (inv == null || inv.kind() != InvoiceKind.INVOICE) {
+        continue;
+      }
+      Currency currency = currencies.currency(uow, companyId, inv.currencyId()).orElseThrow();
+      Map<Long, SalesRepository.CreditedLine> lines = loadCreditedLines.execute(uow,
+          new LoadCreditedLinesOperation.Input(companyId, inv.id()));
+      List<CreditPricing.Credit> credits = e.getValue().stream().map(k -> new CreditPricing.Credit(
+          asks.get(k).invoiceLineId(), CreditKind.RETURN, asks.get(k).quantity(), null)).toList();
+      List<CreditPricing.Priced> priced = CreditPricing.price(loadOriginals.execute(uow,
+          new LoadCreditOriginalsOperation.Input(companyId, inv.id())), credits,
+          currency.getDefaultFractionDigits());
+      for (int j = 0; j < credits.size(); j++) {
+        int k = e.getValue().get(j);
+        SalesRepository.CreditedLine l = lines.get(asks.get(k).invoiceLineId());
+        CreditPricing.Priced p = priced.get(j);
+        Map<TaxKind, BigDecimal> taxes = new EnumMap<>(TaxKind.class);
+        p.taxes().forEach(t -> taxes.merge(t.rate().kind(), t.tax(), BigDecimal::add));
+        out[k] = new SalesApi.ReturnQuote(l.id(), inv.id(), inv.invoiceNo(), inv.status().name(), inv.customerId(),
+            inv.invoiceDate(), l.productId(), l.description(), l.unitOfMeasureId(), l.unitQuantity(),
+            l.stockQuantity(), l.taxCategoryCode(), l.salesStaffId(), l.quantity(), p.remainingUnits(),
+            p.unitPrice(), p.amount(), taxes, p.taxTotal(), p.problem() == CreditPricing.Problem.EXCEEDS_SOLD);
+      }
+    }
+    return java.util.Collections.unmodifiableList(java.util.Arrays.asList(out));
   }
 
   /** @param ownEntry write the posting's own register entry: false for a POS sale, whose caller writes one */
@@ -196,7 +299,7 @@ public class SalesPostingService {
                 ? new ConflictException("ALREADY_POSTED", "The invoice is already posted")
                 : new ResourceNotFoundException("NOT_FOUND", "salesInvoice not found"));
     PostingInvoice invoice = loaded.invoice();
-    List<PostingLine> lines = loaded.lines();
+    List<PostingLine> lines = new ArrayList<>(loaded.lines());
     if (invoice.status() != InvoiceStatus.DRAFT) {
       throw new ConflictException("ALREADY_POSTED", "The invoice is already posted");
     }
@@ -223,6 +326,18 @@ public class SalesPostingService {
     PostingInvoice credited = creditNote && invoice.creditedInvoiceId() != null
         ? credited(uow, companyId, invoice, v)
         : null;
+    // credited lines priced again under the invoice's lock: credit notes posted since the draft moved what remains
+    SortedMap<Integer, CreditPricing.Priced> priced = credited == null ? new TreeMap<>()
+        : priceCredits(uow, companyId, credited, lines, v);
+    Map<Long, SalesRepository.CreditedAmount> creditedAmounts = new LinkedHashMap<>();
+    for (Map.Entry<Integer, CreditPricing.Priced> e : priced.entrySet()) {
+      PostingLine line = lines.get(e.getKey());
+      if (line.creditKind() == CreditKind.RETURN) {
+        creditedAmounts.put(line.id(), new SalesRepository.CreditedAmount(e.getValue().unitPrice(),
+            e.getValue().amount()));
+        lines.set(e.getKey(), line.withAmount(e.getValue().amount()));
+      }
+    }
     CommissionPostingService.Allocation allocation = commissions.allocate(uow, companyId, invoice, lines, v);
     v.throwIfInvalid();
     // a live, enabled customer from here on: a missing one was refused just above
@@ -236,11 +351,15 @@ public class SalesPostingService {
     for (int i = 0; i < lines.size(); i++) {
       Money amount = Money.of(lines.get(i).lineAmount(), currency);
       subtotal = subtotal.plus(amount);
-      taxLines.add(new TaxLine(String.valueOf(i), amount, lines.get(i).taxCategoryCode()));
+      if (!priced.containsKey(i)) {
+        taxLines.add(new TaxLine(String.valueOf(i), amount, lines.get(i).taxCategoryCode()));
+      }
     }
-    // a credit note of an invoice is taxed as the invoice was: at its date
-    TaxResult tax = taxes.calculate(uow, companyId, new TaxRequest(credited != null ? credited.invoiceDate()
-        : invoice.invoiceDate(), invoice.placeOfSupply(), currency, taxLines));
+    // a credit note of an invoice is taxed as the invoice was: at its date; its credited lines keep the taxes of
+    // the lines they credit, pro rata (§19's snapshots)
+    TaxResult computed = taxLines.isEmpty() ? null : taxes.calculate(uow, companyId, new TaxRequest(credited != null
+        ? credited.invoiceDate() : invoice.invoiceDate(), invoice.placeOfSupply(), currency, taxLines));
+    TaxResult tax = priced.isEmpty() ? computed : Credits.combine(currency, computed, priced);
     Money total = subtotal.plus(tax.taxTotal());
     if (total.amount().signum() <= 0) {
       throw new ConflictException("TOTAL_NOT_POSITIVE", "An invoice's total must be above zero: credit with a "
@@ -349,7 +468,7 @@ public class SalesPostingService {
         byKind.getOrDefault(TaxKind.HST, zero).amount(), byKind.getOrDefault(TaxKind.QST, zero).amount(),
         byKind.getOrDefault(TaxKind.PST, zero).amount(), tax.taxTotal().amount(), total.amount(), baseSubtotal,
         journal.receivables().amount()), lineTaxes,
-        snapshots, rc.requestId()));
+        snapshots, creditedAmounts, rc.requestId()));
     stock.record(uow, companyId, moved, entry.id());
     commissions.record(uow, companyId, invoice, lines, allocation, products, rate, base, now, rc.userId());
     if (credited != null) {
@@ -380,7 +499,59 @@ public class SalesPostingService {
     eventBus.publish(uow, new SalesInvoicePosted(companyId, rc.userId(), invoiceId, invoice.kind().name(), invoiceNo,
         invoice.customerId(), invoice.creditedInvoiceId(), invoice.invoiceDate(), invoice.dueDate(),
         currency.getCurrencyCode(), total.amount(), rate, journal.receivables().amount(), entry.id()));
-    return new Outcome(invoiceId, invoiceNo, total.amount(), entry, receivables, ledgerEntryId, siteId, amounts);
+    return new Outcome(invoiceId, invoiceNo, total.amount(), entry, receivables, ledgerEntryId, siteId, amounts,
+        invoice.customerId(), lines.stream().map(PostingLine::id).toList());
+  }
+
+  /**
+   * The credit note's lines that credit lines of {@code credited}, priced
+   * from what remains of them (CreditPricing, §28.7), by index: a RETURN of
+   * its units, a PRICE credit at its amount as saved. More than remains is
+   * 422 lines[i].quantity CREDIT_EXCEEDS_SOLD or lines[i].unitPrice
+   * CREDIT_EXCEEDS_LINE (params remaining, lineNo), added to {@code v}. A
+   * line naming a line of another invoice is left to the stock plan's
+   * refusal.
+   */
+  private SortedMap<Integer, CreditPricing.Priced> priceCredits(UnitOfWork uow, long companyId,
+      PostingInvoice credited, List<PostingLine> lines, Validation v) {
+    SortedMap<Integer, CreditPricing.Priced> out = new TreeMap<>();
+    if (lines.stream().noneMatch(l -> l.creditedLineId() != null)) {
+      return out;
+    }
+    Map<Long, CreditPricing.Original> originals = loadOriginals.execute(uow,
+        new LoadCreditOriginalsOperation.Input(companyId, credited.id()));
+    Map<Long, Long> lineNos = new HashMap<>();
+    loadCreditedLines.execute(uow, new LoadCreditedLinesOperation.Input(companyId, credited.id()))
+        .forEach((id, l) -> lineNos.put(id, l.lineNo()));
+    List<Integer> order = new ArrayList<>();
+    List<CreditPricing.Credit> asks = new ArrayList<>();
+    for (int i = 0; i < lines.size(); i++) {
+      PostingLine l = lines.get(i);
+      if (l.creditedLineId() == null || !originals.containsKey(l.creditedLineId())) {
+        continue;
+      }
+      CreditKind kind = l.creditKind() == null ? CreditKind.RETURN : l.creditKind();
+      order.add(i);
+      asks.add(new CreditPricing.Credit(l.creditedLineId(), kind, l.quantity(), l.lineAmount()));
+    }
+    Currency currency = currencies.currency(uow, companyId, credited.currencyId()).orElseThrow();
+    List<CreditPricing.Priced> priced = CreditPricing.price(originals, asks, currency.getDefaultFractionDigits());
+    for (int k = 0; k < order.size(); k++) {
+      int i = order.get(k);
+      CreditPricing.Priced p = priced.get(k);
+      out.put(i, p);
+      long lineNo = lineNos.getOrDefault(asks.get(k).lineId(), 0L);
+      if (p.problem() == CreditPricing.Problem.EXCEEDS_SOLD) {
+        v.add(SalesInvoiceService.LINES + "[" + i + "]." + SalesInvoiceLine.QUANTITY.name(), "CREDIT_EXCEEDS_SOLD",
+            "only " + p.remainingUnits().stripTrailingZeros().toPlainString() + " remain to credit on line "
+                + lineNo, Validation.params("remaining", p.remainingUnits(), "lineNo", lineNo));
+      } else if (p.problem() == CreditPricing.Problem.EXCEEDS_LINE) {
+        v.add(SalesInvoiceService.LINES + "[" + i + "]." + SalesInvoiceLine.UNIT_PRICE.name(),
+            "CREDIT_EXCEEDS_LINE", "only " + p.remainingAmount().toPlainString() + " remain to credit on line "
+                + lineNo, Validation.params("remaining", Money.of(p.remainingAmount(), currency), "lineNo", lineNo));
+      }
+    }
+    return out;
   }
 
   /**

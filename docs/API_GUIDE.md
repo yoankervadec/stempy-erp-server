@@ -1235,7 +1235,7 @@ A credit note naming no invoice (a goodwill credit) is computed and posted like 
 
 **Stock coming back** (docs/ARCHITECTURE.md §30.8). A credit note's lines of `INVENTORY` products bring their quantity back to its `locationId`: the credited invoice's location by default (a new unlinked one: the setup's), any enabled location, a defective shelf included. Each line has `returnToStock` (default `true`); `false` credits money only (a price adjustment): nothing moves.
 - **`creditedLineId`**: the line of the credited invoice this line gives back. Left out, the line takes its `productId`, `description`, `unitOfMeasureId`, `taxCategoryCode` and `unitPrice` (the price actually paid: its amount after every discount, over its quantity). Its stock comes back at the **cost it left at**, so the sale and the return net to zero in cost of goods sold; a line without one comes back at the location's average.
-- Not more than was sold comes back per invoice line, counting posted credit notes' `returnToStock` lines: the warning `lines[i].quantity: RETURN_EXCEEDS_SOLD` (params `lineNo`, `remaining`), an error when posting. A money-only line doesn't count.
+- **`creditKind`** (since 2026-12-17) on a line naming `creditedLineId`: `RETURN` (default: units given back) or `PRICE` (money only; `returnToStock` is then false). A `RETURN` line's `unitPrice` is the server's (sending another is `READ_ONLY`): of what remains of the invoice line, its share of the amount, the last units taking the rest, and its taxes are the invoice line's as charged, in proportion. A `PRICE` line takes the `unitPrice` given, its taxes in proportion. Not more than remains: the warning `lines[i].quantity: CREDIT_EXCEEDS_SOLD` (params `lineNo`, `remaining`) or `lines[i].unitPrice: CREDIT_EXCEEDS_LINE`, errors (`422`) when posting. `creditKind` without `creditedLineId`: `CREDITED_LINE_REQUIRED`; a discount on a `RETURN` line: `NOT_APPLICABLE`.
 - Errors on `lines[i].creditedLineId`: `NOT_A_CREDIT_NOTE` (on an invoice), `CREDITED_INVOICE_REQUIRED` (no `creditedInvoiceId`), `NOT_A_LINE_OF_THE_INVOICE`, `CREDITED_LINE_OTHER_PRODUCT` (param `lineNo`).
 - The entry mirrors the sale's: inventory debited, cost of goods sold credited.
 
@@ -1748,7 +1748,7 @@ The back office side of the POS (docs/ARCHITECTURE.md §33.2, §33.5, §33.15 st
   - Flags left out on create follow the kind: cash is counted, opens the drawer and gives change; a cheque is counted and opens the drawer; a card is counted; gift cards and store credit are none of these. Every kind may refund.
   - `422 givesChange: CHANGE_ONLY_CASH`. Cash posts to the register's till: `422 glAccountId: CASH_HAS_NO_ACCOUNT` when one is named. Every other kind needs its account: `422 glAccountId: ACCOUNT_REQUIRED`, and the account checks above.
   - One tender type per card brand (DEBIT, VISA, MC), so the closing report matches the processor's statement.
-- **Stores**: `code`, `name`, `siteId`, `walkInCustomerId` (required: who a sale without a customer is invoiced to), `defaultSalesStaffId`, `returnDays` (default 30), `priceAdjustmentDays` (default 14), `minimumDepositPercent`, `maxCashRefund` (none: no limit), `receiptHeaderFr`, `receiptHeaderEn`, `receiptFooterFr`, `receiptFooterEn` (500 each, multi-line), `glDimensionValueId`, `isEnabled`.
+- **Stores**: `code`, `name`, `siteId`, `walkInCustomerId` (required: who a sale without a customer is invoiced to), `defaultSalesStaffId`, `returnDays` (default 30), `priceAdjustmentDays` (default 14), `minimumDepositPercent`, `receiptHeaderFr`, `receiptHeaderEn`, `receiptFooterFr`, `receiptFooterEn` (500 each, multi-line), `glDimensionValueId`, `isEnabled`.
   - `siteId` is fixed once created, one store per site (`422 siteId: ALREADY_EXISTS`). It must be a store (`NOT_A_STORE`) with a default location, where the registers' stock leaves from (`SITE_WITHOUT_DEFAULT_LOCATION`, with `params.code`): set the site's `defaultLocationId` first (§5).
   - `422 walkInCustomerId: CUSTOMER_DISABLED`, `defaultSalesStaffId: SALES_STAFF_DISABLED`.
   - A store's walk-in customer can't be deleted (`409`, `_meta.can.delete` false); disable it or change the store.
@@ -1880,6 +1880,31 @@ PATCH /pos/carts/42
 - **With an approval**, the approver's limits are checked instead: what they don't cover is `APPROVAL_REQUIRED` with their limits, plus `approval: APPROVER_LIMIT_EXCEEDED` (`params.employeeNo`). Approving limits takes `pos.sale.make`.
 - **What was approved stays** while it doesn't grow: a line of the same product at a unit price no lower and a discount no larger in percent (more units at the same percentage keep it), the cart's discount no larger in percent. It keeps its approver; more is asked again. A line or cart discount within the cashier's own limits clears the approver.
 - **Completing** posts the discounts and overrides with their reason codes on the invoice (§13m), as a back-office invoice does.
+
+## 13p. POS returns with a receipt, and refunds
+
+Goods brought back at the till on their receipt (docs/ARCHITECTURE.md §33.10, §33.15 step 5a). Till routes: a POS session's token, the workstation's `X-Device-Key`, `pos.sale.make`.
+
+**Find the receipt**: `GET /pos/receipts?receiptNo=&customerId=&date=&total=&limit=` lists the company's completed transactions, any store, newest first (`{data: [{id, receiptNo, businessDate, completedAt, store, register, customer, total, lines}]}`). `GET /pos/receipts/{id}` answers `{receipt, late, lines}`: each sale line with `remaining` (what may still come back) and `refundable` (what all of it gives back, taxes included); `late` when the receipt is past the till's store's return days.
+
+**Bring lines back** into the register's open cart:
+
+```json
+POST /pos/carts/42/returns
+{ "version": 3, "lines": [ { "lineId": 881, "quantity": "1", "locationId": 2 } ],
+  "approval": { "employeeNo": "S-1", "pin": "1234" } }
+```
+
+- `lineId` is the receipt's line; `quantity` defaults to 1; `locationId` (a location of the store's site, a defective shelf too) defaults to the cart's. A line already brought back to the same place takes the quantity on. Answers as `PATCH` (`{cart, checkout, warnings}`). A `PATCH` adding `{"lineKind": "RETURN", "returnOfLineId": 881, "quantity": "1"}` does the same.
+- A return line (`lineKind: RETURN`) takes the original line's product, description, unit, tax category and sales staff; its `unitPrice` is what remains of the price paid per unit, and its `lineAmount` and `taxAmount` are **below zero**: the original taxes, in proportion, the last units taking exactly what remains. The cart's totals go below zero.
+- Refusals (`422`): `lines[i].returnOfLineId: NOT_RETURNABLE` (not a sale line of a completed receipt), `lines[i].quantity: RETURN_EXCEEDS_SOLD` (`remaining`, `lineNo`), `lines[i].locationId: LOCATION_OF_ANOTHER_SITE` or `LOCATION_DISABLED`, `NOT_APPLICABLE` on a return line's discount or override and on the cart's discount, `lines: MIXED_CART` (sales and returns in one cart wait for exchanges).
+- **Permissions**: `pos.return.make` for each line added or grown, `pos.return.late` too past the return days. Without them `403 PERMISSION_DENIED`; send again with an `approval` (§13o) from one employee holding both. The approver is the line's `approvedByEmployeeId`.
+
+**Refund**: `POST /pos/carts/{id}/payments` as for a sale (§13m), `amount` being what is handed back (positive; stored and answered below zero). The checkout's `balance` and `cashDue` are below zero; cash is in whole nickels and never more than is due (`amount: REFUND_EXCEEDS_DUE`, `params.due`); `tenderTypeId: TENDER_NOT_REFUNDABLE` for a tender type that doesn't refund. The tender types the original receipts were paid with take back up to what they kept; another one, or more, needs `pos.refund.otherTender` (`403 PERMISSION_DENIED`, then an `approval` in the payment's body). Any card may take a card refund.
+
+**Complete** (`POST .../complete`) as a sale: the cart becomes a receipt with `invoiceId` null, and posts a credit note per original invoice and location (`customerReference` the return's receipt number), the stock back at its cost, the refund in the customer ledger (`REFUND`), the tenders' entry and a sales register entry below zero. `409 NOT_RETURNABLE` or `CART_TOTAL_CHANGED` when something changed meanwhile (another till returned the same goods): change the cart to price it again.
+
+**The receipt** (§13n) prints a return line at what it gives back with "Return - receipt ..." under it (`lines[i].returnOf`); refund tenders show below zero.
 
 ## 14. Optional: a second user and company, to test permissions
 

@@ -20,6 +20,9 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindD
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindSetupIdOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCommissionReportOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.InsertCreditDraftOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.InvoicesOfLinesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCreditOriginalsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCreditedLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCustomerActivityOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadInvoiceForPostingOperation;
@@ -140,7 +143,9 @@ public class SalesModule implements ERPModule {
         new FindInvoiceOperation(repository), new ApplyCreditOperation(repository, serviceRegistry.get(AuditLog.class)),
         commissions, new SalesStockService(inventory, new LoadCreditedLinesOperation(repository),
             new RecordLineStockOperation(repository)), inventory, recordEntry, recordLedgerEntry,
-        new FindLedgerEntryOperation(ledgerRepository), new InsertSaleDraftOperation(repository));
+        new FindLedgerEntryOperation(ledgerRepository), new InsertSaleDraftOperation(repository),
+        new LoadCreditOriginalsOperation(repository), new LoadCreditedLinesOperation(repository),
+        new InsertCreditDraftOperation(repository), new InvoicesOfLinesOperation(repository));
     serviceRegistry.register(SalesApi.class, new SalesApiService(recordEntry, posting, recordLedgerEntry, clock));
     var hasInvoices = new CheckCustomerInvoicesOperation(repository);
     serviceRegistry.get(CustomersApi.class).addUsageCheck((uow, companyId, customerId) ->
@@ -188,7 +193,7 @@ public class SalesModule implements ERPModule {
         .collection(SalesInvoice.LINES_REL)
         .rules(new SalesInvoiceService(customers, items, serviceRegistry.get(PricingApi.class), taxes, company,
             findInvoice, staff, inventory, new FindDefaultLocationOperation(repository),
-            new LoadCreditedLinesOperation(repository)));
+            new LoadCreditedLinesOperation(repository), new LoadCreditOriginalsOperation(repository)));
     documents.register(routes, INVOICES_PATH, invoices, INVOICE);
     // posted invoices and credit notes (§28.12): their own tables, read only but for their record actions; a
     // posted one's history holds its draft's

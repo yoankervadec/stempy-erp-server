@@ -18,7 +18,9 @@ import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi.Li
  * Each tender's account is debited with what the store kept in it (cash: the
  * till, net of the change), receivables credited with the invoice's total.
  * The cash rounding (§33.1) balances it: rounded down, the rounding account
- * is debited; rounded up, credited.
+ * is debited; rounded up, credited. A refund (§33.10) is the same entry
+ * turned around: the tenders credited, receivables debited with the credit
+ * notes' totals.
  */
 final class CheckoutJournal {
 
@@ -28,29 +30,44 @@ final class CheckoutJournal {
   }
 
   /**
+   * @param documents    what the payment settles, as the description names
+   *                     it ("invoice 0003-000042", "credit note CN-000007")
    * @param kept         account -> what the store kept in it, in the order to
-   *                     show; zero amounts are left out
+   *                     show; zero amounts are left out; below zero: given
+   *                     back (a refund), credited
    * @param cashRounding the rounded cash due less the exact one
-   * @param receivables  the invoice's total in the base currency
+   * @param receivables  receivables account -> the invoice's total (or below
+   *                     zero, the credit notes') in the base currency
    */
-  static JournalEntryRequest tenders(LocalDate date, long transactionId, String receiptNo, String invoiceNo,
-      Map<Long, BigDecimal> kept, BigDecimal cashRounding, Long roundingAccountId, long receivablesAccountId,
-      BigDecimal receivables) {
-    JournalEntryRequest entry = JournalEntryRequest.of(date, "POS receipt " + receiptNo + " - payment of invoice "
-        + invoiceNo).source(SOURCE, transactionId, receiptNo);
+  static JournalEntryRequest tenders(LocalDate date, long transactionId, String receiptNo, String documents,
+      Map<Long, BigDecimal> kept, BigDecimal cashRounding, Long roundingAccountId, Map<Long, BigDecimal> receivables) {
+    boolean refund = receivables.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add).signum() < 0;
+    JournalEntryRequest entry = JournalEntryRequest.of(date, "POS receipt " + receiptNo + (refund ? " - refund of "
+        : " - payment of ") + documents).source(SOURCE, transactionId, receiptNo);
     for (Map.Entry<Long, BigDecimal> e : kept.entrySet()) {
-      if (e.getValue().signum() != 0) {
-        entry = entry.line(LineRequest.debit(e.getKey(), e.getValue()));
-      }
+      entry = debit(entry, e.getKey(), e.getValue(), null);
     }
     if (cashRounding.signum() < 0) {
-      entry = entry.line(LineRequest.debit(roundingAccountId, cashRounding.negate()).description("cash rounding"));
+      entry = debit(entry, roundingAccountId, cashRounding.negate(), "cash rounding");
     }
-    entry = entry.line(LineRequest.credit(receivablesAccountId, receivables));
+    for (Map.Entry<Long, BigDecimal> e : receivables.entrySet()) {
+      entry = debit(entry, e.getKey(), e.getValue().negate(), null);
+    }
     if (cashRounding.signum() > 0) {
-      entry = entry.line(LineRequest.credit(roundingAccountId, cashRounding).description("cash rounding"));
+      entry = debit(entry, roundingAccountId, cashRounding.negate(), "cash rounding");
     }
     return entry;
+  }
+
+  /** A debit of {@code amount}: a credit when below zero, nothing when zero. */
+  private static JournalEntryRequest debit(JournalEntryRequest entry, long accountId, BigDecimal amount,
+      String description) {
+    if (amount.signum() == 0) {
+      return entry;
+    }
+    LineRequest line = amount.signum() > 0 ? LineRequest.debit(accountId, amount)
+        : LineRequest.credit(accountId, amount.negate());
+    return entry.line(description == null ? line : line.description(description));
   }
 
   /** The entry with the store's dimension (code -> value code) on every line; as it is when there is none. */

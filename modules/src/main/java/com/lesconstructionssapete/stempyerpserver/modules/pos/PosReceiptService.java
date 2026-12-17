@@ -382,7 +382,12 @@ public class PosReceiptService {
   private static Receipt.Line line(ReceiptLine l, boolean gift, String currencyCode) {
     if (gift) {
       return new Receipt.Line(l.lineNo(), l.productNo(), l.description(), l.quantity().stripTrailingZeros(),
-          l.unitCode(), null, null, null, null);
+          l.unitCode(), null, null, null, null, l.returnOf());
+    }
+    if (l.returnOf() != null) {
+      // a return: what it gives back, at the price paid; no discount of its own
+      return new Receipt.Line(l.lineNo(), l.productNo(), l.description(), l.quantity().stripTrailingZeros(),
+          l.unitCode(), money(l.unitPrice()), money(l.lineAmount()), null, null, l.returnOf());
     }
     BigDecimal gross = Money.of(l.unitPrice(), Currency.getInstance(currencyCode)).times(l.quantity())
         .rounded().amount();
@@ -390,7 +395,7 @@ public class PosReceiptService {
     boolean discounted = off.signum() > 0;
     return new Receipt.Line(l.lineNo(), l.productNo(), l.description(), l.quantity().stripTrailingZeros(),
         l.unitCode(), money(l.unitPrice()), money(gross), discounted ? percent(l.discountPercent()) : null,
-        discounted ? money(off) : null);
+        discounted ? money(off) : null, null);
   }
 
   /** A discount's percentage as the receipt shows it ("10", "12.5"); null when given as an amount. */

@@ -48,9 +48,11 @@ public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String l
    * @param discountPercent the line's discount as a percentage, null when given as an amount
    * @param discount        what the line's discount took off, null for none
    *                        (unitPrice, amount and discount null on a gift receipt)
+   * @param returnOf        a return's: the receipt it was bought on (its amount below zero, no discount);
+   *                        null for a sale
    */
   public record Line(int lineNo, String productNo, String description, BigDecimal quantity, String unitCode,
-      BigDecimal unitPrice, BigDecimal amount, BigDecimal discountPercent, BigDecimal discount) {
+      BigDecimal unitPrice, BigDecimal amount, BigDecimal discountPercent, BigDecimal discount, String returnOf) {
   }
 
   /**

@@ -24,13 +24,15 @@ final class CheckoutForms {
   }
 
   /**
-   * POST /pos/carts/{id}/payments.
+   * POST /pos/carts/{id}/payments. On a cart below zero, {@code amount} is
+   * what is given back (a refund, stored below zero).
    *
    * @param reference a cheque's number, a card's approval code
    * @param bank      a cheque's bank
    * @param cardLast4 a card's last 4 digits
    */
-  record Pay(long tenderTypeId, BigDecimal amount, String reference, String bank, String cardLast4) {
+  record Pay(long tenderTypeId, BigDecimal amount, String reference, String bank, String cardLast4,
+      TillApprovals.Approval approval) {
   }
 
   /** POST /pos/carts/{id}/complete {version}: optional. */
@@ -40,7 +42,7 @@ final class CheckoutForms {
   static Pay pay(JsonNode body) {
     JsonNode b = object(body);
     Validation v = Validation.check();
-    unknown(v, b, Set.of("tenderTypeId", "amount", "reference", "bank", "cardLast4"));
+    unknown(v, b, Set.of("tenderTypeId", "amount", "reference", "bank", "cardLast4", TillApprovals.FIELD));
     Long tender = null;
     JsonNode t = b.get("tenderTypeId");
     if (t == null || t.isNull()) {
@@ -54,8 +56,12 @@ final class CheckoutForms {
     String reference = text(v, "reference", b.get("reference"), 50);
     String bank = text(v, "bank", b.get("bank"), 100);
     String last4 = text(v, "cardLast4", b.get("cardLast4"), 4);
+    TillApprovals.Approval approval = TillApprovals.read(v, b);
+    if (!v.isValid() && approval != null) {
+      approval.wipe();
+    }
     v.throwIfInvalid();
-    return new Pay(tender, amount, reference, bank, last4);
+    return new Pay(tender, amount, reference, bank, last4, approval);
   }
 
   static Complete complete(JsonNode body) {

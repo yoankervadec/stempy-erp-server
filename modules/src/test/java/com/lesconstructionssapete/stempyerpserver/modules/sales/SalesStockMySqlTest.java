@@ -10,6 +10,7 @@ import java.util.TreeMap;
 
 import org.junit.jupiter.api.AfterAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -363,28 +364,68 @@ class SalesStockMySqlTest {
     long beams = product("INVENTORY");
     opening(beams, STOCK, "10", "4");
     JsonNode sold = ok(200, post(id(ok(201, invoice("", line(beams, "3"))))));
-    // credited at a token price: what is tested is the quantity, not what remains to credit on the invoice
-    String credit = "{\"creditedLineId\": %d, \"quantity\": \"%s\", \"unitPrice\": \"1\"}";
+    // a RETURN is credited at what was sold: its price is the server's
+    String credit = "{\"creditedLineId\": %d, \"quantity\": \"%s\"}";
     long soldLine = id(sold.get("lines").get(0));
+    assertEquals(List.of("lines[0].unitPrice:READ_ONLY"), errors(creditNote(id(sold), "",
+        "{\"creditedLineId\": %d, \"quantity\": \"1\", \"unitPrice\": \"1\"}".formatted(soldLine))));
     ok(200, post(id(ok(201, creditNote(id(sold), "", credit.formatted(soldLine, "2"))))));
 
     // one left: two lines of one each are fine on their own, not together
     JsonNode draft = ok(201, creditNote(id(sold), "", credit.formatted(soldLine, "1"), credit.formatted(soldLine,
         "1")));
     JsonNode calculated = ok(200, send("POST", INVOICES + "/" + id(draft) + "/calculate", "{}"));
-    assertEquals(List.of("lines[1].quantity:RETURN_EXCEEDS_SOLD"), problems(calculated.get("warnings")));
-    assertEquals(List.of("lines[1].quantity:RETURN_EXCEEDS_SOLD"), errors(post(id(draft))));
+    assertEquals(List.of("lines[1].quantity:CREDIT_EXCEEDS_SOLD"), problems(calculated.get("warnings")));
+    assertEquals(List.of("lines[1].quantity:CREDIT_EXCEEDS_SOLD"), errors(post(id(draft))));
     assertEquals(0, new BigDecimal("9").compareTo(onHand(beams, STOCK)));
 
-    // a credit of money only doesn't count: it brings nothing back
+    // a credit of money only doesn't count: it brings nothing back, and takes no unit
     JsonNode priceOnly = ok(200, post(id(ok(201, creditNote(id(sold), "",
-        "{\"creditedLineId\": %d, \"quantity\": \"3\", \"unitPrice\": \"5\", \"returnToStock\": false}"
+        "{\"creditedLineId\": %d, \"creditKind\": \"PRICE\", \"quantity\": \"3\", \"unitPrice\": \"5\"}"
             .formatted(soldLine))))));
     assertEquals(Map.of(), stockLines(priceOnly.get("journalEntryId").asLong()));
     assertEquals(List.of(), ledger(id(priceOnly)));
     assertTrue(priceOnly.get("lines").get(0).get("inventoryEntryId").isNull());
-    ok(200, post(id(ok(201, creditNote(id(sold), "", credit.formatted(soldLine, "1"))))));
+    assertFalse(priceOnly.get("lines").get(0).get("returnToStock").asBoolean());
+    // the last unit takes what remains of the line: 100 less the 15 of the price credit
+    JsonNode last = ok(200, post(id(ok(201, creditNote(id(sold), "", credit.formatted(soldLine, "1"))))));
+    assertAmount("85", last.get("lines").get(0).get("lineAmount"));
     assertEquals(0, new BigDecimal("10").compareTo(onHand(beams, STOCK)));
+  }
+
+  @Test
+  void aLineReturnedInThreeGoesNetsToZeroToTheCent() throws Exception {
+    // 3 x 3.33 = 9.99: GST 0.50 and QST 1.00 on the line; recalculating a third would give 0.17 and 0.33 each time
+    long service = id(ok(201, send("POST", "/masterdata/products", """
+        {"productNo": "THIRDS", "name": "Thirds", "type": "SERVICE", "unitAmount": "3.33", "currencyId": %d,
+         "unitOfMeasureId": %d, "productCategoryId": %d}""".formatted(cad, unit, category))));
+    JsonNode sold = ok(200, post(id(ok(201, invoice("", line(service, "3"))))));
+    assertAmount("0.50", sold.get("gstAmount"));
+    assertAmount("1.00", sold.get("qstAmount"));
+    long soldLine = id(sold.get("lines").get(0));
+    String one = "{\"creditedLineId\": %d, \"quantity\": \"1\"}".formatted(soldLine);
+    List<String> got = new ArrayList<>();
+    JsonNode note = null;
+    for (int i = 0; i < 3; i++) {
+      note = ok(200, post(id(ok(201, creditNote(id(sold), "", one)))));
+      assertEquals("RETURN", note.get("lines").get(0).get("creditKind").asText());
+      got.add(note.get("lines").get(0).get("lineAmount").asText() + " " + note.get("gstAmount").asText() + " "
+          + note.get("qstAmount").asText());
+    }
+    // each takes its share of what remains; the last takes exactly what is left
+    assertEquals(List.of("3.33 0.17 0.33", "3.33 0.17 0.34", "3.33 0.16 0.33"), got.stream()
+        .map(g -> String.join(" ", java.util.Arrays.stream(g.split(" ")).map(a -> new BigDecimal(a).setScale(2)
+            .toPlainString()).toList())).toList());
+    JsonNode invoice = ok(200, send("GET", SalesModule.POSTED_INVOICES_PATH + "/" + id(sold), null));
+    assertEquals("CANCELLED", invoice.get("status").asText(), "credited in full, to the cent");
+    assertAmount(sold.get("total").asText(), invoice.get("creditedTotal"));
+    // the snapshot of the last one is what remained of the line's
+    long lastLine = id(note.get("lines").get(0));
+    assertEquals(List.of("GST 0.1600", "QST 0.3300"), uow.executeReadOnly(u -> Jdbc.queryList(u, """
+        SELECT tax_kind, tax FROM sales_invoice_line_taxes WHERE line_id = ? ORDER BY tax_kind""",
+        rs -> rs.getString(1) + " " + rs.getBigDecimal(2).toPlainString(), lastLine)));
+    // nothing remains: the invoice is no longer creditable
+    assertEquals(List.of("creditedInvoiceId:INVOICE_NOT_CREDITABLE"), errors(creditNote(id(sold), "", one)));
   }
 
   @Test

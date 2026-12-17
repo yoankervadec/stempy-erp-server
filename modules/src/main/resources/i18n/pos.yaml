@@ -119,9 +119,6 @@ posStore.field.priceAdjustmentDays:
 posStore.field.minimumDepositPercent:
   en: Minimum deposit
   fr: Dépôt minimum
-posStore.field.maxCashRefund:
-  en: Largest cash refund without approval
-  fr: Remboursement comptant maximal sans approbation
 posStore.field.receiptHeaderFr:
   en: Receipt header (French)
   fr: En-tête du reçu (français)
@@ -776,6 +773,9 @@ receipt.discount:
 receipt.cartDiscount:
   en: Discount on the sale
   fr: Remise sur la vente
+receipt.returnOf:
+  en: Return - receipt {receiptNo}
+  fr: Retour - reçu {receiptNo}
 receipt.returnPolicy:
   en: Returns within {days} days with this receipt.
   fr: Retours acceptés dans les {days} jours avec ce reçu.
@@ -800,3 +800,30 @@ receipt.tax.PST:
 
 error.NOT_COMPLETED:
   fr: "Cette transaction n'est pas terminée : elle n'a pas de reçu"
+
+# ---- returns with a receipt and refunds (§33.15 step 5a) ----
+
+enum.LineKind.RETURN:
+  en: Return
+  fr: Retour
+posTransactionLine.field.returnOfLineId:
+  en: Line returned
+  fr: Ligne retournée
+posTransactionLine.field.locationId:
+  en: Returned to
+  fr: Retourné à
+posTransactionLine.field.postedLineId:
+  en: Posted line
+  fr: Ligne reportée
+posPayment.field.approvedByEmployeeId:
+  en: Refund approved by
+  fr: Remboursement approuvé par
+
+error.NOT_RETURNABLE:
+  fr: "Ce n'est pas une ligne d'une vente terminée"
+error.MIXED_CART:
+  fr: "Une transaction vend ou reprend, pas les deux, en attendant les échanges"
+error.TENDER_NOT_REFUNDABLE:
+  fr: Le mode de paiement {code} ne rembourse pas
+error.REFUND_EXCEEDS_DUE:
+  fr: "Plus que les {due} à rembourser"

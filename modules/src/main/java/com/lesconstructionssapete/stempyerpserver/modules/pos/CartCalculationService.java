@@ -24,8 +24,10 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Items
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.CartStore;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartStoreOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReturnOriginalsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Price;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesApi;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi.Employee;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
@@ -67,7 +69,9 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * TaxApi on it; totals.
  * Warnings: taxes that can't be computed (PLACE_OF_SUPPLY_REQUIRED, the tax
  * engine's codes), stock not available at the store (NOT_AVAILABLE, never
- * blocking: the customer holds it).
+ * blocking: the customer holds it). RETURN lines are CartReturns': priced
+ * from the line they bring back, with its taxes, negative, outside the
+ * discounts, TaxApi and the availability.
  *
  * <p>
  * validate: a quantity above zero; a product newly put on a line enabled
@@ -103,9 +107,11 @@ public class CartCalculationService implements DocumentRules {
   private final CompanyApi company;
   private final FindCartStoreOperation findStore;
   private final CartDiscounts discounts;
+  private final CartReturns returns;
 
   public CartCalculationService(ItemsApi items, PricingApi pricing, TaxApi taxes, CustomersApi customers,
-      StaffApi staff, InventoryApi inventory, CompanyApi company, FindCartStoreOperation findStore) {
+      StaffApi staff, InventoryApi inventory, CompanyApi company, SalesApi sales, FindCartStoreOperation findStore,
+      LoadReturnOriginalsOperation loadReturnOriginals) {
     this.items = items;
     this.pricing = pricing;
     this.taxes = taxes;
@@ -115,6 +121,8 @@ public class CartCalculationService implements DocumentRules {
     this.company = company;
     this.findStore = findStore;
     this.discounts = new CartDiscounts(pricing);
+    this.returns = new CartReturns(sales, inventory, (uow, companyId, ids) -> loadReturnOriginals.execute(uow,
+        new LoadReturnOriginalsOperation.Input(companyId, ids)));
   }
 
   // ---- record rules ----
@@ -156,6 +164,8 @@ public class CartCalculationService implements DocumentRules {
       }
     }
     Optional<Currency> currency = draft.currency(PosTransaction.TOTAL.name());
+    CartReturns.Priced returned = returns.price(uow, rc, draft);
+    CartReturns.fill(draft, returned, draft.get(PosTransaction.LOCATION_ID.name()));
     Map<Long, ProductInfo> products = products(uow, rc, draft);
     Map<Long, Price> prices = products.isEmpty() ? Map.of()
         : pricing.prices(uow, rc.companyId(), products.keySet(), rc.today());
@@ -163,7 +173,7 @@ public class CartCalculationService implements DocumentRules {
     for (int i = 0; i < draft.size(LINES); i++) {
       draft.set(LINES, i, PosTransactionLine.LINE_NO.name(), (long) i + 1);
       ProductInfo p = product(draft, i, products);
-      if (p != null) {
+      if (p != null && !CartReturns.isReturn(draft, i)) {
         fillLine(draft, i, p, prices.get(p.id()), currencyId);
       }
     }
@@ -175,7 +185,7 @@ public class CartCalculationService implements DocumentRules {
     List<Money> afterLine = new ArrayList<>();
     Money lineDiscounts = subtotal;
     for (int i = 0; i < draft.size(LINES); i++) {
-      Money gross = CartDiscounts.gross(draft, i);
+      Money gross = CartReturns.isReturn(draft, i) ? null : CartDiscounts.gross(draft, i);
       if (gross == null) {
         afterLine.add(null);
         continue;
@@ -192,7 +202,15 @@ public class CartCalculationService implements DocumentRules {
     draft.set(PosTransaction.ORDER_DISCOUNT_TOTAL.name(), orderDiscount);
     List<TaxLine> taxLines = new ArrayList<>();
     Map<String, Boolean> categories = new HashMap<>();
+    Map<TaxKind, Money> byKind = new EnumMap<>(TaxKind.class);
     for (int i = 0; i < draft.size(LINES); i++) {
+      if (CartReturns.isReturn(draft, i)) {
+        Money amount = CartReturns.amounts(draft, i, returned, currency.get(), byKind);
+        if (amount != null) {
+          subtotal = subtotal.plus(amount);
+        }
+        continue;
+      }
       if (afterLine.get(i) == null) {
         continue;
       }
@@ -206,11 +224,10 @@ public class CartCalculationService implements DocumentRules {
         taxLines.add(new TaxLine(String.valueOf(i), amount, category));
       }
     }
-    Map<TaxKind, Money> byKind = new EnumMap<>(TaxKind.class);
-    Money taxTotal = Money.zero(currency.get());
+    Money taxTotal = CartReturns.taxTotal(draft, returned, currency.get());
     Optional<TaxResult> result = taxes(uow, rc, draft, currency.get(), taxLines);
     if (result.isPresent()) {
-      taxTotal = result.get().taxTotal();
+      taxTotal = taxTotal.plus(result.get().taxTotal());
       for (RateTotal rate : result.get().rates()) {
         byKind.merge(rate.rate().kind(), rate.tax(), Money::plus);
       }
@@ -314,7 +331,7 @@ public class CartCalculationService implements DocumentRules {
     for (int i = 0; i < draft.size(LINES); i++) {
       ProductInfo p = product(draft, i, products);
       BigDecimal stock = stockQuantity(draft, i);
-      if (p != null && p.isInventory() && stock != null && stock.signum() > 0) {
+      if (p != null && !CartReturns.isReturn(draft, i) && p.isInventory() && stock != null && stock.signum() > 0) {
         wanted.merge(p.id(), stock, BigDecimal::add);
       }
     }
@@ -338,7 +355,7 @@ public class CartCalculationService implements DocumentRules {
       }
     }
     for (int i = 0; i < draft.size(LINES); i++) {
-      ProductInfo p = product(draft, i, products);
+      ProductInfo p = CartReturns.isReturn(draft, i) ? null : product(draft, i, products);
       SiteAvailability row = p == null ? null : byProduct.get(p.id());
       if (p != null && row != null && !row.isAvailable()) {
         draft.warn(LINES + "[" + i + "]." + PosTransactionLine.QUANTITY.name(), "NOT_AVAILABLE", "only "
@@ -372,7 +389,8 @@ public class CartCalculationService implements DocumentRules {
         v.add(at + PosTransactionLine.QUANTITY.name(), "MUST_BE_POSITIVE", "must be above zero");
       }
       ProductInfo p = product(draft, i, products);
-      boolean newlyNamed = draft.get(LINES, i, PosTransactionLine.PRODUCT_ID.name()) instanceof Long id
+      boolean newlyNamed = !CartReturns.isReturn(draft, i)
+          && draft.get(LINES, i, PosTransactionLine.PRODUCT_ID.name()) instanceof Long id
           && !id.equals(draft.stored(LINES, i, PosTransactionLine.PRODUCT_ID.name()));
       if (p == null || !newlyNamed) {
         continue;
@@ -386,6 +404,7 @@ public class CartCalculationService implements DocumentRules {
       }
     }
     discounts.validate(uow, rc, draft, v);
+    returns.validate(uow, rc, draft, site(uow, rc, draft).orElse(null), v);
     String customerField = PosTransaction.CUSTOMER_ID.name();
     if (draft.get(customerField) instanceof Long id && !id.equals(draft.stored(customerField))) {
       customers.customer(uow, rc.companyId(), id).filter(c -> !c.isEnabled()).ifPresent(c -> v.add(customerField,

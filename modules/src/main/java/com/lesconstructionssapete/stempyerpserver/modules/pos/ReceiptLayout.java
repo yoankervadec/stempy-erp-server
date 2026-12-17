@@ -104,6 +104,9 @@ public final class ReceiptLayout {
       } else if (!gift && !one) {
         w.left("  " + w.quantity(l.quantity()) + " " + l.unitCode() + " x " + w.money(l.unitPrice()));
       }
+      if (l.returnOf() != null) {
+        w.left("  " + labels.get("returnOf", Map.of("receiptNo", l.returnOf())));
+      }
       if (!gift && l.discount() != null) {
         w.sides("  " + discountLabel(labels.get("discount"), l.discountPercent(), w), "-" + w.money(l.discount()),
             false);

@@ -5,12 +5,17 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxKind;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxRateInfo;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
@@ -92,7 +97,13 @@ public class SalesRepository {
    */
   public record PostingLine(long id, long lineNo, Long productId, BigDecimal quantity, BigDecimal lineAmount,
       String taxCategoryCode, Long salesStaffId, Long creditedLineId, boolean returnToStock,
-      BigDecimal unitQuantity, BigDecimal stockQuantity) {
+      BigDecimal unitQuantity, BigDecimal stockQuantity, CreditKind creditKind) {
+
+    /** The line at another amount: a credited line priced again at posting (§28.7). */
+    public PostingLine withAmount(BigDecimal amount) {
+      return new PostingLine(id, lineNo, productId, quantity, amount, taxCategoryCode, salesStaffId, creditedLineId,
+          returnToStock, unitQuantity, stockQuantity, creditKind);
+    }
 
     /** The quantity in the product's stock unit (§33.17), to 4 decimals. */
     public BigDecimal stockUnits() {
@@ -128,13 +139,14 @@ public class SalesRepository {
 
   private static final String LINE_COLUMNS = """
       id, line_no, product_id, quantity, line_amount, tax_category_code, sales_staff_id, credited_line_id,
-      return_to_stock, unit_quantity, stock_quantity""";
+      return_to_stock, unit_quantity, stock_quantity, credit_kind""";
 
   private static PostingLine line(ResultSet rs) throws SQLException {
     return new PostingLine(rs.getLong("id"), rs.getLong("line_no"), rs.getObject("product_id", Long.class),
         rs.getBigDecimal("quantity"), rs.getBigDecimal("line_amount"), rs.getString("tax_category_code"),
         rs.getObject("sales_staff_id", Long.class), rs.getObject("credited_line_id", Long.class),
-        rs.getBoolean("return_to_stock"), rs.getBigDecimal("unit_quantity"), rs.getBigDecimal("stock_quantity"));
+        rs.getBoolean("return_to_stock"), rs.getBigDecimal("unit_quantity"), rs.getBigDecimal("stock_quantity"),
+        rs.getString("credit_kind") == null ? null : CreditKind.valueOf(rs.getString("credit_kind")));
   }
 
   /** A draft's live lines. */
@@ -168,30 +180,95 @@ public class SalesRepository {
    * @param inventoryEntryId its stock entry; null when it moved none
    * @param returned         what posted credit notes already brought back to
    *                         stock from it (their returnToStock lines)
+   * @param unitsCredited    the units their RETURN lines credited (§28.7)
+   * @param amountCredited   the amount all their lines naming it credited
+   * @param salesStaffId     who it was allocated to (posting names one on every line)
    */
   public record CreditedLine(long id, long invoiceId, long lineNo, Long productId, String description,
       BigDecimal quantity, Long unitOfMeasureId, String taxCategoryCode, BigDecimal lineAmount,
-      Long inventoryEntryId, BigDecimal returned) {
+      Long inventoryEntryId, BigDecimal returned, BigDecimal unitsCredited, BigDecimal amountCredited,
+      BigDecimal unitQuantity, BigDecimal stockQuantity, BigDecimal unitPrice, Long salesStaffId) {
   }
 
   /** The lines of a posted invoice of the company, by id; an unknown or another invoice's id is absent. */
   public Map<Long, CreditedLine> creditedLines(UnitOfWork uow, long companyId, long invoiceId) {
-    Map<Long, CreditedLine> out = new HashMap<>();
+    Map<Long, CreditedLine> out = new LinkedHashMap<>();
     Jdbc.queryList(uow, """
         SELECT l.id, l.invoice_id, l.line_no, l.product_id, l.description, l.quantity, l.unit_of_measure_id,
-               l.tax_category_code, l.line_amount, l.inventory_entry_id,
-               COALESCE((SELECT SUM(c.quantity) FROM posted_sales_invoice_lines c
-                         WHERE c.company_id = l.company_id AND c.credited_line_id = l.id AND c.return_to_stock), 0)
-                 AS returned
+               l.tax_category_code, l.line_amount, l.inventory_entry_id, l.unit_quantity, l.stock_quantity,
+               l.unit_price, l.sales_staff_id,
+               COALESCE(SUM(CASE WHEN c.return_to_stock THEN c.quantity END), 0) AS returned,
+               COALESCE(SUM(CASE WHEN c.credit_kind = 'RETURN' THEN c.quantity END), 0) AS units_credited,
+               COALESCE(SUM(c.line_amount), 0) AS amount_credited
         FROM posted_sales_invoice_lines l
-        WHERE l.invoice_id = ? AND l.company_id = ?""",
+        LEFT JOIN posted_sales_invoice_lines c ON c.company_id = l.company_id AND c.credited_line_id = l.id
+        WHERE l.invoice_id = ? AND l.company_id = ?
+        GROUP BY l.id
+        ORDER BY l.line_no, l.id""",
         rs -> new CreditedLine(rs.getLong("id"), rs.getLong("invoice_id"), rs.getLong("line_no"),
             rs.getObject("product_id", Long.class), rs.getString("description"), rs.getBigDecimal("quantity"),
             rs.getObject("unit_of_measure_id", Long.class), rs.getString("tax_category_code"),
             rs.getBigDecimal("line_amount"), rs.getObject("inventory_entry_id", Long.class),
-            rs.getBigDecimal("returned")),
+            rs.getBigDecimal("returned"), rs.getBigDecimal("units_credited"), rs.getBigDecimal("amount_credited"),
+            rs.getBigDecimal("unit_quantity"), rs.getBigDecimal("stock_quantity"), rs.getBigDecimal("unit_price"),
+            rs.getObject("sales_staff_id", Long.class)),
         invoiceId, companyId).forEach(l -> out.put(l.id(), l));
     return out;
+  }
+
+  /**
+   * The tax snapshots of a posted invoice's lines (§19), and what the posted
+   * credit notes naming them took, by line and rate.
+   */
+  public record CreditedTaxes(Map<Long, List<CreditPricing.Share>> original,
+      Map<Long, Map<String, CreditPricing.Share>> credited) {
+  }
+
+  public CreditedTaxes creditedTaxes(UnitOfWork uow, long companyId, long invoiceId) {
+    Map<Long, List<CreditPricing.Share>> original = new HashMap<>();
+    Jdbc.queryList(uow, """
+        SELECT t.line_id, t.rate_code, t.description, t.tax_kind, t.percent, t.is_compound, t.recoverable_percent,
+               t.base, t.tax, t.recoverable
+        FROM sales_invoice_line_taxes t
+        JOIN posted_sales_invoice_lines l ON l.id = t.line_id
+        WHERE l.invoice_id = ? AND l.company_id = ? AND t.company_id = ?
+        ORDER BY t.line_id, t.id""",
+        rs -> Map.entry(rs.getLong("line_id"), share(rs)), invoiceId, companyId, companyId)
+        .forEach(e -> original.computeIfAbsent(e.getKey(), k -> new ArrayList<>()).add(e.getValue()));
+    Map<Long, Map<String, CreditPricing.Share>> credited = new HashMap<>();
+    Jdbc.queryList(uow, """
+        SELECT c.credited_line_id AS line_id, t.rate_code, MAX(t.description) AS description,
+               MAX(t.tax_kind) AS tax_kind, MAX(t.percent) AS percent, MAX(t.is_compound) AS is_compound,
+               MAX(t.recoverable_percent) AS recoverable_percent, SUM(t.base) AS base, SUM(t.tax) AS tax,
+               SUM(t.recoverable) AS recoverable
+        FROM sales_invoice_line_taxes t
+        JOIN posted_sales_invoice_lines c ON c.id = t.line_id
+        JOIN posted_sales_invoice_lines l ON l.id = c.credited_line_id
+        WHERE l.invoice_id = ? AND l.company_id = ? AND c.company_id = ? AND t.company_id = ?
+        GROUP BY c.credited_line_id, t.rate_code""",
+        rs -> Map.entry(rs.getLong("line_id"), share(rs)), invoiceId, companyId, companyId, companyId)
+        .forEach(e -> credited.computeIfAbsent(e.getKey(), k -> new HashMap<>()).put(e.getValue().rate().code(),
+            e.getValue()));
+    return new CreditedTaxes(original, credited);
+  }
+
+  /** What CreditPricing takes of a posted invoice: each line, its snapshot and what was credited of it. */
+  public Map<Long, CreditPricing.Original> creditOriginals(UnitOfWork uow, long companyId, long invoiceId) {
+    CreditedTaxes taxes = creditedTaxes(uow, companyId, invoiceId);
+    Map<Long, CreditPricing.Original> out = new LinkedHashMap<>();
+    for (CreditedLine l : creditedLines(uow, companyId, invoiceId).values()) {
+      out.put(l.id(), new CreditPricing.Original(l.id(), l.quantity(), l.lineAmount(),
+          taxes.original().getOrDefault(l.id(), List.of()), l.unitsCredited(), l.amountCredited(),
+          taxes.credited().getOrDefault(l.id(), Map.of())));
+    }
+    return out;
+  }
+
+  private static CreditPricing.Share share(ResultSet rs) throws SQLException {
+    return new CreditPricing.Share(new TaxRateInfo(rs.getString("rate_code"), rs.getString("description"),
+        TaxKind.valueOf(rs.getString("tax_kind")), rs.getBigDecimal("percent"), rs.getBoolean("is_compound"),
+        rs.getBigDecimal("recoverable_percent")), rs.getBigDecimal("base"), rs.getBigDecimal("tax"),
+        rs.getBigDecimal("recoverable"));
   }
 
   /** A posted line's stock entry and its cost in the base currency. */
@@ -290,11 +367,11 @@ public class SalesRepository {
     }
     Jdbc.update(uow, """
         INSERT INTO posted_sales_invoice_lines (id, company_id, version, invoice_id, line_no, product_id,
-          credited_line_id, return_to_stock, description, quantity, unit_of_measure_id, unit_quantity, stock_quantity,
-          list_price, unit_price, price_override_reason_code, discount_percent, discount_amount, discount_reason_code,
-          order_discount_amount, tax_category_code, line_amount, tax_amount, sales_staff_id, created_at, created_by,
-          updated_at, updated_by)
-        SELECT id, company_id, version, invoice_id, line_no, product_id, credited_line_id, return_to_stock,
+          credited_line_id, credit_kind, return_to_stock, description, quantity, unit_of_measure_id, unit_quantity,
+          stock_quantity, list_price, unit_price, price_override_reason_code, discount_percent, discount_amount,
+          discount_reason_code, order_discount_amount, tax_category_code, line_amount, tax_amount, sales_staff_id,
+          created_at, created_by, updated_at, updated_by)
+        SELECT id, company_id, version, invoice_id, line_no, product_id, credited_line_id, credit_kind, return_to_stock,
           description, quantity, unit_of_measure_id, unit_quantity, stock_quantity, list_price, unit_price,
           price_override_reason_code,
           discount_percent, discount_amount, discount_reason_code, order_discount_amount, tax_category_code,
@@ -358,6 +435,61 @@ public class SalesRepository {
     return id;
   }
 
+  /** The posted invoices of posted lines of the company: line id -> invoice id; unknown lines left out. */
+  public Map<Long, Long> invoicesOfLines(UnitOfWork uow, long companyId, Collection<Long> lineIds) {
+    Map<Long, Long> out = new LinkedHashMap<>();
+    if (lineIds.isEmpty()) {
+      return out;
+    }
+    String marks = String.join(", ", Collections.nCopies(lineIds.size(), "?"));
+    List<Object> params = new ArrayList<>();
+    params.add(companyId);
+    params.addAll(lineIds);
+    Jdbc.queryList(uow, "SELECT id, invoice_id FROM posted_sales_invoice_lines WHERE company_id = ? AND id IN ("
+        + marks + ")", rs -> Map.entry(rs.getLong(1), rs.getLong(2)), params.toArray())
+        .forEach(e -> out.put(e.getKey(), e.getValue()));
+    return out;
+  }
+
+  /** A credit note's line written to be posted in the same transaction: a RETURN of a line of the invoice. */
+  public record CreditDraftLine(long lineNo, long creditedLineId, Long productId, String description,
+      BigDecimal quantity, Long unitOfMeasureId, BigDecimal unitQuantity, BigDecimal stockQuantity,
+      BigDecimal unitPrice, String taxCategoryCode, boolean returnToStock, Long salesStaffId) {
+  }
+
+  /**
+   * Writes a credit note of {@code invoice} to be posted at once
+   * (SalesApi.postCredit), its customer, currency and place the invoice's,
+   * its amounts left for posting to price; returns its id.
+   */
+  public long insertCreditDraft(UnitOfWork uow, long companyId, PostingInvoice invoice, LocalDate date,
+      Long locationId, String customerReference, List<CreditDraftLine> lines, Instant at, long userId) {
+    long id = Jdbc.insert(uow, """
+        INSERT INTO sales_invoices (company_id, version, kind, status, customer_id, credited_invoice_id, currency_id,
+          invoice_date, due_date, place_of_supply, location_id, customer_reference, sales_staff_id, notes,
+          discount_percent, discount_amount, discount_reason_code, subtotal, line_discount_total, order_discount_total,
+          gst_amount, hst_amount, qst_amount, pst_amount, tax_total, total, created_at, created_by, updated_at,
+          updated_by, deleted_at, live_key)
+        VALUES (?, 0, 'CREDIT_NOTE', 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, ?, ?, ?, ?, NULL, 1)""",
+        companyId, invoice.customerId(), invoice.id(), invoice.currencyId(), date, date, invoice.placeOfSupply(),
+        locationId, customerReference, invoice.salesStaffId(), at, userId, at, userId);
+    for (CreditDraftLine l : lines) {
+      Jdbc.insert(uow, """
+          INSERT INTO sales_invoice_lines (company_id, version, invoice_id, line_no, product_id, credited_line_id,
+            credit_kind, return_to_stock, description, quantity, unit_of_measure_id, unit_quantity, stock_quantity,
+            list_price, unit_price, price_override_reason_code, discount_percent, discount_amount, discount_reason_code,
+            order_discount_amount, tax_category_code, line_amount, tax_amount, sales_staff_id, created_at, created_by,
+            updated_at, updated_by, deleted_at, live_key)
+          VALUES (?, 0, ?, ?, ?, ?, 'RETURN', ?, ?, ?, ?, ?, ?, NULL, ?, NULL, NULL, NULL, NULL, 0, ?, 0, 0, ?, ?, ?,
+            ?, ?, NULL, 1)""",
+          companyId, id, l.lineNo(), l.productId(), l.creditedLineId(), l.returnToStock(), l.description(),
+          l.quantity(), l.unitOfMeasureId(), l.unitQuantity(), l.stockQuantity(), l.unitPrice(),
+          l.taxCategoryCode(), l.salesStaffId(), at, userId, at, userId);
+    }
+    return id;
+  }
+
   /** Whether the company has a posted invoice of this id (a draft posted meanwhile). */
   public boolean isPosted(UnitOfWork uow, long companyId, long id) {
     return Jdbc.queryFirst(uow, "SELECT 1 FROM posted_sales_invoices WHERE id = ? AND company_id = ?",
@@ -376,6 +508,17 @@ public class SalesRepository {
           status = CASE WHEN ? THEN 'CANCELLED' ELSE status END,
           updated_at = ?, updated_by = ?, version = version + 1
         WHERE id = ?""", creditedTotal, cancel, at, userId, invoiceId);
+  }
+
+  /** A RETURN credit's unit price (null: as it is) and amount, as posting priced them (§28.7). */
+  public record CreditedAmount(BigDecimal unitPrice, BigDecimal amount) {
+  }
+
+  /** A RETURN credit's price and amount as posting worked them out (§28.7). */
+  public void updateCreditedAmount(UnitOfWork uow, long lineId, BigDecimal unitPrice, BigDecimal amount) {
+    Jdbc.update(uow, """
+        UPDATE posted_sales_invoice_lines SET unit_price = COALESCE(?, unit_price), line_amount = ? WHERE id = ?""",
+        unitPrice, amount, lineId);
   }
 
   /** A line's tax as posted (the document's taxes, recalculated at posting). */
