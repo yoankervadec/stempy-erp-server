@@ -3619,6 +3619,7 @@ One model, stored-value accounts, with two kinds:
 - **No expiry date.** Quebec's and Ontario's consumer protection laws forbid expiry dates on gift cards. A card holds its balance until spent.
 - **Selling one is not a sale**: no tax, no revenue; the amount is a liability (gift cards outstanding). Tax applies to what is bought with it.
 - **Pre-printed cards**: a batch of numbers is imported `INACTIVE` (`pos.giftCard.manage`) and activated by selling them. A card can also be issued with its number printed on the receipt.
+  > Pre-printed cards must be managed by the back office. The POS only redeems or issues cards/vouchers.
 - **Store credit** is what a refund turns into when the customer takes credit instead of money (§33.10). It is the "voucher" of the first idea.
 - Balance check at the register (`pos.giftCard.read`); blocking a lost card registered to a customer; `ADJUST` only with `pos.giftCard.adjust` and a reason.
 - Unspent balances (breakage) are accounted as the accountant says (§33.16).
@@ -3633,8 +3634,9 @@ _Redesigned with the user 2026-12-14, before any of it was built: the customer o
 | **Sales order** | `sales`, `/sales/orders` | a customer order, or the back office | the lines of **one source location**, reserved there; the sale itself | each posting (a pickup, a delivery) posts an invoice for what leaves; fully posted or closed: `posted_sales_orders` |
 | **Transfer order** | `inventory`, `/inventory/transfers` (§30.8) | a customer order (pickup), or the back office | goods on their way to the pickup store's `HOLD` location | fully received or closed: `posted_transfer_orders` |
 
-**The customer order** (`pos_customer_orders`, `CO-{SEQ:6}`):
+**The customer order** (`pos_customer_orders`):
 
+- `CO-{SEQ:6}` will not work. we need to use somehting more complex like `[STORE]{SEQ:6}`
 - **Header**: `orderNo`, `customerId` (required), `storeId` (where it was taken), `staffId`, `salesStaffId` (§33.11), `kind` (`ORDER`, `LAYAWAY`), `fulfillment` (`PICKUP`, `DELIVERY`, §31.4), `pickupSiteId` (any `STORE` site; default the taking store's), the delivery address and `deliveryDate`, `status` (`OPEN`, `PARTLY_READY`, `READY`, `PARTLY_FULFILLED`, `FULFILLED`, `CANCELLED`), totals, `depositTotal` (read-only, from the ledger, §33.6), `balanceDue`.
 - **Lines**: the sales line fields with §32.5's pricing, `sourceLocationId`, `promisedDate` (the ETA when the order was taken, §30.6), quantities `ordered`, `ready`, `fulfilled`, `cancelled`, and the sales order line (and transfer order line) that carries it.
 - **Taken and changed at the register only** (decided 2026-12-14), through a POS transaction's `ORDER` lines (§33.4). The back office reads customer orders (`posAdmin.customerOrder.read`) and posts their sales orders when a delivery is confirmed, but doesn't change them: a change goes through the customer order, so its sales orders and transfers stay in step.
