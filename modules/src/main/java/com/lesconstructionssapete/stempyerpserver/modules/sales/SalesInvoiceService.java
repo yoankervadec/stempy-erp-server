@@ -11,7 +11,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
@@ -223,11 +222,14 @@ public class SalesInvoiceService implements DocumentRules {
       return; // no customer or currency yet: nothing to compute
     }
     Money subtotal = Money.zero(currency.get());
-    // credited lines are priced from the lines they credit (§28.7): only with the invoice in the draft's currency
-    Map<Integer, CreditPricing.Credit> credits = credits(draft, credited.filter(inv -> inv.currencyId()
-        == currencyId(draft)).isPresent() ? creditedLines : Map.of());
-    // each line's quantity x price less its own discount, then the invoice's discount spread over them (§32.5);
-    // a RETURN is credited as it was sold: no discount of its own, no share of the credit note's
+    // credited lines are priced from the lines they credit (§28.7): only with the
+    // invoice in the draft's currency
+    Map<Integer, CreditPricing.Credit> credits = credits(draft,
+        credited.filter(inv -> inv.currencyId() == currencyId(draft)).isPresent() ? creditedLines : Map.of());
+    // each line's quantity x price less its own discount, then the invoice's
+    // discount spread over them (§32.5);
+    // a RETURN is credited as it was sold: no discount of its own, no share of the
+    // credit note's
     List<Money> afterLine = new ArrayList<>();
     Money lineDiscounts = subtotal;
     for (int i = 0; i < draft.size(LINES); i++) {
@@ -266,7 +268,8 @@ public class SalesInvoiceService implements DocumentRules {
       draft.set(LINES, i, SalesInvoiceLine.LINE_AMOUNT.name(), amount);
       draft.set(LINES, i, SalesInvoiceLine.TAX_AMOUNT.name(), Money.zero(currency.get()));
       subtotal = subtotal.plus(amount);
-      if (!priced.containsKey(i) && draft.get(LINES, i, SalesInvoiceLine.TAX_CATEGORY_CODE.name()) instanceof String category
+      if (!priced.containsKey(i)
+          && draft.get(LINES, i, SalesInvoiceLine.TAX_CATEGORY_CODE.name()) instanceof String category
           && categories.computeIfAbsent(category, c -> taxes.isCategory(uow, rc.companyId(), c))) {
         taxLines.add(new TaxLine(String.valueOf(i), amount, category)); // an unknown one: validate says so
       }
@@ -278,7 +281,8 @@ public class SalesInvoiceService implements DocumentRules {
     LocalDate taxDate = credited.map(PostingInvoice::invoiceDate)
         .orElse(draft.get(SalesInvoice.INVOICE_DATE.name()) instanceof LocalDate d ? d : null);
     Optional<TaxResult> computed = taxes(uow, rc.companyId(), draft, currency.get(), taxLines, taxDate);
-    // a credited line keeps the taxes of the line it credits (§19's snapshot), pro rata
+    // a credited line keeps the taxes of the line it credits (§19's snapshot), pro
+    // rata
     Optional<TaxResult> result = priced.isEmpty() ? computed
         : Optional.of(Credits.combine(currency.get(), computed.orElse(null), priced));
     if (result.isPresent()) {
@@ -352,7 +356,10 @@ public class SalesInvoiceService implements DocumentRules {
     return CreditKind.PRICE.name().equals(String.valueOf(draft.get(LINES, i, SalesInvoiceLine.CREDIT_KIND.name())));
   }
 
-  /** The credited lines of a draft by index, of lines of {@code creditedLines}: RETURN with its units, PRICE. */
+  /**
+   * The credited lines of a draft by index, of lines of {@code creditedLines}:
+   * RETURN with its units, PRICE.
+   */
   private static Map<Integer, CreditPricing.Credit> credits(Draft draft, Map<Long, CreditedLine> creditedLines) {
     Map<Integer, CreditPricing.Credit> out = new HashMap<>();
     for (int i = 0; i < draft.size(LINES); i++) {
@@ -440,7 +447,8 @@ public class SalesInvoiceService implements DocumentRules {
     boolean moves = false;
     for (int i = 0; i < draft.size(LINES) && !moves; i++) {
       ProductInfo p = draft.get(LINES, i, SalesInvoiceLine.PRODUCT_ID.name()) instanceof Long id
-          ? products.get(id) : null;
+          ? products.get(id)
+          : null;
       moves = SalesStockService.movesStock(p, creditNote, returnToStock(draft, i),
           draft.decimal(LINES, i, SalesInvoiceLine.QUANTITY.name()));
     }
@@ -450,7 +458,10 @@ public class SalesInvoiceService implements DocumentRules {
     }
   }
 
-  /** A line's returnToStock: true unless it says false (an invoice's lines always move their stock). */
+  /**
+   * A line's returnToStock: true unless it says false (an invoice's lines always
+   * move their stock).
+   */
   private static boolean returnToStock(Draft draft, int i) {
     return !Boolean.FALSE.equals(draft.get(LINES, i, SalesInvoiceLine.RETURN_TO_STOCK.name()));
   }
@@ -622,7 +633,8 @@ public class SalesInvoiceService implements DocumentRules {
     for (int i = 0; i < draft.size(LINES); i++) {
       String at = LINES + "[" + i + "].";
       ProductInfo p = draft.get(LINES, i, SalesInvoiceLine.PRODUCT_ID.name()) instanceof Long id
-          ? products.get(id) : null;
+          ? products.get(id)
+          : null;
       BigDecimal quantity = draft.decimal(LINES, i, SalesInvoiceLine.QUANTITY.name());
       if (SalesStockService.movesStock(p, creditNote, returnToStock(draft, i), quantity) && quantity.signum() < 0) {
         v.add(at + SalesInvoiceLine.QUANTITY.name(), "MUST_BE_POSITIVE", "an inventory product's quantity must "
@@ -652,7 +664,8 @@ public class SalesInvoiceService implements DocumentRules {
             + "invoice");
       } else if (creditedLines.get(lineId) instanceof CreditedLine c && p != null
           && !Long.valueOf(p.id()).equals(c.productId())) {
-        v.add(at + creditedField, "CREDITED_LINE_OTHER_PRODUCT", "line " + c.lineNo() + " of the invoice is another product",
+        v.add(at + creditedField, "CREDITED_LINE_OTHER_PRODUCT",
+            "line " + c.lineNo() + " of the invoice is another product",
             Validation.params("lineNo", c.lineNo()));
       }
     }
@@ -730,7 +743,10 @@ public class SalesInvoiceService implements DocumentRules {
         : Optional.empty();
   }
 
-  /** The lines of the invoice a credit note credits, by id; none when the draft names none. */
+  /**
+   * The lines of the invoice a credit note credits, by id; none when the draft
+   * names none.
+   */
   private Map<Long, CreditedLine> creditedLines(UnitOfWork uow, RequestContext rc, Draft draft,
       Optional<PostingInvoice> credited) {
     boolean any = false;
