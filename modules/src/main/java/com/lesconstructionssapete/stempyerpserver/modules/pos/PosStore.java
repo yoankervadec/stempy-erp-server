@@ -43,6 +43,10 @@ public final class PosStore extends StandardEntity {
   public static final Field<PosStore, Long> PRICE_ADJUSTMENT_DAYS = DEF.integer("priceAdjustmentDays",
       "price_adjustment_days", s -> s.priceAdjustmentDays, (s, v) -> s.priceAdjustmentDays = v).min("0")
       .max("3650");
+  /** A return without a receipt is credited at the lowest price of this many days before it (§33.10). */
+  public static final Field<PosStore, Long> NO_RECEIPT_PRICE_DAYS = DEF.integer("noReceiptPriceDays",
+      "no_receipt_price_days", s -> s.noReceiptPriceDays, (s, v) -> s.noReceiptPriceDays = v).min("0")
+      .max("3650");
   /** Of an order's or layaway's total; none: no minimum (§33.8). */
   public static final Field<PosStore, BigDecimal> MINIMUM_DEPOSIT_PERCENT = DEF.percent("minimumDepositPercent",
       "minimum_deposit_percent", s -> s.minimumDepositPercent, (s, v) -> s.minimumDepositPercent = v).scale(2)
@@ -73,6 +77,7 @@ public final class PosStore extends StandardEntity {
   static {
     RETURN_DAYS.defaultValue(30L);
     PRICE_ADJUSTMENT_DAYS.defaultValue(14L);
+    NO_RECEIPT_PRICE_DAYS.defaultValue(90L);
     for (Field<PosStore, String> f : java.util.List.of(RECEIPT_HEADER_FR, RECEIPT_HEADER_EN, RECEIPT_FOOTER_FR,
         RECEIPT_FOOTER_EN)) {
       f.multiline().quickEntry(false);
@@ -88,6 +93,7 @@ public final class PosStore extends StandardEntity {
   private Long defaultSalesStaffId;
   private Long returnDays;
   private Long priceAdjustmentDays;
+  private Long noReceiptPriceDays;
   private BigDecimal minimumDepositPercent;
   private String receiptHeaderFr;
   private String receiptHeaderEn;

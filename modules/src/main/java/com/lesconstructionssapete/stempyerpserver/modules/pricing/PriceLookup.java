@@ -27,4 +27,25 @@ public final class PriceLookup {
         .max(ORDER);
     return covering.isPresent() ? covering : rows.stream().min(ORDER);
   }
+
+  /**
+   * The lowest price in effect on any day from {@code from} to {@code to}
+   * (§33.10, a return without a receipt): the one on {@code from}, and each
+   * that took over on a later day of the range; on a tie, the later one.
+   * Empty without rows.
+   *
+   * @param rows one product's rows of one type, in any order
+   */
+  public static Optional<PriceRow> lowest(List<PriceRow> rows, LocalDate from, LocalDate to) {
+    Optional<PriceRow> lowest = on(rows, from);
+    for (PriceRow r : rows) {
+      if (r.startsOn().isAfter(from) && !r.startsOn().isAfter(to)) {
+        PriceRow then = on(rows, r.startsOn()).orElseThrow();
+        if (lowest.isEmpty() || then.unitPrice().compareTo(lowest.get().unitPrice()) <= 0) {
+          lowest = Optional.of(then);
+        }
+      }
+    }
+    return lowest;
+  }
 }

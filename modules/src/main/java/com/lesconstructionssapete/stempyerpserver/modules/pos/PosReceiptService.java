@@ -352,7 +352,7 @@ public class PosReceiptService {
         gift ? null : money(s.subtotal()), taxes, gift ? null : money(s.total()), tenders,
         gift ? null : money(s.paidAmount()), gift ? null : money(s.changeGiven()),
         gift ? null : money(s.cashRounding()), header, footer, returnPolicy,
-        new Receipt.Barcode("CODE128", s.receiptNo()));
+        new Receipt.Barcode("CODE128", s.receiptNo()), s.postVoidOf());
   }
 
   private static void tax(List<Receipt.Tax> taxes, ReceiptLayout.Labels labels, String code, String number,
@@ -382,12 +382,12 @@ public class PosReceiptService {
   private static Receipt.Line line(ReceiptLine l, boolean gift, String currencyCode) {
     if (gift) {
       return new Receipt.Line(l.lineNo(), l.productNo(), l.description(), l.quantity().stripTrailingZeros(),
-          l.unitCode(), null, null, null, null, l.returnOf());
+          l.unitCode(), null, null, null, null, l.returnOf(), l.isReturn());
     }
-    if (l.returnOf() != null) {
-      // a return: what it gives back, at the price paid; no discount of its own
+    if (l.isReturn()) {
+      // a return: what it gives back, at the price paid (or without a receipt, the lowest); no discount
       return new Receipt.Line(l.lineNo(), l.productNo(), l.description(), l.quantity().stripTrailingZeros(),
-          l.unitCode(), money(l.unitPrice()), money(l.lineAmount()), null, null, l.returnOf());
+          l.unitCode(), money(l.unitPrice()), money(l.lineAmount()), null, null, l.returnOf(), true);
     }
     BigDecimal gross = Money.of(l.unitPrice(), Currency.getInstance(currencyCode)).times(l.quantity())
         .rounded().amount();
@@ -395,7 +395,7 @@ public class PosReceiptService {
     boolean discounted = off.signum() > 0;
     return new Receipt.Line(l.lineNo(), l.productNo(), l.description(), l.quantity().stripTrailingZeros(),
         l.unitCode(), money(l.unitPrice()), money(gross), discounted ? percent(l.discountPercent()) : null,
-        discounted ? money(off) : null, null);
+        discounted ? money(off) : null, null, false);
   }
 
   /** A discount's percentage as the receipt shows it ("10", "12.5"); null when given as an amount. */

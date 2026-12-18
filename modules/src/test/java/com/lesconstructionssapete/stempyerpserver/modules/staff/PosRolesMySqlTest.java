@@ -137,7 +137,8 @@ class PosRolesMySqlTest {
     // what a POS role can name: the pos module's and this test's
     assertEquals(List.of("pos.cash.drop", "pos.cash.noSale", "pos.cash.paidIn", "pos.cash.paidOut",
         "pos.receipt.reprint", "pos.refund.otherTender", "pos.report.read", "pos.return.late", "pos.return.make",
-        "pos.sale.make", "pos.session.close", "pos.session.open", REFUND, SELL, "pos.transaction.void"), names(ok(200, send("GET", StaffModule.POS_PERMISSIONS_PATH, null,
+        "pos.return.noReceipt", "pos.sale.make", "pos.session.close", "pos.session.open", REFUND, SELL,
+        "pos.transaction.postVoid", "pos.transaction.void"), names(ok(200, send("GET", StaffModule.POS_PERMISSIONS_PATH, null,
         reader)).get("data")));
     // reading isn't changing
     assertEquals(403, send("POST", ROLES, "{\"code\": \"X\", \"name\": \"X\"}", reader).statusCode());
@@ -196,7 +197,8 @@ class PosRolesMySqlTest {
         .formatted(role.get("version").asLong()), admin));
     Set<String> all = Set.of("pos.cash.drop", "pos.cash.noSale", "pos.cash.paidIn", "pos.cash.paidOut",
         "pos.receipt.reprint", "pos.refund.otherTender", "pos.report.read", "pos.return.late", "pos.return.make",
-        "pos.sale.make", "pos.session.close", "pos.session.open", SELL, REFUND, "pos.transaction.void");
+        "pos.return.noReceipt", "pos.sale.make", "pos.session.close", "pos.session.open", SELL, REFUND,
+        "pos.transaction.postVoid", "pos.transaction.void");
     // every POS permission declared
     assertEquals(all, check("P-1", "1234", store).orElseThrow().permissions());
     assertEquals(all, posPermissions(id));

@@ -116,6 +116,9 @@ posStore.field.returnDays:
 posStore.field.priceAdjustmentDays:
   en: Days for a price adjustment
   fr: Jours pour un ajustement de prix
+posStore.field.noReceiptPriceDays:
+  en: Days for the lowest price without a receipt
+  fr: Jours pour le plus bas prix sans reçu
 posStore.field.minimumDepositPercent:
   en: Minimum deposit
   fr: Dépôt minimum
@@ -485,6 +488,15 @@ posTransaction.field.receiptNo:
 posTransaction.field.businessDate:
   en: Business date
   fr: Date d'affaires
+posTransaction.field.postVoidOfId:
+  en: Post-void of
+  fr: Annulation après coup de
+posTransaction.field.postVoidReasonCode:
+  en: Post-void reason
+  fr: Motif de l'annulation après coup
+posTransaction.field.postVoidApprovedByEmployeeId:
+  en: Post-void approved by
+  fr: Annulation après coup approuvée par
 posTransaction.field.completedAt:
   en: Completed at
   fr: Terminée le
@@ -776,6 +788,15 @@ receipt.cartDiscount:
 receipt.returnOf:
   en: Return - receipt {receiptNo}
   fr: Retour - reçu {receiptNo}
+receipt.returnNoReceipt:
+  en: Return - no receipt
+  fr: Retour - sans reçu
+receipt.postVoid:
+  en: POST-VOID
+  fr: ANNULATION
+receipt.postVoidOf:
+  en: Post-void of receipt {receiptNo}
+  fr: Annulation du reçu {receiptNo}
 receipt.returnPolicy:
   en: Returns within {days} days with this receipt.
   fr: Retours acceptés dans les {days} jours avec ce reçu.
@@ -821,8 +842,22 @@ posPayment.field.approvedByEmployeeId:
 
 error.NOT_RETURNABLE:
   fr: "Ce n'est pas une ligne d'une vente terminée"
-error.MIXED_CART:
-  fr: "Une transaction vend ou reprend, pas les deux, en attendant les échanges"
+error.ONE_OF:
+  fr: "Nommez la ligne vendue (lineId), ou sans reçu le produit (code ou productId)"
+error.POST_VOID_LOCKED:
+  fr: "Une annulation après coup reprend tout son reçu : remboursez-la ou annulez-la"
+error.OTHER_REGISTER:
+  fr: "Ce reçu a été conclu à une autre caisse : annulez-le là, ou reprenez-le en retour"
+error.SESSION_CLOSED:
+  fr: "La session de ce reçu est fermée : reprenez-le en retour"
+error.NOT_A_SALE:
+  fr: "Ce reçu a repris de la marchandise : seule une vente s'annule après coup"
+error.ALREADY_RETURNED:
+  fr: "Une ligne de ce reçu est déjà reprise : reprenez le reste en retour"
+error.NOT_AN_ORIGINAL_TENDER:
+  fr: "Une annulation après coup rembourse les modes de paiement de son reçu, pas {code}"
+error.REFUND_EXCEEDS_TENDER:
+  fr: "Plus que les {left} que le reçu a gardés en {code}"
 error.TENDER_NOT_REFUNDABLE:
   fr: Le mode de paiement {code} ne rembourse pas
 error.REFUND_EXCEEDS_DUE:

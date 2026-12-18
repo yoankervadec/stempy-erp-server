@@ -49,8 +49,21 @@ final class CartForms {
   record Void(String reasonCode, String note, Long version, TillApprovals.Approval approval) {
   }
 
-  /** One line to bring back: a sale line of a completed receipt, how many, and where its goods go (null: the cart's). */
-  record Return(long lineId, BigDecimal quantity, Long locationId) {
+  /**
+   * One line to bring back, how many, and where its goods go (null: the
+   * cart's): a sale line of a completed receipt (lineId), or without a
+   * receipt a product by its code (a barcode, whose quantity multiplies, or
+   * a product number) or its id. Exactly one of the three.
+   */
+  record Return(Long lineId, String code, Long productId, BigDecimal quantity, Long locationId) {
+
+    boolean noReceipt() {
+      return lineId == null;
+    }
+  }
+
+  /** POST /pos/receipts/{id}/post-void {reasonCode, approval}. */
+  record PostVoid(String reasonCode, TillApprovals.Approval approval) {
   }
 
   /** POST /pos/carts/{id}/returns {lines, version, approval}. */
@@ -172,9 +185,10 @@ final class CartForms {
   }
 
   /**
-   * POST /pos/carts/{id}/returns {"lines": [{lineId, quantity, locationId}],
-   * version, approval}: at most MAX_SCANS lines, each quantity above zero
-   * (default 1).
+   * POST /pos/carts/{id}/returns {"lines": [{lineId | code | productId,
+   * quantity, locationId}], version, approval}: at most MAX_SCANS lines, each
+   * naming exactly one of lineId (with a receipt), code or productId (without
+   * one: ONE_OF on the line), each quantity above zero (default 1).
    */
   static Returns returns(JsonNode body) {
     JsonNode b = object(body);
@@ -185,7 +199,7 @@ final class CartForms {
     if (list == null || list.isNull()) {
       v.add("lines", "REQUIRED", "is required: the lines to bring back");
     } else if (!list.isArray() || list.isEmpty()) {
-      v.add("lines", "INVALID_TYPE", "must be a list of {lineId, quantity, locationId}");
+      v.add("lines", "INVALID_TYPE", "must be a list of {lineId | code | productId, quantity, locationId}");
     } else if (list.size() > MAX_SCANS) {
       v.add("lines", "TOO_MANY", "at most " + MAX_SCANS + " lines", Validation.params("max", MAX_SCANS));
     } else {
@@ -193,15 +207,37 @@ final class CartForms {
         String at = "lines[" + i + "]";
         JsonNode l = list.get(i);
         if (!l.isObject()) {
-          v.add(at, "INVALID_TYPE", "must be an object {lineId, quantity, locationId}");
+          v.add(at, "INVALID_TYPE", "must be an object {lineId | code | productId, quantity, locationId}");
           continue;
         }
-        unknown(v, l, at + ".", Set.of("lineId", "quantity", "locationId"));
-        Long lineId = id(v, at + ".lineId", l.get("lineId"), true);
+        unknown(v, l, at + ".", Set.of("lineId", "code", "productId", "quantity", "locationId"));
+        int named = 0;
+        for (String f : List.of("lineId", "code", "productId")) {
+          named += l.hasNonNull(f) ? 1 : 0;
+        }
+        if (named != 1) {
+          v.add(at, "ONE_OF", "name the line sold (lineId), or without a receipt the product (code or productId)",
+              Validation.params("fields", List.of("lineId", "code", "productId")));
+          continue;
+        }
+        Long lineId = id(v, at + ".lineId", l.get("lineId"), false);
+        Long productId = id(v, at + ".productId", l.get("productId"), false);
+        String code = null;
+        JsonNode c = l.get("code");
+        if (c != null && !c.isNull()) {
+          if (!c.isTextual() || c.textValue().isBlank()) {
+            v.add(at + ".code", "INVALID_TYPE", "must be a barcode or a product number");
+          } else if (c.textValue().strip().length() > MAX_CODE) {
+            v.add(at + ".code", "TOO_LONG", "at most " + MAX_CODE + " characters",
+                Validation.params("max", MAX_CODE));
+          } else {
+            code = c.textValue().strip();
+          }
+        }
         Long locationId = id(v, at + ".locationId", l.get("locationId"), false);
         BigDecimal quantity = quantity(v, at + ".quantity", l.get("quantity"));
-        if (lineId != null && quantity != null) {
-          out.add(new Return(lineId, quantity, locationId));
+        if ((lineId != null || productId != null || code != null) && quantity != null) {
+          out.add(new Return(lineId, code, productId, quantity, locationId));
         }
       }
     }
@@ -212,6 +248,29 @@ final class CartForms {
     }
     v.throwIfInvalid();
     return new Returns(List.copyOf(out), version, approval);
+  }
+
+  /** POST /pos/receipts/{id}/post-void {reasonCode, approval}: reasonCode REQUIRED, a VOID reason code. */
+  static PostVoid postVoid(JsonNode body) {
+    JsonNode b = object(body);
+    Validation v = Validation.check();
+    unknown(v, b, "", Set.of("reasonCode", TillApprovals.FIELD));
+    String reason = null;
+    JsonNode r = b.get("reasonCode");
+    if (r == null || r.isNull() || r.isTextual() && r.textValue().isBlank()) {
+      v.add("reasonCode", "REQUIRED", "is required: why the receipt is post-voided");
+    } else if (!r.isTextual()) {
+      v.add("reasonCode", "INVALID_TYPE", "must be a string");
+    } else {
+      reason = r.textValue().strip();
+      v.maxLength("reasonCode", reason, 20);
+    }
+    TillApprovals.Approval approval = TillApprovals.read(v, b);
+    if (!v.isValid() && approval != null) {
+      approval.wipe();
+    }
+    v.throwIfInvalid();
+    return new PostVoid(reason, approval);
   }
 
   // ---- values ----

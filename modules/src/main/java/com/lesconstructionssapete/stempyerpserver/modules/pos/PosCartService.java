@@ -28,6 +28,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.StoredCart;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.SuspendedCart;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReturnRepository.OriginalLine;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReturnRepository.PostVoidOriginal;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReturnRepository.ReturnLine;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.TillService.Till;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ChangeCartStatusOperation;
@@ -40,6 +41,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCar
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPaymentsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReturnLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReturnOriginalsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LockPostVoidOriginalOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.MarkPostVoidOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SetCartApproversOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Limits;
@@ -95,6 +98,13 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  * one employee holding it all gives (recorded on the line, audited). A cart with an
  * approved payment no longer changes (409 CART_HAS_PAYMENTS): its total is
  * what was paid; void the payments first.
+ *
+ * <p>
+ * Step 5b: a cart may hold sales and returns (an exchange); a RETURN line
+ * without a receipt needs pos.return.noReceipt. One approval covers all a
+ * save needs, returns and limits (checkApprovals). A post-void
+ * (pos.transaction.postVoid) opens a cart bringing back a receipt of this
+ * session whole; it then changes no more (POST_VOID_LOCKED).
  */
 public class PosCartService {
 
@@ -102,6 +112,10 @@ public class PosCartService {
   public static final String RETURN = "pos.return.make";
   /** Taking goods back after the store's return days. */
   public static final String RETURN_LATE = "pos.return.late";
+  /** Taking goods back without a receipt, at the lowest price of the store's window (§33.10). */
+  public static final String RETURN_NO_RECEIPT = "pos.return.noReceipt";
+  /** Undoing a completed receipt while its drawer session is open (§33.10). */
+  public static final String POST_VOID = "pos.transaction.postVoid";
   /** Voiding a cart with lines; an empty one is dropped with pos.sale.make. */
   public static final String VOID = "pos.transaction.void";
   static final String SCAN_SCOPE = "pos.cart.scans";
@@ -131,6 +145,8 @@ public class PosCartService {
   private final LoadReturnLinesOperation loadReturns;
   private final LoadReturnOriginalsOperation loadOriginals;
   private final FindReturnDaysOperation findReturnDays;
+  private final LockPostVoidOriginalOperation lockOriginal;
+  private final MarkPostVoidOperation markPostVoid;
 
   public PosCartService(UnitOfWorkFactory uowFactory, DocumentEndpoints documents, Document document,
       TillService tills, ItemsApi items, PricingApi pricing, StaffApi staff, Idempotency idempotency,
@@ -138,7 +154,8 @@ public class PosCartService {
       ChangeCartStatusOperation changeStatus, ListSuspendedCartsOperation listSuspended,
       LoadPaymentsOperation loadPayments, TillApprovals approvals, LoadCartLimitStateOperation loadLimits,
       SetCartApproversOperation setApprovers, LoadReturnLinesOperation loadReturns,
-      LoadReturnOriginalsOperation loadOriginals, FindReturnDaysOperation findReturnDays) {
+      LoadReturnOriginalsOperation loadOriginals, FindReturnDaysOperation findReturnDays,
+      LockPostVoidOriginalOperation lockOriginal, MarkPostVoidOperation markPostVoid) {
     this.uowFactory = uowFactory;
     this.documents = documents;
     this.document = document;
@@ -160,6 +177,8 @@ public class PosCartService {
     this.loadReturns = loadReturns;
     this.loadOriginals = loadOriginals;
     this.findReturnDays = findReturnDays;
+    this.lockOriginal = lockOriginal;
+    this.markPostVoid = markPostVoid;
   }
 
   /** A scan's answer: the cart, its warnings, the scans refused, and whether it replays an earlier request. */
@@ -197,8 +216,7 @@ public class PosCartService {
       StoredCart cart = findCart.execute(uow, FindCartOperation.Input.byId(rc.companyId(), s.id(), true))
           .orElseThrow();
       changeStatus.execute(uow, change(rc, cart, Change.MARK_OPEN));
-      checkReturns(uow, rc, till, s.id(), List.of(), change.approval());
-      checkLimits(uow, rc, till, s.id(), null, change.approval());
+      checkApprovals(uow, rc, till, s.id(), List.of(), null, change.approval());
       return s;
     });
     return answer(rc, saved.id(), saved.warnings());
@@ -238,8 +256,7 @@ public class PosCartService {
       CartState before = state(uow, rc, id);
       List<ReturnLine> returnsBefore = returnLines(uow, rc, id);
       List<FieldError> w = documents.update(uow, rc, document, id, patch.fields());
-      checkReturns(uow, rc, till, id, returnsBefore, patch.approval());
-      checkLimits(uow, rc, till, id, before, patch.approval());
+      checkApprovals(uow, rc, till, id, returnsBefore, before, patch.approval());
       return w;
     }));
     return answer(rc, id, warnings);
@@ -279,7 +296,7 @@ public class PosCartService {
       if (lines != null) {
         CartState before = state(uow, rc, id);
         warnings = documents.update(uow, rc, document, id, body(cart.version(), lines));
-        checkLimits(uow, rc, till, id, before, null);
+        checkApprovals(uow, rc, till, id, null, before, null);
       }
       if (key != null) {
         idempotency.complete(uow, key, writeErrors(rejected));
@@ -292,14 +309,20 @@ public class PosCartService {
   }
 
   /**
-   * POST /pos/carts/{id}/returns {"lines": [{lineId, quantity, locationId}],
-   * version, approval}: sale lines of completed receipts (GET
-   * /pos/receipts/{id}) brought back into the register's open cart as RETURN
-   * lines. A line already brought back to the same location (or to any, with
-   * none given) takes the quantity on; others add lines. Saved as a PATCH
-   * (the cart's rules price them: CartReturns), then checkReturns. 409 as
-   * PATCH; 403 PERMISSION_DENIED (pos.return.make, pos.return.late) without
-   * an approval; 422 approval: INVALID_APPROVAL.
+   * POST /pos/carts/{id}/returns {"lines": [{lineId | code | productId,
+   * quantity, locationId}], version, approval}: goods brought back into the
+   * register's open cart as RETURN lines, beside its sales if any (an
+   * exchange). A lineId is a sale line of a completed receipt (GET
+   * /pos/receipts/{id}); a code (a barcode, its quantity multiplying, or a
+   * product number) or a productId is a return without a receipt. A line
+   * already brought back to the same location (or to any, with none given)
+   * takes the quantity on: the same sale line, or without a receipt the
+   * same product; others add lines. Saved as a PATCH (the cart's rules price
+   * them: CartReturns, CartCalculationService), then checkApprovals. 409 as
+   * PATCH; 422 lines[i].code UNKNOWN_CODE, lines[i].productId NOT_FOUND; 403
+   * PERMISSION_DENIED (pos.return.make, pos.return.late,
+   * pos.return.noReceipt) without an approval; 422 approval:
+   * INVALID_APPROVAL.
    */
   public Map<String, Object> returns(RequestContext rc, String deviceKey, long id, JsonNode body) {
     CartForms.Returns form = CartForms.returns(body);
@@ -310,17 +333,19 @@ public class PosCartService {
         checkVersion(cart, form.version());
         CartState before = state(uow, rc, id);
         List<ReturnLine> returnsBefore = returnLines(uow, rc, id);
+        List<ReturnAsk> asks = asks(uow, rc, form.lines());
         Map<Long, BigDecimal> grown = new LinkedHashMap<>();
         List<Map<String, Object>> added = new ArrayList<>();
-        for (CartForms.Return r : form.lines()) {
-          ReturnLine same = returnsBefore.stream().filter(l -> l.returnOfLineId() == r.lineId()
+        for (ReturnAsk r : asks) {
+          ReturnLine same = returnsBefore.stream().filter(l -> r.sameAs(l.returnOfLineId(), l.productId())
               && (r.locationId() == null || r.locationId().equals(l.locationId()))).findFirst().orElse(null);
           if (same != null) {
             grown.merge(same.id(), same.quantity().add(r.quantity()), (old, ignored) -> old.add(r.quantity()));
             continue;
           }
-          Map<String, Object> line = added.stream().filter(l -> Long.valueOf(r.lineId()).equals(
-              l.get(PosTransactionLine.RETURN_OF_LINE_ID.name())) && Objects.equals(r.locationId(),
+          Map<String, Object> line = added.stream().filter(l -> r.sameAs(
+              (Long) l.get(PosTransactionLine.RETURN_OF_LINE_ID.name()),
+              (Long) l.get(PosTransactionLine.PRODUCT_ID.name())) && Objects.equals(r.locationId(),
                   l.get(PosTransactionLine.LOCATION_ID.name()))).findFirst().orElse(null);
           if (line != null) {
             line.put(PosTransactionLine.QUANTITY.name(),
@@ -329,7 +354,11 @@ public class PosCartService {
           }
           line = new LinkedHashMap<>();
           line.put(PosTransactionLine.LINE_KIND.name(), LineKind.RETURN.name());
-          line.put(PosTransactionLine.RETURN_OF_LINE_ID.name(), r.lineId());
+          if (r.lineId() != null) {
+            line.put(PosTransactionLine.RETURN_OF_LINE_ID.name(), r.lineId());
+          } else {
+            line.put(PosTransactionLine.PRODUCT_ID.name(), r.productId());
+          }
           line.put(PosTransactionLine.QUANTITY.name(), r.quantity());
           if (r.locationId() != null) {
             line.put(PosTransactionLine.LOCATION_ID.name(), r.locationId());
@@ -351,8 +380,7 @@ public class PosCartService {
           lines.add(l);
         }
         List<FieldError> w = documents.update(uow, rc, document, id, body(cart.version(), lines));
-        checkReturns(uow, rc, till, id, returnsBefore, form.approval());
-        checkLimits(uow, rc, till, id, before, null);
+        checkApprovals(uow, rc, till, id, returnsBefore, before, form.approval());
         return w;
       } finally {
         if (form.approval() != null) {
@@ -360,6 +388,141 @@ public class PosCartService {
         }
       }
     }));
+    return answer(rc, id, warnings);
+  }
+
+  /** A line of the returns route resolved: the sale line, or without a receipt the product. */
+  private record ReturnAsk(Long lineId, Long productId, BigDecimal quantity, Long locationId) {
+
+    boolean sameAs(Long returnOfLineId, Long product) {
+      return lineId != null ? lineId.equals(returnOfLineId) : returnOfLineId == null && productId.equals(product);
+    }
+  }
+
+  /**
+   * The returns route's lines with their product found: a code is a barcode
+   * (its quantity multiplies) or a product number (422 lines[i].code
+   * UNKNOWN_CODE); a productId one of the company's (422 lines[i].productId
+   * NOT_FOUND). A product priced in another currency is the cart's rules'
+   * NOT_PRICED.
+   */
+  private List<ReturnAsk> asks(UnitOfWork uow, RequestContext rc, List<CartForms.Return> lines) {
+    Validation v = Validation.check();
+    List<ReturnAsk> out = new ArrayList<>();
+    Set<Long> named = new HashSet<>();
+    lines.stream().filter(r -> r.productId() != null).forEach(r -> named.add(r.productId()));
+    Map<Long, ProductInfo> products = named.isEmpty() ? Map.of() : items.products(uow, rc.companyId(), named);
+    for (int i = 0; i < lines.size(); i++) {
+      CartForms.Return r = lines.get(i);
+      if (!r.noReceipt()) {
+        out.add(new ReturnAsk(r.lineId(), null, r.quantity(), r.locationId()));
+      } else if (r.code() != null) {
+        CodeMatch m = items.findByCode(uow, rc.companyId(), r.code()).orElse(null);
+        if (m == null) {
+          v.add("lines[" + i + "].code", "UNKNOWN_CODE", "no product has the code " + r.code(),
+              Validation.params("code", r.code()));
+        } else {
+          out.add(new ReturnAsk(null, m.productId(), r.quantity().multiply(m.quantity()), r.locationId()));
+        }
+      } else if (!products.containsKey(r.productId())) {
+        v.add("lines[" + i + "].productId", "NOT_FOUND", "no product " + r.productId());
+      } else {
+        out.add(new ReturnAsk(null, r.productId(), r.quantity(), r.locationId()));
+      }
+    }
+    v.throwIfInvalid();
+    return out;
+  }
+
+  // ---- post-voids (§33.10, §33.15 step 5b) ----
+
+  /**
+   * POST /pos/receipts/{id}/post-void {reasonCode, approval}: a completed
+   * receipt undone. Opens the register's cart with every sale line of the
+   * receipt brought back whole as a RETURN line, its customer the receipt's
+   * cart's, marked postVoidOfId; its lines no longer change (409
+   * POST_VOID_LOCKED), it is refunded exactly to the receipt's tenders
+   * (PosCheckoutService) and completed as any return. Only on the receipt's
+   * own register while the session it was completed in is open (409
+   * OTHER_REGISTER, SESSION_CLOSED: after the close it is a return); not of a
+   * receipt that brought goods back itself (409 NOT_A_SALE), nor once a line
+   * of it was brought back by a cart that isn't voided, another post-void
+   * included (409 ALREADY_RETURNED). pos.transaction.postVoid, or an
+   * approval by an employee whose POS role gives it (403 PERMISSION_DENIED
+   * without; 422 approval: INVALID_APPROVAL), recorded as
+   * postVoidApprovedByEmployeeId; reasonCode an enabled VOID reason code (422
+   * REQUIRED, UNKNOWN_REASON_CODE). 404 NOT_FOUND; 409 CART_ALREADY_OPEN,
+   * NO_OPEN_SESSION. Answers as POST /pos/carts, 201.
+   */
+  public Map<String, Object> postVoid(RequestContext rc, String deviceKey, long receiptId, JsonNode body) {
+    CartForms.PostVoid form = CartForms.postVoid(body);
+    long id;
+    List<FieldError> warnings;
+    try {
+      Saved saved = uowFactory.execute(uow -> {
+        Till till = tills.till(uow, rc, deviceKey, true);
+        long sessionId = tills.openSession(uow, rc, till.register(), false).id();
+        refuseOpenCart(uow, rc, till);
+        PostVoidOriginal original = lockOriginal.execute(uow, new LockPostVoidOriginalOperation.Input(
+            rc.companyId(), receiptId)).filter(o -> o.storeId() == till.register().storeId())
+            .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "Receipt " + receiptId + " not found"));
+        if (original.registerId() != till.register().id()) {
+          throw new ConflictException("OTHER_REGISTER", "Receipt " + original.receiptNo()
+              + " was completed on another register: post-void it there, or take it back as a return");
+        }
+        if (original.sessionId() != sessionId) {
+          throw new ConflictException("SESSION_CLOSED", "The session receipt " + original.receiptNo()
+              + " was completed in is closed: take it back as a return");
+        }
+        if (original.hasReturns()) {
+          throw new ConflictException("NOT_A_SALE", "Receipt " + original.receiptNo()
+              + " brought goods back: only a sale is post-voided");
+        }
+        if (original.returnedBefore()) {
+          throw new ConflictException("ALREADY_RETURNED", "A line of receipt " + original.receiptNo()
+              + " is already brought back: take the rest back as a return");
+        }
+        Long approvedBy = approvals.requireOrApprove(uow, rc, till, POST_VOID, form.approval());
+        Reason reason = pricing.reasons(uow, rc.companyId(), Set.of(form.reasonCode())).get(form.reasonCode());
+        if (reason == null || !reason.isEnabled() || reason.kind() != ReasonKind.VOID) {
+          Validation v = Validation.check();
+          v.add("reasonCode", "UNKNOWN_REASON_CODE", "no enabled VOID reason code " + form.reasonCode(),
+              Validation.params("code", form.reasonCode(), "kind", ReasonKind.VOID.name()));
+          v.throwIfInvalid();
+        }
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put(PosTransaction.STORE_ID.name(), till.register().storeId());
+        fields.put(PosTransaction.REGISTER_ID.name(), till.register().id());
+        fields.put(PosTransaction.SESSION_ID.name(), sessionId);
+        fields.put(PosTransaction.OPENED_BY_EMPLOYEE_ID.name(), tills.employee(rc));
+        if (original.customerId() != null) {
+          fields.put(PosTransaction.CUSTOMER_ID.name(), original.customerId());
+        }
+        List<Map<String, Object>> lines = new ArrayList<>();
+        for (PosReturnRepository.ReceiptLine l : original.lines()) {
+          Map<String, Object> line = new LinkedHashMap<>();
+          line.put(PosTransactionLine.LINE_KIND.name(), LineKind.RETURN.name());
+          line.put(PosTransactionLine.RETURN_OF_LINE_ID.name(), l.id());
+          line.put(PosTransactionLine.QUANTITY.name(), l.quantity().toPlainString());
+          lines.add(line);
+        }
+        fields.put(CartCalculationService.LINES, lines);
+        Saved s = documents.createSaved(uow, rc, document, fields);
+        StoredCart cart = findCart.execute(uow, FindCartOperation.Input.byId(rc.companyId(), s.id(), true))
+            .orElseThrow();
+        changeStatus.execute(uow, change(rc, cart, Change.MARK_OPEN));
+        markPostVoid.execute(uow, new MarkPostVoidOperation.Input(new PosReturnRepository.PostVoidMark(
+            rc.companyId(), s.id(), original.id(), original.receiptNo(), form.reasonCode(), approvedBy,
+            clock.instant(), rc.userId()), rc.requestId()));
+        return s;
+      });
+      id = saved.id();
+      warnings = saved.warnings();
+    } finally {
+      if (form.approval() != null) {
+        form.approval().wipe();
+      }
+    }
     return answer(rc, id, warnings);
   }
 
@@ -371,7 +534,7 @@ public class PosCartService {
   public Map<String, Object> suspend(RequestContext rc, String deviceKey, long id, JsonNode body) {
     CartForms.Suspend form = CartForms.suspend(body);
     withCurrent(rc, id, () -> uowFactory.execute(uow -> {
-      StoredCart cart = editable(uow, rc, tills.till(uow, rc, deviceKey, false), id);
+      StoredCart cart = editable(uow, rc, tills.till(uow, rc, deviceKey, false), id); // a post-void waits for none
       checkVersion(cart, form.version());
       if (cart.lines() == 0) {
         throw new ConflictException("EMPTY_CART", "The cart has no lines: void it instead");
@@ -432,7 +595,7 @@ public class PosCartService {
       }
       CartState before = state(uow, rc, id);
       List<FieldError> w = documents.update(uow, rc, document, id, body(resumed.version(), lines));
-      checkLimits(uow, rc, till, id, before, null); // what was saved stays: an override at a higher list price too
+      checkApprovals(uow, rc, till, id, null, before, null); // what was saved stays: an override at a higher list price too
       return w;
     });
     return answer(rc, id, warnings);
@@ -578,127 +741,74 @@ public class PosCartService {
     return loadReturns.execute(uow, new LoadReturnLinesOperation.Input(rc.companyId(), id));
   }
 
-  /**
-   * After a save of the cart: each RETURN line added, or whose quantity grew,
-   * needs pos.return.make, and pos.return.late when the receipt it comes
-   * from is past the store's return days (its business date + return days
-   * before the session's). The cashier's POS role, or else {@code approval}:
-   * one approver holding every permission the cashier lacks (403
-   * PERMISSION_DENIED without one; 422 approval: INVALID_APPROVAL). The
-   * approver (none: the cashier) is written on those lines and an approval
-   * audited. A line that shrank or stayed keeps its approver. An approval
-   * with nothing to approve is left for checkLimits.
-   *
-   * @param before the cart's RETURN lines before the save
-   */
-  private void checkReturns(UnitOfWork uow, RequestContext rc, Till till, long id, List<ReturnLine> before,
-      TillApprovals.Approval approval) {
-    Map<Long, BigDecimal> was = new HashMap<>();
-    before.forEach(l -> was.put(l.id(), l.quantity()));
-    List<ReturnLine> grown = returnLines(uow, rc, id).stream().filter(l -> !was.containsKey(l.id())
-        || l.quantity().compareTo(was.get(l.id())) > 0).toList();
-    if (grown.isEmpty()) {
-      return;
-    }
-    List<String> needed = new ArrayList<>(List.of(RETURN));
-    Map<Long, OriginalLine> originals = loadOriginals.execute(uow, new LoadReturnOriginalsOperation.Input(
-        rc.companyId(), grown.stream().map(ReturnLine::returnOfLineId).distinct().toList()));
-    int days = findReturnDays.execute(uow, new FindReturnDaysOperation.Input(rc.companyId(),
-        till.register().storeId())).orElse(0);
-    LocalDate today = tills.openSession(uow, rc, till.register(), false).businessDate();
-    boolean late = grown.stream().map(l -> originals.get(l.returnOfLineId())).anyMatch(o -> o != null
-        && o.businessDate() != null && o.businessDate().plusDays(days).isBefore(today));
-    if (late) {
-      needed.add(RETURN_LATE);
-    }
-    List<String> missing = needed.stream().filter(p -> !rc.hasPermission(p)).toList();
-    Long approverId = null;
-    if (!missing.isEmpty()) {
-      if (approval == null) {
-        missing.forEach(p -> approvals.requireOrApprove(uow, rc, till, p, null)); // 403 PERMISSION_DENIED
-      } else {
-        StaffApi.PosEmployee approver = approvals.approver(uow, till, rc.companyId(), approval, missing.get(0));
-        if (!approver.permissions().containsAll(missing)) {
-          throw TillApprovals.invalid();
-        }
-        approverId = approver.id();
-      }
-    }
-    Map<Long, Long> lines = new LinkedHashMap<>();
-    for (ReturnLine l : grown) {
-      if (!Objects.equals(l.approvedByEmployeeId(), approverId)) {
-        lines.put(l.id(), approverId);
-      }
-    }
-    if (!lines.isEmpty() || approverId != null) {
-      setApprovers.execute(uow, new SetCartApproversOperation.Input(rc.companyId(), id, lines, false, null,
-          approverId, missing, clock.instant(), rc.userId(), rc.requestId()));
-    }
+  // ---- approvals: returns and limits (§33.10, §32.7, §33.15 steps 4f, 5a and 5b) ----
+
+  /** What a save's RETURN lines need: those added or grown, and the permissions the cashier lacks for them. */
+  private record ReturnsNeed(List<ReturnLine> grown, List<String> missing) {
+
+    static final ReturnsNeed NONE = new ReturnsNeed(List.of(), List.of());
   }
 
-  // ---- limits and approvals (§32.7, §33.15 step 4f) ----
-
-  private CartState state(UnitOfWork uow, RequestContext rc, long id) {
-    return loadLimits.execute(uow, new LoadCartLimitStateOperation.Input(rc.companyId(), id)).orElseThrow();
+  /** What a save asks of the limits: each subject's approver if nobody approves now, and those beyond mine. */
+  private record LimitsNeed(Map<Subject, Long> wanted, List<Subject> asking, Limits mine) {
   }
 
   /**
-   * After a save of the cart: what each line and the cart ask (CartLimits)
-   * against the cashier's POS role's limits. What asks nothing, or no more
-   * than it did when saved (keeping its approver), or what the cashier's
-   * limits cover passes; the rest needs {@code approval}. Without one: 422
-   * APPROVAL_REQUIRED on each field asking too much (params what, value,
-   * limit; no figures below cost). With one: the approver (TillApprovals,
-   * with pos.sale.make: anyone who may sell at this store) must cover it
-   * all, else 422 approval: APPROVER_LIMIT_EXCEEDED (param employeeNo) and
-   * APPROVAL_REQUIRED on what they don't cover with their limits. Then each
-   * approver is written where it changed, and an approval given is audited.
-   * An approval with nothing to approve is ignored, unchecked.
+   * After a save of the cart, in its transaction: what it needs approved,
+   * checked against one approval (an exchange may need both: §33.15 step
+   * 5b; TillApprovals.approver uses the approval up).
    *
-   * @param before the cart before the save; null for a new one
+   * <p>
+   * Returns: each RETURN line added, or whose quantity grew, needs
+   * pos.return.make with a receipt, pos.return.late too when that receipt is
+   * past the store's return days (its business date + return days before the
+   * session's), pos.return.noReceipt without one. Limits: what each line and
+   * the cart ask (CartLimits) against the cashier's POS role's limits; what
+   * asks nothing, no more than it did when saved (keeping its approver), or
+   * what the cashier's limits cover passes.
+   *
+   * <p>
+   * Without an approval: 403 PERMISSION_DENIED for a permission lacking,
+   * then 422 APPROVAL_REQUIRED on each field asking too much (params what,
+   * value, limit; no figures below cost). With one, a single approver must
+   * hold every permission lacking, and pos.sale.make and limits covering
+   * what is asked (422 approval: INVALID_APPROVAL; APPROVER_LIMIT_EXCEEDED,
+   * param employeeNo, with APPROVAL_REQUIRED on what they don't cover). Then
+   * each approver is written where it changed (a return line grown takes the
+   * approver when the cashier lacked something, else none; a line that
+   * shrank or stayed keeps its own), and an approval given is audited once,
+   * with the permissions and fields it approved. An approval with nothing
+   * to approve is ignored, unchecked.
+   *
+   * @param returnsBefore the cart's RETURN lines before the save; null: the
+   *                      save changes none (a scan, a resume)
+   * @param before        the cart before the save; null for a new one
    */
-  private void checkLimits(UnitOfWork uow, RequestContext rc, Till till, long id, CartState before,
-      TillApprovals.Approval approval) {
+  private void checkApprovals(UnitOfWork uow, RequestContext rc, Till till, long id,
+      List<ReturnLine> returnsBefore, CartState before, TillApprovals.Approval approval) {
     try {
-      CartState after = state(uow, rc, id);
-      Set<Long> productIds = new HashSet<>();
-      after.lines().forEach(l -> productIds.add(l.productId()));
-      Map<Long, BigDecimal> costs = new HashMap<>();
-      if (!productIds.isEmpty()) {
-        items.products(uow, rc.companyId(), productIds).forEach((pid, p) -> {
-          if (p.unitCost() != null) {
-            costs.put(pid, p.unitCost());
-          }
-        });
-      }
-      List<Subject> subjects = CartLimits.subjects(before, after, costs);
-      Limits mine = subjects.stream().allMatch(s -> s.asks().isEmpty()) ? Limits.NONE
-          : staff.posEmployee(uow, rc.companyId(), tills.employee(rc), till.register().storeSiteId())
-              .map(StaffApi.PosEmployee::limits).orElse(Limits.NONE);
-      Map<Subject, Long> wanted = new LinkedHashMap<>();
-      List<Subject> asking = new ArrayList<>();
-      for (Subject s : subjects) {
-        if (s.asks().isEmpty()) {
-          wanted.put(s, null);
-        } else if (s.kept()) {
-          wanted.put(s, s.approvedBefore());
-        } else if (s.beyond(mine).isEmpty()) {
-          wanted.put(s, null); // the cashier answers for it
-        } else {
-          asking.add(s);
+      ReturnsNeed returns = returnsNeed(uow, rc, till, id, returnsBefore);
+      LimitsNeed limits = limitsNeed(uow, rc, till, id, before);
+      if (approval == null) {
+        returns.missing().forEach(p -> approvals.requireOrApprove(uow, rc, till, p, null)); // 403 PERMISSION_DENIED
+        if (!limits.asking().isEmpty()) {
+          Validation v = Validation.check();
+          limits.asking().forEach(s -> s.beyond(limits.mine()).forEach(a -> v.add(a.path(), "APPROVAL_REQUIRED",
+              "is above your limit: an approval is needed", CartLimits.params(a, limits.mine()))));
+          v.throwIfInvalid();
         }
       }
       Long approverId = null;
       List<String> approved = new ArrayList<>();
-      if (!asking.isEmpty()) {
-        Validation v = Validation.check();
-        if (approval == null) {
-          asking.forEach(s -> s.beyond(mine).forEach(a -> v.add(a.path(), "APPROVAL_REQUIRED",
-              "is above your limit: an approval is needed", CartLimits.params(a, mine))));
-          v.throwIfInvalid();
+      if (!returns.missing().isEmpty() || !limits.asking().isEmpty()) {
+        String first = returns.missing().isEmpty() ? PosService.SIGN_IN : returns.missing().get(0);
+        StaffApi.PosEmployee approver = approvals.approver(uow, till, rc.companyId(), approval, first);
+        if (!approver.permissions().containsAll(returns.missing())
+            || !limits.asking().isEmpty() && !approver.permissions().contains(PosService.SIGN_IN)) {
+          throw TillApprovals.invalid();
         }
-        StaffApi.PosEmployee approver = approvals.approver(uow, till, rc.companyId(), approval, PosService.SIGN_IN);
-        for (Subject s : asking) {
+        Validation v = Validation.check();
+        for (Subject s : limits.asking()) {
           s.beyond(approver.limits()).forEach(a -> v.add(a.path(), "APPROVAL_REQUIRED",
               "is above the approver's limit too", CartLimits.params(a, approver.limits())));
         }
@@ -708,15 +818,22 @@ public class PosCartService {
           v.throwIfInvalid();
         }
         approverId = approver.id();
-        for (Subject s : asking) {
-          wanted.put(s, approverId);
-          s.beyond(mine).forEach(a -> approved.add(a.path()));
+        approved.addAll(returns.missing());
+        for (Subject s : limits.asking()) {
+          limits.wanted().put(s, approverId);
+          s.beyond(limits.mine()).forEach(a -> approved.add(a.path()));
         }
       }
       Map<Long, Long> lines = new LinkedHashMap<>();
+      Long returnsApprover = returns.missing().isEmpty() ? null : approverId;
+      for (ReturnLine l : returns.grown()) {
+        if (!Objects.equals(l.approvedByEmployeeId(), returnsApprover)) {
+          lines.put(l.id(), returnsApprover);
+        }
+      }
       boolean cartChanged = false;
       Long cartApprover = null;
-      for (Map.Entry<Subject, Long> e : wanted.entrySet()) {
+      for (Map.Entry<Subject, Long> e : limits.wanted().entrySet()) {
         Subject s = e.getKey();
         if (Objects.equals(s.approvedBefore(), e.getValue())) {
           continue;
@@ -739,6 +856,83 @@ public class PosCartService {
     }
   }
 
+  /** The RETURN lines a save added or grew, and the return permissions the cashier lacks for them. */
+  private ReturnsNeed returnsNeed(UnitOfWork uow, RequestContext rc, Till till, long id, List<ReturnLine> before) {
+    if (before == null) {
+      return ReturnsNeed.NONE;
+    }
+    Map<Long, BigDecimal> was = new HashMap<>();
+    before.forEach(l -> was.put(l.id(), l.quantity()));
+    List<ReturnLine> grown = returnLines(uow, rc, id).stream().filter(l -> !was.containsKey(l.id())
+        || l.quantity().compareTo(was.get(l.id())) > 0).toList();
+    if (grown.isEmpty()) {
+      return ReturnsNeed.NONE;
+    }
+    Set<String> needed = new java.util.LinkedHashSet<>();
+    List<Long> named = grown.stream().filter(l -> !l.noReceipt()).map(ReturnLine::returnOfLineId).distinct()
+        .toList();
+    if (!named.isEmpty()) {
+      needed.add(RETURN);
+      Map<Long, OriginalLine> originals = loadOriginals.execute(uow, new LoadReturnOriginalsOperation.Input(
+          rc.companyId(), named));
+      int days = findReturnDays.execute(uow, new FindReturnDaysOperation.Input(rc.companyId(),
+          till.register().storeId())).orElse(0);
+      LocalDate today = tills.openSession(uow, rc, till.register(), false).businessDate();
+      if (named.stream().map(originals::get).anyMatch(o -> o != null && o.businessDate() != null
+          && o.businessDate().plusDays(days).isBefore(today))) {
+        needed.add(RETURN_LATE);
+      }
+    }
+    if (grown.stream().anyMatch(ReturnLine::noReceipt)) {
+      needed.add(RETURN_NO_RECEIPT);
+    }
+    return new ReturnsNeed(grown, needed.stream().filter(p -> !rc.hasPermission(p)).toList());
+  }
+
+  private CartState state(UnitOfWork uow, RequestContext rc, long id) {
+    return loadLimits.execute(uow, new LoadCartLimitStateOperation.Input(rc.companyId(), id)).orElseThrow();
+  }
+
+  /**
+   * What each sale line and the cart ask of the limits after a save
+   * (CartLimits), and which of it needs an approval: not what asks nothing,
+   * no more than when saved (it keeps its approver), or what the cashier's
+   * limits cover.
+   *
+   * @param before the cart before the save; null for a new one
+   */
+  private LimitsNeed limitsNeed(UnitOfWork uow, RequestContext rc, Till till, long id, CartState before) {
+    CartState after = state(uow, rc, id);
+    Set<Long> productIds = new HashSet<>();
+    after.lines().forEach(l -> productIds.add(l.productId()));
+    Map<Long, BigDecimal> costs = new HashMap<>();
+    if (!productIds.isEmpty()) {
+      items.products(uow, rc.companyId(), productIds).forEach((pid, p) -> {
+        if (p.unitCost() != null) {
+          costs.put(pid, p.unitCost());
+        }
+      });
+    }
+    List<Subject> subjects = CartLimits.subjects(before, after, costs);
+    Limits mine = subjects.stream().allMatch(s -> s.asks().isEmpty()) ? Limits.NONE
+        : staff.posEmployee(uow, rc.companyId(), tills.employee(rc), till.register().storeSiteId())
+            .map(StaffApi.PosEmployee::limits).orElse(Limits.NONE);
+    Map<Subject, Long> wanted = new LinkedHashMap<>();
+    List<Subject> asking = new ArrayList<>();
+    for (Subject s : subjects) {
+      if (s.asks().isEmpty()) {
+        wanted.put(s, null);
+      } else if (s.kept()) {
+        wanted.put(s, s.approvedBefore());
+      } else if (s.beyond(mine).isEmpty()) {
+        wanted.put(s, null); // the cashier answers for it
+      } else {
+        asking.add(s);
+      }
+    }
+    return new LimitsNeed(wanted, asking, mine);
+  }
+
   // ---- checks ----
 
   /** A cart of the till's store (404 NOT_FOUND otherwise: another store's carts aren't this till's). */
@@ -750,12 +944,21 @@ public class PosCartService {
 
   /**
    * The till's register's open cart, locked, to change: CART_NOT_OPEN,
-   * CART_OF_ANOTHER_REGISTER, CART_HAS_PAYMENTS.
+   * CART_OF_ANOTHER_REGISTER, CART_HAS_PAYMENTS, POST_VOID_LOCKED (a
+   * post-void brings back its receipt whole: pay it, or void it).
    */
   private StoredCart editable(UnitOfWork uow, RequestContext rc, Till till, long id) {
     StoredCart cart = atTheTill(uow, rc, till, id);
     refusePayments(uow, rc, cart);
+    refusePostVoid(cart);
     return cart;
+  }
+
+  private static void refusePostVoid(StoredCart cart) {
+    if (cart.postVoidOfId() != null) {
+      throw (ConflictException) new ConflictException("POST_VOID_LOCKED", "A post-void brings its receipt back "
+          + "whole: refund it, or void it").param("postVoidOfId", cart.postVoidOfId());
+    }
   }
 
   /**

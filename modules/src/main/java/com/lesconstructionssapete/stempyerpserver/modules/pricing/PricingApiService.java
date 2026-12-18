@@ -8,6 +8,7 @@ import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindDiscountLimitsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindReasonCodesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindLowestPricesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindRegularPricesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.UsersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.users.UsersApi.RoleGrant;
@@ -20,10 +21,12 @@ public class PricingApiService implements PricingApi {
   private final UsersApi users;
   private final FindDiscountLimitsOperation findLimits;
   private final FindReasonCodesOperation findReasons;
+  private final FindLowestPricesOperation findLowest;
 
   PricingApiService(FindRegularPricesOperation findRegular, UsersApi users, FindDiscountLimitsOperation findLimits,
-      FindReasonCodesOperation findReasons) {
+      FindReasonCodesOperation findReasons, FindLowestPricesOperation findLowest) {
     this.findRegular = findRegular;
+    this.findLowest = findLowest;
     this.users = users;
     this.findLimits = findLimits;
     this.findReasons = findReasons;
@@ -54,6 +57,19 @@ public class PricingApiService implements PricingApi {
       return out;
     }
     findRegular.execute(uow, new FindRegularPricesOperation.Input(companyId, productIds, date))
+        .forEach((productId, r) -> out.put(productId, new Price(productId, r.unitPrice(), r.startsOn(),
+            r.sourceType(), r.sourceId(), r.unitPrice())));
+    return out;
+  }
+
+  @Override
+  public Map<Long, Price> lowestPrices(UnitOfWork uow, long companyId, Collection<Long> productIds, LocalDate from,
+      LocalDate to) {
+    Map<Long, Price> out = new LinkedHashMap<>();
+    if (productIds.isEmpty()) {
+      return out;
+    }
+    findLowest.execute(uow, new FindLowestPricesOperation.Input(companyId, productIds, from, to))
         .forEach((productId, r) -> out.put(productId, new Price(productId, r.unitPrice(), r.startsOn(),
             r.sourceType(), r.sourceId(), r.unitPrice())));
     return out;

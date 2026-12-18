@@ -27,6 +27,16 @@ public interface PricingApi {
    */
   Map<Long, Price> prices(UnitOfWork uow, long companyId, Collection<Long> productIds, LocalDate date);
 
+  /**
+   * The lowest price of each product in effect on any day from {@code from}
+   * to {@code to} (§33.10: a return without a receipt), in the product's
+   * currency; its {@code since} the day that price started. A product with
+   * no dated price is left out, as by {@link #prices}. Regular prices until
+   * promotions (§32.6) bring sale prices.
+   */
+  Map<Long, Price> lowestPrices(UnitOfWork uow, long companyId, Collection<Long> productIds, LocalDate from,
+      LocalDate to);
+
   /** The user's limits in the company: the highest of their enabled roles' (Limits). */
   Limits limits(UnitOfWork uow, long companyId, long userId);
 

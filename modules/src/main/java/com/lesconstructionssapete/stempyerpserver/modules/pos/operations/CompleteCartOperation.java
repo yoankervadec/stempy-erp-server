@@ -40,8 +40,10 @@ public class CompleteCartOperation implements Operation<CompleteCartOperation.In
     changes.put(PosTransaction.STATUS.name(), new FieldChange(TransactionStatus.OPEN.name(),
         TransactionStatus.COMPLETED.name()));
     changes.put(PosTransaction.RECEIPT_NO.name(), new FieldChange(null, c.receiptNo()));
-    changes.put(PosTransaction.INVOICE_ID.name(), new FieldChange(null, String.valueOf(c.invoiceId())));
-    changes.put(PosTransaction.JOURNAL_ENTRY_ID.name(), new FieldChange(null, String.valueOf(c.journalEntryId())));
+    changes.put(PosTransaction.INVOICE_ID.name(), new FieldChange(null, c.invoiceId() == null ? null
+        : String.valueOf(c.invoiceId())));
+    changes.put(PosTransaction.JOURNAL_ENTRY_ID.name(), new FieldChange(null,
+        c.journalEntryId() == null ? null : String.valueOf(c.journalEntryId())));
     changes.put(PosTransaction.PAID_AMOUNT.name(), new FieldChange(null, c.paidAmount().toPlainString()));
     changes.put(PosTransaction.COMPLETED_BY_EMPLOYEE_ID.name(), new FieldChange(null,
         String.valueOf(c.employeeId())));

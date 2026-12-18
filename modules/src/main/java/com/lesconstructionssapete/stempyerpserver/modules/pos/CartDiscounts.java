@@ -86,6 +86,13 @@ final class CartDiscounts {
       afterLine.add(gross == null || lineAmount == null ? null
           : Money.of(lineAmount.add(share == null ? BigDecimal.ZERO : share), gross.currency()));
     }
+    boolean sales = false;
+    for (int i = 0; i < draft.size(LINES); i++) {
+      sales |= !CartReturns.isReturn(draft, i);
+    }
+    if (!sales && draft.size(LINES) > 0) {
+      return; // a cart of returns takes no discount: CartReturns says so (NOT_APPLICABLE)
+    }
     BigDecimal percent = draft.decimal(PosTransaction.DISCOUNT_PERCENT.name());
     BigDecimal amount = draft.decimal(PosTransaction.DISCOUNT_AMOUNT.name());
     Optional<Currency> currency = draft.currency(PosTransaction.TOTAL.name());

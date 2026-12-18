@@ -225,7 +225,7 @@ public class PosCheckoutService {
           + " left to pay: only cash gives change", Validation.params("balance", state.balance()));
     }
     v.throwIfInvalid();
-    Long approvedBy = refund ? refundApprover(uow, rc, till, id, tender, form, payments) : null;
+    Long approvedBy = refund ? refundApprover(uow, rc, till, cart, tender, form, payments) : null;
     long paymentId = recordPayment.execute(uow, new RecordPaymentOperation.Input(
         new PosCheckoutRepository.NewPayment(rc.companyId(), id, tender.id(),
             refund ? form.amount().negate() : form.amount(), form.reference(), form.bank(), form.cardLast4(),
@@ -237,30 +237,81 @@ public class PosCheckoutService {
   }
 
   /**
-   * Who approved a refund on {@code tender}: null when the receipts its
-   * cart's returns come from still hold enough on that tender type (what
-   * they kept, less earlier returns' refunds and this cart's), or when the
-   * cashier holds pos.refund.otherTender; else the approval's employee (403
-   * without one).
+   * Who approved a refund on {@code tender} (a cart below zero, §33.10):
+   * null when no approval is needed, else the approval's employee (403
+   * PERMISSION_DENIED pos.refund.otherTender without one).
+   *
+   * <p>
+   * A post-void goes back exactly to its receipt's tenders: each tender type
+   * the receipt kept takes back at most what it kept, less this cart's
+   * refunds on it (422 tenderTypeId NOT_AN_ORIGINAL_TENDER, amount
+   * REFUND_EXCEEDS_TENDER with param left); no approval opens another.
+   *
+   * <p>
+   * Otherwise each tender type takes back what the receipts its cart's
+   * returns come from still hold on it (what they kept, less earlier
+   * returns' refunds), and the total of the returns without a receipt may go
+   * to any tender (§33.15 step 5b). A refund that takes this cart's refunds
+   * beyond what their tenders hold by more than that, and by more than they
+   * already were (an approval given before stands), needs
+   * pos.refund.otherTender or an approval.
    */
-  private Long refundApprover(UnitOfWork uow, RequestContext rc, Till till, long id, Tender tender,
+  private Long refundApprover(UnitOfWork uow, RequestContext rc, Till till, StoredCart cart, Tender tender,
       CheckoutForms.Pay form, List<StoredPayment> payments) {
-    List<Long> returned = loadCompletion.execute(uow, new LoadCompletionOperation.Input(rc.companyId(), id))
-        .orElseThrow().lines().stream().filter(l -> l.kind() == LineKind.RETURN)
-        .map(PosCheckoutRepository.CompletingLine::returnOfLineId).distinct().toList();
-    List<Long> receipts = loadOriginals.execute(uow, new LoadReturnOriginalsOperation.Input(rc.companyId(),
-        returned)).values().stream().map(OriginalLine::transactionId).distinct().toList();
-    BigDecimal held = loadKept.execute(uow, new LoadKeptByTenderOperation.Input(rc.companyId(), receipts))
-        .getOrDefault(tender.id(), BigDecimal.ZERO);
+    Map<Long, BigDecimal> refunded = new LinkedHashMap<>(); // this cart's refunds per tender, above zero
     for (StoredPayment p : payments) {
-      if (p.status() == PaymentStatus.APPROVED && p.tenderTypeId() == tender.id()) {
-        held = held.add(p.amount()); // this cart's refunds, below zero
+      if (p.status() == PaymentStatus.APPROVED) {
+        refunded.merge(p.tenderTypeId(), p.amount().negate(), BigDecimal::add);
       }
     }
-    if (form.amount().compareTo(held) <= 0) {
+    if (cart.postVoidOfId() != null) {
+      BigDecimal kept = loadKept.execute(uow, new LoadKeptByTenderOperation.Input(rc.companyId(),
+          List.of(cart.postVoidOfId()))).get(tender.id());
+      Validation v = Validation.check();
+      if (kept == null || kept.signum() <= 0) {
+        v.add("tenderTypeId", "NOT_AN_ORIGINAL_TENDER", "a post-void goes back to its receipt's tenders, not "
+            + tender.code(), Validation.params("code", tender.code()));
+      } else {
+        BigDecimal left = kept.subtract(refunded.getOrDefault(tender.id(), BigDecimal.ZERO));
+        if (form.amount().compareTo(left) > 0) {
+          v.add("amount", "REFUND_EXCEEDS_TENDER", "is more than the " + left.toPlainString() + " the receipt "
+              + "kept on " + tender.code(), Validation.params("left", left, "code", tender.code()));
+        }
+      }
+      v.throwIfInvalid();
+      return null;
+    }
+    List<CompletingLine> lines = loadCompletion.execute(uow, new LoadCompletionOperation.Input(rc.companyId(),
+        cart.id())).orElseThrow().lines();
+    List<Long> returned = lines.stream().filter(l -> l.kind() == LineKind.RETURN && l.returnOfLineId() != null)
+        .map(CompletingLine::returnOfLineId).distinct().toList();
+    BigDecimal free = BigDecimal.ZERO; // the returns without a receipt: any tender
+    for (CompletingLine l : lines) {
+      if (l.kind() == LineKind.RETURN && l.returnOfLineId() == null) {
+        free = free.subtract(l.lineAmount().add(l.taxAmount()));
+      }
+    }
+    List<Long> receipts = returned.isEmpty() ? List.of() : loadOriginals.execute(uow,
+        new LoadReturnOriginalsOperation.Input(rc.companyId(), returned)).values().stream()
+        .map(OriginalLine::transactionId).distinct().toList();
+    Map<Long, BigDecimal> held = receipts.isEmpty() ? Map.of() : loadKept.execute(uow,
+        new LoadKeptByTenderOperation.Input(rc.companyId(), receipts));
+    BigDecimal before = beyond(refunded, held);
+    refunded.merge(tender.id(), form.amount(), BigDecimal::add);
+    BigDecimal after = beyond(refunded, held);
+    if (after.compareTo(before) <= 0 || after.compareTo(free) <= 0) {
       return null;
     }
     return approvals.requireOrApprove(uow, rc, till, REFUND_OTHER_TENDER, form.approval());
+  }
+
+  /** How much refunds go beyond what their tenders hold, over all tenders. */
+  private static BigDecimal beyond(Map<Long, BigDecimal> refunded, Map<Long, BigDecimal> held) {
+    BigDecimal out = BigDecimal.ZERO;
+    for (Map.Entry<Long, BigDecimal> e : refunded.entrySet()) {
+      out = out.add(e.getValue().subtract(held.getOrDefault(e.getKey(), BigDecimal.ZERO)).max(BigDecimal.ZERO));
+    }
+    return out;
   }
 
   /** The tender type, and what its kind requires of the payment (422 on every problem). */
@@ -389,30 +440,38 @@ public class PosCheckoutService {
           rc.companyId()));
       Map<Long, BigDecimal> kept = kept(register, approved, state, accounts);
 
-      // the receipt, then the invoice (or the credit notes) under it
+      // the receipt, then the invoice for the sales and the credit notes for the returns under it
       LocalDate date = session.businessDate();
       List<CompletingLine> lines = loaded.lines();
-      boolean returns = lines.stream().anyMatch(l -> l.kind() == LineKind.RETURN);
-      if (returns && lines.stream().anyMatch(l -> l.kind() == LineKind.SALE)) {
-        throw new ConflictException("MIXED_CART", "The cart sells and takes back: not until exchanges");
-      }
+      List<CompletingLine> sold = lines.stream().filter(l -> l.kind() == LineKind.SALE).toList();
+      List<CompletingLine> withReceipt = lines.stream().filter(l -> l.kind() == LineKind.RETURN
+          && l.returnOfLineId() != null).toList();
+      List<CompletingLine> noReceipt = lines.stream().filter(l -> l.kind() == LineKind.RETURN
+          && l.returnOfLineId() == null).toList();
       String receiptNo = numbers.next(uow, NumberRequest.of(rc.companyId(), RECEIPT_TYPE)
           .param(RECEIPT_REGISTER, String.valueOf(register.id())));
+      long cartCustomer = cart.customerId() != null ? cart.customerId() : register.walkInCustomerId();
       Map<Long, Long> postedLines = new LinkedHashMap<>();
-      List<PostedSale> documents = new ArrayList<>();
-      if (returns) {
-        documents.addAll(credits(uow, rc, cart, lines, date, receiptNo, postedLines));
-      } else {
-        long walkIn = cart.customerId() != null ? cart.customerId() : register.walkInCustomerId();
-        PostedSale sale = sales.postSale(uow, rc, sale(cart, lines, walkIn, date, receiptNo));
-        for (int i = 0; i < lines.size() && i < sale.lineIds().size(); i++) {
-          postedLines.put(lines.get(i).id(), sale.lineIds().get(i));
-        }
-        documents.add(sale);
+      PostedSale invoice = null;
+      if (!sold.isEmpty()) {
+        invoice = sales.postSale(uow, rc, sale(cart, sold, cartCustomer, date, receiptNo));
+        mapPosted(sold, invoice, postedLines);
       }
-      BigDecimal posted = documents.stream().map(PostedSale::total).reduce(BigDecimal.ZERO, BigDecimal::add);
-      if (returns) {
-        posted = posted.negate();
+      List<PostedSale> credits = new ArrayList<>();
+      if (!withReceipt.isEmpty()) {
+        credits.addAll(credits(uow, rc, cart, withReceipt, date, receiptNo, postedLines));
+      }
+      if (!noReceipt.isEmpty()) {
+        credits.addAll(noReceiptCredits(uow, rc, cart, noReceipt, cartCustomer, date, receiptNo, postedLines));
+      }
+      List<PostedSale> documents = new ArrayList<>();
+      if (invoice != null) {
+        documents.add(invoice);
+      }
+      documents.addAll(credits);
+      BigDecimal posted = invoice == null ? BigDecimal.ZERO : invoice.total();
+      for (PostedSale c : credits) {
+        posted = posted.subtract(c.total());
       }
       if (posted.compareTo(cart.total()) != 0) {
         throw (ConflictException) new ConflictException("CART_TOTAL_CHANGED", "The posted total is "
@@ -422,22 +481,21 @@ public class PosCheckoutService {
       }
       long customerId = documents.get(0).customerId();
 
-      // the tenders' entry, the payment (or refunds) in the customer ledger, the register entry
+      // the tenders' entry, each document settled in the customer ledger, the register entry
       Map<Long, BigDecimal> receivables = new LinkedHashMap<>();
       documents.forEach(d -> receivables.merge(d.receivablesAccountId(), d.amounts().total(), BigDecimal::add));
-      String names = (returns ? documents.size() > 1 ? "credit notes " : "credit note " : "invoice ")
-          + String.join(", ", documents.stream().map(PostedSale::invoiceNo).toList());
-      JournalEntryRef entry = postTenders(uow, rc, register, CheckoutJournal.tenders(date, id, receiptNo, names,
-          kept, state.cashRounding(), accounts.roundingAccountId(), receivables));
+      JournalEntryRef entry = postTenders(uow, rc, register, CheckoutJournal.tenders(date, id, receiptNo,
+          names(invoice, credits), kept, state.cashRounding(), accounts.roundingAccountId(), receivables));
       List<SalesApi.RegisterLink> links = new ArrayList<>();
       List<SalesApi.RegisterLink> ledgerLinks = new ArrayList<>();
       BigDecimal gross = BigDecimal.ZERO, discount = BigDecimal.ZERO, net = BigDecimal.ZERO, tax = BigDecimal.ZERO,
           total = BigDecimal.ZERO;
       for (PostedSale d : documents) {
+        boolean credit = d != invoice;
         SalesApi.LedgerPayment money = new SalesApi.LedgerPayment(d.customerId(), date,
             RegisterSourceType.POS_TRANSACTION, id, receiptNo, d.amounts().total().abs(), d.ledgerEntryId());
-        long moneyEntry = returns ? sales.recordRefund(uow, rc, money) : sales.recordPayment(uow, rc, money);
-        links.add(new SalesApi.RegisterLink(returns ? RegisterLinkKind.CREDIT_NOTE : RegisterLinkKind.INVOICE,
+        long moneyEntry = credit ? sales.recordRefund(uow, rc, money) : sales.recordPayment(uow, rc, money);
+        links.add(new SalesApi.RegisterLink(credit ? RegisterLinkKind.CREDIT_NOTE : RegisterLinkKind.INVOICE,
             d.invoiceId(), d.invoiceNo()));
         links.add(new SalesApi.RegisterLink(RegisterLinkKind.GL_ENTRY, d.journalEntryId(), d.journalEntryNo()));
         ledgerLinks.add(new SalesApi.RegisterLink(RegisterLinkKind.CUSTOMER_LEDGER_ENTRY, d.ledgerEntryId(),
@@ -450,7 +508,9 @@ public class PosCheckoutService {
         tax = tax.add(a.tax());
         total = total.add(a.total());
       }
-      links.add(new SalesApi.RegisterLink(RegisterLinkKind.GL_ENTRY, entry.id(), entry.entryNo()));
+      if (entry != null) {
+        links.add(new SalesApi.RegisterLink(RegisterLinkKind.GL_ENTRY, entry.id(), entry.entryNo()));
+      }
       links.addAll(ledgerLinks);
       long registerEntry = sales.register(uow, rc, new SalesApi.RegisterEntry(date,
           RegisterSourceType.POS_TRANSACTION, id, receiptNo, customerId, null, null, register.storeSiteId(),
@@ -461,8 +521,8 @@ public class PosCheckoutService {
       Instant now = clock.instant();
       completeCart.execute(uow, new CompleteCartOperation.Input(new PosCheckoutRepository.Completion(
           rc.companyId(), id, receiptNo, date, now, tills.employee(rc), customerId,
-          returns ? null : documents.get(0).invoiceId(), entry.id(), registerEntry, state.kept(), state.change(),
-          state.cashRounding(), rc.userId()), rc.requestId()));
+          invoice == null ? null : invoice.invoiceId(), entry == null ? null : entry.id(), registerEntry,
+          state.kept(), state.change(), state.cashRounding(), rc.userId()), rc.requestId()));
       if (key != null) {
         idempotency.complete(uow, key, receiptNo);
       }
@@ -540,24 +600,90 @@ public class PosCheckoutService {
     return out;
   }
 
-  /** The invoice of a cart: its lines as priced, to the customer, dated the session's business date. */
+  /**
+   * The invoice of a cart's sale lines: as priced, to the customer, dated
+   * the session's business date; its totals the sale lines' (a cart's are
+   * net of its returns in an exchange). The cart's discount is the sale
+   * lines' alone.
+   */
   private static SalesApi.Sale sale(CompletingCart cart, List<CompletingLine> lines, long customerId,
       LocalDate date, String receiptNo) {
     List<SalesApi.SaleLine> out = new ArrayList<>();
+    BigDecimal subtotal = BigDecimal.ZERO, taxTotal = BigDecimal.ZERO;
     for (CompletingLine l : lines) {
       out.add(new SalesApi.SaleLine(l.productId(), l.description(), l.quantity(), l.unitOfMeasureId(),
           l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.unitPrice(), l.priceOverrideReasonCode(),
           l.discountPercent(), l.discountAmount(), l.discountReasonCode(), l.orderDiscountAmount(),
           l.taxCategoryCode(), l.lineAmount(), l.taxAmount(), l.salesStaffId()));
+      subtotal = subtotal.add(l.lineAmount());
+      taxTotal = taxTotal.add(l.taxAmount());
     }
     return new SalesApi.Sale(date, customerId, cart.currencyId(), cart.placeOfSupply(), cart.locationId(),
         receiptNo, cart.salesStaffId(), cart.discountPercent(), cart.discountAmount(), cart.discountReasonCode(),
-        cart.lineDiscountTotal(), cart.orderDiscountTotal(), cart.subtotal(), cart.taxTotal(), cart.total(), out);
+        cart.lineDiscountTotal(), cart.orderDiscountTotal(), subtotal, taxTotal, subtotal.add(taxTotal), out);
+  }
+
+  /**
+   * The credit notes of a cart's returns without a receipt (§33.10, step
+   * 5b), posted with no invoice: one per location its lines go back to (a
+   * line's own, else the cart's), to the cart's customer or the walk-in, at
+   * the price and taxes the cart gave them, above zero (SalesApi.postReturn:
+   * taxed again on its date, the stock back at the location's average cost).
+   */
+  private List<PostedSale> noReceiptCredits(UnitOfWork uow, RequestContext rc, CompletingCart cart,
+      List<CompletingLine> lines, long customerId, LocalDate date, String receiptNo, Map<Long, Long> postedLines) {
+    Map<Long, List<CompletingLine>> byLocation = new LinkedHashMap<>();
+    for (CompletingLine l : lines) {
+      byLocation.computeIfAbsent(l.locationId() != null ? l.locationId() : cart.locationId(),
+          k -> new ArrayList<>()).add(l);
+    }
+    List<PostedSale> out = new ArrayList<>();
+    for (Map.Entry<Long, List<CompletingLine>> g : byLocation.entrySet()) {
+      List<SalesApi.SaleLine> credited = new ArrayList<>();
+      BigDecimal subtotal = BigDecimal.ZERO, taxTotal = BigDecimal.ZERO;
+      for (CompletingLine l : g.getValue()) {
+        BigDecimal amount = l.lineAmount().negate(), tax = l.taxAmount().negate();
+        credited.add(new SalesApi.SaleLine(l.productId(), l.description(), l.quantity(), l.unitOfMeasureId(),
+            l.unitQuantity(), l.stockQuantity(), null, l.unitPrice(), null, null, null, null, BigDecimal.ZERO,
+            l.taxCategoryCode(), amount, tax, l.salesStaffId()));
+        subtotal = subtotal.add(amount);
+        taxTotal = taxTotal.add(tax);
+      }
+      PostedSale credit = sales.postReturn(uow, rc, new SalesApi.Sale(date, customerId, cart.currencyId(),
+          cart.placeOfSupply(), g.getKey(), receiptNo, cart.salesStaffId(), null, null, null, BigDecimal.ZERO,
+          BigDecimal.ZERO, subtotal, taxTotal, subtotal.add(taxTotal), credited));
+      mapPosted(g.getValue(), credit, postedLines);
+      out.add(credit);
+    }
+    return out;
+  }
+
+  /** Each cart line to the document line it was posted as, in order. */
+  private static void mapPosted(List<CompletingLine> lines, PostedSale posted, Map<Long, Long> postedLines) {
+    for (int i = 0; i < lines.size() && i < posted.lineIds().size(); i++) {
+      postedLines.put(lines.get(i).id(), posted.lineIds().get(i));
+    }
+  }
+
+  /** What the tenders' entry settles: "invoice 0003-000042, credit notes CN-000007, CN-000008". */
+  private static String names(PostedSale invoice, List<PostedSale> credits) {
+    List<String> parts = new ArrayList<>();
+    if (invoice != null) {
+      parts.add("invoice " + invoice.invoiceNo());
+    }
+    if (!credits.isEmpty()) {
+      parts.add((credits.size() > 1 ? "credit notes " : "credit note ")
+          + String.join(", ", credits.stream().map(PostedSale::invoiceNo).toList()));
+    }
+    return String.join(", ", parts);
   }
 
   /** The tenders' entry with the store's dimension; the GL's refusals as 409 JOURNAL_ENTRY_REFUSED. */
   private JournalEntryRef postTenders(UnitOfWork uow, RequestContext rc, TillRegister register,
       GeneralLedgerApi.JournalEntryRequest entry) {
+    if (entry.lines().isEmpty()) {
+      return null; // an even exchange: nothing paid, the documents' receivables net to zero
+    }
     try {
       return generalLedger.post(uow, rc, CheckoutJournal.tagged(entry, tills.storeDimensions(uow, rc, register)));
     } catch (ValidationFailedException e) {

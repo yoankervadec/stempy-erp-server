@@ -92,6 +92,17 @@ public interface SalesApi {
   PostedSale postCredit(UnitOfWork uow, RequestContext rc, Credit credit);
 
   /**
+   * Creates a credit note of no invoice and posts it at once (§28.7,
+   * §33.10: a return without a receipt), as postSale does an invoice: its
+   * lines as given (no list price, the price credited), taxed on its date,
+   * its goods back to {@code sale.locationId()} at the location's average
+   * cost, the commissions clawed back from each line's sales staff (or the
+   * credit note's), its GL entry and its customer ledger entry. No register
+   * entry. {@code sale}'s amounts are positive, as a credit note's are.
+   */
+  PostedSale postReturn(UnitOfWork uow, RequestContext rc, Sale sale);
+
+  /**
    * A sale to invoice and post. Amounts in the currency's; the lines as
    * priced by the caller, with their discounts already taken off and the
    * document's discount spread over them (§32.5), the taxes recalculated at

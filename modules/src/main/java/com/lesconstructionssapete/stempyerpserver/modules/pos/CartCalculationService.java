@@ -71,7 +71,12 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * engine's codes), stock not available at the store (NOT_AVAILABLE, never
  * blocking: the customer holds it). RETURN lines are CartReturns': priced
  * from the line they bring back, with its taxes, negative, outside the
- * discounts, TaxApi and the availability.
+ * discounts, TaxApi and the availability. A RETURN line without a receipt
+ * (no returnOfLineId, §33.15 step 5b) takes its product's description, unit
+ * and tax category, the lowest regular price of the store's last
+ * no_receipt_price_days (PricingApi.lowestPrices, else the product's current
+ * price) and today's taxes, in a TaxApi call of its own (as its credit note
+ * will be taxed), negative; no discount, no share of the cart's.
  *
  * <p>
  * validate: a quantity above zero; a product newly put on a line enabled
@@ -169,11 +174,14 @@ public class CartCalculationService implements DocumentRules {
     Map<Long, ProductInfo> products = products(uow, rc, draft);
     Map<Long, Price> prices = products.isEmpty() ? Map.of()
         : pricing.prices(uow, rc.companyId(), products.keySet(), rc.today());
+    Map<Long, Price> lowest = lowestPrices(uow, rc, draft, products);
     Long currencyId = draft.get(PosTransaction.CURRENCY_ID.name()) instanceof Long id ? id : null;
     for (int i = 0; i < draft.size(LINES); i++) {
       draft.set(LINES, i, PosTransactionLine.LINE_NO.name(), (long) i + 1);
       ProductInfo p = product(draft, i, products);
-      if (p != null && !CartReturns.isReturn(draft, i)) {
+      if (p != null && CartReturns.isNoReceipt(draft, i)) {
+        fillNoReceipt(draft, i, p, lowest.get(p.id()), currencyId);
+      } else if (p != null && !CartReturns.isReturn(draft, i)) {
         fillLine(draft, i, p, prices.get(p.id()), currencyId);
       }
     }
@@ -201,9 +209,25 @@ public class CartCalculationService implements DocumentRules {
     draft.set(PosTransaction.LINE_DISCOUNT_TOTAL.name(), lineDiscounts);
     draft.set(PosTransaction.ORDER_DISCOUNT_TOTAL.name(), orderDiscount);
     List<TaxLine> taxLines = new ArrayList<>();
+    List<TaxLine> noReceiptLines = new ArrayList<>(); // what they credit, above zero: taxed as their credit note
     Map<String, Boolean> categories = new HashMap<>();
     Map<TaxKind, Money> byKind = new EnumMap<>(TaxKind.class);
     for (int i = 0; i < draft.size(LINES); i++) {
+      if (CartReturns.isNoReceipt(draft, i)) {
+        Money credited = CartDiscounts.gross(draft, i);
+        draft.set(LINES, i, PosTransactionLine.ORDER_DISCOUNT_AMOUNT.name(), Money.zero(currency.get()));
+        draft.set(LINES, i, PosTransactionLine.LINE_AMOUNT.name(), credited == null ? null : credited.negate());
+        draft.set(LINES, i, PosTransactionLine.TAX_AMOUNT.name(), Money.zero(currency.get()));
+        if (credited == null) {
+          continue;
+        }
+        subtotal = subtotal.minus(credited);
+        if (draft.get(LINES, i, PosTransactionLine.TAX_CATEGORY_CODE.name()) instanceof String category
+            && categories.computeIfAbsent(category, c -> taxes.isCategory(uow, rc.companyId(), c))) {
+          noReceiptLines.add(new TaxLine(String.valueOf(i), credited, category));
+        }
+        continue;
+      }
       if (CartReturns.isReturn(draft, i)) {
         Money amount = CartReturns.amounts(draft, i, returned, currency.get(), byKind);
         if (amount != null) {
@@ -233,6 +257,15 @@ public class CartCalculationService implements DocumentRules {
       }
       result.get().lines().forEach(l -> draft.set(LINES, Integer.parseInt(l.key()),
           PosTransactionLine.TAX_AMOUNT.name(), l.taxTotal()));
+    }
+    Optional<TaxResult> noReceipt = taxes(uow, rc, draft, currency.get(), noReceiptLines);
+    if (noReceipt.isPresent()) {
+      taxTotal = taxTotal.minus(noReceipt.get().taxTotal());
+      for (RateTotal rate : noReceipt.get().rates()) {
+        byKind.merge(rate.rate().kind(), rate.tax().negate(), Money::plus);
+      }
+      noReceipt.get().lines().forEach(l -> draft.set(LINES, Integer.parseInt(l.key()),
+          PosTransactionLine.TAX_AMOUNT.name(), l.taxTotal().negate()));
     }
     Money zero = Money.zero(currency.get());
     KIND_FIELDS.forEach((kind, field) -> draft.set(field, byKind.getOrDefault(kind, zero)));
@@ -273,6 +306,45 @@ public class CartCalculationService implements DocumentRules {
       draft.set(LINES, i, PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name(), null);
     }
     draft.set(LINES, i, PosTransactionLine.UNIT_PRICE.name(), keep ? given : inLineUnit);
+  }
+
+  /**
+   * A return without a receipt's description, unit, conversion and tax
+   * category from its product, and its price: the lowest of the store's
+   * window, else the product's current one (a product with no dated price);
+   * none in another currency (validate refuses it). No list price: it is
+   * credited, not sold.
+   */
+  private static void fillNoReceipt(Draft draft, int i, ProductInfo p, Price lowest, Long currencyId) {
+    draft.set(LINES, i, PosTransactionLine.DESCRIPTION.name(), p.name());
+    draft.set(LINES, i, PosTransactionLine.UNIT_OF_MEASURE_ID.name(), p.unitOfMeasureId());
+    draft.set(LINES, i, PosTransactionLine.UNIT_QUANTITY.name(), BigDecimal.ONE);
+    draft.set(LINES, i, PosTransactionLine.STOCK_QUANTITY.name(), BigDecimal.ONE);
+    draft.set(LINES, i, PosTransactionLine.TAX_CATEGORY_CODE.name(), p.taxCategoryCode());
+    boolean priced = currencyId != null && currencyId == p.currencyId();
+    draft.set(LINES, i, PosTransactionLine.UNIT_PRICE.name(), !priced ? null
+        : lowest != null ? lowest.unitPrice() : p.unitAmount());
+  }
+
+  /**
+   * The lowest price of each product returned without a receipt over the
+   * store's last no_receipt_price_days, to today (§33.10).
+   */
+  private Map<Long, Price> lowestPrices(UnitOfWork uow, RequestContext rc, Draft draft,
+      Map<Long, ProductInfo> products) {
+    Set<Long> ids = new LinkedHashSet<>();
+    for (int i = 0; i < draft.size(LINES); i++) {
+      ProductInfo p = product(draft, i, products);
+      if (p != null && CartReturns.isNoReceipt(draft, i)) {
+        ids.add(p.id());
+      }
+    }
+    if (ids.isEmpty() || !(draft.get(PosTransaction.STORE_ID.name()) instanceof Long storeId)) {
+      return Map.of();
+    }
+    int days = findStore.execute(uow, new FindCartStoreOperation.Input(rc.companyId(), storeId))
+        .map(CartStore::noReceiptPriceDays).orElse(0);
+    return pricing.lowestPrices(uow, rc.companyId(), ids, rc.today().minusDays(days), rc.today());
   }
 
   /** A unit price the request set: none was stored, or another one. */
@@ -401,6 +473,14 @@ public class CartCalculationService implements DocumentRules {
       } else if (draft.get(LINES, i, PosTransactionLine.UNIT_PRICE.name()) == null) {
         v.add(at + PosTransactionLine.PRODUCT_ID.name(), "NOT_PRICED", "product " + p.productNo()
             + " is priced in another currency", Validation.params("productNo", p.productNo()));
+      }
+    }
+    for (int i = 0; i < draft.size(LINES); i++) {
+      ProductInfo p = product(draft, i, products);
+      if (p != null && CartReturns.isNoReceipt(draft, i)
+          && draft.get(LINES, i, PosTransactionLine.UNIT_PRICE.name()) == null) {
+        v.add(LINES + "[" + i + "]." + PosTransactionLine.PRODUCT_ID.name(), "NOT_PRICED", "product "
+            + p.productNo() + " is priced in another currency", Validation.params("productNo", p.productNo()));
       }
     }
     discounts.validate(uow, rc, draft, v);

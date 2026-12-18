@@ -30,7 +30,7 @@ public class PosReceiptRepository {
       BigDecimal changeGiven, BigDecimal cashRounding, String storeCode, String storeName, long walkInCustomerId,
       int returnDays, String headerFr, String headerEn, String footerFr, String footerEn, List<String> storeAddress,
       String registerCode, int sessionNo, String customerNo, String customerName, String customerLanguage,
-      String companyLanguage, String currencyCode) {
+      String companyLanguage, String currencyCode, String postVoidOf) {
   }
 
   /** A live line of a transaction, with its product's number and its unit's code. */
@@ -40,7 +40,7 @@ public class PosReceiptRepository {
    */
   public record ReceiptLine(int lineNo, String productNo, String description, BigDecimal quantity, String unitCode,
       BigDecimal unitPrice, BigDecimal discountPercent, BigDecimal orderDiscountAmount, BigDecimal lineAmount,
-      BigDecimal taxAmount, Long salesStaffId, String returnOf) {
+      BigDecimal taxAmount, Long salesStaffId, String returnOf, boolean isReturn) {
   }
 
   /** A print as written. */
@@ -88,8 +88,10 @@ public class PosReceiptRepository {
                s.receipt_header_fr, s.receipt_header_en, s.receipt_footer_fr, s.receipt_footer_en,
                si.address_line1, si.address_line2, si.city, si.province_code, si.postal_code,
                r.code AS register_code, ss.session_no, c.customer_no, c.name AS customer_name,
-               c.language AS customer_language, co.default_language, cur.code AS currency_code
+               c.language AS customer_language, co.default_language, cur.code AS currency_code,
+               pv.receipt_no AS post_void_of
         FROM pos_transactions t
+        LEFT JOIN pos_transactions pv ON pv.company_id = t.company_id AND pv.id = t.post_void_of_id
         JOIN pos_stores s ON s.company_id = t.company_id AND s.id = t.store_id
         JOIN sites si ON si.company_id = s.company_id AND si.id = s.site_id
         JOIN pos_registers r ON r.company_id = t.company_id AND r.id = t.register_id
@@ -105,7 +107,7 @@ public class PosReceiptRepository {
     return Jdbc.queryList(uow, """
         SELECT l.line_no, p.product_no, l.description, l.quantity, u.code AS unit_code, l.unit_price,
                l.discount_percent, l.order_discount_amount, l.line_amount, l.tax_amount, l.sales_staff_id,
-               ot.receipt_no AS return_of
+               ot.receipt_no AS return_of, l.line_kind
         FROM pos_transaction_lines l
         JOIN products p ON p.company_id = l.company_id AND p.id = l.product_id
         JOIN units_of_measure u ON u.company_id = l.company_id AND u.id = l.unit_of_measure_id
@@ -117,7 +119,8 @@ public class PosReceiptRepository {
             rs.getBigDecimal("quantity"), rs.getString("unit_code"), rs.getBigDecimal("unit_price"),
             rs.getBigDecimal("discount_percent"), rs.getBigDecimal("order_discount_amount"),
             rs.getBigDecimal("line_amount"), rs.getBigDecimal("tax_amount"),
-            rs.getObject("sales_staff_id", Long.class), rs.getString("return_of")),
+            rs.getObject("sales_staff_id", Long.class), rs.getString("return_of"),
+            LineKind.RETURN.name().equals(rs.getString("line_kind"))),
         companyId, transactionId);
   }
 
@@ -267,7 +270,7 @@ public class PosReceiptRepository {
         rs.getString("receipt_footer_fr"), rs.getString("receipt_footer_en"), List.copyOf(address),
         rs.getString("register_code"), rs.getInt("session_no"), rs.getString("customer_no"),
         rs.getString("customer_name"), rs.getString("customer_language"), rs.getString("default_language"),
-        rs.getString("currency_code"));
+        rs.getString("currency_code"), rs.getString("post_void_of"));
   }
 
   private static StoredPrint print(ResultSet rs) throws SQLException {

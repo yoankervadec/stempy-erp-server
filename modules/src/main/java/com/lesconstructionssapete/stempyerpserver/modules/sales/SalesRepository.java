@@ -403,17 +403,21 @@ public class SalesRepository {
       BigDecimal taxAmount, Long salesStaffId) {
   }
 
-  /** Writes the draft and its lines; returns its id. */
-  public long insertSaleDraft(UnitOfWork uow, SaleDraft d, List<SaleDraftLine> lines) {
+  /**
+   * Writes the draft and its lines; returns its id. {@code kind}
+   * CREDIT_NOTE: a credit note of no invoice (SalesApi.postReturn), its
+   * lines bringing their goods back.
+   */
+  public long insertSaleDraft(UnitOfWork uow, InvoiceKind kind, SaleDraft d, List<SaleDraftLine> lines) {
     long id = Jdbc.insert(uow, """
         INSERT INTO sales_invoices (company_id, version, kind, status, customer_id, credited_invoice_id, currency_id,
           invoice_date, due_date, place_of_supply, location_id, customer_reference, sales_staff_id, notes,
           discount_percent, discount_amount, discount_reason_code, subtotal, line_discount_total, order_discount_total,
           gst_amount, hst_amount, qst_amount, pst_amount, tax_total, total, created_at, created_by, updated_at,
           updated_by, deleted_at, live_key)
-        VALUES (?, 0, 'INVOICE', 'DRAFT', ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?,
+        VALUES (?, 0, ?, 'DRAFT', ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?,
           ?, ?, ?, ?, ?, NULL, 1)""",
-        d.companyId(), d.customerId(), d.currencyId(), d.date(), d.date(), d.placeOfSupply(), d.locationId(),
+        d.companyId(), kind.name(), d.customerId(), d.currencyId(), d.date(), d.date(), d.placeOfSupply(), d.locationId(),
         d.customerReference(), d.salesStaffId(), d.discountPercent(), d.discountAmount(), d.discountReasonCode(),
         d.subtotal(), d.lineDiscountTotal(), d.orderDiscountTotal(), d.taxTotal(), d.total(), d.at(), d.userId(),
         d.at(), d.userId());
