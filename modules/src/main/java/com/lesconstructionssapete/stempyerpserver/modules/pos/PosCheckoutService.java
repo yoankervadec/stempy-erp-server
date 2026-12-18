@@ -457,7 +457,8 @@ public class PosCheckoutService {
           && l.returnOfLineId() == null).toList();
       String receiptNo = numbers.next(uow, NumberRequest.of(rc.companyId(), RECEIPT_TYPE)
           .param(RECEIPT_REGISTER, String.valueOf(register.id())));
-      long cartCustomer = cart.customerId() != null ? cart.customerId() : register.walkInCustomerId();
+      Long chosenCustomer = cart.customerId();
+      long cartCustomer = chosenCustomer != null ? chosenCustomer : register.walkInCustomerId();
       Map<Long, Long> postedLines = new LinkedHashMap<>();
       PostedSale invoice = null;
       if (!sold.isEmpty()) {

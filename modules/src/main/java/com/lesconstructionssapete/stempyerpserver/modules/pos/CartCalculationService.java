@@ -335,7 +335,7 @@ public class CartCalculationService implements DocumentRules {
     boolean keep = inLineUnit != null && given != null && (hasText(draft.get(LINES, i,
         PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name())) || changed(given, draft.stored(LINES, i,
             PosTransactionLine.UNIT_PRICE.name())));
-    if (keep && given.compareTo(inLineUnit) == 0) {
+    if (keep && given != null && given.compareTo(inLineUnit) == 0) {
       // no override after all: the line follows the list price again
       keep = false;
       draft.set(LINES, i, PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name(), (Object) null);
