@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.pos;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
@@ -34,13 +35,14 @@ public final class PosTransactionLine extends StandardEntity {
       "transaction_id", l -> l.transactionId, (l, v) -> l.transactionId = v).required().immutable();
   public static final Field<PosTransactionLine, Long> LINE_NO = DEF.integer("lineNo", "line_no", l -> l.lineNo,
       (l, v) -> l.lineNo = v).readOnly();
-  /** SALE (the default) or RETURN, given when the line is added (§33.10). */
+  /** SALE (the default), RETURN or PRICE_ADJUSTMENT, given when the line is added (§33.10). */
   public static final Field<PosTransactionLine, LineKind> LINE_KIND = DEF.enumeration("lineKind", "line_kind",
       LineKind.class, l -> l.lineKind, (l, v) -> l.lineKind = v).immutable();
   /**
    * A RETURN's: the SALE line of a completed transaction it brings back
    * (§33.10). Its product, description, unit, tax category, sales staff and
-   * price are that line's, as it was paid for.
+   * price are that line's, as it was paid for. A PRICE_ADJUSTMENT's: the
+   * SALE line whose price dropped since (step 5c).
    */
   public static final Field<PosTransactionLine, Long> RETURN_OF_LINE_ID = DEF.integer("returnOfLineId",
       "return_of_line_id", l -> l.returnOfLineId, (l, v) -> l.returnOfLineId = v).immutable();
@@ -69,6 +71,20 @@ public final class PosTransactionLine extends StandardEntity {
   /** That price in the line's unit, to the cent: what the line charges unless overridden. */
   public static final Field<PosTransactionLine, BigDecimal> LIST_PRICE = DEF.unitPrice("listPrice", "list_price",
       l -> l.listPrice, (l, v) -> l.listPrice = v).readOnly();
+  /**
+   * A SALE line's past price (§33.10, step 5c): the list price is the
+   * product's on this date, not today's; null: today's. Set by the historical
+   * price action (pos.price.historical, or an approval), with a reason.
+   */
+  public static final Field<PosTransactionLine, LocalDate> PRICE_DATE = DEF.date("priceDate", "price_date",
+      l -> l.priceDate, (l, v) -> l.priceDate = v);
+  /** Why the line takes a past price: an enabled PAST_PRICE reason code, required with priceDate. */
+  public static final Field<PosTransactionLine, String> PRICE_DATE_REASON_CODE = DEF.string("priceDateReasonCode",
+      "price_date_reason_code", l -> l.priceDateReasonCode, (l, v) -> l.priceDateReasonCode = v).maxLength(20);
+  /** Who approved the past price when the cashier lacks pos.price.historical; none: the cashier holds it. */
+  public static final Field<PosTransactionLine, Long> PRICE_DATE_APPROVED_BY_EMPLOYEE_ID = DEF.integer(
+      "priceDateApprovedByEmployeeId", "price_date_approved_by_employee_id", l -> l.priceDateApprovedByEmployeeId,
+      (l, v) -> l.priceDateApprovedByEmployeeId = v).readOnly();
   /**
    * The price charged before the discount: the list price, or an override,
    * kept while the line has a price override reason (§32.5, step 4f).
@@ -116,6 +132,8 @@ public final class PosTransactionLine extends StandardEntity {
       () -> Employee.DEF, "sales_staff_id");
   public static final Relation<PosTransactionLine, Employee> APPROVED_BY_REL = DEF.manyToOne("approvedByEmployee",
       () -> Employee.DEF, "approved_by_employee_id");
+  public static final Relation<PosTransactionLine, Employee> PRICE_DATE_APPROVED_BY_REL = DEF.manyToOne(
+      "priceDateApprovedByEmployee", () -> Employee.DEF, "price_date_approved_by_employee_id");
   public static final Relation<PosTransactionLine, PosTransactionLine> RETURN_OF_REL = DEF.manyToOne("returnOf",
       () -> PosTransactionLine.DEF, "return_of_line_id");
   public static final Relation<PosTransactionLine, Location> LOCATION_REL = DEF.manyToOne("location",
@@ -154,6 +172,9 @@ public final class PosTransactionLine extends StandardEntity {
   private BigDecimal stockQuantity;
   private BigDecimal priceUnitPrice;
   private BigDecimal listPrice;
+  private LocalDate priceDate;
+  private String priceDateReasonCode;
+  private Long priceDateApprovedByEmployeeId;
   private BigDecimal unitPrice;
   private String priceOverrideReasonCode;
   private BigDecimal discountPercent;

@@ -59,9 +59,13 @@ public interface PricingApi {
       BigDecimal unitPrice) {
   }
 
-  /** What a reason code explains (docs/ARCHITECTURE.md §32.5); the POS uses the last five (§33). */
+  /**
+   * What a reason code explains (docs/ARCHITECTURE.md §32.5); the POS uses the
+   * last six (§33). PAST_PRICE: why a line takes the price of a past date
+   * (§33.10, step 5c).
+   */
   enum ReasonKind {
-    DISCOUNT, PRICE_OVERRIDE, RETURN, PAID_OUT, NO_SALE, VOID, PRICE_ADJUSTMENT
+    DISCOUNT, PRICE_OVERRIDE, RETURN, PAID_OUT, NO_SALE, VOID, PRICE_ADJUSTMENT, PAST_PRICE
   }
 
   /**

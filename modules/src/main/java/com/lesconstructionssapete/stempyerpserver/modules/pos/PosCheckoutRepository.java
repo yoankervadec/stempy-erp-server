@@ -55,7 +55,7 @@ public class PosCheckoutRepository {
       long unitOfMeasureId, BigDecimal unitQuantity, BigDecimal stockQuantity, BigDecimal listPrice,
       BigDecimal unitPrice, String priceOverrideReasonCode, BigDecimal discountPercent, BigDecimal discountAmount,
       String discountReasonCode, BigDecimal orderDiscountAmount, String taxCategoryCode, BigDecimal lineAmount,
-      BigDecimal taxAmount, Long salesStaffId) {
+      BigDecimal taxAmount, Long salesStaffId, LocalDate priceDate, String priceDateReasonCode) {
   }
 
   /** What completing writes on the cart. */
@@ -68,10 +68,13 @@ public class PosCheckoutRepository {
    * A drawer session's completed carts: how many, their total, the change
    * and the cash rounding; of them, those that brought goods back other than
    * post-voids (returns, exchanges: how many, what their RETURN lines gave
-   * back, below zero) and the post-voids (how many, their total).
+   * back, below zero), the post-voids (how many, their total) and those with
+   * price adjustments (how many, what their PRICE_ADJUSTMENT lines gave
+   * back, below zero).
    */
   public record SessionSales(int transactions, BigDecimal total, BigDecimal changeGiven, BigDecimal cashRounding,
-      int returns, BigDecimal returnsTotal, int postVoids, BigDecimal postVoidsTotal) {
+      int returns, BigDecimal returnsTotal, int postVoids, BigDecimal postVoidsTotal, int priceAdjustments,
+      BigDecimal priceAdjustmentsTotal) {
   }
 
   // ---- tenders and payments ----
@@ -138,7 +141,8 @@ public class PosCheckoutRepository {
     return Jdbc.queryList(uow, """
         SELECT id, line_kind, return_of_line_id, location_id, product_id, description, quantity, unit_of_measure_id, unit_quantity, stock_quantity, list_price,
                unit_price, price_override_reason_code, discount_percent, discount_amount, discount_reason_code,
-               order_discount_amount, tax_category_code, line_amount, tax_amount, sales_staff_id
+               order_discount_amount, tax_category_code, line_amount, tax_amount, sales_staff_id, price_date,
+               price_date_reason_code
         FROM pos_transaction_lines
         WHERE company_id = ? AND transaction_id = ? AND deleted_at IS NULL ORDER BY line_no, id""",
         rs -> new CompletingLine(rs.getLong("id"), LineKind.valueOf(rs.getString("line_kind")),
@@ -150,7 +154,8 @@ public class PosCheckoutRepository {
             rs.getBigDecimal("discount_amount"), rs.getString("discount_reason_code"),
             rs.getBigDecimal("order_discount_amount"), rs.getString("tax_category_code"),
             rs.getBigDecimal("line_amount"), rs.getBigDecimal("tax_amount"),
-            rs.getObject("sales_staff_id", Long.class)),
+            rs.getObject("sales_staff_id", Long.class), rs.getObject("price_date", LocalDate.class),
+            rs.getString("price_date_reason_code")),
         companyId, transactionId);
   }
 
@@ -195,15 +200,20 @@ public class PosCheckoutRepository {
                COALESCE(SUM(t.post_void_of_id IS NULL AND r.returned IS NOT NULL), 0),
                COALESCE(SUM(CASE WHEN t.post_void_of_id IS NULL THEN r.returned END), 0),
                COALESCE(SUM(t.post_void_of_id IS NOT NULL), 0),
-               COALESCE(SUM(CASE WHEN t.post_void_of_id IS NOT NULL THEN t.total END), 0)
+               COALESCE(SUM(CASE WHEN t.post_void_of_id IS NOT NULL THEN t.total END), 0),
+               COALESCE(SUM(a.adjusted IS NOT NULL), 0), COALESCE(SUM(a.adjusted), 0)
         FROM pos_transactions t
         LEFT JOIN (SELECT transaction_id, SUM(line_amount + tax_amount) AS returned FROM pos_transaction_lines
                    WHERE company_id = ? AND line_kind = 'RETURN' AND deleted_at IS NULL
                    GROUP BY transaction_id) r ON r.transaction_id = t.id
+        LEFT JOIN (SELECT transaction_id, SUM(line_amount + tax_amount) AS adjusted FROM pos_transaction_lines
+                   WHERE company_id = ? AND line_kind = 'PRICE_ADJUSTMENT' AND deleted_at IS NULL
+                   GROUP BY transaction_id) a ON a.transaction_id = t.id
         WHERE t.company_id = ? AND t.session_id = ? AND t.status = 'COMPLETED'""",
         rs -> new SessionSales(rs.getInt(1), rs.getBigDecimal(2), rs.getBigDecimal(3), rs.getBigDecimal(4),
-            rs.getInt(5), rs.getBigDecimal(6), rs.getInt(7), rs.getBigDecimal(8)),
-        companyId, companyId, sessionId).orElseThrow();
+            rs.getInt(5), rs.getBigDecimal(6), rs.getInt(7), rs.getBigDecimal(8), rs.getInt(9),
+            rs.getBigDecimal(10)),
+        companyId, companyId, companyId, sessionId).orElseThrow();
   }
 
   private static StoredPayment payment(ResultSet rs) throws SQLException {

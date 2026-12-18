@@ -36,8 +36,9 @@ public class PosCartRepository {
   }
 
   /** A live line, as a scan merging into it needs it. */
+  /** @param pastPrice a SALE line at a past price (§33.10): a scan doesn't add to it */
   public record CartLine(long id, LineKind kind, long productId, long unitOfMeasureId, BigDecimal quantity,
-      BigDecimal unitQuantity, BigDecimal stockQuantity, Long salesStaffId) {
+      BigDecimal unitQuantity, BigDecimal stockQuantity, Long salesStaffId, boolean pastPrice) {
   }
 
   /** The store a cart is calculated for; noReceiptPriceDays: the lowest price's window (§33.10). */
@@ -108,14 +109,14 @@ public class PosCartRepository {
   public Optional<CartLimits.CartState> limitState(UnitOfWork uow, long companyId, long id) {
     List<CartLimits.LineState> lines = Jdbc.queryList(uow, """
         SELECT id, product_id, quantity, list_price, unit_price, discount_percent, line_amount,
-               order_discount_amount, approved_by_employee_id
+               order_discount_amount, approved_by_employee_id, price_date
         FROM pos_transaction_lines
         WHERE company_id = ? AND transaction_id = ? AND line_kind = 'SALE' AND deleted_at IS NULL
         ORDER BY line_no, id""",
         rs -> new CartLimits.LineState(rs.getLong("id"), rs.getLong("product_id"), rs.getBigDecimal("quantity"),
             rs.getBigDecimal("list_price"), rs.getBigDecimal("unit_price"), rs.getBigDecimal("discount_percent"),
             rs.getBigDecimal("line_amount"), rs.getBigDecimal("order_discount_amount"),
-            rs.getObject("approved_by_employee_id", Long.class)),
+            rs.getObject("approved_by_employee_id", Long.class), rs.getObject("price_date") != null),
         companyId, id);
     return Jdbc.queryFirst(uow, """
         SELECT c.code, t.subtotal, t.order_discount_total, t.discount_percent, t.discount_approved_by_employee_id
@@ -130,6 +131,13 @@ public class PosCartRepository {
   /** A line's approver: who approved what it asks above the cashier's limits; null: nobody needed to. */
   public void setLineApprover(UnitOfWork uow, long companyId, long lineId, Long employeeId) {
     Jdbc.update(uow, "UPDATE pos_transaction_lines SET approved_by_employee_id = ? WHERE company_id = ? AND id = ?",
+        employeeId, companyId, lineId);
+  }
+
+  /** A sale line's past price's approver (§33.10); null: the cashier held pos.price.historical, or no past price. */
+  public void setPastPriceApprover(UnitOfWork uow, long companyId, long lineId, Long employeeId) {
+    Jdbc.update(uow, """
+        UPDATE pos_transaction_lines SET price_date_approved_by_employee_id = ? WHERE company_id = ? AND id = ?""",
         employeeId, companyId, lineId);
   }
 
@@ -163,12 +171,12 @@ public class PosCartRepository {
   public List<CartLine> lines(UnitOfWork uow, long companyId, long transactionId) {
     return Jdbc.queryList(uow, """
         SELECT id, line_kind, product_id, unit_of_measure_id, quantity, unit_quantity, stock_quantity,
-               sales_staff_id
+               sales_staff_id, price_date
         FROM pos_transaction_lines
         WHERE company_id = ? AND transaction_id = ? AND deleted_at IS NULL ORDER BY line_no, id""",
         rs -> new CartLine(rs.getLong("id"), LineKind.valueOf(rs.getString("line_kind")), rs.getLong("product_id"), rs.getLong("unit_of_measure_id"),
             rs.getBigDecimal("quantity"), rs.getBigDecimal("unit_quantity"), rs.getBigDecimal("stock_quantity"),
-            rs.getObject("sales_staff_id", Long.class)),
+            rs.getObject("sales_staff_id", Long.class), rs.getObject("price_date") != null),
         companyId, transactionId);
   }
 

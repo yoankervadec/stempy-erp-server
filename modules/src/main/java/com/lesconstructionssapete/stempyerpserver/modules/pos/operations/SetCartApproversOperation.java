@@ -29,9 +29,11 @@ public class SetCartApproversOperation implements Operation<SetCartApproversOper
    * @param cart       whether the cart's discount's approver changes, to {@code cartApprover}
    * @param approverId the employee who approved in this request; null when nobody did
    * @param approved   the fields they approved ("lines[0].discountPercent")
+   * @param pastPrices sale line id to its past price's new approver (null: none), for those that change
    */
   public record Input(long companyId, long transactionId, Map<Long, Long> lines, boolean cart, Long cartApprover,
-      Long approverId, List<String> approved, Instant at, long userId, String requestId) {
+      Long approverId, List<String> approved, Instant at, long userId, String requestId,
+      Map<Long, Long> pastPrices) {
   }
 
   private final PosCartRepository carts;
@@ -45,6 +47,7 @@ public class SetCartApproversOperation implements Operation<SetCartApproversOper
   @Override
   public Void execute(UnitOfWork uow, Input in) {
     in.lines().forEach((line, approver) -> carts.setLineApprover(uow, in.companyId(), line, approver));
+    in.pastPrices().forEach((line, approver) -> carts.setPastPriceApprover(uow, in.companyId(), line, approver));
     if (in.cart()) {
       carts.setDiscountApprover(uow, in.companyId(), in.transactionId(), in.cartApprover());
     }

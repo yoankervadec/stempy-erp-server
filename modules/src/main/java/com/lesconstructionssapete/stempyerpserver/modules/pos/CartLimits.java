@@ -21,7 +21,8 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * Each line asks for its discount (LINE_DISCOUNT, in percent of quantity x
  * unit price), a unit price other than the list price (PRICE_OVERRIDE, in
  * percent below it, negative above), and, when discounted or overridden, a
- * net unit price below the product's unit cost (BELOW_COST); the cart asks
+ * net unit price below the product's unit cost (BELOW_COST; a line at a past
+ * price is checked too, at its list price: §33.10, step 5c); the cart asks
  * for its discount (DOCUMENT_DISCOUNT, in percent of the lines' amounts after
  * their own discounts). As in the back office (§32.9 step 3), what was saved
  * stays while it doesn't grow: a line of the same product at a unit price no
@@ -36,10 +37,13 @@ public final class CartLimits {
   private CartLimits() {
   }
 
-  /** A line as saved: its id, product, prices, discount and amounts, and who approved it. */
+  /**
+   * A line as saved: its id, product, prices, discount and amounts, who
+   * approved it, and whether its list price is a past one (§33.10).
+   */
   public record LineState(long id, long productId, BigDecimal quantity, BigDecimal listPrice, BigDecimal unitPrice,
       BigDecimal discountPercent, BigDecimal lineAmount, BigDecimal orderDiscountAmount,
-      Long approvedByEmployeeId) {
+      Long approvedByEmployeeId, boolean pastPrice) {
   }
 
   /** The cart as saved, in its currency (the base one). */
@@ -97,7 +101,7 @@ public final class CartLimits {
             at + PosTransactionLine.UNIT_PRICE.name()));
       }
       BigDecimal cost = unitCosts.get(l.productId());
-      if ((discounted || overridden) && cost != null && cost.signum() > 0 && l.quantity().signum() > 0) {
+      if ((discounted || overridden || l.pastPrice()) && cost != null && cost.signum() > 0 && l.quantity().signum() > 0) {
         BigDecimal netUnit = net.divide(l.quantity(), 4, RoundingMode.HALF_UP);
         if (netUnit.compareTo(cost) < 0) {
           asks.add(new Ask(Limits.Kind.BELOW_COST, netUnit, at + PosTransactionLine.UNIT_PRICE.name()));

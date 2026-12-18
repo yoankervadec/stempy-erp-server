@@ -29,30 +29,40 @@ public class PosReturnRepository {
    * A line of a transaction as a return names it.
    *
    * @param postedLineId the invoice line it was posted as; null: not posted (not completed, or before V22)
+   * @param unitQuantity  its unit's conversion to the stock unit, as sold: unitQuantity = stockQuantity (§33.17)
    */
   public record OriginalLine(long id, long transactionId, long lineNo, LineKind lineKind, long productId,
       Long postedLineId, TransactionStatus status, String receiptNo, LocalDate businessDate, long storeId,
-      Long invoiceId) {
+      Long invoiceId, BigDecimal unitQuantity, BigDecimal stockQuantity) {
   }
 
   /**
-   * A RETURN line of a cart: what it brings back (returnOfLineId null: a
-   * return without a receipt, of productId), how many, where to, and who
-   * approved it.
+   * A RETURN or PRICE_ADJUSTMENT line of a cart: what it brings back or
+   * adjusts (returnOfLineId null: a return without a receipt, of productId),
+   * how many, where to, and who approved it.
    */
-  public record ReturnLine(long id, Long returnOfLineId, long productId, BigDecimal quantity, Long locationId,
-      Long approvedByEmployeeId) {
+  public record ReturnLine(long id, long lineNo, LineKind kind, Long returnOfLineId, long productId,
+      BigDecimal quantity, Long locationId, Long approvedByEmployeeId) {
 
     boolean noReceipt() {
       return returnOfLineId == null;
     }
+
+    boolean isAdjustment() {
+      return kind == LineKind.PRICE_ADJUSTMENT;
+    }
+  }
+
+  /** A SALE line of a cart at a past price (§33.10, step 5c): its date and who approved it. */
+  public record PastPriceLine(long id, long lineNo, LocalDate priceDate, Long approvedByEmployeeId) {
   }
 
   /**
    * A completed receipt as a post-void (§33.10) checks it.
    *
-   * @param hasReturns     it brings goods back itself (a return or an exchange)
-   * @param returnedBefore a line of it is brought back by a cart that isn't voided (open, suspended or completed)
+   * @param hasReturns     it credits something itself (a return, an exchange, a price adjustment)
+   * @param returnedBefore a line of it is brought back by a cart that isn't voided (open, suspended or
+   *                       completed); a price adjustment of it isn't a return
    * @param lines          its live sale lines, in order
    */
   public record PostVoidOriginal(long id, String receiptNo, long storeId, long registerId, long sessionId,
@@ -81,7 +91,7 @@ public class PosReturnRepository {
 
   private static final String ORIGINAL_COLUMNS = """
       l.id, l.transaction_id, l.line_no, l.line_kind, l.product_id, l.posted_line_id, t.status, t.receipt_no,
-      t.business_date, t.store_id, t.invoice_id""";
+      t.business_date, t.store_id, t.invoice_id, l.unit_quantity, l.stock_quantity""";
 
   /** Lines of the company's transactions, by id: an unknown or deleted line is left out. */
   public Map<Long, OriginalLine> originals(UnitOfWork uow, long companyId, Collection<Long> ids) {
@@ -100,22 +110,42 @@ public class PosReturnRepository {
     return out;
   }
 
-  /** A cart's live RETURN lines, in line order. */
+  /** A cart's live RETURN and PRICE_ADJUSTMENT lines, in line order. */
   public List<ReturnLine> returnLines(UnitOfWork uow, long companyId, long transactionId) {
     return Jdbc.queryList(uow, """
-        SELECT id, return_of_line_id, product_id, quantity, location_id, approved_by_employee_id
+        SELECT id, line_no, line_kind, return_of_line_id, product_id, quantity, location_id, approved_by_employee_id
         FROM pos_transaction_lines
-        WHERE company_id = ? AND transaction_id = ? AND line_kind = 'RETURN' AND deleted_at IS NULL
+        WHERE company_id = ? AND transaction_id = ? AND line_kind IN ('RETURN', 'PRICE_ADJUSTMENT')
+          AND deleted_at IS NULL
         ORDER BY line_no, id""",
-        rs -> new ReturnLine(rs.getLong("id"), rs.getObject("return_of_line_id", Long.class),
-            rs.getLong("product_id"), rs.getBigDecimal("quantity"), rs.getObject("location_id", Long.class),
-            rs.getObject("approved_by_employee_id", Long.class)),
+        rs -> new ReturnLine(rs.getLong("id"), rs.getLong("line_no"), LineKind.valueOf(rs.getString("line_kind")),
+            rs.getObject("return_of_line_id", Long.class), rs.getLong("product_id"), rs.getBigDecimal("quantity"),
+            rs.getObject("location_id", Long.class), rs.getObject("approved_by_employee_id", Long.class)),
+        companyId, transactionId);
+  }
+
+  /** A cart's live SALE lines at a past price, in line order. */
+  public List<PastPriceLine> pastPriceLines(UnitOfWork uow, long companyId, long transactionId) {
+    return Jdbc.queryList(uow, """
+        SELECT id, line_no, price_date, price_date_approved_by_employee_id
+        FROM pos_transaction_lines
+        WHERE company_id = ? AND transaction_id = ? AND line_kind = 'SALE' AND price_date IS NOT NULL
+          AND deleted_at IS NULL
+        ORDER BY line_no, id""",
+        rs -> new PastPriceLine(rs.getLong("id"), rs.getLong("line_no"), rs.getObject("price_date", LocalDate.class),
+            rs.getObject("price_date_approved_by_employee_id", Long.class)),
         companyId, transactionId);
   }
 
   /** A store's return window in days (§33.2), deleted or not. */
   public Optional<Integer> returnDays(UnitOfWork uow, long companyId, long storeId) {
     return Jdbc.queryFirst(uow, "SELECT return_days FROM pos_stores WHERE company_id = ? AND id = ?",
+        rs -> rs.getInt(1), companyId, storeId);
+  }
+
+  /** A store's price adjustment window in days (§33.2, §33.10), deleted or not. */
+  public Optional<Integer> priceAdjustmentDays(UnitOfWork uow, long companyId, long storeId) {
+    return Jdbc.queryFirst(uow, "SELECT price_adjustment_days FROM pos_stores WHERE company_id = ? AND id = ?",
         rs -> rs.getInt(1), companyId, storeId);
   }
 
@@ -218,10 +248,10 @@ public class PosReturnRepository {
   }
 
   /**
-   * What completed returns of those transactions' lines refunded per tender
-   * type (below zero): approved refunds (payments below zero) of completed
-   * transactions with a RETURN line of one of them; an exchange's payments
-   * above zero aren't refunds.
+   * What completed returns and price adjustments of those transactions'
+   * lines refunded per tender type (below zero): approved refunds (payments
+   * below zero) of completed transactions with a RETURN or PRICE_ADJUSTMENT
+   * line of one of them; an exchange's payments above zero aren't refunds.
    */
   public Map<Long, BigDecimal> refundedByTender(UnitOfWork uow, long companyId, Collection<Long> transactionIds) {
     Map<Long, BigDecimal> out = new LinkedHashMap<>();
@@ -239,7 +269,8 @@ public class PosReturnRepository {
         WHERE p.company_id = ? AND p.status = 'APPROVED' AND p.amount < 0 AND t.status = 'COMPLETED' AND EXISTS (
           SELECT 1 FROM pos_transaction_lines r
           JOIN pos_transaction_lines o ON o.company_id = r.company_id AND o.id = r.return_of_line_id
-          WHERE r.company_id = ? AND r.transaction_id = t.id AND r.line_kind = 'RETURN' AND r.deleted_at IS NULL
+          WHERE r.company_id = ? AND r.transaction_id = t.id AND r.line_kind IN ('RETURN', 'PRICE_ADJUSTMENT')
+            AND r.deleted_at IS NULL
             AND o.transaction_id IN (""" + marks(transactionIds.size()) + """
         ))
         GROUP BY p.tender_type_id""",
@@ -266,13 +297,14 @@ public class PosReturnRepository {
     }
     Head h = head.get();
     boolean hasReturns = Jdbc.queryFirst(uow, """
-        SELECT 1 FROM pos_transaction_lines WHERE company_id = ? AND transaction_id = ? AND line_kind = 'RETURN'
+        SELECT 1 FROM pos_transaction_lines WHERE company_id = ? AND transaction_id = ? AND line_kind <> 'SALE'
           AND deleted_at IS NULL LIMIT 1""", rs -> true, companyId, id).isPresent();
     boolean returnedBefore = Jdbc.queryFirst(uow, """
         SELECT 1 FROM pos_transaction_lines r
         JOIN pos_transaction_lines o ON o.company_id = r.company_id AND o.id = r.return_of_line_id
         JOIN pos_transactions t ON t.company_id = r.company_id AND t.id = r.transaction_id
-        WHERE r.company_id = ? AND o.transaction_id = ? AND r.deleted_at IS NULL AND t.status <> 'VOIDED'
+        WHERE r.company_id = ? AND o.transaction_id = ? AND r.line_kind = 'RETURN' AND r.deleted_at IS NULL
+          AND t.status <> 'VOIDED'
           AND t.deleted_at IS NULL LIMIT 1""", rs -> true, companyId, id).isPresent();
     return Optional.of(new PostVoidOriginal(h.id(), h.receiptNo(), h.storeId(), h.registerId(), h.sessionId(),
         h.customerId(), hasReturns, returnedBefore, saleLines(uow, companyId, id)));
@@ -299,7 +331,7 @@ public class PosReturnRepository {
         LineKind.valueOf(rs.getString("line_kind")), rs.getLong("product_id"),
         rs.getObject("posted_line_id", Long.class), TransactionStatus.valueOf(rs.getString("status")),
         rs.getString("receipt_no"), rs.getObject("business_date", LocalDate.class), rs.getLong("store_id"),
-        rs.getObject("invoice_id", Long.class));
+        rs.getObject("invoice_id", Long.class), rs.getBigDecimal("unit_quantity"), rs.getBigDecimal("stock_quantity"));
   }
 
   private static ReceiptRow receipt(ResultSet rs) throws SQLException {

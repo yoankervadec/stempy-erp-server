@@ -250,6 +250,50 @@ final class CartForms {
     return new Returns(List.copyOf(out), version, approval);
   }
 
+  /** The price adjustments route's request: the sale lines of completed receipts whose price dropped. */
+  record PriceAdjustments(List<Long> lineIds, Long version, TillApprovals.Approval approval) {
+  }
+
+  /**
+   * POST /pos/carts/{id}/price-adjustments {"lines": [{lineId}], version,
+   * approval} (§33.10, step 5c): at most MAX_SCANS lines, each a lineId.
+   */
+  static PriceAdjustments priceAdjustments(JsonNode body) {
+    JsonNode b = object(body);
+    Validation v = Validation.check();
+    unknown(v, b, "", Set.of("lines", "version", TillApprovals.FIELD));
+    JsonNode list = b.get("lines");
+    List<Long> out = new ArrayList<>();
+    if (list == null || list.isNull()) {
+      v.add("lines", "REQUIRED", "is required: the lines sold whose price dropped");
+    } else if (!list.isArray() || list.isEmpty()) {
+      v.add("lines", "INVALID_TYPE", "must be a list of {lineId}");
+    } else if (list.size() > MAX_SCANS) {
+      v.add("lines", "TOO_MANY", "at most " + MAX_SCANS + " lines", Validation.params("max", MAX_SCANS));
+    } else {
+      for (int i = 0; i < list.size(); i++) {
+        String at = "lines[" + i + "]";
+        JsonNode l = list.get(i);
+        if (!l.isObject()) {
+          v.add(at, "INVALID_TYPE", "must be an object {lineId}");
+          continue;
+        }
+        unknown(v, l, at + ".", Set.of("lineId"));
+        Long lineId = id(v, at + ".lineId", l.get("lineId"), true);
+        if (lineId != null) {
+          out.add(lineId);
+        }
+      }
+    }
+    Long version = version(v, b.get("version"));
+    TillApprovals.Approval approval = TillApprovals.read(v, b);
+    if (!v.isValid() && approval != null) {
+      approval.wipe();
+    }
+    v.throwIfInvalid();
+    return new PriceAdjustments(List.copyOf(out), version, approval);
+  }
+
   /** POST /pos/receipts/{id}/post-void {reasonCode, approval}: reasonCode REQUIRED, a VOID reason code. */
   static PostVoid postVoid(JsonNode body) {
     JsonNode b = object(body);

@@ -83,6 +83,13 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  * location (SalesApi.postCredit: the stock back at the cost it left at), the
  * tenders' entry turned around, a refund per credit note in the customer
  * ledger, and one register entry below zero.
+ *
+ * <p>
+ * Step 5c: a PRICE_ADJUSTMENT line is refunded as a return of its receipt
+ * (the receipt's tenders), and posted as a PRICE credit of its invoice line
+ * (no stock) on that invoice's credit note for the cart's location, after
+ * every return of the invoice, as the cart priced it. A sale line's past
+ * price goes onto its invoice line (priceDate, priceDateReasonCode).
  */
 public class PosCheckoutService {
 
@@ -243,8 +250,8 @@ public class PosCheckoutService {
    *
    * <p>
    * A post-void goes back exactly to its receipt's tenders: each tender type
-   * the receipt kept takes back at most what it kept, less this cart's
-   * refunds on it (422 tenderTypeId NOT_AN_ORIGINAL_TENDER, amount
+   * the receipt kept takes back at most what it kept (less what a price
+   * adjustment of it refunded there, step 5c), less this cart's refunds on it (422 tenderTypeId NOT_AN_ORIGINAL_TENDER, amount
    * REFUND_EXCEEDS_TENDER with param left); no approval opens another.
    *
    * <p>
@@ -283,7 +290,7 @@ public class PosCheckoutService {
     }
     List<CompletingLine> lines = loadCompletion.execute(uow, new LoadCompletionOperation.Input(rc.companyId(),
         cart.id())).orElseThrow().lines();
-    List<Long> returned = lines.stream().filter(l -> l.kind() == LineKind.RETURN && l.returnOfLineId() != null)
+    List<Long> returned = lines.stream().filter(l -> l.kind() != LineKind.SALE && l.returnOfLineId() != null)
         .map(CompletingLine::returnOfLineId).distinct().toList();
     BigDecimal free = BigDecimal.ZERO; // the returns without a receipt: any tender
     for (CompletingLine l : lines) {
@@ -444,7 +451,7 @@ public class PosCheckoutService {
       LocalDate date = session.businessDate();
       List<CompletingLine> lines = loaded.lines();
       List<CompletingLine> sold = lines.stream().filter(l -> l.kind() == LineKind.SALE).toList();
-      List<CompletingLine> withReceipt = lines.stream().filter(l -> l.kind() == LineKind.RETURN
+      List<CompletingLine> withReceipt = lines.stream().filter(l -> l.kind() != LineKind.SALE
           && l.returnOfLineId() != null).toList();
       List<CompletingLine> noReceipt = lines.stream().filter(l -> l.kind() == LineKind.RETURN
           && l.returnOfLineId() == null).toList();
@@ -568,7 +575,12 @@ public class PosCheckoutService {
    * The credit notes of a cart of returns, posted: one per original invoice
    * and location its lines go back to (a line's own, else the cart's), its
    * lines in the cart's order, each to the sales staff of the line it brings
-   * back. Each cart line's credit note line goes to {@code postedLines}.
+   * back. A price adjustment goes on its invoice's credit note for the
+   * cart's location as a PRICE credit of what the cart priced (no stock),
+   * after the returns: within a credit note the returns come first, and the
+   * credit notes with an adjustment are posted after the invoice's others,
+   * so it is priced from what the returns left, as the cart was. Each cart
+   * line's credit note line goes to {@code postedLines}.
    */
   private List<PostedSale> credits(UnitOfWork uow, RequestContext rc, CompletingCart cart,
       List<CompletingLine> lines, LocalDate date, String receiptNo, Map<Long, Long> postedLines) {
@@ -583,13 +595,22 @@ public class PosCheckoutService {
         throw (ConflictException) new ConflictException("NOT_RETURNABLE", "Line " + l.returnOfLineId()
             + " brought back wasn't posted").param("lineId", l.returnOfLineId());
       }
-      groups.computeIfAbsent(new Group(o.invoiceId(), l.locationId() != null ? l.locationId()
+      boolean adjustment = l.kind() == LineKind.PRICE_ADJUSTMENT;
+      groups.computeIfAbsent(new Group(o.invoiceId(), !adjustment && l.locationId() != null ? l.locationId()
           : cart.locationId()), g -> new ArrayList<>()).add(l);
     }
+    // the returns before the adjustments: in each credit note, and the credit notes with one last
+    List<Map.Entry<Group, List<CompletingLine>>> ordered = new ArrayList<>(groups.entrySet());
+    ordered.forEach(e -> e.getValue().sort(java.util.Comparator.comparing(l -> l.kind() == LineKind.PRICE_ADJUSTMENT)));
+    ordered.sort(java.util.Comparator.comparing(e -> e.getValue().stream()
+        .anyMatch(l -> l.kind() == LineKind.PRICE_ADJUSTMENT)));
     List<PostedSale> out = new ArrayList<>();
-    for (Map.Entry<Group, List<CompletingLine>> g : groups.entrySet()) {
-      List<SalesApi.CreditLine> credited = g.getValue().stream().map(l -> new SalesApi.CreditLine(
-          originals.get(l.returnOfLineId()).postedLineId(), l.quantity(), true, l.salesStaffId())).toList();
+    for (Map.Entry<Group, List<CompletingLine>> g : ordered) {
+      List<SalesApi.CreditLine> credited = g.getValue().stream().map(l -> l.kind() == LineKind.PRICE_ADJUSTMENT
+          ? new SalesApi.CreditLine(originals.get(l.returnOfLineId()).postedLineId(), l.quantity(), false,
+              l.salesStaffId(), l.lineAmount().negate())
+          : new SalesApi.CreditLine(originals.get(l.returnOfLineId()).postedLineId(), l.quantity(), true,
+              l.salesStaffId())).toList();
       PostedSale credit = sales.postCredit(uow, rc, new SalesApi.Credit(date, g.getKey().invoiceId(),
           g.getKey().locationId(), receiptNo, credited));
       for (int i = 0; i < g.getValue().size() && i < credit.lineIds().size(); i++) {
@@ -614,7 +635,8 @@ public class PosCheckoutService {
       out.add(new SalesApi.SaleLine(l.productId(), l.description(), l.quantity(), l.unitOfMeasureId(),
           l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.unitPrice(), l.priceOverrideReasonCode(),
           l.discountPercent(), l.discountAmount(), l.discountReasonCode(), l.orderDiscountAmount(),
-          l.taxCategoryCode(), l.lineAmount(), l.taxAmount(), l.salesStaffId()));
+          l.taxCategoryCode(), l.lineAmount(), l.taxAmount(), l.salesStaffId(), l.priceDate(),
+          l.priceDateReasonCode()));
       subtotal = subtotal.add(l.lineAmount());
       taxTotal = taxTotal.add(l.taxAmount());
     }
@@ -645,7 +667,7 @@ public class PosCheckoutService {
         BigDecimal amount = l.lineAmount().negate(), tax = l.taxAmount().negate();
         credited.add(new SalesApi.SaleLine(l.productId(), l.description(), l.quantity(), l.unitOfMeasureId(),
             l.unitQuantity(), l.stockQuantity(), null, l.unitPrice(), null, null, null, null, BigDecimal.ZERO,
-            l.taxCategoryCode(), amount, tax, l.salesStaffId()));
+            l.taxCategoryCode(), amount, tax, l.salesStaffId(), null, null));
         subtotal = subtotal.add(amount);
         taxTotal = taxTotal.add(tax);
       }

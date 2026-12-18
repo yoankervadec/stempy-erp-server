@@ -40,7 +40,8 @@ public class PosReceiptRepository {
    */
   public record ReceiptLine(int lineNo, String productNo, String description, BigDecimal quantity, String unitCode,
       BigDecimal unitPrice, BigDecimal discountPercent, BigDecimal orderDiscountAmount, BigDecimal lineAmount,
-      BigDecimal taxAmount, Long salesStaffId, String returnOf, boolean isReturn) {
+      BigDecimal taxAmount, Long salesStaffId, String returnOf, boolean isReturn, boolean isPriceAdjustment,
+      java.time.LocalDate priceDate) {
   }
 
   /** A print as written. */
@@ -107,7 +108,7 @@ public class PosReceiptRepository {
     return Jdbc.queryList(uow, """
         SELECT l.line_no, p.product_no, l.description, l.quantity, u.code AS unit_code, l.unit_price,
                l.discount_percent, l.order_discount_amount, l.line_amount, l.tax_amount, l.sales_staff_id,
-               ot.receipt_no AS return_of, l.line_kind
+               ot.receipt_no AS return_of, l.line_kind, l.price_date
         FROM pos_transaction_lines l
         JOIN products p ON p.company_id = l.company_id AND p.id = l.product_id
         JOIN units_of_measure u ON u.company_id = l.company_id AND u.id = l.unit_of_measure_id
@@ -120,7 +121,9 @@ public class PosReceiptRepository {
             rs.getBigDecimal("discount_percent"), rs.getBigDecimal("order_discount_amount"),
             rs.getBigDecimal("line_amount"), rs.getBigDecimal("tax_amount"),
             rs.getObject("sales_staff_id", Long.class), rs.getString("return_of"),
-            LineKind.RETURN.name().equals(rs.getString("line_kind"))),
+            LineKind.RETURN.name().equals(rs.getString("line_kind")),
+            LineKind.PRICE_ADJUSTMENT.name().equals(rs.getString("line_kind")),
+            rs.getObject("price_date", java.time.LocalDate.class)),
         companyId, transactionId);
   }
 

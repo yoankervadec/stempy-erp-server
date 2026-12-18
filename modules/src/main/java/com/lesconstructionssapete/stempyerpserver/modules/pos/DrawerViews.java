@@ -59,10 +59,11 @@ final class DrawerViews {
    * The session's completed carts (§33.15 step 4d): how many, their total,
    * the change given and the cash rounding; of them (step 5b), the returns
    * and exchanges (what their returned lines gave back, below zero) and the
-   * post-voids (their totals, below zero).
+   * post-voids (their totals, below zero); and (step 5c) those with price
+   * adjustments (what those lines gave back, below zero).
    */
   record Sales(int transactions, BigDecimal total, BigDecimal changeGiven, BigDecimal cashRounding, Count returns,
-      Count postVoids) {
+      Count postVoids, Count priceAdjustments) {
   }
 
   /** How many, and their amount. */
@@ -79,7 +80,7 @@ final class DrawerViews {
   record Takings(Sales sales, Map<Long, BigDecimal> byTender, BigDecimal cash) {
 
     static final Takings NONE = new Takings(new Sales(0, BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2),
-        BigDecimal.ZERO.setScale(2), Count.NONE, Count.NONE), Map.of(), BigDecimal.ZERO.setScale(2));
+        BigDecimal.ZERO.setScale(2), Count.NONE, Count.NONE, Count.NONE), Map.of(), BigDecimal.ZERO.setScale(2));
 
     BigDecimal of(long tenderTypeId) {
       return money(byTender.getOrDefault(tenderTypeId, BigDecimal.ZERO));
@@ -149,7 +150,8 @@ final class DrawerViews {
     }
     return new Takings(new Sales(sales.transactions(), money(sales.total()), money(sales.changeGiven()),
         money(sales.cashRounding()), new Count(sales.returns(), money(sales.returnsTotal())),
-        new Count(sales.postVoids(), money(sales.postVoidsTotal()))), Map.copyOf(amounts),
+        new Count(sales.postVoids(), money(sales.postVoidsTotal())), new Count(sales.priceAdjustments(),
+            money(sales.priceAdjustmentsTotal()))), Map.copyOf(amounts),
         money(cash.subtract(sales.changeGiven())));
   }
 

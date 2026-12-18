@@ -110,10 +110,15 @@ public final class ReceiptLayout {
       } else if (!gift && !one) {
         w.left("  " + w.quantity(l.quantity()) + " " + l.unitCode() + " x " + w.money(l.unitPrice()));
       }
-      if (l.returnOf() != null) {
+      if (l.isPriceAdjustment()) {
+        w.left("  " + labels.get("priceAdjustmentOf", Map.of("receiptNo", String.valueOf(l.returnOf()))));
+      } else if (l.returnOf() != null) {
         w.left("  " + labels.get("returnOf", Map.of("receiptNo", l.returnOf())));
       } else if (l.isReturn()) {
         w.left("  " + labels.get("returnNoReceipt"));
+      }
+      if (l.priceDate() != null) {
+        w.left("  " + labels.get("priceDate", Map.of("date", l.priceDate().toString())));
       }
       if (!gift && l.discount() != null) {
         w.sides("  " + discountLabel(labels.get("discount"), l.discountPercent(), w), "-" + w.money(l.discount()),

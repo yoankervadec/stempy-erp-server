@@ -2,7 +2,9 @@ package com.lesconstructionssapete.stempyerpserver.modules.pos;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Currency;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -77,6 +79,14 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * no_receipt_price_days (PricingApi.lowestPrices, else the product's current
  * price) and today's taxes, in a TaxApi call of its own (as its credit note
  * will be taxed), negative; no discount, no share of the cart's.
+ * PRICE_ADJUSTMENT lines are CartReturns' too (§33.15 step 5c).
+ *
+ * <p>
+ * A past price (§33.10, step 5c): a SALE line with a priceDate takes its list
+ * price on that date (PricingApi.price), not today's; it stays through every
+ * save, a resume included, until the date is cleared. A priceDate of today
+ * is cleared (today's price is the list price), and so is a past price
+ * reason without a date.
  *
  * <p>
  * validate: a quantity above zero; a product newly put on a line enabled
@@ -127,7 +137,29 @@ public class CartCalculationService implements DocumentRules {
     this.findStore = findStore;
     this.discounts = new CartDiscounts(pricing);
     this.returns = new CartReturns(sales, inventory, (uow, companyId, ids) -> loadReturnOriginals.execute(uow,
-        new LoadReturnOriginalsOperation.Input(companyId, ids)));
+        new LoadReturnOriginalsOperation.Input(companyId, ids)), this::todaysPrices);
+  }
+
+  /** Today's price of each product priced in the cart's currency: PricingApi's, else its current one. */
+  private Map<Long, BigDecimal> todaysPrices(UnitOfWork uow, RequestContext rc, Collection<Long> productIds,
+      Long currencyId) {
+    Map<Long, BigDecimal> out = new LinkedHashMap<>();
+    if (productIds.isEmpty() || currencyId == null) {
+      return out;
+    }
+    Set<Long> ids = new LinkedHashSet<>(productIds);
+    Map<Long, ProductInfo> products = items.products(uow, rc.companyId(), ids);
+    Map<Long, Price> prices = pricing.prices(uow, rc.companyId(), ids, rc.today());
+    products.forEach((id, p) -> {
+      if (p.currencyId() == currencyId) {
+        Price dated = prices.get(id);
+        BigDecimal price = dated != null ? dated.unitPrice() : p.unitAmount();
+        if (price != null) {
+          out.put(id, price);
+        }
+      }
+    });
+    return out;
   }
 
   // ---- record rules ----
@@ -175,14 +207,17 @@ public class CartCalculationService implements DocumentRules {
     Map<Long, Price> prices = products.isEmpty() ? Map.of()
         : pricing.prices(uow, rc.companyId(), products.keySet(), rc.today());
     Map<Long, Price> lowest = lowestPrices(uow, rc, draft, products);
+    Map<LocalDate, Map<Long, Price>> past = pastPrices(uow, rc, draft, products);
     Long currencyId = draft.get(PosTransaction.CURRENCY_ID.name()) instanceof Long id ? id : null;
     for (int i = 0; i < draft.size(LINES); i++) {
       draft.set(LINES, i, PosTransactionLine.LINE_NO.name(), (long) i + 1);
       ProductInfo p = product(draft, i, products);
       if (p != null && CartReturns.isNoReceipt(draft, i)) {
         fillNoReceipt(draft, i, p, lowest.get(p.id()), currencyId);
-      } else if (p != null && !CartReturns.isReturn(draft, i)) {
-        fillLine(draft, i, p, prices.get(p.id()), currencyId);
+      } else if (p != null && !CartReturns.isCredit(draft, i)) {
+        LocalDate on = pastPriceDate(draft, i, rc.today());
+        fillLine(draft, i, p, on == null ? prices.get(p.id()) : past.getOrDefault(on, Map.of()).get(p.id()),
+            currencyId);
       }
     }
     if (currency.isEmpty()) {
@@ -193,7 +228,7 @@ public class CartCalculationService implements DocumentRules {
     List<Money> afterLine = new ArrayList<>();
     Money lineDiscounts = subtotal;
     for (int i = 0; i < draft.size(LINES); i++) {
-      Money gross = CartReturns.isReturn(draft, i) ? null : CartDiscounts.gross(draft, i);
+      Money gross = CartReturns.isCredit(draft, i) ? null : CartDiscounts.gross(draft, i);
       if (gross == null) {
         afterLine.add(null);
         continue;
@@ -228,7 +263,7 @@ public class CartCalculationService implements DocumentRules {
         }
         continue;
       }
-      if (CartReturns.isReturn(draft, i)) {
+      if (CartReturns.isCredit(draft, i)) {
         Money amount = CartReturns.amounts(draft, i, returned, currency.get(), byKind);
         if (amount != null) {
           subtotal = subtotal.plus(amount);
@@ -303,7 +338,7 @@ public class CartCalculationService implements DocumentRules {
     if (keep && given.compareTo(inLineUnit) == 0) {
       // no override after all: the line follows the list price again
       keep = false;
-      draft.set(LINES, i, PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name(), null);
+      draft.set(LINES, i, PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name(), (Object) null);
     }
     draft.set(LINES, i, PosTransactionLine.UNIT_PRICE.name(), keep ? given : inLineUnit);
   }
@@ -345,6 +380,37 @@ public class CartCalculationService implements DocumentRules {
     int days = findStore.execute(uow, new FindCartStoreOperation.Input(rc.companyId(), storeId))
         .map(CartStore::noReceiptPriceDays).orElse(0);
     return pricing.lowestPrices(uow, rc.companyId(), ids, rc.today().minusDays(days), rc.today());
+  }
+
+  /**
+   * A SALE line's past price date: null for today's price (PosCartService
+   * clears a date of today, and its reason, in the body: the client's values
+   * are written over what is computed here). A future date stays for
+   * validate to refuse; so does a reason without a date.
+   */
+  private static LocalDate pastPriceDate(Draft draft, int i, LocalDate today) {
+    Object value = draft.get(LINES, i, PosTransactionLine.PRICE_DATE.name());
+    LocalDate date = value instanceof LocalDate d ? d : value instanceof String s && !s.isBlank()
+        ? LocalDate.parse(s) : null;
+    return date == null || date.equals(today) ? null : date;
+  }
+
+  /** Each past date's prices of the products on SALE lines priced on it (§33.10). */
+  private Map<LocalDate, Map<Long, Price>> pastPrices(UnitOfWork uow, RequestContext rc, Draft draft,
+      Map<Long, ProductInfo> products) {
+    Map<LocalDate, Set<Long>> wanted = new LinkedHashMap<>();
+    for (int i = 0; i < draft.size(LINES); i++) {
+      ProductInfo p = product(draft, i, products);
+      Object value = draft.get(LINES, i, PosTransactionLine.PRICE_DATE.name());
+      LocalDate date = value instanceof LocalDate d ? d : value instanceof String s && !s.isBlank()
+          ? LocalDate.parse(s) : null;
+      if (p != null && date != null && !CartReturns.isCredit(draft, i) && date.isBefore(rc.today())) {
+        wanted.computeIfAbsent(date, d -> new LinkedHashSet<>()).add(p.id());
+      }
+    }
+    Map<LocalDate, Map<Long, Price>> out = new HashMap<>();
+    wanted.forEach((date, ids) -> out.put(date, pricing.prices(uow, rc.companyId(), ids, date)));
+    return out;
   }
 
   /** A unit price the request set: none was stored, or another one. */
@@ -403,7 +469,7 @@ public class CartCalculationService implements DocumentRules {
     for (int i = 0; i < draft.size(LINES); i++) {
       ProductInfo p = product(draft, i, products);
       BigDecimal stock = stockQuantity(draft, i);
-      if (p != null && !CartReturns.isReturn(draft, i) && p.isInventory() && stock != null && stock.signum() > 0) {
+      if (p != null && !CartReturns.isCredit(draft, i) && p.isInventory() && stock != null && stock.signum() > 0) {
         wanted.merge(p.id(), stock, BigDecimal::add);
       }
     }
@@ -427,7 +493,7 @@ public class CartCalculationService implements DocumentRules {
       }
     }
     for (int i = 0; i < draft.size(LINES); i++) {
-      ProductInfo p = CartReturns.isReturn(draft, i) ? null : product(draft, i, products);
+      ProductInfo p = CartReturns.isCredit(draft, i) ? null : product(draft, i, products);
       SiteAvailability row = p == null ? null : byProduct.get(p.id());
       if (p != null && row != null && !row.isAvailable()) {
         draft.warn(LINES + "[" + i + "]." + PosTransactionLine.QUANTITY.name(), "NOT_AVAILABLE", "only "
@@ -457,11 +523,11 @@ public class CartCalculationService implements DocumentRules {
     for (int i = 0; i < draft.size(LINES); i++) {
       String at = LINES + "[" + i + "].";
       BigDecimal quantity = draft.decimal(LINES, i, PosTransactionLine.QUANTITY.name());
-      if (quantity != null && quantity.signum() <= 0) {
+      if (quantity != null && quantity.signum() <= 0 && !CartReturns.isAdjustment(draft, i)) { // its: NOTHING_HELD
         v.add(at + PosTransactionLine.QUANTITY.name(), "MUST_BE_POSITIVE", "must be above zero");
       }
       ProductInfo p = product(draft, i, products);
-      boolean newlyNamed = !CartReturns.isReturn(draft, i)
+      boolean newlyNamed = !CartReturns.isCredit(draft, i)
           && draft.get(LINES, i, PosTransactionLine.PRODUCT_ID.name()) instanceof Long id
           && !id.equals(draft.stored(LINES, i, PosTransactionLine.PRODUCT_ID.name()));
       if (p == null || !newlyNamed) {

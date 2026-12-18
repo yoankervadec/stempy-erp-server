@@ -368,12 +368,12 @@ public class SalesRepository {
     Jdbc.update(uow, """
         INSERT INTO posted_sales_invoice_lines (id, company_id, version, invoice_id, line_no, product_id,
           credited_line_id, credit_kind, return_to_stock, description, quantity, unit_of_measure_id, unit_quantity,
-          stock_quantity, list_price, unit_price, price_override_reason_code, discount_percent, discount_amount,
-          discount_reason_code, order_discount_amount, tax_category_code, line_amount, tax_amount, sales_staff_id,
-          created_at, created_by, updated_at, updated_by)
+          stock_quantity, list_price, price_date, price_date_reason_code, unit_price, price_override_reason_code,
+          discount_percent, discount_amount, discount_reason_code, order_discount_amount, tax_category_code,
+          line_amount, tax_amount, sales_staff_id, created_at, created_by, updated_at, updated_by)
         SELECT id, company_id, version, invoice_id, line_no, product_id, credited_line_id, credit_kind, return_to_stock,
-          description, quantity, unit_of_measure_id, unit_quantity, stock_quantity, list_price, unit_price,
-          price_override_reason_code,
+          description, quantity, unit_of_measure_id, unit_quantity, stock_quantity, list_price, price_date,
+          price_date_reason_code, unit_price, price_override_reason_code,
           discount_percent, discount_amount, discount_reason_code, order_discount_amount, tax_category_code,
           line_amount, tax_amount, sales_staff_id, created_at, created_by, updated_at, updated_by
         FROM sales_invoice_lines WHERE invoice_id = ? AND deleted_at IS NULL""", p.id());
@@ -400,7 +400,7 @@ public class SalesRepository {
       Long unitOfMeasureId, BigDecimal unitQuantity, BigDecimal stockQuantity, BigDecimal listPrice,
       BigDecimal unitPrice, String priceOverrideReasonCode, BigDecimal discountPercent, BigDecimal discountAmount,
       String discountReasonCode, BigDecimal orderDiscountAmount, String taxCategoryCode, BigDecimal lineAmount,
-      BigDecimal taxAmount, Long salesStaffId) {
+      BigDecimal taxAmount, Long salesStaffId, LocalDate priceDate, String priceDateReasonCode) {
   }
 
   /**
@@ -425,13 +425,14 @@ public class SalesRepository {
       Jdbc.insert(uow, """
           INSERT INTO sales_invoice_lines (company_id, version, invoice_id, line_no, product_id, credited_line_id,
             return_to_stock, description, quantity, unit_of_measure_id, unit_quantity, stock_quantity, list_price,
-            unit_price, price_override_reason_code, discount_percent, discount_amount, discount_reason_code,
-            order_discount_amount, tax_category_code, line_amount, tax_amount, sales_staff_id, created_at, created_by,
-            updated_at, updated_by, deleted_at, live_key)
-          VALUES (?, 0, ?, ?, ?, NULL, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+            price_date, price_date_reason_code, unit_price, price_override_reason_code, discount_percent,
+            discount_amount, discount_reason_code, order_discount_amount, tax_category_code, line_amount, tax_amount,
+            sales_staff_id, created_at, created_by, updated_at, updated_by, deleted_at, live_key)
+          VALUES (?, 0, ?, ?, ?, NULL, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
             NULL, 1)""",
           d.companyId(), id, l.lineNo(), l.productId(), l.description(), l.quantity(), l.unitOfMeasureId(),
-          l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.unitPrice(), l.priceOverrideReasonCode(),
+          l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.priceDate(), l.priceDateReasonCode(), l.unitPrice(),
+          l.priceOverrideReasonCode(),
           l.discountPercent(), l.discountAmount(), l.discountReasonCode(), l.orderDiscountAmount(),
           l.taxCategoryCode(), l.lineAmount(), l.taxAmount(), l.salesStaffId(), d.at(), d.userId(), d.at(),
           d.userId());
@@ -455,10 +456,19 @@ public class SalesRepository {
     return out;
   }
 
-  /** A credit note's line written to be posted in the same transaction: a RETURN of a line of the invoice. */
+  /**
+   * A credit note's line written to be posted in the same transaction: a
+   * RETURN of a line of the invoice, priced by posting; or with a
+   * {@code lineAmount}, a PRICE credit of that amount (no stock).
+   */
   public record CreditDraftLine(long lineNo, long creditedLineId, Long productId, String description,
       BigDecimal quantity, Long unitOfMeasureId, BigDecimal unitQuantity, BigDecimal stockQuantity,
-      BigDecimal unitPrice, String taxCategoryCode, boolean returnToStock, Long salesStaffId) {
+      BigDecimal unitPrice, String taxCategoryCode, boolean returnToStock, Long salesStaffId,
+      BigDecimal lineAmount) {
+
+    boolean isPrice() {
+      return lineAmount != null;
+    }
   }
 
   /**
@@ -485,11 +495,12 @@ public class SalesRepository {
             list_price, unit_price, price_override_reason_code, discount_percent, discount_amount, discount_reason_code,
             order_discount_amount, tax_category_code, line_amount, tax_amount, sales_staff_id, created_at, created_by,
             updated_at, updated_by, deleted_at, live_key)
-          VALUES (?, 0, ?, ?, ?, ?, 'RETURN', ?, ?, ?, ?, ?, ?, NULL, ?, NULL, NULL, NULL, NULL, 0, ?, 0, 0, ?, ?, ?,
+          VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL, NULL, NULL, NULL, 0, ?, ?, 0, ?, ?, ?,
             ?, ?, NULL, 1)""",
-          companyId, id, l.lineNo(), l.productId(), l.creditedLineId(), l.returnToStock(), l.description(),
-          l.quantity(), l.unitOfMeasureId(), l.unitQuantity(), l.stockQuantity(), l.unitPrice(),
-          l.taxCategoryCode(), l.salesStaffId(), at, userId, at, userId);
+          companyId, id, l.lineNo(), l.productId(), l.creditedLineId(), l.isPrice() ? "PRICE" : "RETURN",
+          !l.isPrice() && l.returnToStock(), l.description(), l.quantity(), l.unitOfMeasureId(), l.unitQuantity(),
+          l.stockQuantity(), l.unitPrice(), l.taxCategoryCode(), l.isPrice() ? l.lineAmount() : BigDecimal.ZERO,
+          l.salesStaffId(), at, userId, at, userId);
     }
     return id;
   }
