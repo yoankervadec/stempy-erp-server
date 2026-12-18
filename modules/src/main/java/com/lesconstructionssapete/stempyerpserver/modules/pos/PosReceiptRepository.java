@@ -284,8 +284,8 @@ public class PosReceiptRepository {
   }
 
   private static String join(String a, String b) {
-    boolean hasA = a != null && !a.isBlank();
-    boolean hasB = b != null && !b.isBlank();
-    return hasA && hasB ? a.strip() + " " + b.strip() : hasA ? a.strip() : hasB ? b.strip() : "";
+    String sa = a == null ? "" : a.strip();
+    String sb = b == null ? "" : b.strip();
+    return sa.isEmpty() ? sb : sb.isEmpty() ? sa : sa + " " + sb;
   }
 }

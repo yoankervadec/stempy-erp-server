@@ -185,7 +185,8 @@ public class PosReceiptService {
       requireCompleted(loaded.source());
       Language language = language(form, loaded.source());
       Receipt receipt = receipt(uow, rc, loaded, form.kind(), true, language);
-      int columns = form.columns() != null ? form.columns() : ReceiptLayout.DEFAULT_COLUMNS;
+      Integer chosenColumns = form.columns();
+      int columns = chosenColumns != null ? chosenColumns : ReceiptLayout.DEFAULT_COLUMNS;
       Map<String, Object> out = new LinkedHashMap<>();
       out.put("receipt", receipt);
       out.put("layout", ReceiptLayout.of(receipt, labels(language), columns));
