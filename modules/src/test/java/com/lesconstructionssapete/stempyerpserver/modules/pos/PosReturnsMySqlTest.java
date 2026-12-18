@@ -189,9 +189,10 @@ class PosReturnsMySqlTest {
     assertTrue(errors(pos("PATCH", CARTS + "/" + ret, cash1, """
         {"version": %d, "lines": [{"id": %d, "discountPercent": 10}]}""".formatted(version, id(back))))
         .contains("lines[0].discountPercent:NOT_APPLICABLE"));
-    JsonNode mixed = MySqlTestStack.json(pos("POST", CARTS + "/" + ret + "/scans", cash1,
-        "{\"scans\": [{\"code\": \"P-1\"}]}"));
-    assertTrue(mixed.toString().contains("MIXED_CART"), mixed.toString());
+    // a cart of returns only takes no discount: the cart's discount is its sales' (§33.15 step 5b)
+    List<String> cartDiscount = errors(pos("PATCH", CARTS + "/" + ret, cash1, """
+        {"version": %d, "discountPercent": 10}""".formatted(version)));
+    assertTrue(cartDiscount.contains("discountPercent:NOT_APPLICABLE"), cartDiscount.toString());
     assertEquals(List.of("lines[0].locationId:LOCATION_OF_ANOTHER_SITE"), errors(pos("PATCH", CARTS + "/" + ret,
         cash1, "{\"version\": %d, \"lines\": [{\"id\": %d, \"locationId\": 3}]}".formatted(version, id(back)))));
     Till elsewhere = openTill(supervisor);

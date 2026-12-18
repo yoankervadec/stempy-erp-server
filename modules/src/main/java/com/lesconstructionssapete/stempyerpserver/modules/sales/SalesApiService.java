@@ -41,6 +41,11 @@ public class SalesApiService implements SalesApi {
   }
 
   @Override
+  public PostedSale postReturn(UnitOfWork uow, RequestContext rc, Sale sale) {
+    return posting.postReturn(uow, rc, sale);
+  }
+
+  @Override
   public PostedSale postCredit(UnitOfWork uow, RequestContext rc, Credit credit) {
     return posting.postCredit(uow, rc, credit);
   }

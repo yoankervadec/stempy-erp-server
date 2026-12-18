@@ -19,10 +19,14 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
  */
 public class PosCartRepository {
 
-  /** A cart's header as the till routes need it; lines: its live lines. */
+  /**
+   * A cart's header as the till routes need it; lines: its live lines.
+   *
+   * @param postVoidOfId a post-void's: the receipt it undoes (§33.10); null otherwise
+   */
   public record StoredCart(long id, long version, long storeId, long registerId, long sessionId,
       TransactionStatus status, long openedByEmployeeId, Long customerId, long currencyId, String note,
-      BigDecimal total, Instant suspendedAt, Long suspendedByEmployeeId, int lines) {
+      BigDecimal total, Instant suspendedAt, Long suspendedByEmployeeId, int lines, Long postVoidOfId) {
   }
 
   /** A suspended cart in its store's list. */
@@ -36,13 +40,13 @@ public class PosCartRepository {
       BigDecimal unitQuantity, BigDecimal stockQuantity, Long salesStaffId) {
   }
 
-  /** The store a cart is calculated for. */
-  public record CartStore(long id, long siteId, boolean isEnabled) {
+  /** The store a cart is calculated for; noReceiptPriceDays: the lowest price's window (§33.10). */
+  public record CartStore(long id, long siteId, boolean isEnabled, int noReceiptPriceDays) {
   }
 
   private static final String CART_COLUMNS = """
       t.id, t.version, t.store_id, t.register_id, t.session_id, t.status, t.opened_by_employee_id, t.customer_id,
-      t.currency_id, t.note, t.total, t.suspended_at, t.suspended_by_employee_id,
+      t.currency_id, t.note, t.total, t.suspended_at, t.suspended_by_employee_id, t.post_void_of_id,
       (SELECT COUNT(*) FROM pos_transaction_lines l
        WHERE l.company_id = t.company_id AND l.transaction_id = t.id AND l.deleted_at IS NULL) AS line_count""";
 
@@ -170,8 +174,10 @@ public class PosCartRepository {
 
   /** A store of the company, deleted or not (a cart keeps its store). */
   public Optional<CartStore> store(UnitOfWork uow, long companyId, long storeId) {
-    return Jdbc.queryFirst(uow, "SELECT id, site_id, is_enabled FROM pos_stores WHERE company_id = ? AND id = ?",
-        rs -> new CartStore(rs.getLong("id"), rs.getLong("site_id"), rs.getBoolean("is_enabled")),
+    return Jdbc.queryFirst(uow, """
+        SELECT id, site_id, is_enabled, no_receipt_price_days FROM pos_stores WHERE company_id = ? AND id = ?""",
+        rs -> new CartStore(rs.getLong("id"), rs.getLong("site_id"), rs.getBoolean("is_enabled"),
+            rs.getInt("no_receipt_price_days")),
         companyId, storeId);
   }
 
@@ -181,6 +187,7 @@ public class PosCartRepository {
         rs.getLong("opened_by_employee_id"), rs.getObject("customer_id", Long.class), rs.getLong("currency_id"),
         rs.getString("note"),
         rs.getBigDecimal("total"), Timestamps.read(rs, "suspended_at"),
-        rs.getObject("suspended_by_employee_id", Long.class), rs.getInt("line_count"));
+        rs.getObject("suspended_by_employee_id", Long.class), rs.getInt("line_count"),
+        rs.getObject("post_void_of_id", Long.class));
   }
 }

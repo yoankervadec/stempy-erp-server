@@ -223,6 +223,8 @@ public class SalesModule implements ERPModule {
     // posting (§28.5): the action, POST /sales/invoices/{id}/post answering with the posted invoice, and on
     // selected drafts POST /sales/invoices/post/bulk (§23.15 B8)
     documents.posting(routes, INVOICES_PATH, invoices, POST, posting::post, posted);
+    // what each line of a posted invoice may still be credited (§28.7): a credit note line's creditedLineId
+    new CreditableLinesController(posting).register(routes);
     // statistics in the base currency, FactBoxes, the Role Center's sales KPI (§23.15 D16)
     new SalesStatisticsController(new SalesStatisticsService(uowFactory, permissions, company,
         new LoadSalesStatisticsOperation(repository), new LoadCustomerActivityOperation(repository)), entities)

@@ -277,6 +277,8 @@ salesInvoiceLine.field.orderDiscountAmount:
   en: Share of the invoice discount
   fr: Part de la remise sur la facture
 
+error.NOT_AN_INVOICE:
+  fr: "Les lignes d'une note de crédit ne se créditent pas"
 error.SALES_SETUP_EXISTS:
   fr: "L'entreprise a déjà ses paramètres des ventes : modifiez-les plutôt"
 error.DISCOUNT_PERCENT_AND_AMOUNT:

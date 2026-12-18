@@ -66,6 +66,9 @@ public final class ReceiptLayout {
     if (gift) {
       w.large(labels.get("gift"));
     }
+    if (r.postVoidOf() != null) {
+      w.large(labels.get("postVoid"));
+    }
 
     // who sold it
     if (r.company() != null) {
@@ -85,6 +88,9 @@ public final class ReceiptLayout {
 
     // which sale
     w.pair(labels.get("receipt") + " " + r.receiptNo(), r.completedAt());
+    if (r.postVoidOf() != null) {
+      w.left(labels.get("postVoidOf", Map.of("receiptNo", r.postVoidOf())));
+    }
     w.left(labels.get("register") + " " + r.registerCode());
     w.left(labels.get("cashier") + " " + r.cashier().name());
     if (r.salesStaff() != null) {
@@ -106,6 +112,8 @@ public final class ReceiptLayout {
       }
       if (l.returnOf() != null) {
         w.left("  " + labels.get("returnOf", Map.of("receiptNo", l.returnOf())));
+      } else if (l.isReturn()) {
+        w.left("  " + labels.get("returnNoReceipt"));
       }
       if (!gift && l.discount() != null) {
         w.sides("  " + discountLabel(labels.get("discount"), l.discountPercent(), w), "-" + w.money(l.discount()),

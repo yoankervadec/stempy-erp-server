@@ -35,9 +35,33 @@ public class PosReturnRepository {
       Long invoiceId) {
   }
 
-  /** A RETURN line of a cart: what it brings back, how many, where to, and who approved it. */
-  public record ReturnLine(long id, long returnOfLineId, BigDecimal quantity, Long locationId,
+  /**
+   * A RETURN line of a cart: what it brings back (returnOfLineId null: a
+   * return without a receipt, of productId), how many, where to, and who
+   * approved it.
+   */
+  public record ReturnLine(long id, Long returnOfLineId, long productId, BigDecimal quantity, Long locationId,
       Long approvedByEmployeeId) {
+
+    boolean noReceipt() {
+      return returnOfLineId == null;
+    }
+  }
+
+  /**
+   * A completed receipt as a post-void (§33.10) checks it.
+   *
+   * @param hasReturns     it brings goods back itself (a return or an exchange)
+   * @param returnedBefore a line of it is brought back by a cart that isn't voided (open, suspended or completed)
+   * @param lines          its live sale lines, in order
+   */
+  public record PostVoidOriginal(long id, String receiptNo, long storeId, long registerId, long sessionId,
+      Long customerId, boolean hasReturns, boolean returnedBefore, List<ReceiptLine> lines) {
+  }
+
+  /** What a post-void writes on its cart. */
+  public record PostVoidMark(long companyId, long transactionId, long originalId, String receiptNo, String reasonCode,
+      Long approvedByEmployeeId, Instant at, long userId) {
   }
 
   /** A completed transaction as a return lists it. */
@@ -79,11 +103,13 @@ public class PosReturnRepository {
   /** A cart's live RETURN lines, in line order. */
   public List<ReturnLine> returnLines(UnitOfWork uow, long companyId, long transactionId) {
     return Jdbc.queryList(uow, """
-        SELECT id, return_of_line_id, quantity, location_id, approved_by_employee_id FROM pos_transaction_lines
+        SELECT id, return_of_line_id, product_id, quantity, location_id, approved_by_employee_id
+        FROM pos_transaction_lines
         WHERE company_id = ? AND transaction_id = ? AND line_kind = 'RETURN' AND deleted_at IS NULL
         ORDER BY line_no, id""",
-        rs -> new ReturnLine(rs.getLong("id"), rs.getLong("return_of_line_id"), rs.getBigDecimal("quantity"),
-            rs.getObject("location_id", Long.class), rs.getObject("approved_by_employee_id", Long.class)),
+        rs -> new ReturnLine(rs.getLong("id"), rs.getObject("return_of_line_id", Long.class),
+            rs.getLong("product_id"), rs.getBigDecimal("quantity"), rs.getObject("location_id", Long.class),
+            rs.getObject("approved_by_employee_id", Long.class)),
         companyId, transactionId);
   }
 
@@ -193,8 +219,9 @@ public class PosReturnRepository {
 
   /**
    * What completed returns of those transactions' lines refunded per tender
-   * type (below zero): approved payments of completed transactions with a
-   * RETURN line of one of them.
+   * type (below zero): approved refunds (payments below zero) of completed
+   * transactions with a RETURN line of one of them; an exchange's payments
+   * above zero aren't refunds.
    */
   public Map<Long, BigDecimal> refundedByTender(UnitOfWork uow, long companyId, Collection<Long> transactionIds) {
     Map<Long, BigDecimal> out = new LinkedHashMap<>();
@@ -209,7 +236,7 @@ public class PosReturnRepository {
         SELECT p.tender_type_id, SUM(p.amount) AS amount
         FROM pos_payments p
         JOIN pos_transactions t ON t.company_id = p.company_id AND t.id = p.transaction_id
-        WHERE p.company_id = ? AND p.status = 'APPROVED' AND t.status = 'COMPLETED' AND EXISTS (
+        WHERE p.company_id = ? AND p.status = 'APPROVED' AND p.amount < 0 AND t.status = 'COMPLETED' AND EXISTS (
           SELECT 1 FROM pos_transaction_lines r
           JOIN pos_transaction_lines o ON o.company_id = r.company_id AND o.id = r.return_of_line_id
           WHERE r.company_id = ? AND r.transaction_id = t.id AND r.line_kind = 'RETURN' AND r.deleted_at IS NULL
@@ -219,6 +246,45 @@ public class PosReturnRepository {
         rs -> Map.entry(rs.getLong("tender_type_id"), rs.getBigDecimal("amount")), params.toArray())
         .forEach(e -> out.put(e.getKey(), e.getValue()));
     return out;
+  }
+
+  /**
+   * A completed transaction of the company, locked (FOR UPDATE) so two
+   * post-voids of it run one after the other, with what a post-void checks.
+   */
+  public Optional<PostVoidOriginal> lockForPostVoid(UnitOfWork uow, long companyId, long id) {
+    record Head(long id, String receiptNo, long storeId, long registerId, long sessionId, Long customerId) {
+    }
+    Optional<Head> head = Jdbc.queryFirst(uow, """
+        SELECT id, receipt_no, store_id, register_id, session_id, customer_id FROM pos_transactions
+        WHERE company_id = ? AND id = ? AND status = 'COMPLETED' AND deleted_at IS NULL FOR UPDATE""",
+        rs -> new Head(rs.getLong("id"), rs.getString("receipt_no"), rs.getLong("store_id"),
+            rs.getLong("register_id"), rs.getLong("session_id"), rs.getObject("customer_id", Long.class)),
+        companyId, id);
+    if (head.isEmpty()) {
+      return Optional.empty();
+    }
+    Head h = head.get();
+    boolean hasReturns = Jdbc.queryFirst(uow, """
+        SELECT 1 FROM pos_transaction_lines WHERE company_id = ? AND transaction_id = ? AND line_kind = 'RETURN'
+          AND deleted_at IS NULL LIMIT 1""", rs -> true, companyId, id).isPresent();
+    boolean returnedBefore = Jdbc.queryFirst(uow, """
+        SELECT 1 FROM pos_transaction_lines r
+        JOIN pos_transaction_lines o ON o.company_id = r.company_id AND o.id = r.return_of_line_id
+        JOIN pos_transactions t ON t.company_id = r.company_id AND t.id = r.transaction_id
+        WHERE r.company_id = ? AND o.transaction_id = ? AND r.deleted_at IS NULL AND t.status <> 'VOIDED'
+          AND t.deleted_at IS NULL LIMIT 1""", rs -> true, companyId, id).isPresent();
+    return Optional.of(new PostVoidOriginal(h.id(), h.receiptNo(), h.storeId(), h.registerId(), h.sessionId(),
+        h.customerId(), hasReturns, returnedBefore, saleLines(uow, companyId, id)));
+  }
+
+  /** A cart made a post-void of a receipt. */
+  public void markPostVoid(UnitOfWork uow, PostVoidMark m) {
+    Jdbc.update(uow, """
+        UPDATE pos_transactions SET post_void_of_id = ?, post_void_reason_code = ?,
+          post_void_approved_by_employee_id = ?, version = version + 1, updated_at = ?, updated_by = ?
+        WHERE company_id = ? AND id = ?""", m.originalId(), m.reasonCode(), m.approvedByEmployeeId(), m.at(),
+        m.userId(), m.companyId(), m.transactionId());
   }
 
   /** Each line of a completed cart: the invoice or credit note line it was posted as. */

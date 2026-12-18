@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.sales.operations;
 import java.util.List;
 
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.InvoiceKind;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.SaleDraft;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.SaleDraftLine;
@@ -15,7 +16,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
  */
 public class InsertSaleDraftOperation implements Operation<InsertSaleDraftOperation.Input, Long> {
 
-  public record Input(SaleDraft draft, List<SaleDraftLine> lines) {
+  public record Input(InvoiceKind kind, SaleDraft draft, List<SaleDraftLine> lines) {
   }
 
   private final SalesRepository sales;
@@ -26,6 +27,6 @@ public class InsertSaleDraftOperation implements Operation<InsertSaleDraftOperat
 
   @Override
   public Long execute(UnitOfWork uow, Input in) {
-    return sales.insertSaleDraft(uow, in.draft(), in.lines());
+    return sales.insertSaleDraft(uow, in.kind(), in.draft(), in.lines());
   }
 }

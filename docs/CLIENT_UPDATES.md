@@ -6,7 +6,34 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-17 (latest): returns with a receipt, and refunds
+## 2026-12-17 (latest): exchanges, post-voids and returns without a receipt
+
+POS step 5b. Full contract in API_GUIDE §13q (and §13k, §13n, §13o, §13p), design in ARCHITECTURE §33.10 and §33.15
+step 5b.
+
+- **Exchanges**: a cart may now hold sale lines and return lines together (`MIXED_CART` is gone). Show the total
+  either way: pay when above zero, refund when below, complete straight away when it is zero. The cart's discount
+  comes off the sale lines only. `invoiceId` is null when nothing was sold, `journalEntryId` null when no tender
+  moved.
+- **One approval per save**: a save asking for a return permission and a discount at once needs one approver for
+  both; `APPROVER_LIMIT_EXCEEDED` when the approver may approve the return but not the discount.
+- **Return without a receipt**: on the returns route send `{code}` (scan it) or `{productId}` instead of `{lineId}`,
+  exactly one (`lines[i]: ONE_OF`, `UNKNOWN_CODE`, `NOT_FOUND`). It needs `pos.return.noReceipt` or an approval. The
+  server prices it at the lowest price of the store's window; show the line's `unitPrice` read-only. The store gains
+  `noReceiptPriceDays` (default 90) for the store screen.
+- **Post-void**: from the journal or the receipt search, `POST /pos/receipts/{id}/post-void {reasonCode}` (a `VOID`
+  reason code; `pos.transaction.postVoid` or an approval). It answers `201` with a cart of every line given back, to
+  refund on the receipt's tenders only, for what each kept (`NOT_AN_ORIGINAL_TENDER`, `REFUND_EXCEEDS_TENDER` with
+  `left`). Show `409 OTHER_REGISTER`, `SESSION_CLOSED` (offer a return instead), `NOT_A_SALE`, `ALREADY_RETURNED`.
+  The cart can't change (`409 POST_VOID_LOCKED`): hide editing, keep Void. New fields on the cart: `postVoidOfId`,
+  `postVoidReasonCode`, `postVoidApprovedByEmployeeId`.
+- **Receipt**: lines gain `isReturn`, the receipt `postVoidOf`; `layout` already prints "POST-VOID" and
+  "Return - no receipt".
+- **X and Z reports**: `sales.returns {transactions, total}` and `sales.postVoids {transactions, total}`.
+- Back office: `GET /sales/posted-invoices/{id}/creditable-lines` lists what each line of a posted invoice may still be
+  credited; use it to pick `creditedLineId` on a credit note line.
+
+## 2026-12-17: returns with a receipt, and refunds
 
 POS step 5a. Full contract in API_GUIDE §13p (and §13e for credit notes), design in ARCHITECTURE §33.10 and §33.15
 step 5a.

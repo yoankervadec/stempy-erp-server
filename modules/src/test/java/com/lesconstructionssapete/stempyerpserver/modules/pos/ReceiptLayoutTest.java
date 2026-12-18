@@ -31,9 +31,9 @@ class ReceiptLayoutTest {
         new Receipt.Store("MILL", "Comptoir de la scierie", List.of()), "C1", "C1-1", LocalDate.of(2026, 12, 16),
         "2026-12-16 14:05", new Receipt.Person("E1", "Marie"), new Receipt.Person("E2", "Luc"), null,
         List.of(new Receipt.Line(1, "P-1", "Planche 2x6x12 epinette no 2 sechee au four", new BigDecimal("2"), "UN",
-            gift ? null : new BigDecimal("10.00"), gift ? null : new BigDecimal("20.00"), null, null, null),
+            gift ? null : new BigDecimal("10.00"), gift ? null : new BigDecimal("20.00"), null, null, null, false),
             new Receipt.Line(2, "P-2", "Coupe", BigDecimal.ONE, "UN", gift ? null : new BigDecimal("2.50"),
-                gift ? null : new BigDecimal("2.50"), null, null, null)),
+                gift ? null : new BigDecimal("2.50"), null, null, null, false)),
         null, null, gift ? null : new BigDecimal("22.50"),
         gift ? List.of() : List.of(new Receipt.Tax("GST", "TPS", "123456789RT0001", new BigDecimal("1.13")),
             new Receipt.Tax("QST", "TVQ", "1234567890TQ0001", new BigDecimal("2.24"))),
@@ -42,7 +42,7 @@ class ReceiptLayoutTest {
             "**** 4242"), new Receipt.Tender("CASH", "Comptant", TenderKind.CASH, new BigDecimal("25.00"), null)),
         gift ? null : new BigDecimal("29.85"), gift ? null : new BigDecimal("4.15"),
         gift ? null : new BigDecimal("-0.02"), "Bienvenue!", "Merci et a bientot",
-        "Retours acceptes dans les 30 jours avec ce recu.", new Receipt.Barcode("CODE128", "0007-000001"));
+        "Retours acceptes dans les 30 jours avec ce recu.", new Receipt.Barcode("CODE128", "0007-000001"), null);
   }
 
   @Test
@@ -116,13 +116,13 @@ class ReceiptLayoutTest {
     // the plank 10 % off (2.00), the cut 0.50 off as an amount, then 5 % off the sale (1.00)
     List<Receipt.Line> lines = List.of(
         new Receipt.Line(1, "P-1", "Planche", new BigDecimal("2"), "UN", new BigDecimal("10.00"),
-            new BigDecimal("20.00"), new BigDecimal("10"), new BigDecimal("2.00"), null),
+            new BigDecimal("20.00"), new BigDecimal("10"), new BigDecimal("2.00"), null, false),
         new Receipt.Line(2, "P-2", "Coupe", BigDecimal.ONE, "UN", new BigDecimal("2.50"), new BigDecimal("2.50"),
-            null, new BigDecimal("0.50"), null));
+            null, new BigDecimal("0.50"), null, false));
     Receipt discounted = new Receipt(r.receiptNo(), r.kind(), false, r.language(), r.currencyCode(), r.company(),
         r.store(), r.registerCode(), r.sessionNo(), r.businessDate(), r.completedAt(), r.cashier(), null, null,
         lines, new BigDecimal("5"), new BigDecimal("1.00"), new BigDecimal("19.00"), r.taxes(), r.total(),
-        r.tenders(), r.paid(), r.change(), r.cashRounding(), null, null, null, r.barcode());
+        r.tenders(), r.paid(), r.change(), r.cashRounding(), null, null, null, r.barcode(), null);
     String plain = ReceiptLayout.of(discounted, LABELS, 32).plain();
     assertTrue(plain.contains("""
         Planche                    20,00
@@ -143,7 +143,7 @@ class ReceiptLayoutTest {
     Receipt en = new Receipt(fr.receiptNo(), fr.kind(), false, "en", fr.currencyCode(), fr.company(), fr.store(),
         fr.registerCode(), fr.sessionNo(), fr.businessDate(), fr.completedAt(), fr.cashier(), null, null,
         fr.lines(), null, null, fr.subtotal(), fr.taxes(), fr.total(), fr.tenders(), fr.paid(), fr.change(), fr.cashRounding(),
-        null, null, null, fr.barcode());
+        null, null, null, fr.barcode(), null);
     String plain = ReceiptLayout.of(en, LABELS, 32).plain();
     assertTrue(plain.contains("Sous-total                 22.50"), plain);
     assertFalse(plain.contains("Vendeur"), "no sales staff of its own: " + plain);

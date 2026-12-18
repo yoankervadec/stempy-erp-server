@@ -120,6 +120,17 @@ public final class PosTransaction extends StandardEntity {
       "voidApprovedByEmployeeId", "void_approved_by_employee_id", t -> t.voidApprovedByEmployeeId,
       (t, v) -> t.voidApprovedByEmployeeId = v).readOnly();
 
+  /** A post-void's (§33.10): the completed receipt whose every line it brings back, to its tenders. */
+  public static final Field<PosTransaction, Long> POST_VOID_OF_ID = DEF.integer("postVoidOfId", "post_void_of_id",
+      t -> t.postVoidOfId, (t, v) -> t.postVoidOfId = v).readOnly();
+  /** A post-void's VOID reason code. */
+  public static final Field<PosTransaction, String> POST_VOID_REASON_CODE = DEF.string("postVoidReasonCode",
+      "post_void_reason_code", t -> t.postVoidReasonCode, (t, v) -> t.postVoidReasonCode = v).readOnly();
+  /** Who approved the post-void when the cashier may not post-void (pos.transaction.postVoid). */
+  public static final Field<PosTransaction, Long> POST_VOID_APPROVED_BY_EMPLOYEE_ID = DEF.integer(
+      "postVoidApprovedByEmployeeId", "post_void_approved_by_employee_id", t -> t.postVoidApprovedByEmployeeId,
+      (t, v) -> t.postVoidApprovedByEmployeeId = v).readOnly();
+
   public static final Field<PosTransaction, Instant> COMPLETED_AT = DEF.instant("completedAt", "completed_at",
       t -> t.completedAt, (t, v) -> t.completedAt = v).readOnly();
   /** The cashier who completed it (§33.11). */
@@ -170,6 +181,10 @@ public final class PosTransaction extends StandardEntity {
       "discountApprovedByEmployee", () -> Employee.DEF, "discount_approved_by_employee_id");
   public static final Relation<PosTransaction, Employee> VOID_APPROVED_BY_REL = DEF.manyToOne(
       "voidApprovedByEmployee", () -> Employee.DEF, "void_approved_by_employee_id");
+  public static final Relation<PosTransaction, PosTransaction> POST_VOID_OF_REL = DEF.manyToOne("postVoidOf",
+      () -> PosTransaction.DEF, "post_void_of_id");
+  public static final Relation<PosTransaction, Employee> POST_VOID_APPROVED_BY_REL = DEF.manyToOne(
+      "postVoidApprovedByEmployee", () -> Employee.DEF, "post_void_approved_by_employee_id");
   public static final Relation<PosTransaction, Employee> COMPLETED_BY_REL = DEF.manyToOne(
       "completedByEmployee", () -> Employee.DEF, "completed_by_employee_id");
   public static final Relation<PosTransaction, Customer> INVOICED_CUSTOMER_REL = DEF.manyToOne(
@@ -218,6 +233,9 @@ public final class PosTransaction extends StandardEntity {
   private BigDecimal lineDiscountTotal;
   private BigDecimal orderDiscountTotal;
   private Long voidApprovedByEmployeeId;
+  private Long postVoidOfId;
+  private String postVoidReasonCode;
+  private Long postVoidApprovedByEmployeeId;
   private BigDecimal subtotal;
   private BigDecimal gstAmount;
   private BigDecimal hstAmount;

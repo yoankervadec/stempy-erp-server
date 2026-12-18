@@ -26,7 +26,8 @@ public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String l
     String completedAt, Person cashier, Person salesStaff, Party customer, List<Line> lines,
     BigDecimal discountPercent, BigDecimal discount, BigDecimal subtotal,
     List<Tax> taxes, BigDecimal total, List<Tender> tenders, BigDecimal paid, BigDecimal change,
-    BigDecimal cashRounding, String header, String footer, String returnPolicy, Barcode barcode) {
+    BigDecimal cashRounding, String header, String footer, String returnPolicy, Barcode barcode,
+    String postVoidOf) {
 
   /** The company as its print settings name it (§29); null fields are left out. */
   public record Company(String name, List<String> addressLines, String phone, String gstNumber,
@@ -49,10 +50,12 @@ public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String l
    * @param discount        what the line's discount took off, null for none
    *                        (unitPrice, amount and discount null on a gift receipt)
    * @param returnOf        a return's: the receipt it was bought on (its amount below zero, no discount);
-   *                        null for a sale
+   *                        null for a sale, or a return without a receipt
+   * @param isReturn        goods brought back (§33.10): with a receipt (returnOf) or without one
    */
   public record Line(int lineNo, String productNo, String description, BigDecimal quantity, String unitCode,
-      BigDecimal unitPrice, BigDecimal amount, BigDecimal discountPercent, BigDecimal discount, String returnOf) {
+      BigDecimal unitPrice, BigDecimal amount, BigDecimal discountPercent, BigDecimal discount, String returnOf,
+      boolean isReturn) {
   }
 
   /**

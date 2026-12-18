@@ -39,14 +39,21 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * back to its location, the cart's when none is given.
  *
  * <p>
- * validate: returnOfLineId on a RETURN line only (REQUIRED,
- * NOT_APPLICABLE), naming a SALE line of a completed transaction that was
- * posted (NOT_RETURNABLE); no more than remains of it (RETURN_EXCEEDS_SOLD,
- * params remaining, lineNo); a location newly named enabled and of the
- * store's site (NOT_FOUND, LOCATION_DISABLED, LOCATION_OF_ANOTHER_SITE), on a
- * RETURN line only; no discount, override or reason code on it, and no
- * cart discount with returns (NOT_APPLICABLE); sales and returns not in the
- * same cart until exchanges (step 5b: MIXED_CART).
+ * <p>
+ * A RETURN line without returnOfLineId is a return without a receipt (§33.10,
+ * step 5b): its product is the one brought back, priced by
+ * CartCalculationService at the lowest price of the store's last
+ * no_receipt_price_days and taxed at today's rates, negative.
+ *
+ * <p>
+ * validate: returnOfLineId on a RETURN line only (NOT_APPLICABLE), naming a
+ * SALE line of a completed transaction that was posted (NOT_RETURNABLE); no
+ * more than remains of it (RETURN_EXCEEDS_SOLD, params remaining, lineNo); a
+ * location newly named enabled and of the store's site (NOT_FOUND,
+ * LOCATION_DISABLED, LOCATION_OF_ANOTHER_SITE), on a RETURN line only; no
+ * discount, override or reason code on it (NOT_APPLICABLE). Sales and returns
+ * share a cart (an exchange, step 5b): the cart's discount is the sale
+ * lines', so a cart of returns only takes none (NOT_APPLICABLE).
  */
 final class CartReturns {
 
@@ -80,6 +87,11 @@ final class CartReturns {
   static boolean isReturn(Draft draft, int i) {
     Object kind = draft.get(LINES, i, PosTransactionLine.LINE_KIND.name());
     return kind == LineKind.RETURN || LineKind.RETURN.name().equals(kind);
+  }
+
+  /** A return without a receipt: a RETURN line naming no line sold (§33.10). */
+  static boolean isNoReceipt(Draft draft, int i) {
+    return isReturn(draft, i) && draft.get(LINES, i, PosTransactionLine.RETURN_OF_LINE_ID.name()) == null;
   }
 
   /** What each RETURN line brings back and what it is worth now; lines in order, several of one line taken together. */
@@ -210,9 +222,7 @@ final class CartReturns {
         }
         continue;
       }
-      if (returnOf == null) {
-        v.add(at + PosTransactionLine.RETURN_OF_LINE_ID.name(), "REQUIRED", "is required: the line brought back");
-      } else {
+      if (returnOf != null) {
         OriginalLine o = priced.originals().get(i);
         if (o == null || !returnable(o)) {
           v.add(at + PosTransactionLine.RETURN_OF_LINE_ID.name(), "NOT_RETURNABLE",
@@ -242,17 +252,14 @@ final class CartReturns {
         newLocations.put(at + PosTransactionLine.LOCATION_ID.name(), id);
       }
     }
-    if (returns) {
+    if (returns && !sales) {
       for (String f : List.of(PosTransaction.DISCOUNT_PERCENT.name(), PosTransaction.DISCOUNT_AMOUNT.name(),
           PosTransaction.DISCOUNT_REASON_CODE.name())) {
         Object value = draft.get(f);
         if (value != null && !(value instanceof BigDecimal d && d.signum() == 0)) {
-          v.add(f, "NOT_APPLICABLE", "a cart with returns takes no discount");
+          v.add(f, "NOT_APPLICABLE", "the cart's discount is its sales': a cart of returns takes none");
         }
       }
-    }
-    if (sales && returns) {
-      v.add(LINES, "MIXED_CART", "a cart sells or takes back, not both, until exchanges");
     }
     checkLocations(uow, rc, site, newLocations, v);
   }

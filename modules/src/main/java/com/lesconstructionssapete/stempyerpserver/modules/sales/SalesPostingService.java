@@ -94,6 +94,7 @@ public class SalesPostingService {
   public static final String DOCUMENT_TYPE = "sales.invoice";
   public static final String CREDIT_NOTE_TYPE = "sales.credit-note";
   public static final String POST_PERMISSION = "sales.invoice.post";
+  static final String READ_PERMISSION = "sales.invoice.read";
 
   private final UnitOfWorkFactory uowFactory;
   private final PermissionChecker permissions;
@@ -185,6 +186,20 @@ public class SalesPostingService {
    * own. No other transaction ever sees the draft.
    */
   SalesApi.PostedSale postSale(UnitOfWork uow, RequestContext rc, SalesApi.Sale sale) {
+    return postNew(uow, rc, InvoiceKind.INVOICE, sale);
+  }
+
+  /**
+   * SalesApi.postReturn (§28.7, §33.10): a credit note of no invoice, its
+   * lines as given, written as a draft in the caller's transaction and
+   * posted as any unlinked credit note: taxed on its date, its goods back to
+   * its location at the location's average cost.
+   */
+  SalesApi.PostedSale postReturn(UnitOfWork uow, RequestContext rc, SalesApi.Sale sale) {
+    return postNew(uow, rc, InvoiceKind.CREDIT_NOTE, sale);
+  }
+
+  private SalesApi.PostedSale postNew(UnitOfWork uow, RequestContext rc, InvoiceKind kind, SalesApi.Sale sale) {
     Instant now = clock.instant();
     List<SalesRepository.SaleDraftLine> lines = new ArrayList<>();
     for (int i = 0; i < sale.lines().size(); i++) {
@@ -194,7 +209,7 @@ public class SalesPostingService {
           l.priceOverrideReasonCode(), l.discountPercent(), l.discountAmount(), l.discountReasonCode(),
           l.orderDiscountAmount(), l.taxCategoryCode(), l.lineAmount(), l.taxAmount(), l.salesStaffId()));
     }
-    long id = insertSaleDraft.execute(uow, new InsertSaleDraftOperation.Input(new SalesRepository.SaleDraft(
+    long id = insertSaleDraft.execute(uow, new InsertSaleDraftOperation.Input(kind, new SalesRepository.SaleDraft(
         rc.companyId(), sale.customerId(), sale.currencyId(), sale.date(), sale.placeOfSupply(), sale.locationId(),
         sale.customerReference(), sale.salesStaffId(), sale.discountPercent(), sale.discountAmount(),
         sale.discountReasonCode(), sale.lineDiscountTotal(), sale.orderDiscountTotal(), sale.subtotal(),
@@ -288,6 +303,69 @@ public class SalesPostingService {
       }
     }
     return java.util.Collections.unmodifiableList(java.util.Arrays.asList(out));
+  }
+
+  /**
+   * GET /sales/posted-invoices/{id}/creditable-lines (sales.invoice.read,
+   * §28.7): each line of a posted invoice with what a RETURN credit may
+   * still take of it: its units left, and what all of them would credit,
+   * amount and taxes (quoteReturns), so the back office picks a credit note
+   * line's creditedLineId. 404 NOT_FOUND; 409 NOT_AN_INVOICE for a credit
+   * note. Lines of free text or credited in full show 0.
+   */
+  public Map<String, Object> creditableLines(RequestContext rc, long invoiceId) {
+    permissions.require(rc, READ_PERMISSION);
+    return uowFactory.executeReadOnly(uow -> {
+      long companyId = rc.companyId();
+      PostingInvoice inv = findInvoice.execute(uow, new FindInvoiceOperation.Input(companyId, invoiceId, false))
+          .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "postedSalesInvoice not found"));
+      if (inv.kind() != InvoiceKind.INVOICE) {
+        throw new ConflictException("NOT_AN_INVOICE", "A credit note's lines aren't credited");
+      }
+      List<SalesRepository.CreditedLine> lines = List.copyOf(loadCreditedLines.execute(uow,
+          new LoadCreditedLinesOperation.Input(companyId, inv.id())).values());
+      // what remains of each (an ask of 0), then what all of it credits
+      List<SalesApi.ReturnQuote> remains = lines.isEmpty() ? List.of() : quoteReturns(uow, companyId,
+          lines.stream().map(l -> new SalesApi.ReturnAsk(l.id(), BigDecimal.ZERO)).toList());
+      List<SalesApi.ReturnQuote> quotes = new ArrayList<>(remains);
+      List<Integer> left = new ArrayList<>();
+      for (int i = 0; i < remains.size(); i++) {
+        if (remains.get(i) != null && remains.get(i).remaining().signum() > 0) {
+          left.add(i);
+        }
+      }
+      if (!left.isEmpty()) {
+        List<SalesApi.ReturnQuote> all = quoteReturns(uow, companyId, left.stream().map(i -> new SalesApi.ReturnAsk(
+            lines.get(i).id(), remains.get(i).remaining())).toList());
+        for (int k = 0; k < left.size(); k++) {
+          quotes.set(left.get(k), all.get(k));
+        }
+      }
+      List<Map<String, Object>> out = new ArrayList<>();
+      for (int i = 0; i < lines.size(); i++) {
+        SalesRepository.CreditedLine l = lines.get(i);
+        SalesApi.ReturnQuote q = quotes.get(i);
+        boolean some = q != null && q.amount() != null && q.remaining().signum() > 0;
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", l.id());
+        row.put("lineNo", l.lineNo());
+        row.put("productId", l.productId());
+        row.put("description", l.description());
+        row.put("quantity", l.quantity());
+        row.put("lineAmount", l.lineAmount());
+        row.put("remaining", q == null ? BigDecimal.ZERO : q.remaining());
+        row.put("creditableAmount", some ? q.amount() : BigDecimal.ZERO);
+        row.put("creditableTax", some ? q.taxAmount() : BigDecimal.ZERO);
+        row.put("creditableTotal", some ? q.amount().add(q.taxAmount()) : BigDecimal.ZERO);
+        out.add(row);
+      }
+      Map<String, Object> answer = new LinkedHashMap<>();
+      answer.put("invoiceId", inv.id());
+      answer.put("invoiceNo", inv.invoiceNo());
+      answer.put("status", inv.status().name());
+      answer.put("lines", out);
+      return answer;
+    });
   }
 
   /** @param ownEntry write the posting's own register entry: false for a POS sale, whose caller writes one */
