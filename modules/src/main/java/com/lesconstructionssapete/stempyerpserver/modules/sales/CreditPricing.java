@@ -24,7 +24,10 @@ import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxRateInfo
  * rounded; the last units take exactly what remains, so a line returned in
  * full, in one go or several, nets to zero to the cent. Its unit price is
  * the amount remaining over the units remaining, to 4 decimals.</li>
- * <li>A PRICE credit: its amount as given, no units.</li>
+ * <li>A PRICE credit: its amount as given, no units. Or, down to a unit
+ * price (a POS price adjustment, §33.10): what remains less the units
+ * remaining at that price, rounded, nothing when that isn't above zero; its
+ * unit price is then what remained per unit.</li>
  * <li>The taxes of either: each rate's remaining base, tax and recoverable
  * part, in the proportion of the credit's amount to the amount remaining,
  * rounded; all of it when the credit takes all that remains.</li>
@@ -70,9 +73,20 @@ public final class CreditPricing {
 
   /**
    * A credit asked of a line: RETURN of {@code quantity} units, or PRICE of
-   * {@code amount} (ignored for a RETURN).
+   * {@code amount} (ignored for a RETURN), or PRICE down to
+   * {@code toUnitPrice} (then {@code amount} is ignored).
    */
-  public record Credit(long lineId, CreditKind kind, BigDecimal quantity, BigDecimal amount) {
+  public record Credit(long lineId, CreditKind kind, BigDecimal quantity, BigDecimal amount,
+      BigDecimal toUnitPrice) {
+
+    public Credit(long lineId, CreditKind kind, BigDecimal quantity, BigDecimal amount) {
+      this(lineId, kind, quantity, amount, null);
+    }
+
+    /** What remains of the line brought down to {@code unitPrice} for each unit remaining. */
+    public static Credit priceDownTo(long lineId, BigDecimal unitPrice) {
+      return new Credit(lineId, CreditKind.PRICE, null, null, unitPrice);
+    }
   }
 
   /** What a credit asks beyond what remains. */
@@ -86,7 +100,8 @@ public final class CreditPricing {
   /**
    * A credit priced.
    *
-   * @param unitPrice       a RETURN's: the amount remaining per unit remaining; null for PRICE
+   * @param unitPrice       a RETURN's, or a PRICE credit down to a unit price's: the amount remaining per unit
+   *                        remaining; null for another PRICE credit
    * @param remainingUnits  before this credit
    * @param remainingAmount before this credit
    * @param problem         null when it fits in what remains
@@ -136,6 +151,14 @@ public final class CreditPricing {
         }
         if (c.quantity().compareTo(units) > 0) {
           problem = Problem.EXCEEDS_SOLD;
+        }
+      } else if (c.toUnitPrice() != null) {
+        if (units.signum() > 0) {
+          unitPrice = remaining.divide(units, 4, RoundingMode.HALF_UP);
+          amount = remaining.subtract(units.multiply(c.toUnitPrice())).setScale(scale, RoundingMode.HALF_UP)
+              .max(BigDecimal.ZERO.setScale(scale)).min(remaining.max(BigDecimal.ZERO));
+        } else {
+          amount = BigDecimal.ZERO.setScale(scale);
         }
       } else {
         amount = c.amount();

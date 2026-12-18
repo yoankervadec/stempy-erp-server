@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.pos;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Currency;
@@ -46,6 +47,16 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * no_receipt_price_days and taxed at today's rates, negative.
  *
  * <p>
+ * A PRICE_ADJUSTMENT line (§33.10, step 5c) names a SALE line of a completed
+ * transaction (returnOfLineId) whose price dropped since: SalesApi.quoteReturns
+ * brings what remains of its invoice line down to today's price (the
+ * product's, PricingApi on today's date, in the line's unit) for each unit
+ * still held, after the cart's own returns of it. Its quantity is the units
+ * held, its unit price the drop per unit, its amount and taxes the credit,
+ * negative; priceUnitPrice shows today's price; no list price, no location,
+ * no discount.
+ *
+ * <p>
  * validate: returnOfLineId on a RETURN line only (NOT_APPLICABLE), naming a
  * SALE line of a completed transaction that was posted (NOT_RETURNABLE); no
  * more than remains of it (RETURN_EXCEEDS_SOLD, params remaining, lineNo); a
@@ -53,7 +64,11 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * LOCATION_DISABLED, LOCATION_OF_ANOTHER_SITE), on a RETURN line only; no
  * discount, override or reason code on it (NOT_APPLICABLE). Sales and returns
  * share a cart (an exchange, step 5b): the cart's discount is the sale
- * lines', so a cart of returns only takes none (NOT_APPLICABLE).
+ * lines', so a cart of returns only takes none (NOT_APPLICABLE). A
+ * PRICE_ADJUSTMENT names a returnable line (REQUIRED, NOT_RETURNABLE), once
+ * per cart (ALREADY_ADJUSTED), with units still held (NOTHING_HELD), a
+ * price today (NOT_PRICED) lower than what was paid per unit (NO_PRICE_DROP,
+ * params paid and price), and no location (NOT_APPLICABLE).
  */
 final class CartReturns {
 
@@ -62,22 +77,37 @@ final class CartReturns {
   private final SalesApi sales;
   private final InventoryApi inventory;
   private final Originals loadOriginals;
+  private final TodaysPrices todaysPrices;
 
   /** The lines of the company's transactions a return names, by id. */
   interface Originals {
     Map<Long, OriginalLine> load(UnitOfWork uow, long companyId, Collection<Long> lineIds);
   }
 
-  CartReturns(SalesApi sales, InventoryApi inventory, Originals loadOriginals) {
+  /**
+   * Today's price of each product, in its price unit, for a cart in
+   * {@code currencyId}; a product priced in another currency is left out.
+   */
+  interface TodaysPrices {
+    Map<Long, BigDecimal> prices(UnitOfWork uow, RequestContext rc, Collection<Long> productIds, Long currencyId);
+  }
+
+  CartReturns(SalesApi sales, InventoryApi inventory, Originals loadOriginals, TodaysPrices todaysPrices) {
     this.sales = sales;
     this.inventory = inventory;
     this.loadOriginals = loadOriginals;
+    this.todaysPrices = todaysPrices;
   }
 
-  /** The draft's RETURN lines, priced: by line index, what each brings back and its quote. */
-  record Priced(Map<Integer, OriginalLine> originals, Map<Integer, ReturnQuote> quotes) {
+  /**
+   * The draft's RETURN and PRICE_ADJUSTMENT lines, priced: by line index,
+   * what each brings back or adjusts and its quote; an adjustment's price
+   * today in the line's unit.
+   */
+  record Priced(Map<Integer, OriginalLine> originals, Map<Integer, ReturnQuote> quotes,
+      Map<Integer, BigDecimal> todays) {
 
-    static final Priced NONE = new Priced(Map.of(), Map.of());
+    static final Priced NONE = new Priced(Map.of(), Map.of(), Map.of());
 
     boolean isEmpty() {
       return originals.isEmpty() && quotes.isEmpty();
@@ -89,16 +119,32 @@ final class CartReturns {
     return kind == LineKind.RETURN || LineKind.RETURN.name().equals(kind);
   }
 
+  /** A price adjustment: money back on a line sold whose price dropped since (§33.10, step 5c). */
+  static boolean isAdjustment(Draft draft, int i) {
+    Object kind = draft.get(LINES, i, PosTransactionLine.LINE_KIND.name());
+    return kind == LineKind.PRICE_ADJUSTMENT || LineKind.PRICE_ADJUSTMENT.name().equals(kind);
+  }
+
+  /** A line that credits rather than sells: a return or a price adjustment. */
+  static boolean isCredit(Draft draft, int i) {
+    return isReturn(draft, i) || isAdjustment(draft, i);
+  }
+
   /** A return without a receipt: a RETURN line naming no line sold (§33.10). */
   static boolean isNoReceipt(Draft draft, int i) {
     return isReturn(draft, i) && draft.get(LINES, i, PosTransactionLine.RETURN_OF_LINE_ID.name()) == null;
   }
 
-  /** What each RETURN line brings back and what it is worth now; lines in order, several of one line taken together. */
+  /**
+   * What each RETURN line brings back and each PRICE_ADJUSTMENT credits, as
+   * it would post now: the returns first, in line order (several of one line
+   * taken together), then the adjustments, each of what the cart's returns
+   * leave of its line.
+   */
   Priced price(UnitOfWork uow, RequestContext rc, Draft draft) {
     Map<Integer, Long> named = new LinkedHashMap<>();
     for (int i = 0; i < draft.size(LINES); i++) {
-      if (isReturn(draft, i)
+      if (isCredit(draft, i)
           && draft.get(LINES, i, PosTransactionLine.RETURN_OF_LINE_ID.name()) instanceof Long id) {
         named.put(i, id);
       }
@@ -110,18 +156,44 @@ final class CartReturns {
     Map<Integer, OriginalLine> originals = new LinkedHashMap<>();
     List<Integer> asked = new ArrayList<>();
     List<ReturnAsk> asks = new ArrayList<>();
+    List<Integer> adjustments = new ArrayList<>();
     named.forEach((i, id) -> {
       OriginalLine o = byId.get(id);
       if (o == null) {
         return;
       }
       originals.put(i, o);
+      if (isAdjustment(draft, i)) {
+        if (returnable(o)) {
+          adjustments.add(i);
+        }
+        return;
+      }
       BigDecimal quantity = draft.decimal(LINES, i, PosTransactionLine.QUANTITY.name());
       if (returnable(o) && quantity != null && quantity.signum() > 0) {
         asked.add(i);
         asks.add(new ReturnAsk(o.postedLineId(), quantity));
       }
     });
+    Map<Integer, BigDecimal> todays = new LinkedHashMap<>();
+    if (!adjustments.isEmpty()) {
+      Long currencyId = draft.get(PosTransaction.CURRENCY_ID.name()) instanceof Long c ? c : null;
+      Map<Long, BigDecimal> prices = todaysPrices.prices(uow, rc, adjustments.stream()
+          .map(i -> originals.get(i).productId()).distinct().toList(), currencyId);
+      for (int i : adjustments) {
+        OriginalLine o = originals.get(i);
+        BigDecimal price = prices.get(o.productId());
+        if (price == null) {
+          continue; // validate: NOT_PRICED
+        }
+        BigDecimal inLineUnit = o.unitQuantity() == null || o.unitQuantity().signum() == 0 ? price
+            : CartCalculationService.converted(price, o.stockQuantity().divide(o.unitQuantity(), 6,
+                RoundingMode.HALF_UP), BigDecimal.ONE);
+        todays.put(i, inLineUnit);
+        asked.add(i);
+        asks.add(ReturnAsk.priceDownTo(o.postedLineId(), inLineUnit));
+      }
+    }
     Map<Integer, ReturnQuote> quotes = new LinkedHashMap<>();
     if (!asks.isEmpty()) {
       List<ReturnQuote> answered = sales.quoteReturns(uow, rc.companyId(), asks);
@@ -131,22 +203,28 @@ final class CartReturns {
         }
       }
     }
-    return new Priced(originals, quotes);
+    return new Priced(originals, quotes, todays);
   }
 
   static boolean returnable(OriginalLine o) {
     return o.lineKind() == LineKind.SALE && o.status() == TransactionStatus.COMPLETED && o.postedLineId() != null;
   }
 
-  /** The fields a RETURN line takes from the line it brings back. */
+  /**
+   * The fields a RETURN line takes from the line it brings back, and a
+   * PRICE_ADJUSTMENT from the line it adjusts: the units held, the drop per
+   * unit, today's price.
+   */
   static void fill(Draft draft, Priced priced, Object cartLocationId) {
     for (int i = 0; i < draft.size(LINES); i++) {
-      if (!isReturn(draft, i)) {
+      if (!isCredit(draft, i)) {
         continue;
       }
-      draft.set(LINES, i, PosTransactionLine.PRICE_UNIT_PRICE.name(), null);
+      boolean adjustment = isAdjustment(draft, i);
+      draft.set(LINES, i, PosTransactionLine.PRICE_UNIT_PRICE.name(), adjustment ? priced.todays().get(i) : null);
       draft.set(LINES, i, PosTransactionLine.LIST_PRICE.name(), null);
-      if (draft.get(LINES, i, PosTransactionLine.LOCATION_ID.name()) == null && cartLocationId != null) {
+      if (!adjustment && draft.get(LINES, i, PosTransactionLine.LOCATION_ID.name()) == null
+          && cartLocationId != null) {
         draft.set(LINES, i, PosTransactionLine.LOCATION_ID.name(), cartLocationId);
       }
       OriginalLine o = priced.originals().get(i);
@@ -163,13 +241,20 @@ final class CartReturns {
       draft.set(LINES, i, PosTransactionLine.STOCK_QUANTITY.name(), q.stockQuantity());
       draft.set(LINES, i, PosTransactionLine.TAX_CATEGORY_CODE.name(), q.taxCategoryCode());
       draft.set(LINES, i, PosTransactionLine.SALES_STAFF_ID.name(), q.salesStaffId());
-      draft.set(LINES, i, PosTransactionLine.UNIT_PRICE.name(), q.unitPrice());
+      if (adjustment) {
+        BigDecimal held = q.remaining();
+        draft.set(LINES, i, PosTransactionLine.QUANTITY.name(), held);
+        draft.set(LINES, i, PosTransactionLine.UNIT_PRICE.name(), held.signum() <= 0 ? BigDecimal.ZERO
+            : q.amount().divide(held, 4, RoundingMode.HALF_UP));
+      } else {
+        draft.set(LINES, i, PosTransactionLine.UNIT_PRICE.name(), q.unitPrice());
+      }
     }
   }
 
   /**
-   * A RETURN line's amounts, negative, and its taxes added to {@code byKind};
-   * null when it can't be priced (validate says why).
+   * A RETURN or PRICE_ADJUSTMENT line's amounts, negative, and its taxes
+   * added to {@code byKind}; null when it can't be priced (validate says why).
    */
   static Money amounts(Draft draft, int i, Priced priced, Currency currency, Map<TaxKind, Money> byKind) {
     ReturnQuote q = priced.quotes().get(i);
@@ -187,7 +272,7 @@ final class CartReturns {
     return amount;
   }
 
-  /** The total of the RETURN lines' taxes, negative. */
+  /** The total of the RETURN and PRICE_ADJUSTMENT lines' taxes, negative. */
   static Money taxTotal(Draft draft, Priced priced, Currency currency) {
     Money total = Money.zero(currency);
     for (Map.Entry<Integer, ReturnQuote> e : priced.quotes().entrySet()) {
@@ -204,15 +289,16 @@ final class CartReturns {
     Priced priced = price(uow, rc, draft);
     boolean sales = false;
     boolean returns = false;
+    Set<Long> adjusted = new LinkedHashSet<>();
     Map<String, Long> newLocations = new LinkedHashMap<>();
     for (int i = 0; i < draft.size(LINES); i++) {
       String at = LINES + "[" + i + "].";
-      boolean isReturn = isReturn(draft, i);
-      returns |= isReturn;
-      sales |= !isReturn;
+      boolean isCredit = isCredit(draft, i);
+      returns |= isCredit;
+      sales |= !isCredit;
       Object returnOf = draft.get(LINES, i, PosTransactionLine.RETURN_OF_LINE_ID.name());
       Object location = draft.get(LINES, i, PosTransactionLine.LOCATION_ID.name());
-      if (!isReturn) {
+      if (!isCredit) {
         if (returnOf != null) {
           v.add(at + PosTransactionLine.RETURN_OF_LINE_ID.name(), "NOT_APPLICABLE", "only a return brings a line back");
         }
@@ -220,6 +306,20 @@ final class CartReturns {
           v.add(at + PosTransactionLine.LOCATION_ID.name(), "NOT_APPLICABLE",
               "a sale takes its goods from the cart's location");
         }
+        continue;
+      }
+      if (draft.get(LINES, i, PosTransactionLine.PRICE_DATE.name()) != null) {
+        v.add(at + PosTransactionLine.PRICE_DATE.name(), "NOT_APPLICABLE", "only a sale takes a past price");
+      }
+      for (String f : List.of(PosTransactionLine.DISCOUNT_PERCENT.name(), PosTransactionLine.DISCOUNT_AMOUNT.name(),
+          PosTransactionLine.DISCOUNT_REASON_CODE.name(), PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name())) {
+        Object value = draft.get(LINES, i, f);
+        if (value != null && !(value instanceof BigDecimal d && d.signum() == 0)) {
+          v.add(at + f, "NOT_APPLICABLE", "a return is credited at the price paid");
+        }
+      }
+      if (isAdjustment(draft, i)) {
+        checkAdjustment(draft, i, at, priced, adjusted, v);
         continue;
       }
       if (returnOf != null) {
@@ -241,13 +341,6 @@ final class CartReturns {
           }
         }
       }
-      for (String f : List.of(PosTransactionLine.DISCOUNT_PERCENT.name(), PosTransactionLine.DISCOUNT_AMOUNT.name(),
-          PosTransactionLine.DISCOUNT_REASON_CODE.name(), PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name())) {
-        Object value = draft.get(LINES, i, f);
-        if (value != null && !(value instanceof BigDecimal d && d.signum() == 0)) {
-          v.add(at + f, "NOT_APPLICABLE", "a return is credited at the price paid");
-        }
-      }
       if (location instanceof Long id && !id.equals(draft.stored(LINES, i, PosTransactionLine.LOCATION_ID.name()))) {
         newLocations.put(at + PosTransactionLine.LOCATION_ID.name(), id);
       }
@@ -262,6 +355,48 @@ final class CartReturns {
       }
     }
     checkLocations(uow, rc, site, newLocations, v);
+  }
+
+  /**
+   * A PRICE_ADJUSTMENT: of a returnable line, once per cart, with units
+   * held, priced today below what was paid, no location.
+   */
+  private static void checkAdjustment(Draft draft, int i, String at, Priced priced, Set<Long> adjusted,
+      Validation v) {
+    String field = at + PosTransactionLine.RETURN_OF_LINE_ID.name();
+    if (draft.get(LINES, i, PosTransactionLine.LOCATION_ID.name()) != null) {
+      v.add(at + PosTransactionLine.LOCATION_ID.name(), "NOT_APPLICABLE", "a price adjustment moves no goods");
+    }
+    if (!(draft.get(LINES, i, PosTransactionLine.RETURN_OF_LINE_ID.name()) instanceof Long returnOf)) {
+      v.add(field, "REQUIRED", "is required: the line sold whose price dropped");
+      return;
+    }
+    OriginalLine o = priced.originals().get(i);
+    if (o == null || !returnable(o)) {
+      v.add(field, "NOT_RETURNABLE", "not a line of a completed sale");
+      return;
+    }
+    if (!adjusted.add(returnOf)) {
+      v.add(field, "ALREADY_ADJUSTED", "line " + o.lineNo() + " of receipt " + o.receiptNo()
+          + " is already adjusted in this cart", Validation.params("lineNo", o.lineNo()));
+      return;
+    }
+    BigDecimal today = priced.todays().get(i);
+    if (today == null) {
+      v.add(field, "NOT_PRICED", "the product of line " + o.lineNo() + " has no price in the cart's currency");
+      return;
+    }
+    ReturnQuote q = priced.quotes().get(i);
+    if (q == null) {
+      v.add(field, "NOT_RETURNABLE", "not a line of a completed sale");
+    } else if (q.remaining().signum() <= 0) {
+      v.add(field, "NOTHING_HELD", "every unit of line " + o.lineNo() + " of receipt " + o.receiptNo()
+          + " came back: nothing to adjust", Validation.params("lineNo", o.lineNo()));
+    } else if (q.amount().signum() <= 0) {
+      BigDecimal paid = q.unitPrice().setScale(2, RoundingMode.HALF_UP);
+      v.add(field, "NO_PRICE_DROP", "today's price (" + today.toPlainString() + ") isn't below the "
+          + paid.toPlainString() + " paid", Validation.params("paid", paid, "price", today));
+    }
   }
 
   private void checkLocations(UnitOfWork uow, RequestContext rc, SiteInfo site, Map<String, Long> named,

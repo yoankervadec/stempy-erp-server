@@ -7,7 +7,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReturnRepositor
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReturnRepository.ReturnLine;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
-/** A cart's RETURN lines, in line order (docs/ARCHITECTURE.md §33.10). */
+/** A cart's RETURN and PRICE_ADJUSTMENT lines, in line order (docs/ARCHITECTURE.md §33.10). */
 public class LoadReturnLinesOperation implements Operation<LoadReturnLinesOperation.Input, List<ReturnLine>> {
 
   public record Input(long companyId, long transactionId) {

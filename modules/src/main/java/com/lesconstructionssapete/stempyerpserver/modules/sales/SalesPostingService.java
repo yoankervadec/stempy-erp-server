@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -207,7 +208,8 @@ public class SalesPostingService {
       lines.add(new SalesRepository.SaleDraftLine(i + 1, l.productId(), l.description(), l.quantity(),
           l.unitOfMeasureId(), l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.unitPrice(),
           l.priceOverrideReasonCode(), l.discountPercent(), l.discountAmount(), l.discountReasonCode(),
-          l.orderDiscountAmount(), l.taxCategoryCode(), l.lineAmount(), l.taxAmount(), l.salesStaffId()));
+          l.orderDiscountAmount(), l.taxCategoryCode(), l.lineAmount(), l.taxAmount(), l.salesStaffId(),
+          l.priceDate(), l.priceDateReasonCode()));
     }
     long id = insertSaleDraft.execute(uow, new InsertSaleDraftOperation.Input(kind, new SalesRepository.SaleDraft(
         rc.companyId(), sale.customerId(), sale.currencyId(), sale.date(), sale.placeOfSupply(), sale.locationId(),
@@ -228,8 +230,10 @@ public class SalesPostingService {
    * description, unit, tax category and sales staff the line's), written as
    * a draft in the caller's transaction and posted as any credit note:
    * posting locks the invoice and prices the lines from what remains of
-   * theirs. 409 INVOICE_NOT_CREDITABLE for an invoice that isn't a posted
-   * one; 422 lines[i].creditedLineId NOT_A_LINE_OF_THE_INVOICE.
+   * theirs. A line with an amount is a PRICE credit of it (a price
+   * adjustment): no stock, its unit price the amount per unit it covers.
+   * 409 INVOICE_NOT_CREDITABLE for an invoice that isn't a posted one; 422
+   * lines[i].creditedLineId NOT_A_LINE_OF_THE_INVOICE.
    */
   SalesApi.PostedSale postCredit(UnitOfWork uow, RequestContext rc, SalesApi.Credit credit) {
     long companyId = rc.companyId();
@@ -251,9 +255,14 @@ public class SalesPostingService {
             "NOT_A_LINE_OF_THE_INVOICE", "the line credited isn't a line of the credited invoice");
         continue;
       }
-      lines.add(new SalesRepository.CreditDraftLine(i + 1, o.id(), o.productId(), o.description(), l.quantity(),
-          o.unitOfMeasureId(), o.unitQuantity(), o.stockQuantity(), o.unitPrice(), o.taxCategoryCode(),
-          l.returnToStock(), l.salesStaffId() != null ? l.salesStaffId() : o.salesStaffId()));
+      boolean price = l.amount() != null;
+      BigDecimal unitPrice = !price ? o.unitPrice() : l.quantity() == null || l.quantity().signum() == 0
+          ? l.amount() : l.amount().divide(l.quantity(), 4, RoundingMode.HALF_UP);
+      lines.add(new SalesRepository.CreditDraftLine(i + 1, o.id(), o.productId(), o.description(),
+          price && (l.quantity() == null || l.quantity().signum() == 0) ? BigDecimal.ONE : l.quantity(),
+          o.unitOfMeasureId(), o.unitQuantity(), o.stockQuantity(), unitPrice, o.taxCategoryCode(),
+          !price && l.returnToStock(), l.salesStaffId() != null ? l.salesStaffId() : o.salesStaffId(),
+          price ? l.amount() : null));
     }
     v.throwIfInvalid();
     long id = insertCreditDraft.execute(uow, new InsertCreditDraftOperation.Input(companyId, invoice, credit.date(),
@@ -285,8 +294,10 @@ public class SalesPostingService {
       Currency currency = currencies.currency(uow, companyId, inv.currencyId()).orElseThrow();
       Map<Long, SalesRepository.CreditedLine> lines = loadCreditedLines.execute(uow,
           new LoadCreditedLinesOperation.Input(companyId, inv.id()));
-      List<CreditPricing.Credit> credits = e.getValue().stream().map(k -> new CreditPricing.Credit(
-          asks.get(k).invoiceLineId(), CreditKind.RETURN, asks.get(k).quantity(), null)).toList();
+      List<CreditPricing.Credit> credits = e.getValue().stream().map(k -> asks.get(k).isPrice()
+          ? CreditPricing.Credit.priceDownTo(asks.get(k).invoiceLineId(), asks.get(k).toUnitPrice())
+          : new CreditPricing.Credit(asks.get(k).invoiceLineId(), CreditKind.RETURN, asks.get(k).quantity(), null))
+          .toList();
       List<CreditPricing.Priced> priced = CreditPricing.price(loadOriginals.execute(uow,
           new LoadCreditOriginalsOperation.Input(companyId, inv.id())), credits,
           currency.getDefaultFractionDigits());

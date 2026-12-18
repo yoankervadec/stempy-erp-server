@@ -244,6 +244,9 @@ enum.ReasonKind.VOID:
 enum.ReasonKind.PRICE_ADJUSTMENT:
   en: Price adjustment
   fr: Ajustement de prix
+enum.ReasonKind.PAST_PRICE:
+  en: Past price
+  fr: Prix passé
 
 # ---- discount limits per role (§32.7) ----
 

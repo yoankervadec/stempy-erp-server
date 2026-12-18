@@ -28,6 +28,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.StoredCart;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.SuspendedCart;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReturnRepository.OriginalLine;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReturnRepository.PastPriceLine;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReturnRepository.PostVoidOriginal;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReturnRepository.ReturnLine;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.TillService.Till;
@@ -37,6 +38,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCar
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLimitStateOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ListSuspendedCartsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindReturnDaysOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindPriceAdjustmentDaysOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPastPriceLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPaymentsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReturnLinesOperation;
@@ -105,6 +108,16 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  * save needs, returns and limits (checkApprovals). A post-void
  * (pos.transaction.postVoid) opens a cart bringing back a receipt of this
  * session whole; it then changes no more (POST_VOID_LOCKED).
+ *
+ * <p>
+ * Step 5c: a PRICE_ADJUSTMENT line (the price adjustments route, or a PATCH)
+ * needs pos.price.adjust when added, and is refused past the store's
+ * price_adjustment_days (PRICE_ADJUSTMENT_EXPIRED: no approval lifts it); a
+ * sale line given a past price, or another past date, needs
+ * pos.price.historical. Both are approved like the returns, by the same one
+ * approval; a past price's approver is kept on the line apart from its
+ * limits' (priceDateApprovedByEmployeeId). A scan never adds to a line at a
+ * past price.
  */
 public class PosCartService {
 
@@ -118,6 +131,10 @@ public class PosCartService {
   public static final String POST_VOID = "pos.transaction.postVoid";
   /** Voiding a cart with lines; an empty one is dropped with pos.sale.make. */
   public static final String VOID = "pos.transaction.void";
+  /** Selling a line at a past date's price (honouring an ad, a quote or a flyer, §33.10). */
+  public static final String PRICE_HISTORICAL = "pos.price.historical";
+  /** Crediting the drop in price of a line sold (a price adjustment, §33.10). */
+  public static final String PRICE_ADJUST = "pos.price.adjust";
   static final String SCAN_SCOPE = "pos.cart.scans";
 
   private static final ObjectMapper JSON = JsonMapperFactory.newObjectMapper();
@@ -147,6 +164,8 @@ public class PosCartService {
   private final FindReturnDaysOperation findReturnDays;
   private final LockPostVoidOriginalOperation lockOriginal;
   private final MarkPostVoidOperation markPostVoid;
+  private final LoadPastPriceLinesOperation loadPastPrices;
+  private final FindPriceAdjustmentDaysOperation findAdjustmentDays;
 
   public PosCartService(UnitOfWorkFactory uowFactory, DocumentEndpoints documents, Document document,
       TillService tills, ItemsApi items, PricingApi pricing, StaffApi staff, Idempotency idempotency,
@@ -155,7 +174,8 @@ public class PosCartService {
       LoadPaymentsOperation loadPayments, TillApprovals approvals, LoadCartLimitStateOperation loadLimits,
       SetCartApproversOperation setApprovers, LoadReturnLinesOperation loadReturns,
       LoadReturnOriginalsOperation loadOriginals, FindReturnDaysOperation findReturnDays,
-      LockPostVoidOriginalOperation lockOriginal, MarkPostVoidOperation markPostVoid) {
+      LockPostVoidOriginalOperation lockOriginal, MarkPostVoidOperation markPostVoid,
+      LoadPastPriceLinesOperation loadPastPrices, FindPriceAdjustmentDaysOperation findAdjustmentDays) {
     this.uowFactory = uowFactory;
     this.documents = documents;
     this.document = document;
@@ -179,6 +199,8 @@ public class PosCartService {
     this.findReturnDays = findReturnDays;
     this.lockOriginal = lockOriginal;
     this.markPostVoid = markPostVoid;
+    this.loadPastPrices = loadPastPrices;
+    this.findAdjustmentDays = findAdjustmentDays;
   }
 
   /** A scan's answer: the cart, its warnings, the scans refused, and whether it replays an earlier request. */
@@ -204,6 +226,7 @@ public class PosCartService {
   public Map<String, Object> start(RequestContext rc, String deviceKey, JsonNode body) {
     CartForms.Change change = CartForms.start(body);
     Map<String, Object> fields = change.fields();
+    todayIsNoPastPrice(fields, rc.today());
     Saved saved = uowFactory.execute(uow -> {
       Till till = tills.till(uow, rc, deviceKey, true);
       long sessionId = tills.openSession(uow, rc, till.register(), false).id();
@@ -216,7 +239,7 @@ public class PosCartService {
       StoredCart cart = findCart.execute(uow, FindCartOperation.Input.byId(rc.companyId(), s.id(), true))
           .orElseThrow();
       changeStatus.execute(uow, change(rc, cart, Change.MARK_OPEN));
-      checkApprovals(uow, rc, till, s.id(), List.of(), null, change.approval());
+      checkApprovals(uow, rc, till, s.id(), Before.EMPTY, null, change.approval());
       return s;
     });
     return answer(rc, saved.id(), saved.warnings());
@@ -250,16 +273,42 @@ public class PosCartService {
    */
   public Map<String, Object> update(RequestContext rc, String deviceKey, long id, JsonNode body) {
     CartForms.Change patch = CartForms.patch(body);
+    todayIsNoPastPrice(patch.fields(), rc.today());
     List<FieldError> warnings = withCurrent(rc, id, () -> uowFactory.execute(uow -> {
       Till till = tills.till(uow, rc, deviceKey, false);
       editable(uow, rc, till, id);
       CartState before = state(uow, rc, id);
-      List<ReturnLine> returnsBefore = returnLines(uow, rc, id);
+      Before lines = before(uow, rc, id);
       List<FieldError> w = documents.update(uow, rc, document, id, patch.fields());
-      checkApprovals(uow, rc, till, id, returnsBefore, before, patch.approval());
+      checkApprovals(uow, rc, till, id, lines, before, patch.approval());
       return w;
     }));
     return answer(rc, id, warnings);
+  }
+
+  /**
+   * A line sent with today's date, or none, as its priceDate is at today's
+   * price: its date and its reason are cleared in the body, as the client's
+   * values are written over what calculate computes (§33.10).
+   * A date that doesn't parse is left for the field's own check.
+   */
+  @SuppressWarnings("unchecked")
+  private static void todayIsNoPastPrice(Map<String, Object> fields, LocalDate today) {
+    if (!(fields.get(CartCalculationService.LINES) instanceof List<?> lines)) {
+      return;
+    }
+    String date = PosTransactionLine.PRICE_DATE.name(), reason = PosTransactionLine.PRICE_DATE_REASON_CODE.name();
+    for (Object o : lines) {
+      if (o instanceof Map<?, ?> m && m.containsKey(date)) {
+        Map<String, Object> line = (Map<String, Object>) m;
+        Object value = line.get(date);
+        boolean undated = value == null || value instanceof String v && (v.isBlank() || v.equals(today.toString()));
+        if (undated) {
+          line.put(date, null);
+          line.put(reason, null);
+        }
+      }
+    }
   }
 
   /**
@@ -267,7 +316,8 @@ public class PosCartService {
    * scanned since its last write, in one request (scan coalescing, §33.17).
    * Each code is a barcode (its quantity multiplies the scan's) or a product
    * number. A scan of a product already on a line of the same unit with no
-   * sales staff of its own adds to that line; others add lines. A scan that
+   * sales staff of its own and no past price adds to that line; others add
+   * lines. A scan that
    * can't be added is answered in "rejected" (scans[i].code: UNKNOWN_CODE,
    * PRODUCT_DISABLED, NOT_PRICED; scans[i].quantity: TOO_MANY_DECIMALS) and
    * the others are added. No version: scans add to whatever the cart is.
@@ -332,7 +382,8 @@ public class PosCartService {
         StoredCart cart = editable(uow, rc, till, id);
         checkVersion(cart, form.version());
         CartState before = state(uow, rc, id);
-        List<ReturnLine> returnsBefore = returnLines(uow, rc, id);
+        Before linesBefore = before(uow, rc, id);
+        List<ReturnLine> returnsBefore = linesBefore.returns().stream().filter(l -> !l.isAdjustment()).toList();
         List<ReturnAsk> asks = asks(uow, rc, form.lines());
         Map<Long, BigDecimal> grown = new LinkedHashMap<>();
         List<Map<String, Object>> added = new ArrayList<>();
@@ -380,7 +431,56 @@ public class PosCartService {
           lines.add(l);
         }
         List<FieldError> w = documents.update(uow, rc, document, id, body(cart.version(), lines));
-        checkApprovals(uow, rc, till, id, returnsBefore, before, form.approval());
+        checkApprovals(uow, rc, till, id, linesBefore, before, form.approval());
+        return w;
+      } finally {
+        if (form.approval() != null) {
+          form.approval().wipe();
+        }
+      }
+    }));
+    return answer(rc, id, warnings);
+  }
+
+  /**
+   * POST /pos/carts/{id}/price-adjustments {"lines": [{lineId}], version,
+   * approval} (§33.10, §33.15 step 5c): the drop in price of sale lines of
+   * completed receipts credited in the register's open cart, as
+   * PRICE_ADJUSTMENT lines, beside its sales and returns if any. A line
+   * already adjusted in the cart stays as it is (priced again). Saved as a
+   * PATCH (CartReturns prices them: what remains of each line brought down to
+   * today's price for each unit still held), then checkApprovals. 409 as
+   * PATCH; 422 lines[i].returnOfLineId PRICE_ADJUSTMENT_EXPIRED (params
+   * receiptNo, days), NOT_RETURNABLE, NOTHING_HELD, NO_PRICE_DROP (params
+   * paid, price), NOT_PRICED; 403 PERMISSION_DENIED (pos.price.adjust)
+   * without an approval; 422 approval: INVALID_APPROVAL.
+   */
+  public Map<String, Object> priceAdjustments(RequestContext rc, String deviceKey, long id, JsonNode body) {
+    CartForms.PriceAdjustments form = CartForms.priceAdjustments(body);
+    List<FieldError> warnings = withCurrent(rc, id, () -> uowFactory.execute(uow -> {
+      try {
+        Till till = tills.till(uow, rc, deviceKey, false);
+        StoredCart cart = editable(uow, rc, till, id);
+        checkVersion(cart, form.version());
+        CartState before = state(uow, rc, id);
+        Before linesBefore = before(uow, rc, id);
+        Set<Long> adjusted = new HashSet<>();
+        linesBefore.returns().stream().filter(ReturnLine::isAdjustment)
+            .forEach(l -> adjusted.add(l.returnOfLineId()));
+        List<Map<String, Object>> lines = new ArrayList<>();
+        for (CartLine l : loadLines.execute(uow, new LoadCartLinesOperation.Input(rc.companyId(), id))) {
+          lines.add(new LinkedHashMap<>(Map.of("id", l.id())));
+        }
+        for (Long lineId : form.lineIds()) {
+          if (adjusted.add(lineId)) {
+            Map<String, Object> line = new LinkedHashMap<>();
+            line.put(PosTransactionLine.LINE_KIND.name(), LineKind.PRICE_ADJUSTMENT.name());
+            line.put(PosTransactionLine.RETURN_OF_LINE_ID.name(), lineId);
+            lines.add(line);
+          }
+        }
+        List<FieldError> w = documents.update(uow, rc, document, id, body(cart.version(), lines));
+        checkApprovals(uow, rc, till, id, linesBefore, before, form.approval());
         return w;
       } finally {
         if (form.approval() != null) {
@@ -697,7 +797,8 @@ public class PosCartService {
         continue;
       }
       CartLine same = stored.stream().filter(l -> l.kind() == LineKind.SALE && l.productId() == p.id()
-          && l.unitOfMeasureId() == p.unitOfMeasureId() && l.salesStaffId() == null).findFirst().orElse(null);
+          && l.unitOfMeasureId() == p.unitOfMeasureId() && l.salesStaffId() == null && !l.pastPrice())
+          .findFirst().orElse(null);
       if (same != null) {
         quantities.merge(same.id(), same.quantity().add(quantity), (old, ignored) -> old.add(quantity));
         continue;
@@ -735,18 +836,50 @@ public class PosCartService {
     return lines;
   }
 
-  // ---- returns (§33.10, §33.15 step 5a) ----
+  // ---- returns, price adjustments and past prices (§33.10, §33.15 steps 5a to 5c) ----
+
+  /**
+   * The lines a save's approvals compare with: the cart's RETURN and
+   * PRICE_ADJUSTMENT lines and its sale lines at a past price, before it.
+   */
+  private record Before(List<ReturnLine> returns, List<PastPriceLine> pastPrices) {
+
+    static final Before EMPTY = new Before(List.of(), List.of());
+  }
+
+  private Before before(UnitOfWork uow, RequestContext rc, long id) {
+    return new Before(returnLines(uow, rc, id), pastPriceLines(uow, rc, id));
+  }
 
   private List<ReturnLine> returnLines(UnitOfWork uow, RequestContext rc, long id) {
     return loadReturns.execute(uow, new LoadReturnLinesOperation.Input(rc.companyId(), id));
   }
 
-  // ---- approvals: returns and limits (§33.10, §32.7, §33.15 steps 4f, 5a and 5b) ----
+  private List<PastPriceLine> pastPriceLines(UnitOfWork uow, RequestContext rc, long id) {
+    return loadPastPrices.execute(uow, new LoadPastPriceLinesOperation.Input(rc.companyId(), id));
+  }
 
-  /** What a save's RETURN lines need: those added or grown, and the permissions the cashier lacks for them. */
-  private record ReturnsNeed(List<ReturnLine> grown, List<String> missing) {
+  // ---- approvals: returns, prices and limits (§33.10, §32.7, §33.15 steps 4f, 5a to 5c) ----
 
-    static final ReturnsNeed NONE = new ReturnsNeed(List.of(), List.of());
+  /**
+   * What a save's lines need: the RETURN lines added or grown and the
+   * PRICE_ADJUSTMENT lines added, with the permissions the cashier lacks for
+   * them; the sale lines given a past price or another date (dated), those
+   * that lost theirs (undated), and whether the cashier lacks
+   * pos.price.historical.
+   */
+  private record ReturnsNeed(List<ReturnLine> grown, List<String> creditsMissing, List<PastPriceLine> dated,
+      List<Long> undated, boolean historicalMissing) {
+
+    static final ReturnsNeed NONE = new ReturnsNeed(List.of(), List.of(), List.of(), List.of(), false);
+
+    List<String> missing() {
+      List<String> out = new ArrayList<>(creditsMissing);
+      if (historicalMissing) {
+        out.add(PRICE_HISTORICAL);
+      }
+      return out;
+    }
   }
 
   /** What a save asks of the limits: each subject's approver if nobody approves now, and those beyond mine. */
@@ -762,10 +895,14 @@ public class PosCartService {
    * Returns: each RETURN line added, or whose quantity grew, needs
    * pos.return.make with a receipt, pos.return.late too when that receipt is
    * past the store's return days (its business date + return days before the
-   * session's), pos.return.noReceipt without one. Limits: what each line and
-   * the cart ask (CartLimits) against the cashier's POS role's limits; what
-   * asks nothing, no more than it did when saved (keeping its approver), or
-   * what the cashier's limits cover passes.
+   * session's), pos.return.noReceipt without one. A PRICE_ADJUSTMENT line
+   * added needs pos.price.adjust, within the store's price adjustment days
+   * of its receipt (422 lines[i].returnOfLineId PRICE_ADJUSTMENT_EXPIRED
+   * otherwise, params receiptNo and days). A sale line given a past price,
+   * or another date, needs pos.price.historical (§33.15 step 5c). Limits:
+   * what each line and the cart ask (CartLimits) against the cashier's POS
+   * role's limits; what asks nothing, no more than it did when saved
+   * (keeping its approver), or what the cashier's limits cover passes.
    *
    * <p>
    * Without an approval: 403 PERMISSION_DENIED for a permission lacking,
@@ -774,23 +911,26 @@ public class PosCartService {
    * hold every permission lacking, and pos.sale.make and limits covering
    * what is asked (422 approval: INVALID_APPROVAL; APPROVER_LIMIT_EXCEEDED,
    * param employeeNo, with APPROVAL_REQUIRED on what they don't cover). Then
-   * each approver is written where it changed (a return line grown takes the
-   * approver when the cashier lacked something, else none; a line that
-   * shrank or stayed keeps its own), and an approval given is audited once,
-   * with the permissions and fields it approved. An approval with nothing
-   * to approve is ignored, unchecked.
+   * each approver is written where it changed (a return or adjustment line
+   * grown takes the approver when the cashier lacked something for the
+   * credits, else none; a line that shrank or stayed keeps its own; a past
+   * price newly dated takes the approver when the cashier lacked
+   * pos.price.historical, else none, and one undated loses it), and an
+   * approval given is audited once, with the permissions and fields it
+   * approved. An approval with nothing to approve is ignored, unchecked.
    *
-   * @param returnsBefore the cart's RETURN lines before the save; null: the
-   *                      save changes none (a scan, a resume)
-   * @param before        the cart before the save; null for a new one
+   * @param linesBefore the cart's credit and past price lines before the
+   *                    save; null: the save changes none (a scan, a resume)
+   * @param before      the cart before the save; null for a new one
    */
-  private void checkApprovals(UnitOfWork uow, RequestContext rc, Till till, long id,
-      List<ReturnLine> returnsBefore, CartState before, TillApprovals.Approval approval) {
+  private void checkApprovals(UnitOfWork uow, RequestContext rc, Till till, long id, Before linesBefore,
+      CartState before, TillApprovals.Approval approval) {
     try {
-      ReturnsNeed returns = returnsNeed(uow, rc, till, id, returnsBefore);
+      ReturnsNeed returns = returnsNeed(uow, rc, till, id, linesBefore);
       LimitsNeed limits = limitsNeed(uow, rc, till, id, before);
+      List<String> missing = returns.missing();
       if (approval == null) {
-        returns.missing().forEach(p -> approvals.requireOrApprove(uow, rc, till, p, null)); // 403 PERMISSION_DENIED
+        missing.forEach(p -> approvals.requireOrApprove(uow, rc, till, p, null)); // 403 PERMISSION_DENIED
         if (!limits.asking().isEmpty()) {
           Validation v = Validation.check();
           limits.asking().forEach(s -> s.beyond(limits.mine()).forEach(a -> v.add(a.path(), "APPROVAL_REQUIRED",
@@ -800,10 +940,10 @@ public class PosCartService {
       }
       Long approverId = null;
       List<String> approved = new ArrayList<>();
-      if (!returns.missing().isEmpty() || !limits.asking().isEmpty()) {
-        String first = returns.missing().isEmpty() ? PosService.SIGN_IN : returns.missing().get(0);
+      if (!missing.isEmpty() || !limits.asking().isEmpty()) {
+        String first = missing.isEmpty() ? PosService.SIGN_IN : missing.get(0);
         StaffApi.PosEmployee approver = approvals.approver(uow, till, rc.companyId(), approval, first);
-        if (!approver.permissions().containsAll(returns.missing())
+        if (!approver.permissions().containsAll(missing)
             || !limits.asking().isEmpty() && !approver.permissions().contains(PosService.SIGN_IN)) {
           throw TillApprovals.invalid();
         }
@@ -818,19 +958,27 @@ public class PosCartService {
           v.throwIfInvalid();
         }
         approverId = approver.id();
-        approved.addAll(returns.missing());
+        approved.addAll(missing);
         for (Subject s : limits.asking()) {
           limits.wanted().put(s, approverId);
           s.beyond(limits.mine()).forEach(a -> approved.add(a.path()));
         }
       }
       Map<Long, Long> lines = new LinkedHashMap<>();
-      Long returnsApprover = returns.missing().isEmpty() ? null : approverId;
+      Long returnsApprover = returns.creditsMissing().isEmpty() ? null : approverId;
       for (ReturnLine l : returns.grown()) {
         if (!Objects.equals(l.approvedByEmployeeId(), returnsApprover)) {
           lines.put(l.id(), returnsApprover);
         }
       }
+      Map<Long, Long> pastPrices = new LinkedHashMap<>();
+      Long historicalApprover = returns.historicalMissing() ? approverId : null;
+      for (PastPriceLine l : returns.dated()) {
+        if (!Objects.equals(l.approvedByEmployeeId(), historicalApprover)) {
+          pastPrices.put(l.id(), historicalApprover);
+        }
+      }
+      returns.undated().forEach(lineId -> pastPrices.put(lineId, null));
       boolean cartChanged = false;
       Long cartApprover = null;
       for (Map.Entry<Subject, Long> e : limits.wanted().entrySet()) {
@@ -845,9 +993,9 @@ public class PosCartService {
           lines.put(s.lineId(), e.getValue());
         }
       }
-      if (!lines.isEmpty() || cartChanged || approverId != null) {
+      if (!lines.isEmpty() || !pastPrices.isEmpty() || cartChanged || approverId != null) {
         setApprovers.execute(uow, new SetCartApproversOperation.Input(rc.companyId(), id, lines, cartChanged,
-            cartApprover, approverId, approved, clock.instant(), rc.userId(), rc.requestId()));
+            cartApprover, approverId, approved, clock.instant(), rc.userId(), rc.requestId(), pastPrices));
       }
     } finally {
       if (approval != null) {
@@ -856,37 +1004,71 @@ public class PosCartService {
     }
   }
 
-  /** The RETURN lines a save added or grew, and the return permissions the cashier lacks for them. */
-  private ReturnsNeed returnsNeed(UnitOfWork uow, RequestContext rc, Till till, long id, List<ReturnLine> before) {
+  /**
+   * The credit lines a save added or grew and the past prices it set, and
+   * the permissions the cashier lacks for them. A price adjustment added past
+   * its receipt's window is refused here (PRICE_ADJUSTMENT_EXPIRED).
+   */
+  private ReturnsNeed returnsNeed(UnitOfWork uow, RequestContext rc, Till till, long id, Before before) {
     if (before == null) {
       return ReturnsNeed.NONE;
     }
     Map<Long, BigDecimal> was = new HashMap<>();
-    before.forEach(l -> was.put(l.id(), l.quantity()));
+    before.returns().forEach(l -> was.put(l.id(), l.quantity()));
     List<ReturnLine> grown = returnLines(uow, rc, id).stream().filter(l -> !was.containsKey(l.id())
-        || l.quantity().compareTo(was.get(l.id())) > 0).toList();
-    if (grown.isEmpty()) {
+        || !l.isAdjustment() && l.quantity().compareTo(was.get(l.id())) > 0).toList();
+    Map<Long, LocalDate> datedBefore = new HashMap<>();
+    before.pastPrices().forEach(l -> datedBefore.put(l.id(), l.priceDate()));
+    List<PastPriceLine> pastNow = pastPriceLines(uow, rc, id);
+    List<PastPriceLine> dated = pastNow.stream().filter(l -> !l.priceDate().equals(datedBefore.get(l.id())))
+        .toList();
+    Set<Long> stillDated = new HashSet<>();
+    pastNow.forEach(l -> stillDated.add(l.id()));
+    List<Long> undated = before.pastPrices().stream().filter(l -> !stillDated.contains(l.id())
+        && l.approvedByEmployeeId() != null).map(PastPriceLine::id).toList();
+    if (grown.isEmpty() && dated.isEmpty() && undated.isEmpty()) {
       return ReturnsNeed.NONE;
     }
     Set<String> needed = new java.util.LinkedHashSet<>();
     List<Long> named = grown.stream().filter(l -> !l.noReceipt()).map(ReturnLine::returnOfLineId).distinct()
         .toList();
     if (!named.isEmpty()) {
-      needed.add(RETURN);
       Map<Long, OriginalLine> originals = loadOriginals.execute(uow, new LoadReturnOriginalsOperation.Input(
           rc.companyId(), named));
-      int days = findReturnDays.execute(uow, new FindReturnDaysOperation.Input(rc.companyId(),
-          till.register().storeId())).orElse(0);
       LocalDate today = tills.openSession(uow, rc, till.register(), false).businessDate();
-      if (named.stream().map(originals::get).anyMatch(o -> o != null && o.businessDate() != null
-          && o.businessDate().plusDays(days).isBefore(today))) {
-        needed.add(RETURN_LATE);
+      List<ReturnLine> returned = grown.stream().filter(l -> !l.noReceipt() && !l.isAdjustment()).toList();
+      if (!returned.isEmpty()) {
+        needed.add(RETURN);
+        int days = findReturnDays.execute(uow, new FindReturnDaysOperation.Input(rc.companyId(),
+            till.register().storeId())).orElse(0);
+        if (returned.stream().map(l -> originals.get(l.returnOfLineId())).anyMatch(o -> o != null
+            && o.businessDate() != null && o.businessDate().plusDays(days).isBefore(today))) {
+          needed.add(RETURN_LATE);
+        }
+      }
+      List<ReturnLine> adjustments = grown.stream().filter(ReturnLine::isAdjustment).toList();
+      if (!adjustments.isEmpty()) {
+        int days = findAdjustmentDays.execute(uow, new FindPriceAdjustmentDaysOperation.Input(rc.companyId(),
+            till.register().storeId())).orElse(0);
+        Validation v = Validation.check();
+        for (ReturnLine l : adjustments) {
+          OriginalLine o = originals.get(l.returnOfLineId());
+          if (o != null && o.businessDate() != null && o.businessDate().plusDays(days).isBefore(today)) {
+            v.add(CartCalculationService.LINES + "[" + (l.lineNo() - 1) + "]."
+                + PosTransactionLine.RETURN_OF_LINE_ID.name(), "PRICE_ADJUSTMENT_EXPIRED", "receipt "
+                + o.receiptNo() + " is more than " + days + " days old: its price is no longer adjusted",
+                Validation.params("receiptNo", o.receiptNo(), "days", days));
+          }
+        }
+        v.throwIfInvalid();
+        needed.add(PRICE_ADJUST);
       }
     }
     if (grown.stream().anyMatch(ReturnLine::noReceipt)) {
       needed.add(RETURN_NO_RECEIPT);
     }
-    return new ReturnsNeed(grown, needed.stream().filter(p -> !rc.hasPermission(p)).toList());
+    return new ReturnsNeed(grown, needed.stream().filter(p -> !rc.hasPermission(p)).toList(), dated, undated,
+        !dated.isEmpty() && !rc.hasPermission(PRICE_HISTORICAL));
   }
 
   private CartState state(UnitOfWork uow, RequestContext rc, long id) {

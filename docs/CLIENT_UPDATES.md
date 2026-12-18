@@ -6,7 +6,30 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-17 (latest): exchanges, post-voids and returns without a receipt
+## 2026-12-17 (latest): price adjustments and past prices
+
+POS step 5c. Full contract in API_GUIDE §13r (and §13n, §13o, §13p), design in ARCHITECTURE §33.10 and §33.15 step
+5c.
+
+- **Price adjustment**: from the receipt search (§13p), `POST /pos/carts/{id}/price-adjustments {lines: [{lineId}]}`
+  adds a `PRICE_ADJUSTMENT` line per receipt line. The server sets its quantity (the units still held), unit price
+  (the drop per unit) and amounts below zero; show them read-only and send no `quantity`. It needs
+  `pos.price.adjust` or an approval. Show the refusals on `lines[i].returnOfLineId`: `NO_PRICE_DROP` (with `paid` and
+  `price`), `NOTHING_HELD`, `ALREADY_ADJUSTED`, `NOT_PRICED`, and `PRICE_ADJUSTMENT_EXPIRED` (with `receiptNo` and
+  `days`), which no approval lifts: don't offer one. Refund it like a return.
+- **Past price**: a "Price of a past date" action on a sale line sends `priceDate` (a day before today) and
+  `priceDateReasonCode` (a reason of the new kind `PAST_PRICE`) in a `PATCH`. It needs `pos.price.historical` or an
+  approval. Errors: `DATE_IN_FUTURE`, `REQUIRED`, `UNKNOWN_REASON_CODE`, `NOT_APPLICABLE` (a reason with no date),
+  and `APPROVAL_REQUIRED` with `what: BELOW_COST`. To go back to today's price, send `priceDate: null` (or today).
+  New line fields: `priceDate`, `priceDateReasonCode`, `priceDateApprovedByEmployeeId`. A scan won't add to a
+  dated line.
+- **Receipt**: lines gain `isPriceAdjustment` and `priceDate`; `layout` already prints "Price adjustment -
+  receipt ..." and "Price of ...".
+- **X and Z reports**: `sales.priceAdjustments {transactions, total}`.
+- Back office: invoice lines (draft and posted) gain read-only `priceDate` and `priceDateReasonCode`; credit note
+  lines from the till may be `creditKind: PRICE`.
+
+## 2026-12-17: exchanges, post-voids and returns without a receipt
 
 POS step 5b. Full contract in API_GUIDE §13q (and §13k, §13n, §13o, §13p), design in ARCHITECTURE §33.10 and §33.15
 step 5b.

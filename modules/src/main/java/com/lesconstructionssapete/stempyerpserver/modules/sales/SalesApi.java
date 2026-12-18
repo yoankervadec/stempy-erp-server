@@ -75,7 +75,9 @@ public interface SalesApi {
    * order, each from what the asks before it left of its line. A quantity of
    * 0 gives what remains. Asks of lines of several invoices are fine. One
    * quote per ask, in the asks' order: null for an unknown line, or one of a
-   * credit note.
+   * credit note. An ask with a {@code toUnitPrice} is a price adjustment
+   * (§33.10, step 5c): what remains brought down to that unit price for each
+   * unit remaining, no units (ReturnAsk).
    */
   List<ReturnQuote> quoteReturns(UnitOfWork uow, long companyId, List<ReturnAsk> asks);
 
@@ -86,8 +88,10 @@ public interface SalesApi {
    * rata, the last units taking the rest), the stock back at the cost it
    * left at to {@code locationId}, the commissions clawed back, the credit
    * note's GL entry and its customer ledger entry applied to the invoice's.
-   * No register entry. Refusals are posting's (422 lines[i].quantity
-   * CREDIT_EXCEEDS_SOLD, 409 INVOICE_NOT_CREDITABLE...).
+   * A line with an amount is a PRICE credit of it (a price adjustment,
+   * §33.10): no stock, its taxes pro rata. No register entry. Refusals are
+   * posting's (422 lines[i].quantity CREDIT_EXCEEDS_SOLD, lines[i].unitPrice
+   * CREDIT_EXCEEDS_LINE, 409 INVOICE_NOT_CREDITABLE...).
    */
   PostedSale postCredit(UnitOfWork uow, RequestContext rc, Credit credit);
 
@@ -134,11 +138,28 @@ public interface SalesApi {
       BigDecimal unitQuantity, BigDecimal stockQuantity, BigDecimal listPrice, BigDecimal unitPrice,
       String priceOverrideReasonCode, BigDecimal discountPercent, BigDecimal discountAmount,
       String discountReasonCode, BigDecimal orderDiscountAmount, String taxCategoryCode, BigDecimal lineAmount,
-      BigDecimal taxAmount, Long salesStaffId) {
+      BigDecimal taxAmount, Long salesStaffId, LocalDate priceDate, String priceDateReasonCode) {
   }
 
-  /** Units of a posted invoice line to price as returned. */
-  record ReturnAsk(long invoiceLineId, BigDecimal quantity) {
+  /**
+   * Units of a posted invoice line to price as returned; or, with
+   * {@code toUnitPrice}, a price adjustment of it: what remains of it
+   * brought down to that price per unit remaining (quantity ignored).
+   */
+  record ReturnAsk(long invoiceLineId, BigDecimal quantity, BigDecimal toUnitPrice) {
+
+    public ReturnAsk(long invoiceLineId, BigDecimal quantity) {
+      this(invoiceLineId, quantity, null);
+    }
+
+    /** A price adjustment of the line down to {@code unitPrice}. */
+    public static ReturnAsk priceDownTo(long invoiceLineId, BigDecimal unitPrice) {
+      return new ReturnAsk(invoiceLineId, BigDecimal.ZERO, unitPrice);
+    }
+
+    public boolean isPrice() {
+      return toUnitPrice != null;
+    }
   }
 
   /**
@@ -147,9 +168,11 @@ public interface SalesApi {
    * @param invoiceStatus   POSTED, or CANCELLED once credited in full
    * @param salesStaffId    who the line was allocated to
    * @param sold            the units sold
-   * @param remaining       the units that remained before this ask
-   * @param unitPrice       what remained per unit remaining, 4 decimals; null when none remain
-   * @param amount          what the ask's units come to
+   * @param remaining       the units that remained before this ask (a price adjustment's: the units held)
+   * @param unitPrice       what remained per unit remaining, 4 decimals (a price adjustment's: what was paid per
+   *                        unit held); null when none remain
+   * @param amount          what the ask's units come to (a price adjustment's: what it credits, 0 when the price
+   *                        isn't lower)
    * @param taxes           their taxes by kind, from the line's snapshot
    * @param exceeds         more units asked than remain
    */
@@ -177,8 +200,15 @@ public interface SalesApi {
   /**
    * Units of a line of the credited invoice returned; {@code salesStaffId}
    * null: the line's own, so its commission is clawed back from who earned it.
+   * With an {@code amount}: a PRICE credit of that much on the line (a price
+   * adjustment, §33.10), {@code quantity} the units it covers, no stock.
    */
-  record CreditLine(long creditedLineId, BigDecimal quantity, boolean returnToStock, Long salesStaffId) {
+  record CreditLine(long creditedLineId, BigDecimal quantity, boolean returnToStock, Long salesStaffId,
+      BigDecimal amount) {
+
+    public CreditLine(long creditedLineId, BigDecimal quantity, boolean returnToStock, Long salesStaffId) {
+      this(creditedLineId, quantity, returnToStock, salesStaffId, null);
+    }
   }
 
   /**

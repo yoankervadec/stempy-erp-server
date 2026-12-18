@@ -791,6 +791,12 @@ receipt.returnOf:
 receipt.returnNoReceipt:
   en: Return - no receipt
   fr: Retour - sans reçu
+receipt.priceAdjustmentOf:
+  en: Price adjustment - receipt {receiptNo}
+  fr: Ajustement de prix - reçu {receiptNo}
+receipt.priceDate:
+  en: Price of {date}
+  fr: Prix du {date}
 receipt.postVoid:
   en: POST-VOID
   fr: ANNULATION
@@ -862,3 +868,29 @@ error.TENDER_NOT_REFUNDABLE:
   fr: Le mode de paiement {code} ne rembourse pas
 error.REFUND_EXCEEDS_DUE:
   fr: "Plus que les {due} à rembourser"
+
+# ---- price adjustments and past prices (§33.15 step 5c) ----
+
+enum.LineKind.PRICE_ADJUSTMENT:
+  en: Price adjustment
+  fr: Ajustement de prix
+posTransactionLine.field.priceDate:
+  en: Price of
+  fr: Prix du
+posTransactionLine.field.priceDateReasonCode:
+  en: Past price reason
+  fr: Raison du prix passé
+posTransactionLine.field.priceDateApprovedByEmployeeId:
+  en: Past price approved by
+  fr: Prix passé approuvé par
+
+error.PRICE_ADJUSTMENT_EXPIRED:
+  fr: "Le reçu {receiptNo} a plus de {days} jours : son prix n'est plus ajusté"
+error.NO_PRICE_DROP:
+  fr: "Le prix d'aujourd'hui ({price}) n'est pas plus bas que les {paid} payés"
+error.NOTHING_HELD:
+  fr: "Toutes les unités de cette ligne sont revenues : il n'y a rien à ajuster"
+error.ALREADY_ADJUSTED:
+  fr: "Cette ligne est déjà ajustée dans ce panier"
+error.DATE_IN_FUTURE:
+  fr: "Un prix passé est d'une date passée"

@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
@@ -73,6 +74,16 @@ public final class SalesInvoiceLine extends StandardEntity {
   /** What PricingApi gave on the invoice's date, when the product is priced in the invoice's currency. */
   public static final Field<SalesInvoiceLine, BigDecimal> LIST_PRICE = DEF.unitPrice("listPrice", "list_price",
       l -> l.listPrice, (l, v) -> l.listPrice = v).readOnly();
+  /**
+   * The past date the list price was taken from (§33.10: a POS line honouring
+   * an ad, a quote or a flyer), with its PAST_PRICE reason; null: the
+   * invoice date's price. Read only: the POS sets it.
+   */
+  public static final Field<SalesInvoiceLine, LocalDate> PRICE_DATE = DEF.date("priceDate", "price_date",
+      l -> l.priceDate, (l, v) -> l.priceDate = v).readOnly();
+  public static final Field<SalesInvoiceLine, String> PRICE_DATE_REASON_CODE = DEF.string("priceDateReasonCode",
+      "price_date_reason_code", l -> l.priceDateReasonCode, (l, v) -> l.priceDateReasonCode = v).maxLength(20)
+      .readOnly();
   /** The price charged before the discount: other than the list price, an override needing a reason. */
   public static final Field<SalesInvoiceLine, BigDecimal> UNIT_PRICE = DEF.unitPrice("unitPrice", "unit_price",
       l -> l.unitPrice, (l, v) -> l.unitPrice = v).required().scale(4);
@@ -149,6 +160,8 @@ public final class SalesInvoiceLine extends StandardEntity {
   private BigDecimal listPrice;
   private BigDecimal unitPrice;
   private String priceOverrideReasonCode;
+  private LocalDate priceDate;
+  private String priceDateReasonCode;
   private BigDecimal discountPercent;
   private BigDecimal discountAmount;
   private String discountReasonCode;

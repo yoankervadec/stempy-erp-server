@@ -52,10 +52,20 @@ public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String l
    * @param returnOf        a return's: the receipt it was bought on (its amount below zero, no discount);
    *                        null for a sale, or a return without a receipt
    * @param isReturn        goods brought back (§33.10): with a receipt (returnOf) or without one
+   * @param isPriceAdjustment money back on a line of the receipt {@code returnOf} whose price dropped since
+   *                        (§33.10, step 5c): its amount below zero, its quantity the units held
+   * @param priceDate       a sale line's past price: the date its price was taken from; null for today's
    */
   public record Line(int lineNo, String productNo, String description, BigDecimal quantity, String unitCode,
       BigDecimal unitPrice, BigDecimal amount, BigDecimal discountPercent, BigDecimal discount, String returnOf,
-      boolean isReturn) {
+      boolean isReturn, boolean isPriceAdjustment, LocalDate priceDate) {
+
+    public Line(int lineNo, String productNo, String description, BigDecimal quantity, String unitCode,
+        BigDecimal unitPrice, BigDecimal amount, BigDecimal discountPercent, BigDecimal discount, String returnOf,
+        boolean isReturn) {
+      this(lineNo, productNo, description, quantity, unitCode, unitPrice, amount, discountPercent, discount,
+          returnOf, isReturn, false, null);
+    }
   }
 
   /**

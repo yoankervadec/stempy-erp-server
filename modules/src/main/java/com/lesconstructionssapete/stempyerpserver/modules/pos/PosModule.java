@@ -39,6 +39,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadKep
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SetPostedLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReturnLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindReturnDaysOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindPriceAdjustmentDaysOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPastPriceLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionAccountsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionSalesOperation;
@@ -178,6 +180,10 @@ public class PosModule implements ERPModule {
         .declare(PosCartService.RETURN_NO_RECEIPT,
             "Take goods back without a receipt, at the lowest price of the store's window")
         .declare(PosCartService.POST_VOID, "Undo a completed receipt while its drawer session is open")
+        .declare(PosCartService.PRICE_HISTORICAL,
+            "Sell a line at the price of a past date (an ad, a quote or a flyer), giving a reason")
+        .declare(PosCartService.PRICE_ADJUST,
+            "Credit the drop in price of a line sold, within the store's price adjustment days")
         .declare(PosCheckoutService.REFUND_OTHER_TENDER,
             "Refund on a tender the original receipts weren't paid with, or beyond what they kept on it")
         .declare(PosReceiptService.REPRINT, "Reprint a receipt at the till, marked COPY")
@@ -329,7 +335,8 @@ public class PosModule implements ERPModule {
         new SetCartApproversOperation(cartRepository, serviceRegistry.get(AuditLog.class)),
         new LoadReturnLinesOperation(returnRepository), new LoadReturnOriginalsOperation(returnRepository),
         new FindReturnDaysOperation(returnRepository), new LockPostVoidOriginalOperation(returnRepository),
-        new MarkPostVoidOperation(returnRepository, serviceRegistry.get(AuditLog.class)));
+        new MarkPostVoidOperation(returnRepository, serviceRegistry.get(AuditLog.class)),
+        new LoadPastPriceLinesOperation(returnRepository), new FindPriceAdjustmentDaysOperation(returnRepository));
     AuditLog audit = serviceRegistry.get(AuditLog.class);
     PosCheckoutService checkout = new PosCheckoutService(serviceRegistry.get(UnitOfWorkFactory.class), tills, carts,
         serviceRegistry.get(SalesApi.class), serviceRegistry.get(GeneralLedgerApi.class),
@@ -370,6 +377,7 @@ public class PosModule implements ERPModule {
     reasonLookup(entities, PosTransactionLine.DEF, PosTransactionLine.DISCOUNT_REASON_CODE, ReasonKind.DISCOUNT);
     reasonLookup(entities, PosTransactionLine.DEF, PosTransactionLine.PRICE_OVERRIDE_REASON_CODE,
         ReasonKind.PRICE_OVERRIDE);
+    reasonLookup(entities, PosTransactionLine.DEF, PosTransactionLine.PRICE_DATE_REASON_CODE, ReasonKind.PAST_PRICE);
     // payments (§33.5), read-only in the back office; the tenders' entries open their cart (§23.15 C12)
     entities.register(routes, PAYMENTS_PATH, PosPayment.DEF, TRANSACTION, Action.READ);
     entities.source(PosTransaction.DEF, CheckoutJournal.SOURCE);

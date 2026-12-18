@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.pos;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.LinkedHashSet;
@@ -28,7 +29,10 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * (NOTHING_TO_DISCOUNT), no more than it (DISCOUNT_EXCEEDS_AMOUNT, param
  * amount), and needs an enabled DISCOUNT reason code; a unit price other
  * than the list price needs an enabled PRICE_OVERRIDE one (REQUIRED,
- * UNKNOWN_REASON_CODE with code and kind). The limits are CartLimits'.
+ * UNKNOWN_REASON_CODE with code and kind). A past price (§33.10, step 5c)
+ * is of a date before today (DATE_IN_FUTURE) and needs an enabled
+ * PAST_PRICE reason code; it is the line's list price, not an override. The
+ * limits are CartLimits'.
  */
 final class CartDiscounts {
 
@@ -60,6 +64,7 @@ final class CartDiscounts {
     for (int i = 0; i < draft.size(LINES); i++) {
       addCode(codes, draft.get(LINES, i, PosTransactionLine.DISCOUNT_REASON_CODE.name()));
       addCode(codes, draft.get(LINES, i, PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name()));
+      addCode(codes, draft.get(LINES, i, PosTransactionLine.PRICE_DATE_REASON_CODE.name()));
     }
     Map<String, Reason> reasons = codes.isEmpty() ? Map.of() : pricing.reasons(uow, rc.companyId(), codes);
 
@@ -81,6 +86,19 @@ final class CartDiscounts {
             draft.get(LINES, i, PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name()), ReasonKind.PRICE_OVERRIDE,
             reasons, "is required with a price other than the list price");
       }
+      if (!CartReturns.isCredit(draft, i)
+          && draft.get(LINES, i, PosTransactionLine.PRICE_DATE.name()) instanceof LocalDate date) {
+        if (!date.isBefore(rc.today())) {
+          v.add(at + PosTransactionLine.PRICE_DATE.name(), "DATE_IN_FUTURE", "a past price is of a day before today",
+              Validation.params("today", rc.today()));
+        }
+        checkReason(v, at + PosTransactionLine.PRICE_DATE_REASON_CODE.name(),
+            draft.get(LINES, i, PosTransactionLine.PRICE_DATE_REASON_CODE.name()), ReasonKind.PAST_PRICE, reasons,
+            "is required with a past price");
+      } else if (hasText(draft.get(LINES, i, PosTransactionLine.PRICE_DATE_REASON_CODE.name()))) {
+        v.add(at + PosTransactionLine.PRICE_DATE_REASON_CODE.name(), "NOT_APPLICABLE",
+            "only with a past price (priceDate)");
+      }
       BigDecimal lineAmount = draft.decimal(LINES, i, PosTransactionLine.LINE_AMOUNT.name());
       BigDecimal share = draft.decimal(LINES, i, PosTransactionLine.ORDER_DISCOUNT_AMOUNT.name());
       afterLine.add(gross == null || lineAmount == null ? null
@@ -88,7 +106,7 @@ final class CartDiscounts {
     }
     boolean sales = false;
     for (int i = 0; i < draft.size(LINES); i++) {
-      sales |= !CartReturns.isReturn(draft, i);
+      sales |= !CartReturns.isCredit(draft, i);
     }
     if (!sales && draft.size(LINES) > 0) {
       return; // a cart of returns takes no discount: CartReturns says so (NOT_APPLICABLE)
@@ -139,6 +157,10 @@ final class CartDiscounts {
 
   private static boolean positive(BigDecimal d) {
     return d != null && d.signum() > 0;
+  }
+
+  private static boolean hasText(Object value) {
+    return value instanceof String s && !s.isBlank();
   }
 
   private static void addCode(Set<String> codes, Object code) {

@@ -69,6 +69,36 @@ class CreditPricingTest {
   }
 
   @Test
+  void aPriceAdjustmentBringsWhatIsHeldDownToTodaysPrice() {
+    // 3 at 10.00 less 10 %: 27.00 paid, 9.00 a unit; one returned, 2 held; today's price 7.50
+    CreditPricing.Original o = line("3", "27.00", "1.35", "2.69");
+    List<CreditPricing.Priced> p = CreditPricing.price(Map.of(1L, o), List.of(back("1"),
+        CreditPricing.Credit.priceDownTo(1, new BigDecimal("7.50"))), 2);
+    CreditPricing.Priced adjusted = p.get(1);
+    assertEquals(new BigDecimal("3.00"), adjusted.amount(), "2 x (9.00 - 7.50)");
+    assertEquals(new BigDecimal("9.0000"), adjusted.unitPrice(), "what was paid per unit held");
+    assertEquals(0, new BigDecimal("2").compareTo(adjusted.remainingUnits()));
+    assertEquals(new BigDecimal("0.15"), adjusted.taxes().get(0).tax(), "the taxes pro rata");
+    assertNull(adjusted.problem());
+
+    // a second drop, to 6.00, credits only the gap from 7.50; then the last 2 give back 12.00
+    CreditPricing.Original after = new CreditPricing.Original(1, o.quantity(), o.lineAmount(), o.taxes(),
+        BigDecimal.ONE, new BigDecimal("12.00"), Map.of("GST", new CreditPricing.Share(GST, new BigDecimal("12.00"),
+            new BigDecimal("0.60"), new BigDecimal("0.60")), "QST", new CreditPricing.Share(QST,
+                new BigDecimal("12.00"), new BigDecimal("1.20"), new BigDecimal("1.20"))));
+    List<CreditPricing.Priced> again = CreditPricing.price(Map.of(1L, after), List.of(
+        CreditPricing.Credit.priceDownTo(1, new BigDecimal("6.00")), back("2")), 2);
+    assertEquals(new BigDecimal("3.00"), again.get(0).amount());
+    assertEquals(new BigDecimal("12.00"), again.get(1).amount(), "returned at the price adjusted to");
+
+    // no drop, or nothing held: nothing
+    assertEquals(new BigDecimal("0.00"), CreditPricing.price(Map.of(1L, o), List.of(
+        CreditPricing.Credit.priceDownTo(1, new BigDecimal("9.50"))), 2).get(0).amount());
+    assertEquals(new BigDecimal("0.00"), CreditPricing.price(Map.of(1L, o), List.of(back("3"),
+        CreditPricing.Credit.priceDownTo(1, new BigDecimal("1.00"))), 2).get(1).amount());
+  }
+
+  @Test
   void anyPiecesAddUpToTheLine() {
     Random random = new Random(42);
     for (int run = 0; run < 2000; run++) {

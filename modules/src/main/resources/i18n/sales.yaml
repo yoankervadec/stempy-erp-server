@@ -955,3 +955,18 @@ error.CREDIT_EXCEEDS_LINE:
   fr: Il ne reste que {remaining} à créditer sur la ligne {lineNo}
 error.CREDITED_LINE_REQUIRED:
   fr: Seule une ligne qui nomme la ligne créditée a un type de crédit
+
+# ---- past prices from the POS (§33.15 step 5c) ----
+
+salesInvoiceLine.field.priceDate:
+  en: Price of
+  fr: Prix du
+salesInvoiceLine.field.priceDateReasonCode:
+  en: Past price reason
+  fr: Raison du prix passé
+postedSalesInvoiceLine.field.priceDate:
+  en: Price of
+  fr: Prix du
+postedSalesInvoiceLine.field.priceDateReasonCode:
+  en: Past price reason
+  fr: Raison du prix passé
