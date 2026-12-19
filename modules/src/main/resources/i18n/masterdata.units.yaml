@@ -11,3 +11,6 @@ unitOfMeasure:
 unitOfMeasure.one:
   en: Unit of measure
   fr: Unité de mesure
+unitOfMeasure.field.decimals:
+  en: Decimals
+  fr: Décimales

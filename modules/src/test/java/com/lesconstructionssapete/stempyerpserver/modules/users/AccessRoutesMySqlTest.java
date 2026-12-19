@@ -86,10 +86,12 @@ class AccessRoutesMySqlTest {
     seed.override(ADMIN, ACME, CATEGORY_READ, "DENY").override(STALE, ACME, CATEGORY_READ, "GRANT");
     // product 1 (ACME) was created by MULTI, whose default company is none
     seed.insert("products", "id", 1, "company_id", ACME, "product_no", "P-A", "name", "Acme product",
-        "unit_of_measure_id", 1, "unit_amount", 1, "currency_id", 1, "product_category_id", 1, "created_by", MULTI,
+        "unit_of_measure_id", 1, "sales_unit_id", 1, "price_unit_id", 1,
+        "unit_amount", 1, "currency_id", 1, "product_category_id", 1, "created_by", MULTI,
         "updated_by", MULTI, "type", "INVENTORY", "tax_category_code", "STANDARD", "costing_method", "AVERAGE");
     seed.insert("products", "id", 2, "company_id", BETA, "product_no", "P-B", "name", "Beta product",
-        "unit_of_measure_id", 1, "unit_amount", 1, "currency_id", 1, "product_category_id", 1, "type", "INVENTORY",
+        "unit_of_measure_id", 1, "sales_unit_id", 1, "price_unit_id", 1,
+        "unit_amount", 1, "currency_id", 1, "product_category_id", 1, "type", "INVENTORY",
         "tax_category_code", "STANDARD", "costing_method", "AVERAGE");
   }
 

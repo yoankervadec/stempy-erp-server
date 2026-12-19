@@ -83,7 +83,8 @@ class AuditTrailMySqlTest {
     seed.assign(U1, ACME, 10).assign(U2, ACME, 11).assign(U3, OTHER, 110);
     seed.insert("product_categories", "id", 1, "company_id", ACME, "code", "HW", "description", "Hardware");
     seed.insert("products", "id", 1, "company_id", ACME, "product_no", "P-001", "name", "Hex Bolt M8",
-        "unit_of_measure_id", 1, "unit_amount", "0.2500", "currency_id", 1, "product_category_id", 1, "type",
+        "unit_of_measure_id", 1, "sales_unit_id", 1, "price_unit_id", 1,
+        "unit_amount", "0.2500", "currency_id", 1, "product_category_id", 1, "type",
         "INVENTORY", "tax_category_code", "STANDARD", "costing_method", "AVERAGE");
   }
 

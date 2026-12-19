@@ -3,7 +3,9 @@ package com.lesconstructionssapete.stempyerpserver.modules.masterdata.items;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.DeleteProductBarcodesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindBarcodeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindBarcodeOwnerOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindBarcodeUnitsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindBaseCurrencyOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindProductUnitsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindByCodeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.LoadCatalogChangesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.KeepOnePrimaryOperation;
@@ -20,17 +22,21 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
+import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordLayout;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
 /**
- * Master data: products and product categories. Plain records with no
- * business rules beyond their field declarations, so the generic
- * EntityEndpoints serve them entirely:
+ * Master data: products, their units, categories and barcodes, served by
+ * the generic routes. A product is a document (DocumentEndpoints): its
+ * "units" (docs/ARCHITECTURE.md §33.17) are saved with it, so a new product
+ * can be priced in one of them; ProductService holds its rules.
  *
  * <pre>
  * QUERY /masterdata/products            GET / PATCH / DELETE /masterdata/products/{id}            POST
+ *                                       GET /new, POST [/{id}]/calculate, GET /{id}/history
  * QUERY /masterdata/product-categories  GET / PATCH / DELETE /masterdata/product-categories/{id}  POST
  * QUERY /masterdata/product-barcodes    GET / PATCH / DELETE /masterdata/product-barcodes/{id}    POST
  * GET   /masterdata/products/lookup?code=...   (a scanned or typed code's product)
@@ -70,7 +76,7 @@ public class ItemsModule implements ERPModule {
 
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
-    entityRegistry.registerAll(Product.class, ProductCategory.class, ProductBarcode.class);
+    entityRegistry.registerAll(Product.class, ProductUnit.class, ProductCategory.class, ProductBarcode.class);
   }
 
   @Override
@@ -78,7 +84,8 @@ public class ItemsModule implements ERPModule {
     AuditLog audit = serviceRegistry.get(AuditLog.class);
     serviceRegistry.register(ItemsApi.class, new ItemsApiService(new FindProductsOperation(repository),
         new FindCategoryProductsOperation(repository), new FindByCodeOperation(repository),
-        new SetCurrentPriceOperation(repository, audit), usage, new LoadCatalogChangesOperation(repository)));
+        new SetCurrentPriceOperation(repository, audit), usage, new LoadCatalogChangesOperation(repository),
+        new FindProductUnitsOperation(repository)));
     primaryBarcodes = new PrimaryBarcodeService(new KeepOnePrimaryOperation(repository, audit), findBarcode,
         new DeleteProductBarcodesOperation(repository, audit));
   }
@@ -97,26 +104,34 @@ public class ItemsModule implements ERPModule {
     new ProductLookupController(new ProductLookupService(serviceRegistry.get(UnitOfWorkFactory.class),
         serviceRegistry.get(PermissionChecker.class), new FindByCodeOperation(repository),
         new FindProductsOperation(repository))).register(routes);
-    crud.register(routes, "/masterdata/products", Product.DEF, "masterdata.product");
-    crud.rules(Product.DEF, new ProductService(new FindBaseCurrencyOperation(repository),
-        serviceRegistry.get(TaxApi.class), usage));
+    serviceRegistry.get(DocumentEndpoints.class).register(routes, "/masterdata/products",
+        Document.of(Product.DEF).collection(Product.UNITS_REL).rules(new ProductService(
+            new FindBaseCurrencyOperation(repository), new FindBarcodeUnitsOperation(repository),
+            serviceRegistry.get(TaxApi.class), usage)),
+        "masterdata.product");
     crud.register(routes, "/masterdata/product-categories", ProductCategory.DEF, "masterdata.productCategory");
     crud.register(routes, "/masterdata/product-barcodes", ProductBarcode.DEF, BARCODE_PERMISSION);
     crud.rules(ProductBarcode.DEF, new ProductBarcodeService(new FindBarcodeOwnerOperation(repository),
-        findBarcode));
+        findBarcode, new FindProductUnitsOperation(repository)));
 
     // Record layouts (docs/ARCHITECTURE.md §23.7)
     crud.layout(Product.DEF, RecordLayout.of(Product.DEF)
         .section("general", 2, Product.PRODUCT_NO, Product.NAME, Product.TYPE, Product.PRODUCT_CATEGORY_ID,
             Product.IS_ENABLED)
-        .section("pricing", 2, Product.UNIT_AMOUNT, Product.CURRENCY_ID, Product.UNIT_OF_MEASURE_ID,
+        .section("pricing", 2, Product.UNIT_AMOUNT, Product.CURRENCY_ID, Product.PRICE_UNIT_ID,
             Product.TAX_CATEGORY_CODE)
+        .section("units", 2, Product.UNIT_OF_MEASURE_ID, Product.SALES_UNIT_ID)
         .section("inventory", 2, Product.COSTING_METHOD, Product.UNIT_COST)
+        .collection(Product.UNITS_REL, c -> c
+            .columns(ProductUnit.UNIT_OF_MEASURE_ID, ProductUnit.UNIT_QUANTITY, ProductUnit.STOCK_QUANTITY,
+                ProductUnit.IS_SELLABLE, ProductUnit.IS_PURCHASABLE)
+            .editable())
         .collection(Product.BARCODES_REL, c -> c
-            .columns(ProductBarcode.BARCODE, ProductBarcode.QUANTITY, ProductBarcode.IS_PRIMARY)));
+            .columns(ProductBarcode.BARCODE, ProductBarcode.UNIT_OF_MEASURE_ID, ProductBarcode.QUANTITY,
+                ProductBarcode.IS_PRIMARY)));
     crud.layout(ProductBarcode.DEF, RecordLayout.of(ProductBarcode.DEF)
-        .section("general", 2, ProductBarcode.PRODUCT_ID, ProductBarcode.BARCODE, ProductBarcode.QUANTITY,
-            ProductBarcode.IS_PRIMARY));
+        .section("general", 2, ProductBarcode.PRODUCT_ID, ProductBarcode.BARCODE, ProductBarcode.UNIT_OF_MEASURE_ID,
+            ProductBarcode.QUANTITY, ProductBarcode.IS_PRIMARY));
     crud.layout(ProductCategory.DEF, RecordLayout.of(ProductCategory.DEF)
         .section("general", 2, ProductCategory.CODE, ProductCategory.DESCRIPTION, ProductCategory.IS_ENABLED)
         .collection(ProductCategory.PRODUCTS_REL, c -> c

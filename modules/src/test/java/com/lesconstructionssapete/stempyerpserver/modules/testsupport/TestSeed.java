@@ -247,6 +247,7 @@ public final class TestSeed {
         SET unit_of_measure_id = (SELECT u.id FROM units_of_measure u WHERE u.company_id = p.company_id
                                   AND u.code = 'UN'),
             currency_id = (SELECT c.id FROM currencies c WHERE c.company_id = p.company_id AND c.code = 'CAD')""");
+    st.executeUpdate("UPDATE products SET sales_unit_id = unit_of_measure_id, price_unit_id = unit_of_measure_id");
     return this;
   }
 

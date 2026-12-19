@@ -9,6 +9,7 @@ import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
+import com.lesconstructionssapete.stempyerpserver.shared.UnitConversion;
 
 /**
  * Public API of the items module, published in the ServiceRegistry: what a
@@ -29,6 +30,16 @@ public interface ItemsApi {
 
   /** The live products of the company among {@code ids}, by id; ids that aren't one are left out. */
   Map<Long, ProductInfo> products(UnitOfWork uow, long companyId, Collection<Long> ids);
+
+  /**
+   * For any line that counts a product in one of its units (docs/ARCHITECTURE.md
+   * §33.17): a sale, a credit, an inventory journal, later a purchase. Each
+   * live product of the company among {@code productIds}, by id, with its
+   * stock unit, its other units and their conversions, and its sales and
+   * price units. Ids that aren't one are left out. The line copies the
+   * conversion it is made with (unitQuantity, stockQuantity) and keeps it.
+   */
+  Map<Long, ProductUnits> units(UnitOfWork uow, long companyId, Collection<Long> productIds);
 
   /**
    * For pricing's fill actions (docs/ARCHITECTURE.md §32.4): the ids of the
@@ -73,10 +84,68 @@ public interface ItemsApi {
   }
 
   /**
-   * @param quantity units of the product one scan stands for (1 for a product number)
-   * @param barcode  the barcode as stored; null when the code was a product number
+   * @param quantity        how many of {@code unitOfMeasureId} one scan stands for (1 for a product number)
+   * @param unitOfMeasureId the unit the scan is in: the barcode's, else the product's sales unit
+   * @param barcode         the barcode as stored; null when the code was a product number
    */
-  record CodeMatch(long productId, BigDecimal quantity, String barcode) {
+  record CodeMatch(long productId, BigDecimal quantity, long unitOfMeasureId, String barcode) {
+  }
+
+  /**
+   * One unit a product is counted in (docs/ARCHITECTURE.md §33.17).
+   *
+   * @param code       the unit's code (PC, FBM)
+   * @param decimals   the decimals a quantity in it may have (0 to 4)
+   * @param conversion its ratio to the stock unit; UnitConversion.ONE for the stock unit
+   * @param isEnabled  whether the unit of measure itself is enabled: a new line refuses a disabled one
+   */
+  record UnitInfo(long unitOfMeasureId, String code, int decimals, UnitConversion conversion, boolean isSellable,
+      boolean isPurchasable, boolean isEnabled) {
+
+    /** Whether {@code quantity} has no more decimals than this unit allows. */
+    public boolean fits(BigDecimal quantity) {
+      return UnitConversion.fits(quantity, decimals);
+    }
+  }
+
+  /**
+   * A product's units: the stock unit first, then its other units in the
+   * order they were added.
+   *
+   * @param stockUnitId what inventory counts in, ratio 1 = 1
+   * @param salesUnitId what a search or a barcode without a unit puts on a sales line
+   * @param priceUnitId what its prices (PricingApi, unitAmount) are per one of
+   */
+  record ProductUnits(long productId, long stockUnitId, long salesUnitId, long priceUnitId, List<UnitInfo> units) {
+
+    public ProductUnits {
+      units = List.copyOf(units);
+    }
+
+    /** The unit among the product's, if it is one. */
+    public Optional<UnitInfo> unit(long unitOfMeasureId) {
+      return units.stream().filter(u -> u.unitOfMeasureId() == unitOfMeasureId).findFirst();
+    }
+
+    public UnitInfo stock() {
+      return unit(stockUnitId).orElseThrow();
+    }
+
+    public UnitInfo sales() {
+      return unit(salesUnitId).orElseThrow();
+    }
+
+    public UnitInfo price() {
+      return unit(priceUnitId).orElseThrow();
+    }
+
+    /**
+     * A price per one of the price unit (PricingApi's, unitAmount) as a price
+     * per one of {@code unit}, rounded to the cent once when they differ.
+     */
+    public BigDecimal priceIn(UnitInfo unit, BigDecimal pricePerPriceUnit) {
+      return unit.conversion().priceFrom(pricePerPriceUnit, price().conversion());
+    }
   }
 
   /**
@@ -118,6 +187,9 @@ public interface ItemsApi {
   }
 
   /**
+   * @param unitOfMeasureId the stock unit
+   * @param salesUnitId     the unit a sales line starts in (units(...) gives its conversion)
+   * @param priceUnitId     the unit unitAmount and its dated prices are per one of
    * @param unitAmount      the price, in {@code currencyId}, 4 decimals
    * @param currencyCode    that currency's ISO code (CAD)
    * @param taxCategoryCode STANDARD, ZERO_RATED, EXEMPT...
@@ -125,7 +197,8 @@ public interface ItemsApi {
    * @param unitCost        the fallback cost in the base currency, 6 decimals; null when none was set
    * @param primaryBarcode  the barcode shelf labels print (docs/ARCHITECTURE.md §32.8); null when it has none
    */
-  record ProductInfo(long id, String productNo, String name, long unitOfMeasureId, BigDecimal unitAmount,
+  record ProductInfo(long id, String productNo, String name, long unitOfMeasureId, long salesUnitId,
+      long priceUnitId, BigDecimal unitAmount,
       long currencyId, String currencyCode, long productCategoryId, String taxCategoryCode, ProductType type,
       BigDecimal unitCost, boolean isEnabled, String primaryBarcode) {
 

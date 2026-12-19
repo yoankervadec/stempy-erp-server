@@ -33,7 +33,8 @@ public class ItemRepository {
     params.add(companyId);
     params.addAll(ids);
     return Jdbc.queryList(uow, """
-        SELECT p.id, p.product_no, p.name, p.type, p.unit_of_measure_id, p.unit_amount, p.currency_id,
+        SELECT p.id, p.product_no, p.name, p.type, p.unit_of_measure_id, p.sales_unit_id, p.price_unit_id,
+               p.unit_amount, p.currency_id,
                cu.code AS currency_code, p.product_category_id, p.tax_category_code, p.unit_cost, p.is_enabled,
                (SELECT b.barcode FROM product_barcodes b
                 WHERE b.product_id = p.id AND b.is_primary AND b.deleted_at IS NULL LIMIT 1) AS primary_barcode
@@ -41,7 +42,8 @@ public class ItemRepository {
         WHERE p.company_id = ? AND p.deleted_at IS NULL AND p.id IN ("""
         + String.join(", ", Collections.nCopies(ids.size(), "?")) + ")",
         rs -> new ProductInfo(rs.getLong("id"), rs.getString("product_no"), rs.getString("name"),
-            rs.getLong("unit_of_measure_id"), rs.getBigDecimal("unit_amount"), rs.getLong("currency_id"),
+            rs.getLong("unit_of_measure_id"), rs.getLong("sales_unit_id"), rs.getLong("price_unit_id"),
+            rs.getBigDecimal("unit_amount"), rs.getLong("currency_id"),
             rs.getString("currency_code"), rs.getLong("product_category_id"), rs.getString("tax_category_code"),
             ProductType.valueOf(rs.getString("type")),
             rs.getBigDecimal("unit_cost"), rs.getBoolean("is_enabled"), rs.getString("primary_barcode")),
@@ -128,22 +130,83 @@ public class ItemRepository {
 
   /**
    * What a scanned or typed code is: a live barcode of a live product (by its
-   * lookup key), else a live product's number.
+   * lookup key), in the barcode's unit else the product's sales unit; else a
+   * live product's number, one of its sales unit.
    */
   public Optional<CodeMatch> findByCode(UnitOfWork uow, long companyId, String code) {
     Optional<CodeMatch> barcode = Jdbc.queryFirst(uow, """
-        SELECT b.product_id, b.quantity, b.barcode FROM product_barcodes b
+        SELECT b.product_id, b.quantity, COALESCE(b.unit_of_measure_id, p.sales_unit_id) AS unit_id, b.barcode
+        FROM product_barcodes b
         JOIN products p ON p.id = b.product_id AND p.deleted_at IS NULL
         WHERE b.company_id = ? AND b.lookup_key = ? AND b.deleted_at IS NULL AND b.is_enabled""",
-        rs -> new CodeMatch(rs.getLong("product_id"), rs.getBigDecimal("quantity"), rs.getString("barcode")),
+        rs -> new CodeMatch(rs.getLong("product_id"), rs.getBigDecimal("quantity"), rs.getLong("unit_id"),
+            rs.getString("barcode")),
         companyId, Gtin.lookupKey(code));
     if (barcode.isPresent()) {
       return barcode;
     }
-    return Select.from(Product.DEF)
-        .where(Product.PRODUCT_NO.eq(code))
-        .first(uow, companyId, Product.DEF.id())
-        .map(id -> new CodeMatch(id, BigDecimal.ONE, null));
+    return Jdbc.queryFirst(uow, """
+        SELECT id, sales_unit_id FROM products WHERE company_id = ? AND product_no = ? AND deleted_at IS NULL""",
+        rs -> new CodeMatch(rs.getLong("id"), BigDecimal.ONE, rs.getLong("sales_unit_id"), null), companyId, code);
+  }
+
+  // ---- units (docs/ARCHITECTURE.md §33.17) ----
+
+  /**
+   * One unit of a product: its stock unit (unitQuantity and stockQuantity
+   * null) or a live product_units row, with the product's three unit ids.
+   */
+  public record UnitRow(long productId, long stockUnitId, long salesUnitId, long priceUnitId, long unitOfMeasureId,
+      String code, int decimals, boolean isEnabled, BigDecimal unitQuantity, BigDecimal stockQuantity,
+      boolean isSellable, boolean isPurchasable) {
+  }
+
+  /**
+   * The units of the company's live products among {@code productIds}: per
+   * product, its stock unit, then its live rows oldest first.
+   */
+  public List<UnitRow> findUnits(UnitOfWork uow, long companyId, Collection<Long> productIds) {
+    if (productIds.isEmpty()) {
+      return List.of();
+    }
+    String in = String.join(", ", Collections.nCopies(productIds.size(), "?"));
+    List<Object> params = new ArrayList<>();
+    params.add(companyId);
+    params.addAll(productIds);
+    params.add(companyId);
+    params.addAll(productIds);
+    return Jdbc.queryList(uow, """
+        SELECT p.id AS product_id, p.unit_of_measure_id AS stock_unit_id, p.sales_unit_id, p.price_unit_id,
+               u.id AS unit_id, u.code, u.decimals, u.is_enabled, NULL AS unit_quantity, NULL AS stock_quantity,
+               TRUE AS is_sellable, TRUE AS is_purchasable, 0 AS kind, 0 AS row_id
+        FROM products p JOIN units_of_measure u ON u.company_id = p.company_id AND u.id = p.unit_of_measure_id
+        WHERE p.company_id = ? AND p.deleted_at IS NULL AND p.id IN (%1$s)
+        UNION ALL
+        SELECT p.id, p.unit_of_measure_id, p.sales_unit_id, p.price_unit_id,
+               u.id, u.code, u.decimals, u.is_enabled, pu.unit_quantity, pu.stock_quantity,
+               pu.is_sellable, pu.is_purchasable, 1, pu.id
+        FROM product_units pu
+        JOIN products p ON p.id = pu.product_id AND p.deleted_at IS NULL
+        JOIN units_of_measure u ON u.company_id = pu.company_id AND u.id = pu.unit_of_measure_id
+        WHERE pu.company_id = ? AND pu.deleted_at IS NULL AND pu.product_id IN (%1$s)
+        ORDER BY product_id, kind, row_id""".formatted(in),
+        rs -> new UnitRow(rs.getLong("product_id"), rs.getLong("stock_unit_id"), rs.getLong("sales_unit_id"),
+            rs.getLong("price_unit_id"), rs.getLong("unit_id"), rs.getString("code"), rs.getInt("decimals"),
+            rs.getBoolean("is_enabled"), rs.getBigDecimal("unit_quantity"), rs.getBigDecimal("stock_quantity"),
+            rs.getBoolean("is_sellable"), rs.getBoolean("is_purchasable")),
+        params.toArray());
+  }
+
+  /** The live barcodes of a product that name their unit: (barcode, unit). */
+  public List<BarcodeUnit> findBarcodeUnits(UnitOfWork uow, long companyId, long productId) {
+    return Jdbc.queryList(uow, """
+        SELECT barcode, unit_of_measure_id FROM product_barcodes
+        WHERE company_id = ? AND product_id = ? AND deleted_at IS NULL AND unit_of_measure_id IS NOT NULL
+        ORDER BY id""",
+        rs -> new BarcodeUnit(rs.getString("barcode"), rs.getLong("unit_of_measure_id")), companyId, productId);
+  }
+
+  public record BarcodeUnit(String barcode, long unitOfMeasureId) {
   }
 
   /**

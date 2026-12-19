@@ -16,6 +16,8 @@ public class Product extends StandardEntity {
   private String productNo;
   private String name;
   private Long unitOfMeasureId;
+  private Long salesUnitId;
+  private Long priceUnitId;
   private BigDecimal unitAmount;
   private Long currencyId;
   private Long productCategoryId;
@@ -36,15 +38,39 @@ public class Product extends StandardEntity {
       "name", "name", Product::name, Product::setName)
       .required().maxLength(255);
 
+  /**
+   * The stock unit (docs/ARCHITECTURE.md §33.17): what inventory counts,
+   * costs and reserves in, and what every unit of the product converts to.
+   * Fixed once the product has moved stock (ProductRules).
+   */
   public static final Field<Product, Long> UNIT_OF_MEASURE_ID = DEF.integer(
       "unitOfMeasureId", "unit_of_measure_id", Product::unitOfMeasureId, Product::setUnitOfMeasureId)
+      .required();
+
+  /**
+   * The unit a search, or a barcode without a unit, puts on a sales line:
+   * the stock unit or a sellable one of {@code units}. The stock unit when a
+   * create leaves it out (ProductRules).
+   */
+  public static final Field<Product, Long> SALES_UNIT_ID = DEF.integer(
+      "salesUnitId", "sales_unit_id", Product::salesUnitId, Product::setSalesUnitId)
+      .required();
+
+  /**
+   * The unit every price of the product is in (its dated prices, price
+   * changes, unitAmount): the stock unit or one of {@code units}. Chosen
+   * when the product is created, the stock unit when left out; afterwards it
+   * only follows the stock unit when that is changed (ProductRules).
+   */
+  public static final Field<Product, Long> PRICE_UNIT_ID = DEF.integer(
+      "priceUnitId", "price_unit_id", Product::priceUnitId, Product::setPriceUnitId)
       .required();
 
   /**
    * The current regular price (docs/ARCHITECTURE.md §32.1): given when the
    * product is created (its first dated price), then changed only by price
    * changes (§32.4), which keep it equal to today's regular price. Documents
-   * ask PricingApi for the price on their date.
+   * ask PricingApi for the price on their date. Per one of the price unit.
    */
   public static final Field<Product, BigDecimal> UNIT_AMOUNT = DEF.unitPrice(
       "unitAmount", "unit_amount", Product::unitAmount, Product::setUnitAmount)
@@ -85,9 +111,21 @@ public class Product extends StandardEntity {
       "unitCost", "unit_cost", Product::unitCost, Product::setUnitCost)
       .min("0").readPermission(ItemsApi.COST_READ);
 
-  /** The unit the product is sold in; filters like "unitOfMeasure.code". */
+  /** The stock unit; filters like "unitOfMeasure.code". */
   public static final Relation<Product, UnitOfMeasure> UNIT_OF_MEASURE_REL = DEF.manyToOne(
       "unitOfMeasure", () -> UnitOfMeasure.DEF, "unit_of_measure_id");
+
+  /** Filters like "salesUnit.code". */
+  public static final Relation<Product, UnitOfMeasure> SALES_UNIT_REL = DEF.manyToOne(
+      "salesUnit", () -> UnitOfMeasure.DEF, "sales_unit_id");
+
+  /** Filters like "priceUnit.code". */
+  public static final Relation<Product, UnitOfMeasure> PRICE_UNIT_REL = DEF.manyToOne(
+      "priceUnit", () -> UnitOfMeasure.DEF, "price_unit_id");
+
+  /** Its other units and their conversions (docs/ARCHITECTURE.md §33.17), saved with the product. */
+  public static final Relation<Product, ProductUnit> UNITS_REL = DEF.oneToMany(
+      "units", () -> ProductUnit.DEF, "product_id");
 
   /** The currency of unitAmount; filters like "currency.code". */
   public static final Relation<Product, Currency> CURRENCY_REL = DEF.manyToOne(
@@ -170,6 +208,22 @@ public class Product extends StandardEntity {
 
   public void setUnitOfMeasureId(Long unitOfMeasureId) {
     this.unitOfMeasureId = unitOfMeasureId;
+  }
+
+  public Long salesUnitId() {
+    return salesUnitId;
+  }
+
+  public void setSalesUnitId(Long salesUnitId) {
+    this.salesUnitId = salesUnitId;
+  }
+
+  public Long priceUnitId() {
+    return priceUnitId;
+  }
+
+  public void setPriceUnitId(Long priceUnitId) {
+    this.priceUnitId = priceUnitId;
   }
 
   public BigDecimal unitAmount() {

@@ -6,7 +6,29 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-17 (latest): price adjustments and past prices
+## 2026-12-18 (latest): units with conversions, master data (step 6a)
+
+Not a roadmap ask: the master data units are counted in, for every module (ARCHITECTURE §33.17, §33.15 step 6a;
+API_GUIDE §5). Lines don't use it yet: the POS and back-office sales lines take it at 6b, inventory journals and price
+changes at 6c, so nothing changes on a cart or an invoice today.
+
+- **Units of measure** gain `decimals` (0 to 4, default 0): how many decimals a quantity in the unit may have.
+- **Products are documents now**: same routes and bodies as before, plus `GET /masterdata/products/new`,
+  `POST .../calculate`, and a `units` collection read and written with the product (`/meta` declares it editable,
+  like an employee's stores). A line is a unit and its ratio to the stock unit: `unitOfMeasureId`, `unitQuantity`,
+  `stockQuantity` ("16 FBM = 3 UN"), `isSellable`, `isPurchasable`. Errors on `units[i].unitOfMeasureId`:
+  `STOCK_UNIT`, `DUPLICATE_UNIT`; on `units`: `UNIT_IN_USE` (with `barcode`). An update event's `fields` now lists
+  only what really changed.
+- **Two new product fields**, in a new "Units" section with the stock unit (`unitOfMeasureId`, now labelled "Stock
+  unit"): `salesUnitId` and `priceUnitId` (in "Pricing"), each the stock unit when left out, refused with
+  `NOT_A_PRODUCT_UNIT` or `NOT_SELLABLE`. `priceUnitId` is chosen on create and then always in `_meta.locked`;
+  `unitOfMeasureId` joins `type` there once the product has moved stock. A new product priced per board foot needs
+  its FBM line in the same `POST`, which the document form already does.
+- **Barcodes** gain `unitOfMeasureId` (null: the sales unit), in the product's barcodes collection too; `quantity` is
+  now "Quantity per scan" of that unit. `GET /masterdata/products/lookup` answers `unitOfMeasureId` (the barcode's,
+  else the sales unit).
+
+## 2026-12-17: price adjustments and past prices
 
 POS step 5c. Full contract in API_GUIDE §13r (and §13n, §13o, §13p), design in ARCHITECTURE §33.10 and §33.15 step
 5c.

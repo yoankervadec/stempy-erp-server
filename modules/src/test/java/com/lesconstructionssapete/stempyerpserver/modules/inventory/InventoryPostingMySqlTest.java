@@ -109,13 +109,16 @@ class InventoryPostingMySqlTest {
             INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
               (1, 2, 'HW', 'Hardware', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 3, 'HW', 'Hardware', 3, 3, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     StringBuilder products = new StringBuilder("""
-        INSERT INTO products (id, company_id, product_no, name, type, unit_cost, unit_of_measure_id, unit_amount,
+        INSERT INTO products (id, company_id, product_no, name, type, unit_cost, unit_of_measure_id, sales_unit_id, price_unit_id,
+                              unit_amount,
                               currency_id, product_category_id, created_by, updated_by, version, tax_category_code,
                               costing_method, is_enabled, created_at, updated_at) VALUES """);
     String rest = ", 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())";
     // unit, amount 1, currency: each company's own UN and CAD (the base profile's)
-    String acme = seed.idOf("units_of_measure", ACME, "UN") + ", 1, " + seed.idOf("currencies", ACME, "CAD");
-    String other = seed.idOf("units_of_measure", OTHER, "UN") + ", 1, " + seed.idOf("currencies", OTHER, "CAD");
+    long acmeUnit = seed.idOf("units_of_measure", ACME, "UN");
+    long otherUnit = seed.idOf("units_of_measure", OTHER, "UN");
+    String acme = acmeUnit + ", " + acmeUnit + ", " + acmeUnit + ", 1, " + seed.idOf("currencies", ACME, "CAD");
+    String other = otherUnit + ", " + otherUnit + ", " + otherUnit + ", 1, " + seed.idOf("currencies", OTHER, "CAD");
     for (int i = 1; i <= 40; i++) {
       products.append("(").append(i).append(", 2, 'P-").append(i).append("', 'Product ").append(i)
           .append("', 'INVENTORY', NULL, ").append(acme).append(", 1, 2, 2").append(rest).append(", ");
@@ -370,8 +373,15 @@ class InventoryPostingMySqlTest {
         admin);
     assertEquals(422, r.statusCode(), r.body());
     assertEquals("LOCKED", MySqlTestStack.json(r).get("errors").get(0).get("code").asText());
+    // and its stock unit (§33.17); the price unit is fixed for every product that exists
+    r = stack.send("PATCH", "/masterdata/products/12", "{\"version\":0,\"unitOfMeasureId\":%d}".formatted(
+        stack.idOf("units_of_measure", 2, "KG")), admin);
+    assertEquals(422, r.statusCode(), r.body());
+    assertEquals("LOCKED", MySqlTestStack.json(r).get("errors").get(0).get("code").asText());
     var meta = MySqlTestStack.json(stack.send("GET", "/masterdata/products/12", null, admin)).get("_meta");
-    assertEquals("type", meta.get("locked").get(0).asText());
+    List<String> locked = new ArrayList<>();
+    meta.get("locked").forEach(f -> locked.add(f.asText()));
+    assertEquals(List.of("priceUnitId", "type", "unitOfMeasureId"), locked);
     assertFalse(meta.get("can").get("delete").asBoolean());
     assertEquals(409, stack.send("DELETE", "/masterdata/products/12?version=0", null, admin).statusCode());
     // other fields still change

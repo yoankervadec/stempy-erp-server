@@ -18,8 +18,14 @@ product.field.name:
   en: Description
   fr: Description
 product.field.unitOfMeasureId:
-  en: Unit of measure
-  fr: Unité de mesure
+  en: Stock unit
+  fr: Unité de stock
+product.field.salesUnitId:
+  en: Sales unit
+  fr: Unité de vente
+product.field.priceUnitId:
+  en: Price unit
+  fr: Unité de prix
 product.field.unitAmount:
   en: Unit price
   fr: Prix unitaire
@@ -49,6 +55,38 @@ product.section.pricing:
 product.section.inventory:
   en: Inventory
   fr: Inventaire
+product.section.units:
+  en: Units
+  fr: Unités
+
+# product units (docs/ARCHITECTURE.md §33.17)
+productUnit:
+  en: Product units
+  fr: Unités de produits
+productUnit.one:
+  en: Product unit
+  fr: Unité de produit
+productUnit.field.productId:
+  en: Product
+  fr: Produit
+productUnit.field.unitOfMeasureId:
+  en: Unit
+  fr: Unité
+productUnit.field.unitQuantity:
+  en: Quantity in this unit
+  fr: Quantité dans cette unité
+productUnit.field.stockQuantity:
+  en: Equals, in stock unit
+  fr: Égale, en unité de stock
+productUnit.field.isSellable:
+  en: Sellable
+  fr: Vendable
+productUnit.field.isPurchasable:
+  en: Purchasable
+  fr: Achetable
+product.collection.units:
+  en: Units
+  fr: Unités
 
 enum.ProductType.INVENTORY:
   en: Inventory
@@ -77,9 +115,12 @@ productBarcode.field.productId:
 productBarcode.field.barcode:
   en: Barcode
   fr: Code-barres
+productBarcode.field.unitOfMeasureId:
+  en: Unit
+  fr: Unité
 productBarcode.field.quantity:
-  en: Units per scan
-  fr: Unités par lecture
+  en: Quantity per scan
+  fr: Quantité par lecture
 productBarcode.field.isPrimary:
   en: Primary
   fr: Principal
@@ -102,3 +143,13 @@ error.PRIMARY_REQUIRED:
   fr: rendez plutôt un autre code-barres du produit principal
 error.UNKNOWN_TAX_CATEGORY:
   fr: Aucune catégorie de taxe active {code}
+error.STOCK_UNIT:
+  fr: est l'unité de stock du produit, dont le rapport est 1 = 1
+error.DUPLICATE_UNIT:
+  fr: est déjà dans la liste
+error.NOT_A_PRODUCT_UNIT:
+  fr: n'est ni l'unité de stock ni une des unités du produit
+error.NOT_SELLABLE:
+  fr: cette unité du produit n'est pas vendable
+error.UNIT_IN_USE:
+  fr: le code-barres {barcode} est lu dans une unité que le produit ne vendrait plus
