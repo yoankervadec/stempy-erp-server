@@ -27,6 +27,6 @@ public class LockJournalOperation implements Operation<LockJournalOperation.Inpu
   @Override
   public Optional<Loaded> execute(UnitOfWork uow, Input in) {
     return journals.lockJournal(uow, in.companyId(), in.journalId())
-        .map(j -> new Loaded(j, journals.lines(uow, j.id())));
+        .map(j -> new Loaded(j, journals.lines(uow, in.companyId(), j.id())));
   }
 }
