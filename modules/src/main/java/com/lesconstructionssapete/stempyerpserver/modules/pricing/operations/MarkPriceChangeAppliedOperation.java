@@ -10,6 +10,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingReposit
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
 
 /**
@@ -39,7 +40,7 @@ public class MarkPriceChangeAppliedOperation implements Operation<MarkPriceChang
 
   @Override
   public Void execute(UnitOfWork uow, Input in) {
-    if (prices.markApplied(uow, in.changeId(), in.at(), in.userId()) != 1) {
+    if (prices.markApplied(uow, new WriteContext(in.companyId(), in.userId(), in.at()), in.changeId()) != 1) {
       throw new IllegalStateException("Price change " + in.changeId() + " changed while it was being applied");
     }
     in.lines().forEach((id, l) -> prices.markLineApplied(uow, id, l.replaced(), l.changePercent()));
