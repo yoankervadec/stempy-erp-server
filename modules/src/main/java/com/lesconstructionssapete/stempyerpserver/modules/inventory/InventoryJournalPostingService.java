@@ -145,8 +145,9 @@ public class InventoryJournalPostingService {
     for (JournalLineRow line : lines) {
       EntryType type = opening(line) ? EntryType.OPENING
           : line.quantity().signum() >= 0 ? EntryType.POSITIVE_ADJ : EntryType.NEGATIVE_ADJ;
-      request = request.movement(new Movement(type, line.productId(), line.locationId(), line.quantity(),
-          line.unitCost(), null, line.id()));
+      // in the stock unit: the line's quantity and cost through the conversion it was made with (§33.17)
+      request = request.movement(new Movement(type, line.productId(), line.locationId(), line.stockQuantity(),
+          line.stockUnitCost(), null, line.id()));
     }
     PostingResult moved;
     try {

@@ -17,8 +17,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
  */
 public class WriteRegularPriceOperation implements Operation<WriteRegularPriceOperation.Input, Void> {
 
-  public record Input(long companyId, long productId, BigDecimal unitPrice, LocalDate startsOn, long changeId,
-      Instant at, long userId) {
+  public record Input(long companyId, long productId, BigDecimal unitPrice, long priceUnitId, LocalDate startsOn,
+      long changeId, Instant at, long userId) {
   }
 
   private final PricingRepository prices;
@@ -31,7 +31,7 @@ public class WriteRegularPriceOperation implements Operation<WriteRegularPriceOp
   public Void execute(UnitOfWork uow, Input in) {
     prices.closeRegularPrices(uow, in.companyId(), in.productId(), in.startsOn());
     prices.insertPrice(uow, new NewPrice(in.companyId(), in.productId(), PriceType.REGULAR, in.unitPrice(),
-        in.startsOn(), PriceSource.PRICE_CHANGE, in.changeId(), in.at(), in.userId()));
+        in.priceUnitId(), in.startsOn(), PriceSource.PRICE_CHANGE, in.changeId(), in.at(), in.userId()));
     return null;
   }
 }

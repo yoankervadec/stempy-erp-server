@@ -32,8 +32,9 @@ public class PricingRepository {
   }
 
   /** A new dated price. */
+  /** @param priceUnitId the unit unitPrice is per: the product's price unit */
   public record NewPrice(long companyId, long productId, PriceType priceType, BigDecimal unitPrice,
-      LocalDate startsOn, PriceSource sourceType, Long sourceId, Instant createdAt, long createdBy) {
+      long priceUnitId, LocalDate startsOn, PriceSource sourceType, Long sourceId, Instant createdAt, long createdBy) {
   }
 
   /** An approved change's new price for one product, not applied yet. */
@@ -124,6 +125,7 @@ public class PricingRepository {
         .set(ProductPrice.PRODUCT_ID, p.productId())
         .set(ProductPrice.PRICE_TYPE, p.priceType())
         .set(ProductPrice.UNIT_PRICE, p.unitPrice())
+        .set(ProductPrice.PRICE_UNIT_ID, p.priceUnitId())
         .set(ProductPrice.STARTS_ON, p.startsOn())
         .set(ProductPrice.SOURCE_TYPE, p.sourceType())
         .set(ProductPrice.SOURCE_ID, p.sourceId())

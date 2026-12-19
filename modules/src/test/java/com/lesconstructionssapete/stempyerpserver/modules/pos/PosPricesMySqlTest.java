@@ -113,10 +113,11 @@ class PosPricesMySqlTest {
     sql("UPDATE product_prices SET unit_price = 12.00, starts_on = ?, ends_on = ? WHERE product_id = ?",
         today.minusDays(30), today.minusDays(6), dated);
     sql("""
-        INSERT INTO product_prices (company_id, product_id, price_type, unit_price, starts_on, ends_on, source_type,
-          source_id, created_at, created_by) VALUES
-          (?, ?, 'REGULAR', 15.00, ?, NULL, 'PRICE_CHANGE', NULL, UTC_TIMESTAMP(), ?)""",
-        ACME, dated, today.minusDays(5), U1);
+        INSERT INTO product_prices (company_id, product_id, price_type, unit_price, price_unit_id, starts_on,
+          ends_on, source_type, source_id, created_at, created_by) VALUES
+          (?, ?, 'REGULAR', 15.00, (SELECT price_unit_id FROM products p WHERE p.id = ?), ?, NULL,
+            'PRICE_CHANGE', NULL, UTC_TIMESTAMP(), ?)""",
+        ACME, dated, dated, today.minusDays(5), U1);
   }
 
   @AfterAll

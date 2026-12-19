@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Product;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.units.UnitOfMeasure;
 import com.lesconstructionssapete.stempyerpserver.modules.users.User;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
@@ -15,7 +16,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.SortKey;
  * A dated price (docs/ARCHITECTURE.md §32.2), for the generic reads only: the
  * price history list and the product's FactBox. Written by postings (a new
  * product, an applied price change), never edited. Its currency is the
- * product's, read through the product relation.
+ * product's, read through the product relation; its unit, the product's
+ * price unit (§33.17), is written with it.
  */
 public final class ProductPrice {
 
@@ -31,6 +33,9 @@ public final class ProductPrice {
       PriceType.class, p -> p.priceType, (p, v) -> p.priceType = v).readOnly();
   public static final Field<ProductPrice, BigDecimal> UNIT_PRICE = DEF.unitPrice("unitPrice", "unit_price",
       p -> p.unitPrice, (p, v) -> p.unitPrice = v).readOnly().scale(4);
+  /** The unit the price is per: the product's price unit when it was written. */
+  public static final Field<ProductPrice, Long> PRICE_UNIT_ID = DEF.integer("priceUnitId", "price_unit_id",
+      p -> p.priceUnitId, (p, v) -> p.priceUnitId = v).readOnly();
   public static final Field<ProductPrice, LocalDate> STARTS_ON = DEF.date("startsOn", "starts_on",
       p -> p.startsOn, (p, v) -> p.startsOn = v).readOnly();
   public static final Field<ProductPrice, LocalDate> ENDS_ON = DEF.date("endsOn", "ends_on", p -> p.endsOn,
@@ -46,6 +51,8 @@ public final class ProductPrice {
 
   public static final Relation<ProductPrice, Product> PRODUCT_REL = DEF.manyToOne("product", () -> Product.DEF,
       "product_id");
+  public static final Relation<ProductPrice, UnitOfMeasure> PRICE_UNIT_REL = DEF.manyToOne("priceUnit",
+      () -> UnitOfMeasure.DEF, "price_unit_id");
   public static final Relation<ProductPrice, User> CREATED_BY_REL = DEF.manyToOne("createdByUser", () -> User.DEF,
       "created_by");
 
@@ -54,7 +61,7 @@ public final class ProductPrice {
     CREATED_BY.references(() -> User.DEF);
     SOURCE_ID.references(() -> PriceChange.DEF);
     DEF.titleField(STARTS_ON)
-        .listColumns(PRODUCT_ID, PRICE_TYPE, UNIT_PRICE, STARTS_ON, ENDS_ON, SOURCE_TYPE, SOURCE_ID)
+        .listColumns(PRODUCT_ID, PRICE_TYPE, UNIT_PRICE, PRICE_UNIT_ID, STARTS_ON, ENDS_ON, SOURCE_TYPE, SOURCE_ID)
         .defaultSort(SortKey.desc(STARTS_ON), SortKey.desc(ID));
   }
 
@@ -63,6 +70,7 @@ public final class ProductPrice {
   private Long productId;
   private PriceType priceType;
   private BigDecimal unitPrice;
+  private Long priceUnitId;
   private LocalDate startsOn;
   private LocalDate endsOn;
   private PriceSource sourceType;

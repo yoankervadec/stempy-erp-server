@@ -9,6 +9,7 @@ import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductUnits;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.LabelKeys;
@@ -28,6 +29,12 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  * name, the new price in large type, the product number as a Code 128 barcode
  * and in text, and the date the price takes effect. The template is
  * pdf/price-labels.html.
+ *
+ * <p>
+ * The price is the sales unit's (what a shelf sells by), converted from the
+ * price unit's to the cent; when the two differ, each says its unit and the
+ * price unit's follows in small type: "4.53 / PC", then "0.85 / FBM"
+ * (§33.17).
  *
  * <p>
  * Only an approved or applied change prints (409 NOT_APPROVED_YET): a draft's
@@ -66,8 +73,11 @@ public class PriceChangeLabelsService implements DocumentPrint {
     List<Map<String, Object>> lines = lines(doc);
     List<Long> productIds = lines.stream()
         .map(l -> ((Number) l.get(PriceChangeLine.PRODUCT_ID.name())).longValue()).toList();
-    Map<Long, ProductInfo> products = uowFactory.executeReadOnly(uow -> items.products(uow, rc.companyId(),
-        productIds));
+    record Loaded(Map<Long, ProductInfo> products, Map<Long, ProductUnits> units) {
+    }
+    Loaded loaded = uowFactory.executeReadOnly(uow -> new Loaded(items.products(uow, rc.companyId(), productIds),
+        items.units(uow, rc.companyId(), productIds)));
+    Map<Long, ProductInfo> products = loaded.products();
 
     String from = c.label("Price as of", "priceChange.print.from");
     List<Map<String, Object>> labels = new ArrayList<>();
@@ -79,7 +89,15 @@ public class PriceChangeLabelsService implements DocumentPrint {
       Map<String, Object> m = new HashMap<>();
       m.put("name", p.name());
       m.put("productNo", p.productNo());
-      m.put("price", f.price((BigDecimal) line.get(PriceChangeLine.NEW_PRICE.name()), p.currencyCode()));
+      BigDecimal newPrice = (BigDecimal) line.get(PriceChangeLine.NEW_PRICE.name());
+      ProductUnits u = loaded.units().get(p.id());
+      if (u == null || u.salesUnitId() == u.priceUnitId()) {
+        m.put("price", f.price(newPrice, p.currencyCode()));
+        m.put("priceUnit", false);
+      } else {
+        m.put("price", f.price(u.priceIn(u.sales(), newPrice), p.currencyCode()) + " / " + u.sales().code());
+        m.put("priceUnit", f.price(newPrice, p.currencyCode()) + " / " + u.price().code());
+      }
       // the primary barcode, which the scanner and the supplier's packaging share; else the product number
       String code = p.primaryBarcode() != null ? p.primaryBarcode() : p.productNo();
       m.put("barcode", Code128.svg(code).orElse(""));

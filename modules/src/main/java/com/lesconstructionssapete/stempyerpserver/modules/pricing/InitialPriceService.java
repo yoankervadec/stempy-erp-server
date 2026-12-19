@@ -30,7 +30,9 @@ public class InitialPriceService {
       return; // required: a create without it is refused before it is written
     }
     BigDecimal unitPrice = price.newValue() instanceof BigDecimal d ? d : new BigDecimal(price.newValue().toString());
+    // required, and the stock unit when the create leaves it out (ProductService): always in the created row
+    long priceUnitId = ((Number) created.change(Product.PRICE_UNIT_ID).newValue()).longValue();
     writeInitial.execute(uow, new WriteInitialPriceOperation.Input(created.companyId(), created.id(), unitPrice,
-        created.occurredAt(), created.userId()));
+        priceUnitId, created.occurredAt(), created.userId()));
   }
 }

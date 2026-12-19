@@ -107,6 +107,19 @@ public record UnitConversion(BigDecimal unitQuantity, BigDecimal stockQuantity) 
   }
 
   /**
+   * A cost per one of this unit as a cost per one of the stock unit, at
+   * {@code scale} decimals (a unit cost keeps 6): what an inventory journal
+   * line's cost, given per its unit, posts at. 400.00 a bundle of "1 BDL =
+   * 208 PC" is 1.923077 a piece.
+   */
+  public BigDecimal costToStock(BigDecimal unitCost, int scale) {
+    if (isOne()) {
+      return unitCost;
+    }
+    return unitCost.multiply(unitQuantity).divide(stockQuantity, scale, RoundingMode.HALF_UP);
+  }
+
+  /**
    * Whether {@code quantity} has no more than {@code decimals} decimals once
    * its trailing zeros are dropped: 3.50 fits 1, 8.33 doesn't fit 0.
    */
