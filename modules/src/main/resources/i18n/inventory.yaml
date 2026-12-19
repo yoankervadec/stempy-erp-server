@@ -296,6 +296,15 @@ inventoryJournalLine.field.locationId:
 inventoryJournalLine.field.quantity:
   en: Quantity
   fr: Quantité
+inventoryJournalLine.field.unitOfMeasureId:
+  en: Unit
+  fr: Unité
+inventoryJournalLine.field.unitQuantity:
+  en: Unit quantity
+  fr: Quantité de l'unité
+inventoryJournalLine.field.stockQuantity:
+  en: Stock quantity
+  fr: Quantité en stock
 inventoryJournalLine.field.unitCost:
   en: Unit cost
   fr: Coût unitaire

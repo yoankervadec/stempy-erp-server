@@ -6,7 +6,28 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-18 (latest): sales lines in a product's units (step 6b)
+## 2026-12-19 (latest): journals, price changes and shelf labels in a product's units (step 6c)
+
+POS step 6c, the last of step 6. Full contract in API_GUIDE §13b (inventory journals) and §13d (prices); design in
+ARCHITECTURE §33.17 and §33.15 step 6c.
+
+- **Inventory journal lines name a unit**: `unitOfMeasureId`, any unit the product is counted in (the stock unit or
+  one of its `units`, sellable or not); left out, the stock unit, as before. Read-only `unitQuantity` and
+  `stockQuantity` give its ratio. Offer the product's units as the choices; new refusals on
+  `lines[i].unitOfMeasureId`: `NOT_A_PRODUCT_UNIT`, `UNIT_DISABLED` (`code`).
+- **`quantity` and `unitCost` are in the line's unit**: 2 BDL at 400.00 is 400.00 a bundle; posting moves 416
+  pieces. Journals keep 4 decimals in any unit (no `TOO_MANY_DECIMALS` here). A quantity that is less than 0.0001 of
+  the stock unit once converted is `lines[i].quantity: ZERO`. The `NEGATIVE_STOCK` / `INSUFFICIENT_STOCK` warnings'
+  `onHand` is in the stock unit.
+- **Prices say their unit**: price change lines and the price history (`QUERY /pricing/prices`) gain read-only
+  `priceUnitId`, the product's price unit. Show it beside `newPrice`, `currentPrice` and `unitPrice` ("0.85 / FBM").
+- **Margins on price changes** are now against the cost per the price unit. `unitCost` on the line is unchanged (per
+  the stock unit); for a product priced in another unit it no longer compares directly with the prices, so label it
+  per its unit if you show both. `BELOW_COST` gains `params.code` (the price unit) and its `unitCost` is per that unit.
+- **Shelf labels** print the sales unit's price; when the price unit differs, both with their unit ("4,80 $ / UN",
+  then "0,90 $ / FBM" in small type). Nothing to change in the client.
+
+## 2026-12-18: sales lines in a product's units (step 6b)
 
 POS step 6b. Full contract in API_GUIDE §13l (cart, scans, catalog), §13q (returns without a receipt) and §13
 (invoices); design in ARCHITECTURE §33.17 and §33.15 step 6b.

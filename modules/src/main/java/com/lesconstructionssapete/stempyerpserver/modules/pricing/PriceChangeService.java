@@ -13,6 +13,7 @@ import java.util.Set;
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductUnits;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingRepository.PendingPrice;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingRepository.PriceRow;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindPendingPricesOperation;
@@ -29,10 +30,12 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  * it would be saved, on every save and POST .../calculate.
  *
  * <p>
- * calculate: numbers the lines; per line, the product's currency, the price
- * it would replace on the effective date as things stand (applied prices and
- * other approved changes), the change in percent, the product's cost and the
- * margin at the new price; a line without a new price gets the current one.
+ * calculate: numbers the lines; per line, the product's currency and price
+ * unit, the price it would replace on the effective date as things stand
+ * (applied prices and other approved changes), the change in percent, the
+ * product's cost (per its stock unit) and the margin at the new price,
+ * against that cost converted to the price unit (§33.17); a line without a
+ * new price gets the current one.
  * Warns of a date already past (approval refuses
  * it), a price below cost, a price that doesn't change, a disabled product.
  *
@@ -43,6 +46,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 public class PriceChangeService implements DocumentRules {
 
   static final String LINES = PriceChange.LINES_REL.name();
+
+  /** A unit cost's decimals (products.unit_cost). */
+  private static final int COST_SCALE = 6;
 
   private final ItemsApi items;
   private final CompanyApi company;
@@ -121,6 +127,7 @@ public class PriceChangeService implements DocumentRules {
       return;
     }
     Map<Long, ProductInfo> products = items.products(uow, rc.companyId(), productIds);
+    Map<Long, ProductUnits> units = items.units(uow, rc.companyId(), productIds);
     Map<Long, BigDecimal> currentPrices = currentPrices(uow, rc.companyId(), products, date, draft.id().orElse(null));
     Optional<Long> baseCurrency = company.baseCurrencyId(uow, rc.companyId());
 
@@ -132,10 +139,14 @@ public class PriceChangeService implements DocumentRules {
         continue;
       }
       draft.set(LINES, i, PriceChangeLine.CURRENCY_ID.name(), p.currencyId());
+      draft.set(LINES, i, PriceChangeLine.PRICE_UNIT_ID.name(), p.priceUnitId());
       BigDecimal current = currentPrices.get(p.id());
       draft.set(LINES, i, PriceChangeLine.CURRENT_PRICE.name(), current);
       boolean sameCurrency = baseCurrency.isPresent() && baseCurrency.get() == p.currencyId();
-      BigDecimal cost = sameCurrency ? p.unitCost() : null;
+      // the prices are per the price unit, the cost per the stock unit: compared per the price unit
+      ProductUnits u = units.get(p.id());
+      BigDecimal cost = !sameCurrency || p.unitCost() == null ? null
+          : u == null ? p.unitCost() : u.price().conversion().costFromStock(p.unitCost(), COST_SCALE);
       draft.set(LINES, i, PriceChangeLine.UNIT_COST.name(), p.unitCost());
       BigDecimal next = draft.decimal(LINES, i, PriceChangeLine.NEW_PRICE.name());
       if (next == null && current != null) {
@@ -155,10 +166,12 @@ public class PriceChangeService implements DocumentRules {
       if (cost != null && next.compareTo(cost) < 0) {
         // the cost itself only to who may see it (ItemsApi.COST_READ); "below cost" to anyone pricing
         String shown = cost.stripTrailingZeros().toPlainString();
+        String priceUnitCode = u == null ? "" : u.price().code();
         boolean seesCost = rc.hasPermission(ItemsApi.COST_READ);
         draft.warn(at + PriceChangeLine.NEW_PRICE.name(), "BELOW_COST",
-            seesCost ? "below the product's cost of " + shown : "below the product's cost",
-            seesCost ? Map.of("unitCost", shown) : Map.of());
+            seesCost ? "below the product's cost of " + shown + " per " + priceUnitCode
+                : "below the product's cost",
+            seesCost ? Map.of("unitCost", shown, "code", priceUnitCode) : Map.of());
       }
       if (current != null && next.compareTo(current) == 0) {
         draft.warn(at + PriceChangeLine.NEW_PRICE.name(), "NO_CHANGE", "the price doesn't change", Map.of());

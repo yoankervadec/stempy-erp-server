@@ -234,7 +234,8 @@ public class InventoryModule implements ERPModule {
         .promoted(InventoryJournal.POSTING_DATE, InventoryJournal.STATUS)
         .collection(InventoryJournal.LINES_REL, c -> c
             .columns(InventoryJournalLine.LINE_TYPE, InventoryJournalLine.PRODUCT_ID,
-                InventoryJournalLine.LOCATION_ID, InventoryJournalLine.QUANTITY, InventoryJournalLine.UNIT_COST,
+                InventoryJournalLine.LOCATION_ID, InventoryJournalLine.QUANTITY, InventoryJournalLine.UNIT_OF_MEASURE_ID,
+                InventoryJournalLine.UNIT_COST,
                 InventoryJournalLine.REASON_CODE, InventoryJournalLine.AMOUNT)
             .footerSum(InventoryJournalLine.AMOUNT)
             .editable())

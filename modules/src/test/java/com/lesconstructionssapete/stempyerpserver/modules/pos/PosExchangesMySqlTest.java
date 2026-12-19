@@ -279,11 +279,13 @@ class PosExchangesMySqlTest {
     LocalDate today = LocalDate.now();
     sql("UPDATE product_prices SET starts_on = ? WHERE product_id = ?", today.minusDays(10), post);
     sql("""
-        INSERT INTO product_prices (company_id, product_id, price_type, unit_price, starts_on, ends_on, source_type,
-          source_id, created_at, created_by) VALUES
-          (?, ?, 'REGULAR', 18.00, ?, ?, 'PRICE_CHANGE', NULL, UTC_TIMESTAMP(), ?),
-          (?, ?, 'REGULAR', 15.00, ?, ?, 'PRICE_CHANGE', NULL, UTC_TIMESTAMP(), ?)""",
-        ACME, post, today.minusDays(60), today.minusDays(31), U1, ACME, post, today.minusDays(30),
+        INSERT INTO product_prices (company_id, product_id, price_type, unit_price, price_unit_id, starts_on,
+          ends_on, source_type, source_id, created_at, created_by) VALUES
+          (?, ?, 'REGULAR', 18.00, (SELECT price_unit_id FROM products p WHERE p.id = ?), ?, ?,
+            'PRICE_CHANGE', NULL, UTC_TIMESTAMP(), ?),
+          (?, ?, 'REGULAR', 15.00, (SELECT price_unit_id FROM products p WHERE p.id = ?), ?, ?,
+            'PRICE_CHANGE', NULL, UTC_TIMESTAMP(), ?)""",
+        ACME, post, post, today.minusDays(60), today.minusDays(31), U1, ACME, post, post, today.minusDays(30),
         today.minusDays(11), U1);
 
     Till desk = signIn(openTill(cashier), cashier);

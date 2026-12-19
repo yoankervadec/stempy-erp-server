@@ -20,7 +20,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
  */
 public class WriteInitialPriceOperation implements Operation<WriteInitialPriceOperation.Input, Void> {
 
-  public record Input(long companyId, long productId, BigDecimal unitPrice, Instant createdAt, long userId) {
+  public record Input(long companyId, long productId, BigDecimal unitPrice, long priceUnitId, Instant createdAt,
+      long userId) {
   }
 
   private final PricingRepository prices;
@@ -34,7 +35,7 @@ public class WriteInitialPriceOperation implements Operation<WriteInitialPriceOp
     ZoneId zone = prices.companyTimeZone(uow, in.companyId()).map(WriteInitialPriceOperation::zone)
         .orElse(ZoneOffset.UTC);
     prices.insertPrice(uow, new NewPrice(in.companyId(), in.productId(), PriceType.REGULAR, in.unitPrice(),
-        LocalDate.ofInstant(in.createdAt(), zone), PriceSource.INITIAL, null, in.createdAt(), in.userId()));
+        in.priceUnitId(), LocalDate.ofInstant(in.createdAt(), zone), PriceSource.INITIAL, null, in.createdAt(), in.userId()));
     return null;
   }
 

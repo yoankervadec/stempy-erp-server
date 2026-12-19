@@ -1360,13 +1360,14 @@ POST /inventory/journals
 | `lineType` | `OPENING` (incoming only) or `ADJUSTMENT` (default; either way) |
 | `productId` | an `INVENTORY` product of your company (`NOT_AN_INVENTORY_PRODUCT`) |
 | `locationId` | an enabled location of your company (`LOCATION_DISABLED`) |
-| `quantity` | signed, in the product's base unit, 4 decimals: above zero brings stock in; not zero (`ZERO`); above zero on an `OPENING` line (`MUST_BE_POSITIVE`) |
-| `unitCost` | incoming lines only (`NOT_INCOMING`), ≥ 0, 6 decimals, base currency. Left out: the location's average cost, else the product's `unitCost` (else posting is `409 NO_COST`) |
+| `unitOfMeasureId` | any unit the product is counted in, the stock unit or one of its `units`, sellable or not (`NOT_A_PRODUCT_UNIT`; a disabled unit: `UNIT_DISABLED`). Left out: the stock unit. Read-only beside it: `unitQuantity` and `stockQuantity`, the unit's ratio to the stock unit when the line took the unit, kept while the line keeps its product and unit |
+| `quantity` | signed, in the line's unit, 4 decimals whatever the unit's `decimals` (a journal may correct half a piece): above zero brings stock in; not zero, nor less than 0.0001 of the stock unit once converted (`ZERO`); above zero on an `OPENING` line (`MUST_BE_POSITIVE`) |
+| `unitCost` | incoming lines only (`NOT_INCOMING`), ≥ 0, 6 decimals, base currency, **per one of the line's unit** (2 `BDL` at 400.00 is 400.00 a bundle). Left out: the location's average cost, else the product's `unitCost` (else posting is `409 NO_COST`) |
 | `reasonCode` | optional, max 50 |
 
-**Computed**: each line's `lineNo`. At posting: each line's `amount` (the value it moved, signed, base currency) and `entryId` (its ledger entry), the header's `totalValue`.
+**Computed**: each line's `lineNo`, `unitQuantity` and `stockQuantity`. Posting moves `quantity × stockQuantity / unitQuantity` of the stock unit (4 decimals) at `unitCost × unitQuantity / stockQuantity` (6 decimals): 2 bundles of 208 pieces at 400.00 move 416 pieces at 1.923077, `amount` 800.00. At posting: each line's `amount` (the value it moved, signed, base currency) and `entryId` (its ledger entry), the header's `totalValue`.
 
-**Warnings while editing**: a line that takes stock below zero as things stand (the journal's earlier lines counted): `NEGATIVE_STOCK` on its `quantity`, or `INSUFFICIENT_STOCK` where the location (or, with none of its own, the company) blocks it, which posting will refuse.
+**Warnings while editing**: a line that takes stock below zero as things stand (the journal's earlier lines counted, in the stock unit; `onHand` in `params` is in the stock unit): `NEGATIVE_STOCK` on its `quantity`, or `INSUFFICIENT_STOCK` where the location (or, with none of its own, the company) blocks it, which posting will refuse.
 
 ### Posting a journal
 
@@ -1443,7 +1444,7 @@ A product's price is kept by date (docs/ARCHITECTURE.md §32). The price given w
 { "where": { "field": "productId", "op": "equals", "value": 12 } }
 ```
 
-Each row: `priceType` (`REGULAR`), `unitPrice`, `startsOn`, `endsOn` (null: still in force), `sourceType` (`INITIAL` or `PRICE_CHANGE`), `sourceId` (the price change).
+Each row: `priceType` (`REGULAR`), `unitPrice`, `priceUnitId` (the unit the price is per: the product's price unit, ARCHITECTURE §33.17), `startsOn`, `endsOn` (null: still in force), `sourceType` (`INITIAL` or `PRICE_CHANGE`), `sourceId` (the price change).
 
 **A price change** (document routes at `/pricing/price-changes`, permissions `pricing.priceChange.read` / `.create` / `.update` / `.delete`):
 
@@ -1453,7 +1454,7 @@ POST /pricing/price-changes
   "lines": [ { "productId": 12, "newPrice": "27.99" }, { "productId": 15, "newPrice": "4.49" } ] }
 ```
 
-- Each line comes back with `currentPrice` (the price on that date as things stand, approved changes included), `changePercent`, `unitCost` and `marginPercent`. Warnings: `DATE_IN_PAST`, `BELOW_COST`, `NO_CHANGE`, `PRODUCT_DISABLED`.
+- Each line comes back with `priceUnitId` (the product's price unit: `newPrice` and `currentPrice` are per one of it), `currentPrice` (the price on that date as things stand, approved changes included), `changePercent`, `unitCost` (per the product's **stock** unit, as the product holds it) and `marginPercent` (against the cost converted to the price unit: 4.00 a piece is 0.75 a board foot for "16 FBM = 3 UN"). Warnings: `DATE_IN_PAST`, `BELOW_COST` (also against the cost per the price unit; to who may read costs, `params` `unitCost` per the price unit and its `code`), `NO_CHANGE`, `PRODUCT_DISABLED`.
 - Refused on save: `lines` `NO_LINES`, `lines[i].productId` `DUPLICATE_PRODUCT`.
 - **Approve**: `POST /pricing/price-changes/{id}/approve` (`{"version": n}` optional; permission `pricing.priceChange.approve`). The change gets its number (`PC-000001`) and is locked. Dated today, it applies at once (`status` `APPLIED`, the products' `unitAmount` updated); dated later, the job `pricing.apply-price-changes` applies it on that date (it runs every 15 minutes).
 - **Cancel**: `POST /pricing/price-changes/{id}/cancel`, an approved change that hasn't taken effect.
@@ -1480,7 +1481,7 @@ POST /pricing/price-changes/{id}/adjust-prices
 - `adjust-prices` sets each line's `newPrice`, on every line or only the category's. With `percent` (-99.99 to 1000): the **current** price raised by it, so running it twice doesn't compound. Then `ending` (0 to 0.99: 0.99 gives 12.99, 0 whole dollars) brings it to that ending, `rounding` `UP` (default), `NEAREST` or `DOWN`. Without `percent`, the line's new price as it is gets the ending. 5% then .99 up: 10.00 gives 10.99, 7.50 gives 7.99.
 - Refusals: `409 NOT_A_DRAFT` and `409 VERSION_CONFLICT` (with `current`); `422 productCategoryId: NO_PRODUCTS` (nothing to add), `422 percent: REQUIRED` (neither a percentage nor an ending), `422 lines` or `productCategoryId: NO_LINES` (no line to adjust).
 
-**Shelf labels**: `GET /pricing/price-changes/{id}/pdf` (`pricing.priceChange.read`; `?language=en`, `?download=true`, and `POST /pricing/price-changes/pdf/bulk` like every print) is a sheet of labels to cut, three across, one per line: the product's name, the new price, the product number as a Code 128 barcode and in text, and the date it takes effect. Only an approved or applied change prints (`409 NOT_APPROVED_YET`): its `_meta.can.print` is false before that, and after a cancel.
+**Shelf labels**: `GET /pricing/price-changes/{id}/pdf` (`pricing.priceChange.read`; `?language=en`, `?download=true`, and `POST /pricing/price-changes/pdf/bulk` like every print) is a sheet of labels to cut, three across, one per line: the product's name, the new price in the product's sales unit (converted from the price unit to the cent) and, when the price unit differs, both with their unit and the price unit's price below ("4,53 $ / UN", then "0,85 $ / FBM"), the product number as a Code 128 barcode and in text, and the date it takes effect. Only an approved or applied change prints (`409 NOT_APPROVED_YET`): its `_meta.can.print` is false before that, and after a cancel.
 
 A sales invoice line takes the product's price **on the invoice date**: a backdated invoice gets the price of that day.
 

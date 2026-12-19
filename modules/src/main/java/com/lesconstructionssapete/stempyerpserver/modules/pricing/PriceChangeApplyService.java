@@ -87,7 +87,7 @@ public class PriceChangeApplyService {
       }
       BigDecimal replaced = before.get(line.productId()) instanceof PriceRow r ? r.unitPrice() : product.unitAmount();
       writeRegular.execute(uow, new WriteRegularPriceOperation.Input(companyId, line.productId(), line.newPrice(),
-          change.effectiveDate(), change.id(), now, userId));
+          product.priceUnitId(), change.effectiveDate(), change.id(), now, userId));
       items.setCurrentPrice(uow, new PriceUpdate(companyId, line.productId(), line.newPrice(), userId, requestId,
           now, change.changeNo()));
       applied.put(line.id(), new AppliedLine(replaced, PriceMath.changePercent(replaced, line.newPrice())));

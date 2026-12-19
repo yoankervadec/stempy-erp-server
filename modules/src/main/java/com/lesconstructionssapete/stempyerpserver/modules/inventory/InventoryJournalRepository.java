@@ -13,6 +13,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
 import com.lesconstructionssapete.stempyerpserver.platform.query.Update;
 import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
+import com.lesconstructionssapete.stempyerpserver.shared.UnitConversion;
 
 /**
  * The inventory setup and journals beyond the document routes
@@ -34,10 +35,27 @@ public class InventoryJournalRepository {
   public record JournalRow(long id, long version, JournalStatus status, LocalDate postingDate, String description) {
   }
 
-  /** A journal's line as posting reads it, in line order. */
+  /**
+   * A journal's line as posting reads it, in line order: its quantity and
+   * unit cost in its own unit, which {@code conversion} takes to the stock
+   * unit (§33.17).
+   */
   public record JournalLineRow(long id, long lineNo, JournalLineType lineType, long productId, long locationId,
-      BigDecimal quantity, BigDecimal unitCost) {
+      BigDecimal quantity, BigDecimal unitCost, UnitConversion conversion) {
+
+    /** The quantity in the stock unit, 4 decimals. */
+    public BigDecimal stockQuantity() {
+      return conversion.toStock(quantity);
+    }
+
+    /** The unit cost per one of the stock unit, 6 decimals; null when the line gives none. */
+    public BigDecimal stockUnitCost() {
+      return unitCost == null ? null : conversion.costToStock(unitCost, COST_SCALE);
+    }
   }
+
+  /** A unit cost's decimals (inventory_journal_lines.unit_cost). */
+  static final int COST_SCALE = 6;
 
   /** What posting writes on the header. */
   public record Posted(long id, long companyId, long version, String journalNo, BigDecimal totalValue,
@@ -88,7 +106,8 @@ public class InventoryJournalRepository {
         .map(l -> new JournalLineRow(l.id(), InventoryJournalLine.LINE_NO.get(l),
             InventoryJournalLine.LINE_TYPE.get(l), InventoryJournalLine.PRODUCT_ID.get(l),
             InventoryJournalLine.LOCATION_ID.get(l), InventoryJournalLine.QUANTITY.get(l),
-            InventoryJournalLine.UNIT_COST.get(l)))
+            InventoryJournalLine.UNIT_COST.get(l), UnitConversion.of(InventoryJournalLine.UNIT_QUANTITY.get(l),
+                InventoryJournalLine.STOCK_QUANTITY.get(l))))
         .toList();
   }
 

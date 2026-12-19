@@ -22,6 +22,9 @@ productPrice.field.priceType:
 productPrice.field.unitPrice:
   en: Unit price
   fr: Prix unitaire
+productPrice.field.priceUnitId:
+  en: Price unit
+  fr: Unité de prix
 productPrice.field.startsOn:
   en: From
   fr: Du
@@ -164,6 +167,9 @@ priceChangeLine.field.productId:
 priceChangeLine.field.currencyId:
   en: Currency
   fr: Devise
+priceChangeLine.field.priceUnitId:
+  en: Price unit
+  fr: Unité de prix
 priceChangeLine.field.currentPrice:
   en: Current price
   fr: Prix actuel
