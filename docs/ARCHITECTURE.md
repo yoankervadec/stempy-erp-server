@@ -835,7 +835,8 @@ public class SalesOrderRepository {
 
 ```java
 List<ProductBarcode> barcodes = Select.from(ProductBarcode.DEF)
-    .where(ProductBarcode.PRODUCT_ID.eq(productId))      // eq, ne (null-safe), gt, ge, lt, le, in, isNull, isNotNull
+    .where(ProductBarcode.PRODUCT_ID.eq(productId))      // eq, ne (null-safe), gt, ge, lt, le, contains, startsWith,
+                                                         // in, isNull, isNotNull
     .orderBy(ProductBarcode.DEF.id())
     .forUpdate()
     .list(uow, companyId);                               // whole entities: every field of the DEF
@@ -848,6 +849,7 @@ Update.of(Product.DEF).set(Product.UNIT_AMOUNT, amount).where(Product.DEF.id().e
 Update.softDelete(ProductBarcode.DEF).where(ProductBarcode.DEF.id().eq(id)).run(uow, ctx);
 ```
 
+- Conditions use the clients' operators (`Operator`), and a field accepts only those its `FieldType` allows, as in a client's filter (`contains` on a number is an `IllegalArgumentException`). `contains` / `startsWith` take the text literally; LIKE patterns are left to clients.
 - Like `QueryTranslator`, both always filter on the company (`companyFor`, so SYSTEM-scoped entities work) and, on a soft-deleted table, on live rows; `Select.includeDeleted()` reads deleted rows too.
 - A whole-entity read selects every field the DEF declares, by name: a column added to the entity is read without touching the repository.
 - `Update` writes as the server: `version + 1` and `updated_at` / `updated_by` from the `WriteContext`, when the entity has them; `softDelete` also sets `deleted_at` and clears `live_key` (§35.5). It refuses to run without a condition, and refuses to set the id, version, audit or company columns. Like hand-written SQL, it publishes no `EntityChanged` and writes no audit entry: the operation records what it changed.

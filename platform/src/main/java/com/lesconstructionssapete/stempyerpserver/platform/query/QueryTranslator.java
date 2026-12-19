@@ -193,9 +193,9 @@ public final class QueryTranslator {
    * MySQL string literal means different things depending on the
    * NO_BACKSLASH_ESCAPES sql_mode, '!' does not.
    */
-  private static final char LIKE_ESCAPE = '!';
+  static final char LIKE_ESCAPE = '!';
 
-  private static String escapeLike(String s) {
+  static String escapeLike(String s) {
     StringBuilder out = new StringBuilder(s.length() + 8);
     for (int i = 0; i < s.length(); i++) {
       char ch = s.charAt(i);
@@ -230,17 +230,6 @@ public final class QueryTranslator {
       }
     }
     return out.toString();
-  }
-
-  private static String sqlOp(Operator op) {
-    return switch (op) {
-      case EQUALS -> "=";
-      case GREATER_THAN -> ">";
-      case GREATER_THAN_OR_EQUALS -> ">=";
-      case LESS_THAN -> "<";
-      case LESS_THAN_OR_EQUALS -> "<=";
-      default -> throw new IllegalStateException("No simple SQL form for " + op);
-    };
   }
 
   /** Mutable state for translating one query. */
@@ -418,7 +407,7 @@ public final class QueryTranslator {
         // counts as different from any value, as a user would expect.
         return "NOT (" + col + " <=> ?)";
       }
-      return col + " " + sqlOp(op) + " ?";
+      return col + " " + Statement.sqlOp(op) + " ?";
     }
 
     private <T, V> V coerce(Field<T, V> f, Object raw, String path) {

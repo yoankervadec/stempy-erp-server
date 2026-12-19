@@ -11,6 +11,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc.RowMapper;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Condition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldType;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
 
 /**
  * SQL built by Select or Update, with its binds in the order of the "?".
@@ -69,10 +70,36 @@ record Statement(String sql, List<Bind> binds) {
   }
 
   private static <E, V> String compare(Condition.Compare<E, V> c, List<Bind> binds) {
-    binds.add(new Bind(c.field().type(), c.value()));
     String col = c.field().column();
-    // MySQL has no IS DISTINCT FROM: NOT (a <=> b) also holds when a is NULL.
-    return c.op() == Condition.Comparison.NE ? "NOT (" + col + " <=> ?)" : col + " " + c.op().sql() + " ?";
+    return switch (c.op()) {
+      case CONTAINS, STARTS_WITH -> {
+        String text = QueryTranslator.escapeLike(c.value().toString());
+        binds.add(new Bind(FieldType.STRING, c.op() == Operator.CONTAINS ? "%" + text + "%" : text + "%"));
+        // Case-insensitive under the default *_ci collations, as for clients.
+        yield col + " LIKE ? ESCAPE '" + QueryTranslator.LIKE_ESCAPE + "'";
+      }
+      case NOT_EQUALS -> {
+        binds.add(new Bind(c.field().type(), c.value()));
+        // MySQL has no IS DISTINCT FROM: NOT (a <=> b) also holds when a is NULL.
+        yield "NOT (" + col + " <=> ?)";
+      }
+      default -> {
+        binds.add(new Bind(c.field().type(), c.value()));
+        yield col + " " + sqlOp(c.op()) + " ?";
+      }
+    };
+  }
+
+  /** The SQL of a plain comparison operator. */
+  static String sqlOp(Operator op) {
+    return switch (op) {
+      case EQUALS -> "=";
+      case GREATER_THAN -> ">";
+      case GREATER_THAN_OR_EQUALS -> ">=";
+      case LESS_THAN -> "<";
+      case LESS_THAN_OR_EQUALS -> "<=";
+      default -> throw new IllegalStateException("No simple SQL form for " + op);
+    };
   }
 
   private static <E, V> String in(Condition.In<E, V> c, List<Bind> binds) {

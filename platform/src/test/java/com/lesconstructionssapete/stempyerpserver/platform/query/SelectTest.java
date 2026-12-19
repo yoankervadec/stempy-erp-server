@@ -4,12 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Condition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
 import com.lesconstructionssapete.stempyerpserver.platform.testsupport.TestStock;
 import com.lesconstructionssapete.stempyerpserver.platform.testsupport.TestWidget;
 
@@ -77,6 +79,28 @@ class SelectTest {
 
     assertFalse(s.sql().contains("DROP"));
     assertEquals(List.of(42L, hostile), values(s));
+  }
+
+  @Test
+  void containsAndStartsWithMatchTheTextLiterally() {
+    Statement s = Select.from(TestWidget.DEF)
+        .where(TestWidget.NAME.contains("50%_off"))
+        .where(TestWidget.NAME.startsWith("a!"))
+        .statement(42L, List.of(), null);
+
+    assertEquals("SELECT 1 FROM widget WHERE company_id = ? AND name LIKE ? ESCAPE '!' AND name LIKE ? ESCAPE '!'",
+        s.sql());
+    assertEquals(List.of(42L, "%50!%!_off%", "a!!%"), values(s));
+  }
+
+  @Test
+  void anOperatorTheFieldTypeRefusesIsRefusedAsForClients() {
+    // text operators on numbers and enums
+    assertThrows(IllegalArgumentException.class, () -> TestWidget.ID.contains(5L));
+    assertThrows(IllegalArgumentException.class, () -> TestStock.QUANTITY.startsWith(BigDecimal.ONE));
+    assertThrows(IllegalArgumentException.class, () -> TestStock.STATUS.gt(TestStock.Status.AVAILABLE));
+    // LIKE patterns are the clients'
+    assertThrows(IllegalArgumentException.class, () -> new Condition.Compare<>(TestWidget.NAME, Operator.LIKE, "a*"));
   }
 
   @Test
