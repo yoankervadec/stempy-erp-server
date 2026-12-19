@@ -383,14 +383,15 @@ public class PosReceiptService {
   private static Receipt.Line line(ReceiptLine l, boolean gift, String currencyCode) {
     if (gift) {
       return new Receipt.Line(l.lineNo(), l.productNo(), l.description(), l.quantity().stripTrailingZeros(),
-          l.unitCode(), null, null, null, null, l.returnOf(), l.isReturn(), l.isPriceAdjustment(), l.priceDate());
+          l.unitCode(), null, null, null, null, l.returnOf(), l.isReturn(), l.isPriceAdjustment(), l.priceDate(),
+          l.otherUnit());
     }
     if (l.isReturn() || l.isPriceAdjustment()) {
       // a return: what it gives back, at the price paid (or without a receipt, the lowest); no discount
       // a price adjustment: the drop per unit held, what it gives back
       return new Receipt.Line(l.lineNo(), l.productNo(), l.description(), l.quantity().stripTrailingZeros(),
           l.unitCode(), money(l.unitPrice()), money(l.lineAmount()), null, null, l.returnOf(), l.isReturn(),
-          l.isPriceAdjustment(), null);
+          l.isPriceAdjustment(), null, l.otherUnit());
     }
     BigDecimal gross = Money.of(l.unitPrice(), Currency.getInstance(currencyCode)).times(l.quantity())
         .rounded().amount();
@@ -398,7 +399,7 @@ public class PosReceiptService {
     boolean discounted = off.signum() > 0;
     return new Receipt.Line(l.lineNo(), l.productNo(), l.description(), l.quantity().stripTrailingZeros(),
         l.unitCode(), money(l.unitPrice()), money(gross), discounted ? percent(l.discountPercent()) : null,
-        discounted ? money(off) : null, null, false, false, l.priceDate());
+        discounted ? money(off) : null, null, false, false, l.priceDate(), l.otherUnit());
   }
 
   /** A discount's percentage as the receipt shows it ("10", "12.5"); null when given as an amount. */

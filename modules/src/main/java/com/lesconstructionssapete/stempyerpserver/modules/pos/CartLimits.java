@@ -11,6 +11,7 @@ import java.util.Map;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Limits;
 import com.lesconstructionssapete.stempyerpserver.shared.Discounts;
 import com.lesconstructionssapete.stempyerpserver.shared.Money;
+import com.lesconstructionssapete.stempyerpserver.shared.UnitConversion;
 
 /**
  * What a saved cart asks beyond its list prices, against a POS role's limits
@@ -34,16 +35,20 @@ public final class CartLimits {
 
   private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
+  /** A unit cost's scale (inventory keeps 6). */
+  private static final int COST_SCALE = 6;
+
   private CartLimits() {
   }
 
   /**
-   * A line as saved: its id, product, prices, discount and amounts, who
-   * approved it, and whether its list price is a past one (§33.10).
+   * A line as saved: its id, product, unit and its conversion to the stock
+   * unit, prices, discount and amounts, who approved it, and whether its
+   * list price is a past one (§33.10).
    */
-  public record LineState(long id, long productId, BigDecimal quantity, BigDecimal listPrice, BigDecimal unitPrice,
-      BigDecimal discountPercent, BigDecimal lineAmount, BigDecimal orderDiscountAmount,
-      Long approvedByEmployeeId, boolean pastPrice) {
+  public record LineState(long id, long productId, long unitOfMeasureId, UnitConversion conversion,
+      BigDecimal quantity, BigDecimal listPrice, BigDecimal unitPrice, BigDecimal discountPercent,
+      BigDecimal lineAmount, BigDecimal orderDiscountAmount, Long approvedByEmployeeId, boolean pastPrice) {
   }
 
   /** The cart as saved, in its currency (the base one). */
@@ -75,7 +80,8 @@ public final class CartLimits {
    * Each line of {@code after}, then the cart.
    *
    * @param before    the cart as it was stored before the save; null for a new cart
-   * @param unitCosts the products' unit costs by id (a product without one is never below cost)
+   * @param unitCosts the products' unit costs by id, per the stock unit (a product without one is never below
+   *                  cost)
    */
   static List<Subject> subjects(CartState before, CartState after, Map<Long, BigDecimal> unitCosts) {
     Map<Long, LineState> stored = new LinkedHashMap<>();
@@ -100,7 +106,9 @@ public final class CartLimits {
         asks.add(new Ask(Limits.Kind.PRICE_OVERRIDE, belowList(l.listPrice(), l.unitPrice()),
             at + PosTransactionLine.UNIT_PRICE.name()));
       }
-      BigDecimal cost = unitCosts.get(l.productId());
+      // the cost is per the stock unit: per the line's unit, as its price is (§33.17)
+      BigDecimal cost = unitCosts.get(l.productId()) instanceof BigDecimal c
+          ? l.conversion().costFromStock(c, COST_SCALE) : null;
       if ((discounted || overridden || l.pastPrice()) && cost != null && cost.signum() > 0 && l.quantity().signum() > 0) {
         BigDecimal netUnit = net.divide(l.quantity(), 4, RoundingMode.HALF_UP);
         if (netUnit.compareTo(cost) < 0) {
@@ -136,9 +144,10 @@ public final class CartLimits {
     return params;
   }
 
-  /** The same product, at a unit price no lower, a discount no larger in percent. */
+  /** The same product in the same unit, at a unit price no lower, a discount no larger in percent. */
   private static boolean kept(String currencyCode, LineState was, LineState now, List<Ask> asks) {
-    if (was.productId() != now.productId() || now.unitPrice().compareTo(was.unitPrice()) < 0) {
+    if (was.productId() != now.productId() || was.unitOfMeasureId() != now.unitOfMeasureId()
+        || now.unitPrice().compareTo(was.unitPrice()) < 0) {
       return false;
     }
     // the line's own discount: lineAmount + its share of the cart's discount is the line after it

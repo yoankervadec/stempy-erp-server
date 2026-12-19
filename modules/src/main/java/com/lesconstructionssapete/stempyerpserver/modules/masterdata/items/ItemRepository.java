@@ -217,14 +217,14 @@ public class ItemRepository {
   public List<ItemsApi.CatalogProduct> changedProducts(UnitOfWork uow, long companyId, Instant after, long afterId,
       int limit) {
     return Jdbc.queryList(uow, """
-        SELECT p.id, p.product_no, p.name, p.type, p.unit_of_measure_id, u.code AS unit_code, p.tax_category_code,
-               p.is_enabled, p.deleted_at IS NOT NULL AS is_deleted, p.updated_at
+        SELECT p.id, p.product_no, p.name, p.type, p.unit_of_measure_id, u.code AS unit_code, p.sales_unit_id,
+               p.tax_category_code, p.is_enabled, p.deleted_at IS NOT NULL AS is_deleted, p.updated_at
         FROM products p JOIN units_of_measure u ON u.company_id = p.company_id AND u.id = p.unit_of_measure_id
         WHERE p.company_id = ? AND (p.updated_at > ? OR (p.updated_at = ? AND p.id > ?))
         ORDER BY p.updated_at, p.id LIMIT ?""",
         rs -> new ItemsApi.CatalogProduct(rs.getLong("id"), rs.getString("product_no"), rs.getString("name"),
             ProductType.valueOf(rs.getString("type")), rs.getLong("unit_of_measure_id"), rs.getString("unit_code"),
-            rs.getString("tax_category_code"), rs.getBoolean("is_enabled"), rs.getBoolean("is_deleted"),
+            rs.getLong("sales_unit_id"), List.of(), rs.getString("tax_category_code"), rs.getBoolean("is_enabled"), rs.getBoolean("is_deleted"),
             Timestamps.read(rs, "updated_at")),
         companyId, after, after, afterId, limit);
   }
@@ -233,13 +233,14 @@ public class ItemRepository {
   public List<ItemsApi.CatalogBarcode> changedBarcodes(UnitOfWork uow, long companyId, Instant after, long afterId,
       int limit) {
     return Jdbc.queryList(uow, """
-        SELECT id, product_id, barcode, lookup_key, quantity, is_enabled, deleted_at IS NOT NULL AS is_deleted,
-               updated_at
+        SELECT id, product_id, barcode, lookup_key, quantity, unit_of_measure_id, is_enabled,
+               deleted_at IS NOT NULL AS is_deleted, updated_at
         FROM product_barcodes
         WHERE company_id = ? AND (updated_at > ? OR (updated_at = ? AND id > ?))
         ORDER BY updated_at, id LIMIT ?""",
         rs -> new ItemsApi.CatalogBarcode(rs.getLong("id"), rs.getLong("product_id"), rs.getString("barcode"),
-            rs.getString("lookup_key"), rs.getBigDecimal("quantity"), rs.getBoolean("is_enabled"),
+            rs.getString("lookup_key"), rs.getBigDecimal("quantity"), rs.getObject("unit_of_measure_id", Long.class),
+            rs.getBoolean("is_enabled"),
             rs.getBoolean("is_deleted"), Timestamps.read(rs, "updated_at")),
         companyId, after, after, afterId, limit);
   }

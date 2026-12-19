@@ -151,5 +151,9 @@ error.NOT_A_PRODUCT_UNIT:
   fr: n'est ni l'unité de stock ni une des unités du produit
 error.NOT_SELLABLE:
   fr: cette unité du produit n'est pas vendable
+error.UNIT_DISABLED:
+  fr: L'unité {code} est désactivée
+error.UNIT_AS_SOLD:
+  fr: reste dans l'unité où la ligne a été vendue
 error.UNIT_IN_USE:
   fr: le code-barres {barcode} est lu dans une unité que le produit ne vendrait plus

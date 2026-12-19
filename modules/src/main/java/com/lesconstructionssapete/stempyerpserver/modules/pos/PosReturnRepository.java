@@ -45,7 +45,7 @@ public class PosReturnRepository {
    * how many, where to, and who approved it.
    */
   public record ReturnLine(long id, long lineNo, LineKind kind, Long returnOfLineId, long productId,
-      BigDecimal quantity, Long locationId, Long approvedByEmployeeId) {
+      long unitOfMeasureId, BigDecimal quantity, Long locationId, Long approvedByEmployeeId) {
 
     boolean noReceipt() {
       return returnOfLineId == null;
@@ -122,7 +122,8 @@ public class PosReturnRepository {
         .list(uow, companyId).stream()
         .map(l -> new ReturnLine(l.id(), PosTransactionLine.LINE_NO.get(l), PosTransactionLine.LINE_KIND.get(l),
             PosTransactionLine.RETURN_OF_LINE_ID.get(l), PosTransactionLine.PRODUCT_ID.get(l),
-            PosTransactionLine.QUANTITY.get(l), PosTransactionLine.LOCATION_ID.get(l),
+            PosTransactionLine.UNIT_OF_MEASURE_ID.get(l), PosTransactionLine.QUANTITY.get(l),
+            PosTransactionLine.LOCATION_ID.get(l),
             PosTransactionLine.APPROVED_BY_EMPLOYEE_ID.get(l)))
         .toList();
   }

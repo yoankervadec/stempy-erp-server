@@ -104,7 +104,8 @@ public final class ReceiptLayout {
     // what
     for (Receipt.Line l : r.lines()) {
       w.sides(l.description(), gift ? "" : w.money(l.amount()), false);
-      boolean one = l.quantity().compareTo(BigDecimal.ONE) == 0;
+      // one of the stock unit goes without saying; one bundle doesn't
+      boolean one = l.quantity().compareTo(BigDecimal.ONE) == 0 && !l.otherUnit();
       if (gift && !one) {
         w.left("  " + w.quantity(l.quantity()) + " " + l.unitCode());
       } else if (!gift && !one) {

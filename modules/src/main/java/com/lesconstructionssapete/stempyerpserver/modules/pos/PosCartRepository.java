@@ -13,6 +13,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
 import com.lesconstructionssapete.stempyerpserver.platform.query.Update;
 import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
+import com.lesconstructionssapete.stempyerpserver.shared.UnitConversion;
 
 /**
  * The carts (pos_transactions and their lines; docs/ARCHITECTURE.md §33.4)
@@ -126,6 +127,8 @@ public class PosCartRepository {
         .orderBy(PosTransactionLine.LINE_NO).orderBy(PosTransactionLine.DEF.id())
         .list(uow, companyId).stream()
         .map(l -> new CartLimits.LineState(l.id(), PosTransactionLine.PRODUCT_ID.get(l),
+            PosTransactionLine.UNIT_OF_MEASURE_ID.get(l), UnitConversion.of(PosTransactionLine.UNIT_QUANTITY.get(l),
+                PosTransactionLine.STOCK_QUANTITY.get(l)),
             PosTransactionLine.QUANTITY.get(l), PosTransactionLine.LIST_PRICE.get(l),
             PosTransactionLine.UNIT_PRICE.get(l), PosTransactionLine.DISCOUNT_PERCENT.get(l),
             PosTransactionLine.LINE_AMOUNT.get(l), PosTransactionLine.ORDER_DISCOUNT_AMOUNT.get(l),

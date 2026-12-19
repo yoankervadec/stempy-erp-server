@@ -73,14 +73,43 @@ public interface ItemsApi {
     }
   }
 
-  /** A product as the register keeps it; deleted: gone (drop it), changedAt: its updated_at. */
+  /**
+   * A product as the register keeps it; deleted: gone (drop it), changedAt:
+   * its updated_at (a change of its units is a change of the product).
+   * unitOfMeasureId and unitCode are its stock unit; salesUnitId the unit a
+   * product number scans in; units the ones it sells in, the stock unit
+   * included when it does.
+   */
   record CatalogProduct(long id, String productNo, String name, ProductType type, long unitOfMeasureId,
-      String unitCode, String taxCategoryCode, boolean isEnabled, boolean isDeleted, Instant changedAt) {
+      String unitCode, long salesUnitId, List<CatalogUnit> units, String taxCategoryCode, boolean isEnabled,
+      boolean isDeleted, Instant changedAt) {
+
+    public CatalogProduct {
+      units = List.copyOf(units);
+    }
+
+    public CatalogProduct withUnits(List<CatalogUnit> sellable) {
+      return new CatalogProduct(id, productNo, name, type, unitOfMeasureId, unitCode, salesUnitId, sellable,
+          taxCategoryCode, isEnabled, isDeleted, changedAt);
+    }
   }
 
-  /** A barcode as the register keeps it: lookupKey is what a scan matches (Gtin.lookupKey). */
+  /**
+   * A unit a product sells in, for the till (§33.17): "unitQuantity of it =
+   * stockQuantity of the stock unit", the decimals a quantity of it may have,
+   * and whether the unit is enabled (a disabled one starts no line).
+   */
+  record CatalogUnit(long unitOfMeasureId, String code, int decimals, BigDecimal unitQuantity,
+      BigDecimal stockQuantity, boolean isEnabled) {
+  }
+
+  /**
+   * A barcode as the register keeps it: lookupKey is what a scan matches
+   * (Gtin.lookupKey); quantity how many of unitOfMeasureId one scan is (null:
+   * the product's sales unit).
+   */
   record CatalogBarcode(long id, long productId, String barcode, String lookupKey, BigDecimal quantity,
-      boolean isEnabled, boolean isDeleted, Instant changedAt) {
+      Long unitOfMeasureId, boolean isEnabled, boolean isDeleted, Instant changedAt) {
   }
 
   /**

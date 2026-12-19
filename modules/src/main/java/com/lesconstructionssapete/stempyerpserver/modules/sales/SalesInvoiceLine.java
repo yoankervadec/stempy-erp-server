@@ -59,13 +59,14 @@ public final class SalesInvoiceLine extends StandardEntity {
       l -> l.description, (l, v) -> l.description = v).required().maxLength(255);
   public static final Field<SalesInvoiceLine, BigDecimal> QUANTITY = DEF.quantity("quantity", "quantity",
       l -> l.quantity, (l, v) -> l.quantity = v).required().scale(4);
+  /** A sellable unit of the product (§33.17); left out, its sales unit. Free on a line with no product. */
   public static final Field<SalesInvoiceLine, Long> UNIT_OF_MEASURE_ID = DEF.integer("unitOfMeasureId",
       "unit_of_measure_id", l -> l.unitOfMeasureId, (l, v) -> l.unitOfMeasureId = v);
   /**
    * The line's unit and its conversion (§33.17): unitQuantity of the line's
    * unit = stockQuantity of the product's stock unit, as when the line was
-   * made. 1 = 1 until units with conversions (§33.15 step 6); a POS sale's
-   * lines take its cart's.
+   * made (SalesInvoiceService.fillUnit); a POS sale's lines take its
+   * cart's, a credited line the line it credits.
    */
   public static final Field<SalesInvoiceLine, BigDecimal> UNIT_QUANTITY = DEF.quantity("unitQuantity",
       "unit_quantity", l -> l.unitQuantity, (l, v) -> l.unitQuantity = v).readOnly();

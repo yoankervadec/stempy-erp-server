@@ -23,6 +23,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.C
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi.CustomerInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductUnits;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.UnitInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Price;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.CreditedLine;
@@ -50,6 +52,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RecordRules;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.shared.Discounts;
 import com.lesconstructionssapete.stempyerpserver.shared.Money;
+import com.lesconstructionssapete.stempyerpserver.shared.UnitConversion;
 
 /**
  * A sales invoice's rules (docs/ARCHITECTURE.md §28.4), on the whole invoice
@@ -210,10 +213,12 @@ public class SalesInvoiceService implements DocumentRules {
     LocalDate priceDate = draft.get(SalesInvoice.INVOICE_DATE.name()) instanceof LocalDate d ? d : rc.workDate();
     Map<Long, Price> prices = products.isEmpty() ? Map.of()
         : pricing.prices(uow, rc.companyId(), products.keySet(), priceDate);
+    Map<Long, ProductUnits> units = products.isEmpty() ? Map.of()
+        : items.units(uow, rc.companyId(), products.keySet());
     boolean creditNote = isCreditNote(draft);
     for (int i = 0; i < draft.size(LINES); i++) {
       draft.set(LINES, i, SalesInvoiceLine.LINE_NO.name(), (long) i + 1);
-      fillLine(draft, i, products, prices, creditNote);
+      fillLine(draft, i, products, units, prices, creditNote);
     }
     stockWarnings(draft, products, creditNote);
 
@@ -313,7 +318,8 @@ public class SalesInvoiceService implements DocumentRules {
   /**
    * A credit note line naming the invoice line it credits takes that line's
    * product, description, unit, tax category and net unit price (its amount
-   * over its quantity, after every discount) when left out.
+   * over its quantity, after every discount) when left out, and always its
+   * conversion: it credits units as they were sold.
    */
   private static void fillCreditedLines(Draft draft, Map<Long, CreditedLine> credited) {
     for (int i = 0; i < draft.size(LINES); i++) {
@@ -325,6 +331,10 @@ public class SalesInvoiceService implements DocumentRules {
       fill(draft, i, SalesInvoiceLine.PRODUCT_ID.name(), c.productId());
       fill(draft, i, SalesInvoiceLine.DESCRIPTION.name(), c.description());
       fill(draft, i, SalesInvoiceLine.UNIT_OF_MEASURE_ID.name(), c.unitOfMeasureId());
+      // credited in the unit it was sold in, at the conversion it was sold at (§33.17)
+      UnitConversion sold = UnitConversion.of(c.unitQuantity(), c.stockQuantity());
+      draft.set(LINES, i, SalesInvoiceLine.UNIT_QUANTITY.name(), sold.unitQuantity());
+      draft.set(LINES, i, SalesInvoiceLine.STOCK_QUANTITY.name(), sold.stockQuantity());
       fill(draft, i, SalesInvoiceLine.TAX_CATEGORY_CODE.name(), c.taxCategoryCode());
       if (!isPriceCredit(draft, i) && c.quantity().signum() != 0) {
         // a RETURN's price is set again by priceCredits, from what remains of the line
@@ -508,28 +518,47 @@ public class SalesInvoiceService implements DocumentRules {
 
   /**
    * A line's description, unit, tax category and price from its product, where
-   * the line has none: the price on the invoice's date, else the product's
-   * current one. That price is the line's list price (§32.5), when the product
-   * is priced in the invoice's currency; a credit note has none (it gives back
-   * what was charged).
+   * the line has none: the unit the product sells in (its sales unit; a line
+   * changing product takes the new one's unless it names a unit), with that
+   * unit's conversion to the stock unit, kept while the line keeps its
+   * product and unit (§33.17); the price on the invoice's date, else the
+   * product's current one, per the price unit, in the line's unit to the
+   * cent (ProductUnits.priceIn). That price is the line's list price (§32.5),
+   * when the product is priced in the invoice's currency; a credit note has
+   * none (it gives back what was charged). A line changing unit takes the new
+   * unit's price, its override reason dropped, unless the request gives the
+   * price too. A line crediting an invoice line keeps that line's unit and
+   * conversion (fillCreditedLines).
    */
-  private static void fillLine(Draft draft, int i, Map<Long, ProductInfo> products, Map<Long, Price> prices,
-      boolean creditNote) {
+  private static void fillLine(Draft draft, int i, Map<Long, ProductInfo> products, Map<Long, ProductUnits> units,
+      Map<Long, Price> prices, boolean creditNote) {
     String at = LINES + "[" + i + "].";
     ProductInfo p = draft.get(LINES, i, SalesInvoiceLine.PRODUCT_ID.name()) instanceof Long id ? products.get(id)
         : null;
     if (p != null) {
       fill(draft, i, SalesInvoiceLine.DESCRIPTION.name(), p.name());
-      fill(draft, i, SalesInvoiceLine.UNIT_OF_MEASURE_ID.name(), p.unitOfMeasureId());
+      ProductUnits u = units.get(p.id());
+      boolean crediting = draft.get(LINES, i, SalesInvoiceLine.CREDITED_LINE_ID.name()) instanceof Long;
+      UnitConversion conversion = crediting ? UnitConversion.of(
+          draft.decimal(LINES, i, SalesInvoiceLine.UNIT_QUANTITY.name()),
+          draft.decimal(LINES, i, SalesInvoiceLine.STOCK_QUANTITY.name())) : fillUnit(draft, i, p, u);
       if (!p.isEnabled()) {
         draft.warn(at + SalesInvoiceLine.PRODUCT_ID.name(), "PRODUCT_DISABLED", "product " + p.productNo()
             + " is disabled", Map.of("productNo", p.productNo()));
       }
       boolean sameCurrency = Long.valueOf(p.currencyId()).equals(draft.get(SalesInvoice.CURRENCY_ID.name()));
       Price dated = prices.get(p.id());
-      BigDecimal listPrice = dated != null ? dated.unitPrice() : p.unitAmount();
+      BigDecimal perPriceUnit = dated != null ? dated.unitPrice() : p.unitAmount();
+      BigDecimal listPrice = perPriceUnit == null || conversion == null ? null
+          : conversion.priceFrom(perPriceUnit, u == null ? UnitConversion.ONE : u.price().conversion());
       draft.set(LINES, i, SalesInvoiceLine.LIST_PRICE.name(), sameCurrency && !creditNote ? listPrice : null);
-      if (draft.get(LINES, i, SalesInvoiceLine.UNIT_PRICE.name()) == null) {
+      BigDecimal given = draft.decimal(LINES, i, SalesInvoiceLine.UNIT_PRICE.name());
+      boolean repriced = !crediting && sameCurrency && listPrice != null && given != null
+          && unitChanged(draft, i) && !changed(given, draft.stored(LINES, i, SalesInvoiceLine.UNIT_PRICE.name()));
+      if (repriced) {
+        draft.set(LINES, i, SalesInvoiceLine.UNIT_PRICE.name(), listPrice);
+        draft.set(LINES, i, SalesInvoiceLine.PRICE_OVERRIDE_REASON_CODE.name(), (Object) null);
+      } else if (given == null) {
         if (sameCurrency) {
           draft.set(LINES, i, SalesInvoiceLine.UNIT_PRICE.name(), listPrice);
         } else {
@@ -544,6 +573,55 @@ public class SalesInvoiceService implements DocumentRules {
       draft.set(LINES, i, SalesInvoiceLine.LIST_PRICE.name(), null);
     }
     fill(draft, i, SalesInvoiceLine.TAX_CATEGORY_CODE.name(), p == null ? "STANDARD" : p.taxCategoryCode());
+  }
+
+  /**
+   * A product line's unit (the one it names, else the sales unit; a line
+   * changing product without naming a unit: the new product's sales unit) and
+   * its conversion: the line's own while its product and unit stay, else the
+   * product's for that unit; null for a unit the product isn't counted in
+   * (validate: NOT_A_PRODUCT_UNIT).
+   */
+  private static UnitConversion fillUnit(Draft draft, int i, ProductInfo p, ProductUnits u) {
+    String unitField = SalesInvoiceLine.UNIT_OF_MEASURE_ID.name();
+    boolean productChanged = productChanged(draft, i);
+    Object named = draft.get(LINES, i, unitField);
+    if (!(named instanceof Long) || productChanged && named.equals(draft.stored(LINES, i, unitField))) {
+      draft.set(LINES, i, unitField, p.salesUnitId());
+    }
+    long unitId = (Long) draft.get(LINES, i, unitField);
+    UnitConversion conversion;
+    if (!productChanged && !unitChanged(draft, i)
+        && draft.stored(LINES, i, SalesInvoiceLine.UNIT_QUANTITY.name()) != null) {
+      conversion = UnitConversion.of((BigDecimal) draft.stored(LINES, i, SalesInvoiceLine.UNIT_QUANTITY.name()),
+          (BigDecimal) draft.stored(LINES, i, SalesInvoiceLine.STOCK_QUANTITY.name()));
+    } else if (u == null) {
+      conversion = unitId == p.unitOfMeasureId() ? UnitConversion.ONE : null;
+    } else {
+      conversion = u.unit(unitId).map(UnitInfo::conversion).orElse(null);
+    }
+    if (conversion != null) {
+      draft.set(LINES, i, SalesInvoiceLine.UNIT_QUANTITY.name(), conversion.unitQuantity());
+      draft.set(LINES, i, SalesInvoiceLine.STOCK_QUANTITY.name(), conversion.stockQuantity());
+    }
+    return conversion;
+  }
+
+  /** A line saved in another unit than the one it now names. */
+  private static boolean unitChanged(Draft draft, int i) {
+    Object stored = draft.stored(LINES, i, SalesInvoiceLine.UNIT_OF_MEASURE_ID.name());
+    return stored != null && !stored.equals(draft.get(LINES, i, SalesInvoiceLine.UNIT_OF_MEASURE_ID.name()));
+  }
+
+  /** A line saved with another product than the one it now names. */
+  private static boolean productChanged(Draft draft, int i) {
+    Object stored = draft.stored(LINES, i, SalesInvoiceLine.PRODUCT_ID.name());
+    return stored != null && !stored.equals(draft.get(LINES, i, SalesInvoiceLine.PRODUCT_ID.name()));
+  }
+
+  /** A unit price the request set: none was stored, or another one. */
+  private static boolean changed(BigDecimal given, Object stored) {
+    return !(stored instanceof BigDecimal s) || s.compareTo(given) != 0;
   }
 
   private static void fill(Draft draft, int i, String field, Object value) {
@@ -616,6 +694,65 @@ public class SalesInvoiceService implements DocumentRules {
     discounts.validate(uow, rc, draft, v, products, isCreditNote(draft));
     checkSalesStaff(uow, rc, draft, v);
     checkStock(uow, rc, draft, v, products);
+    checkUnits(uow, rc, draft, v, products);
+  }
+
+  /**
+   * A product line's unit newly chosen (or kept through a change of
+   * product): one of the product's (NOT_A_PRODUCT_UNIT), sellable
+   * (NOT_SELLABLE), enabled (UNIT_DISABLED); a line already saved in it may
+   * stay. A line crediting an invoice line stays in its unit (UNIT_AS_SOLD).
+   * A quantity newly given, or in a unit newly chosen, has no more decimals
+   * than the unit allows (TOO_MANY_DECIMALS).
+   */
+  private void checkUnits(UnitOfWork uow, RequestContext rc, Draft draft, Validation v,
+      Map<Long, ProductInfo> products) {
+    Map<Long, ProductUnits> units = products.isEmpty() ? Map.of()
+        : items.units(uow, rc.companyId(), products.keySet());
+    Map<Long, CreditedLine> creditedLines = creditedLines(uow, rc, draft, credited(uow, rc, draft));
+    String unitField = SalesInvoiceLine.UNIT_OF_MEASURE_ID.name();
+    String quantityField = SalesInvoiceLine.QUANTITY.name();
+    for (int i = 0; i < draft.size(LINES); i++) {
+      ProductInfo p = draft.get(LINES, i, SalesInvoiceLine.PRODUCT_ID.name()) instanceof Long id
+          ? products.get(id)
+          : null;
+      ProductUnits u = p == null ? null : units.get(p.id());
+      if (u == null || !(draft.get(LINES, i, unitField) instanceof Long unitId)) {
+        continue;
+      }
+      String at = LINES + "[" + i + "].";
+      boolean newUnit = unitChanged(draft, i) || productChanged(draft, i)
+          || draft.stored(LINES, i, unitField) == null;
+      Optional<UnitInfo> unit = u.unit(unitId);
+      if (draft.get(LINES, i, SalesInvoiceLine.CREDITED_LINE_ID.name()) instanceof Long lineId) {
+        CreditedLine c = creditedLines.get(lineId);
+        if (c != null && !unitId.equals(c.unitOfMeasureId())) {
+          v.add(at + unitField, "UNIT_AS_SOLD", "a credited line stays in the unit it was sold in");
+          continue;
+        }
+      } else if (newUnit) {
+        if (unit.isEmpty()) {
+          v.add(at + unitField, "NOT_A_PRODUCT_UNIT", "isn't a unit product " + p.productNo() + " is counted in",
+              Validation.params("productNo", p.productNo()));
+          continue;
+        }
+        if (!unit.get().isSellable()) {
+          v.add(at + unitField, "NOT_SELLABLE", unit.get().code() + " isn't a unit product " + p.productNo()
+              + " is sold in", Validation.params("productNo", p.productNo(), "code", unit.get().code()));
+        } else if (!unit.get().isEnabled()) {
+          v.add(at + unitField, "UNIT_DISABLED", "unit " + unit.get().code() + " is disabled",
+              Validation.params("code", unit.get().code()));
+        }
+      }
+      BigDecimal quantity = draft.decimal(LINES, i, quantityField);
+      Object stored = draft.stored(LINES, i, quantityField);
+      boolean newQuantity = !(stored instanceof BigDecimal q) || quantity == null || q.compareTo(quantity) != 0;
+      if (quantity != null && unit.isPresent() && (newUnit || newQuantity) && !unit.get().fits(quantity)) {
+        v.add(at + quantityField, "TOO_MANY_DECIMALS", "must have at most " + unit.get().decimals()
+            + " decimals in " + unit.get().code(), Validation.params("scale", unit.get().decimals(),
+                "code", unit.get().code()));
+      }
+    }
   }
 
   /**
