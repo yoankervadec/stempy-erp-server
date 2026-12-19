@@ -92,6 +92,8 @@ class ShippedRolePermissionsTest {
 
     Set<String> rep = roles.get("standard-roles/roles[SALES_REP]");
     assertTrue(rep.contains("sales.invoice.create") && !rep.contains("sales.invoice.post"));
+    Set<String> ar = roles.get("standard-roles/roles[AR_CLERK]");
+    assertTrue(ar.contains("sales.invoice.post") && !ar.contains("sales.invoice.overCreditLimit"));
     Set<String> clerk = roles.get("standard-roles/roles[INVENTORY_CLERK]");
     assertTrue(clerk.contains("inventory.journal.create") && !clerk.contains("inventory.journal.post"));
     Set<String> accountant = roles.get("standard-roles/roles[ACCOUNTANT]");

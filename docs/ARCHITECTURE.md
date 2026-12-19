@@ -4052,7 +4052,7 @@ A role row (`roles.json`, back office; `pos-roles.json`, POS, §37.2) is the bod
 | --- | --- |
 | `CONTROLLER` | reads everything (costs and history included), and changes finance and its setup: GL, taxes, the company's settings and exchange rates, currencies, number series, the sales, inventory and POS posting setups, schedules |
 | `ACCOUNTANT` | the GL (not reopening a period), exchange rates; reads what posts to the GL, product costs, history |
-| `AR_CLERK` | customers (not deleting them), sales invoices up to posting, the register and customer ledger |
+| `AR_CLERK` | customers (not deleting them), sales invoices up to posting (not past a credit limit), the register and customer ledger |
 | `SALES_REP` | customers (not deleting them), draft invoices (not posting), prices, availability, the customer ledger |
 | `SALES_MANAGER` | customers, every sales permission but changing the sales setup, commission plans |
 | `PRODUCT_MANAGER` | products (costs included), categories, barcodes, units, products by site, prices and price changes with their approval |
