@@ -8,6 +8,10 @@ import java.util.Optional;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesApi.RegisterSourceType;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Insert;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Update;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
 /** What the customer ledger writes (docs/ARCHITECTURE.md §33.6): entries, and their open amounts. No rules. */
 public class CustomerLedgerRepository {
@@ -23,14 +27,18 @@ public class CustomerLedgerRepository {
   }
 
   public long insert(UnitOfWork uow, NewEntry e) {
-    return Jdbc.insert(uow, """
-        INSERT INTO customer_ledger_entries (company_id, version, customer_id, entry_date, entry_type, amount,
-          open_amount, source_type, source_id, source_no, customer_order_id, applied_to_entry_id, created_at,
-          created_by, updated_at, updated_by)
-        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        e.companyId(), e.customerId(), e.entryDate(), e.type().name(), e.amount(), e.openAmount(),
-        e.sourceType().name(), e.sourceId(), e.sourceNo(), e.customerOrderId(), e.appliedToEntryId(), e.at(),
-        e.userId(), e.at(), e.userId());
+    return Insert.into(CustomerLedgerEntry.DEF)
+        .set(CustomerLedgerEntry.CUSTOMER_ID, e.customerId())
+        .set(CustomerLedgerEntry.ENTRY_DATE, e.entryDate())
+        .set(CustomerLedgerEntry.ENTRY_TYPE, e.type())
+        .set(CustomerLedgerEntry.AMOUNT, e.amount())
+        .set(CustomerLedgerEntry.OPEN_AMOUNT, e.openAmount())
+        .set(CustomerLedgerEntry.SOURCE_TYPE, e.sourceType())
+        .set(CustomerLedgerEntry.SOURCE_ID, e.sourceId())
+        .set(CustomerLedgerEntry.SOURCE_NO, e.sourceNo())
+        .set(CustomerLedgerEntry.CUSTOMER_ORDER_ID, e.customerOrderId())
+        .set(CustomerLedgerEntry.APPLIED_TO_ENTRY_ID, e.appliedToEntryId())
+        .run(uow, new WriteContext(e.companyId(), e.userId(), e.at()));
   }
 
   /** An entry of the company, locked until the caller ends: two applications to it run one after the other. */
@@ -46,15 +54,18 @@ public class CustomerLedgerRepository {
   /** The entry a document wrote (an invoice's, a credit note's), if any. */
   public Optional<Long> findBySource(UnitOfWork uow, long companyId, RegisterSourceType sourceType, long sourceId,
       LedgerEntryType type) {
-    return Jdbc.queryFirst(uow, """
-        SELECT id FROM customer_ledger_entries
-        WHERE company_id = ? AND source_type = ? AND source_id = ? AND entry_type = ? ORDER BY id LIMIT 1""",
-        rs -> rs.getLong(1), companyId, sourceType.name(), sourceId, type.name());
+    return Select.from(CustomerLedgerEntry.DEF)
+        .where(CustomerLedgerEntry.SOURCE_TYPE.eq(sourceType))
+        .where(CustomerLedgerEntry.SOURCE_ID.eq(sourceId))
+        .where(CustomerLedgerEntry.ENTRY_TYPE.eq(type))
+        .orderBy(CustomerLedgerEntry.DEF.id())
+        .first(uow, companyId, CustomerLedgerEntry.DEF.id());
   }
 
-  public void updateOpen(UnitOfWork uow, long id, BigDecimal openAmount, Instant at, long userId) {
-    Jdbc.update(uow, """
-        UPDATE customer_ledger_entries SET open_amount = ?, version = version + 1, updated_at = ?, updated_by = ?
-        WHERE id = ?""", openAmount, at, userId, id);
+  public void updateOpen(UnitOfWork uow, WriteContext ctx, long id, BigDecimal openAmount) {
+    Update.of(CustomerLedgerEntry.DEF)
+        .set(CustomerLedgerEntry.OPEN_AMOUNT, openAmount)
+        .where(CustomerLedgerEntry.DEF.id().eq(id))
+        .run(uow, ctx);
   }
 }

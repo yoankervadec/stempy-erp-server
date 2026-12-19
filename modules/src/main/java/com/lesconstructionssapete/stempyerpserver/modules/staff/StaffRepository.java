@@ -1,13 +1,9 @@
 package com.lesconstructionssapete.stempyerpserver.modules.staff;
 
-import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -19,6 +15,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi.PlanRat
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
 
 /**
  * What the staff module reads beyond the generic routes (docs/ARCHITECTURE.md
@@ -27,32 +24,29 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
  */
 public class StaffRepository {
 
-  private static String marks(int n) {
-    return String.join(", ", Collections.nCopies(n, "?"));
-  }
-
   /** The company's live employees with these ids. */
   public Map<Long, Employee> employees(UnitOfWork uow, long companyId, Collection<Long> ids) {
     if (ids.isEmpty()) {
       return Map.of();
     }
-    List<Object> params = new ArrayList<>();
-    params.add(companyId);
-    params.addAll(ids);
     Map<Long, Employee> out = new HashMap<>();
-    Jdbc.queryList(uow, "SELECT id, employee_no, name, is_enabled, commission_plan_id FROM employees"
-        + " WHERE company_id = ? AND deleted_at IS NULL AND id IN (" + marks(ids.size()) + ")",
-        rs -> new Employee(rs.getLong("id"), rs.getString("employee_no"), rs.getString("name"),
-            rs.getBoolean("is_enabled"), rs.getObject("commission_plan_id", Long.class)),
-        params.toArray()).forEach(e -> out.put(e.id(), e));
+    Select.from(com.lesconstructionssapete.stempyerpserver.modules.staff.Employee.DEF)
+        .where(com.lesconstructionssapete.stempyerpserver.modules.staff.Employee.DEF.id().in(ids)).list(uow, companyId)
+        .forEach(e -> out.put(e.id(),
+            new Employee(e.id(), com.lesconstructionssapete.stempyerpserver.modules.staff.Employee.EMPLOYEE_NO.get(e),
+                com.lesconstructionssapete.stempyerpserver.modules.staff.Employee.NAME.get(e),
+                Boolean.TRUE
+                    .equals(com.lesconstructionssapete.stempyerpserver.modules.staff.Employee.IS_ENABLED.get(e)),
+                com.lesconstructionssapete.stempyerpserver.modules.staff.Employee.COMMISSION_PLAN_ID.get(e))));
     return out;
   }
 
   /** The user's own enabled employee in the company, if they have one. */
   public Optional<Long> employeeOfUser(UnitOfWork uow, long companyId, long userId) {
-    return Jdbc.queryFirst(uow, """
-        SELECT id FROM employees WHERE company_id = ? AND user_id = ? AND is_enabled AND deleted_at IS NULL""",
-        rs -> rs.getLong(1), companyId, userId);
+    return Select.from(com.lesconstructionssapete.stempyerpserver.modules.staff.Employee.DEF)
+        .where(com.lesconstructionssapete.stempyerpserver.modules.staff.Employee.USER_ID.eq(userId))
+        .where(com.lesconstructionssapete.stempyerpserver.modules.staff.Employee.IS_ENABLED.eq(true))
+        .first(uow, companyId, com.lesconstructionssapete.stempyerpserver.modules.staff.Employee.DEF.id());
   }
 
   /** The live plans with these ids and their live, enabled rates. */
@@ -60,28 +54,22 @@ public class StaffRepository {
     if (planIds.isEmpty()) {
       return Map.of();
     }
-    List<Object> params = new ArrayList<>();
-    params.add(companyId);
-    params.addAll(planIds);
     Map<Long, PlanRates> out = new LinkedHashMap<>();
-    Jdbc.queryList(uow, "SELECT id, default_rate_percent FROM commission_plans"
-        + " WHERE company_id = ? AND deleted_at IS NULL AND id IN (" + marks(planIds.size()) + ")",
-        rs -> new PlanRates(rs.getLong(1), rs.getBigDecimal(2), new HashMap<>(), new HashMap<>()),
-        params.toArray()).forEach(p -> out.put(p.planId(), p));
+    Select.from(CommissionPlan.DEF).where(CommissionPlan.DEF.id().in(planIds)).list(uow, companyId)
+        .forEach(p -> out.put(p.id(), new PlanRates(p.id(), CommissionPlan.DEFAULT_RATE_PERCENT.get(p),
+            new HashMap<>(), new HashMap<>())));
     if (out.isEmpty()) {
       return out;
     }
-    record Rate(long planId, Long categoryId, Long productId, BigDecimal rate) {
-    }
-    Jdbc.queryList(uow, "SELECT plan_id, product_category_id, product_id, rate_percent FROM commission_plan_rates"
-        + " WHERE deleted_at IS NULL AND is_enabled AND plan_id IN (" + marks(out.size()) + ")",
-        rs -> new Rate(rs.getLong(1), rs.getObject(2, Long.class), rs.getObject(3, Long.class), rs.getBigDecimal(4)),
-        out.keySet().toArray()).forEach(r -> {
-          PlanRates p = out.get(r.planId());
-          if (r.productId() != null) {
-            p.byProduct().put(r.productId(), r.rate());
-          } else if (r.categoryId() != null) {
-            p.byCategory().put(r.categoryId(), r.rate());
+    Select.from(CommissionPlanRate.DEF).where(CommissionPlanRate.PLAN_ID.in(out.keySet()))
+        .where(CommissionPlanRate.IS_ENABLED.eq(true)).list(uow, companyId).forEach(r -> {
+          PlanRates p = out.get(CommissionPlanRate.PLAN_ID.get(r));
+          Long productId = CommissionPlanRate.PRODUCT_ID.get(r);
+          Long categoryId = CommissionPlanRate.PRODUCT_CATEGORY_ID.get(r);
+          if (productId != null) {
+            p.byProduct().put(productId, CommissionPlanRate.RATE_PERCENT.get(r));
+          } else if (categoryId != null) {
+            p.byCategory().put(categoryId, CommissionPlanRate.RATE_PERCENT.get(r));
           }
         });
     return out;
@@ -97,7 +85,8 @@ public class StaffRepository {
    * An employee found by staff ID for a PIN check.
    *
    * @param pinHash     null: no PIN
-   * @param worksAtSite the site is their home store or an enabled line of their stores
+   * @param worksAtSite the site is their home store or an enabled line of their
+   *                    stores
    */
   public record PinCandidate(long id, String employeeNo, String name, boolean isEnabled, String pinHash,
       boolean worksAtSite) {
@@ -108,7 +97,10 @@ public class StaffRepository {
   }
 
   /** What an employee's POS role gives, and which role it is. */
-  /** @param limits what the role may take off a price (§32.7); every limit for allPermissions */
+  /**
+   * @param limits what the role may take off a price (§32.7); every limit for
+   *               allPermissions
+   */
   public record PosGrant(long roleId, String roleCode, String roleName, boolean allPermissions,
       Set<String> permissions, Limits limits) {
   }
@@ -122,7 +114,10 @@ public class StaffRepository {
         companyId, id);
   }
 
-  /** Sets (or, with nulls, clears) the PIN; a change of the record: the version moves. */
+  /**
+   * Sets (or, with nulls, clears) the PIN; a change of the record: the version
+   * moves.
+   */
   public void setPin(UnitOfWork uow, long companyId, long id, String pinHash, Instant pinSetAt, long userId,
       Instant now) {
     Jdbc.update(uow, """
@@ -132,7 +127,10 @@ public class StaffRepository {
         pinHash, pinSetAt, now, userId, companyId, id);
   }
 
-  /** A stronger hash of the same PIN, if it is still the one checked: not a change (no version, no audit). */
+  /**
+   * A stronger hash of the same PIN, if it is still the one checked: not a change
+   * (no version, no audit).
+   */
   public void upgradePinHash(UnitOfWork uow, long companyId, long id, String oldHash, String newHash) {
     Jdbc.update(uow, "UPDATE employees SET pin_hash = ? WHERE company_id = ? AND id = ? AND pin_hash = ?",
         newHash, companyId, id, oldHash);
@@ -173,9 +171,13 @@ public class StaffRepository {
         rs -> new Role(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBoolean(4), rs.getBoolean(4)
             ? Limits.UNLIMITED
             : new Limits(false, rs.getBigDecimal(5), rs.getBigDecimal(6), rs.getBoolean(7), rs.getBigDecimal(8),
-                rs.getBoolean(9), false, false)), companyId, employeeId, siteId, siteId)
-        .map(r -> new PosGrant(r.id(), r.code(), r.name(), r.all(), r.all() ? Set.of() : new TreeSet<>(
-            Jdbc.queryList(uow, "SELECT permission FROM pos_role_permissions WHERE company_id = ? AND pos_role_id = ?",
-                rs -> rs.getString(1), companyId, r.id())), r.limits()));
+                rs.getBoolean(9), false, false)),
+        companyId, employeeId, siteId, siteId)
+        .map(r -> new PosGrant(r.id(), r.code(), r.name(), r.all(), r.all() ? Set.of()
+            : new TreeSet<>(
+                Jdbc.queryList(uow,
+                    "SELECT permission FROM pos_role_permissions WHERE company_id = ? AND pos_role_id = ?",
+                    rs -> rs.getString(1), companyId, r.id())),
+            r.limits()));
   }
 }

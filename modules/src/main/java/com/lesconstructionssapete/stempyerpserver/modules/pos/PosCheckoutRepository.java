@@ -13,6 +13,9 @@ import java.util.Optional;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Update;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
 /**
  * Paying for a cart and completing it (docs/ARCHITECTURE.md §33.4, §33.5,
@@ -80,13 +83,11 @@ public class PosCheckoutRepository {
   // ---- tenders and payments ----
 
   public Optional<Tender> tender(UnitOfWork uow, long companyId, long tenderTypeId) {
-    return Jdbc.queryFirst(uow, """
-        SELECT id, code, name, kind, gl_account_id, is_enabled, deleted_at IS NULL AS is_live, may_refund
-        FROM tender_types WHERE company_id = ? AND id = ?""",
-        rs -> new Tender(rs.getLong("id"), rs.getString("code"), rs.getString("name"),
-            TenderKind.valueOf(rs.getString("kind")), rs.getObject("gl_account_id", Long.class),
-            rs.getBoolean("is_enabled"), rs.getBoolean("is_live"), rs.getBoolean("may_refund")),
-        companyId, tenderTypeId);
+    return Select.from(TenderType.DEF).where(TenderType.DEF.id().eq(tenderTypeId)).includeDeleted()
+        .first(uow, companyId)
+        .map(t -> new Tender(t.id(), TenderType.CODE.get(t), TenderType.NAME.get(t), TenderType.KIND.get(t),
+            TenderType.GL_ACCOUNT_ID.get(t), Boolean.TRUE.equals(TenderType.IS_ENABLED.get(t)),
+            t.deletedAt() == null, Boolean.TRUE.equals(TenderType.MAY_REFUND.get(t))));
   }
 
   /** A cart's payments, voided ones included, in the order taken. */
@@ -114,62 +115,67 @@ public class PosCheckoutRepository {
 
   /** APPROVED to VOIDED; 0 when it wasn't approved. */
   public int voidPayment(UnitOfWork uow, long companyId, long id, Instant at, long employeeId, long userId) {
-    return Jdbc.update(uow, """
-        UPDATE pos_payments SET status = 'VOIDED', voided_at = ?, voided_by_employee_id = ?, version = version + 1,
-          updated_at = ?, updated_by = ?
-        WHERE company_id = ? AND id = ? AND status = 'APPROVED'""", at, employeeId, at, userId, companyId, id);
+    return Update.of(PosPayment.DEF)
+        .set(PosPayment.STATUS, PaymentStatus.VOIDED)
+        .set(PosPayment.VOIDED_AT, at)
+        .set(PosPayment.VOIDED_BY_EMPLOYEE_ID, employeeId)
+        .where(PosPayment.DEF.id().eq(id))
+        .where(PosPayment.STATUS.eq(PaymentStatus.APPROVED))
+        .run(uow, new WriteContext(companyId, userId, at));
   }
 
   // ---- completing ----
 
   public Optional<CompletingCart> completingCart(UnitOfWork uow, long companyId, long id) {
-    return Jdbc.queryFirst(uow, """
-        SELECT id, version, customer_id, sales_staff_id, currency_id, place_of_supply, location_id,
-               discount_percent, discount_amount, discount_reason_code, line_discount_total, order_discount_total,
-               subtotal, tax_total, total
-        FROM pos_transactions WHERE company_id = ? AND id = ? AND deleted_at IS NULL""",
-        rs -> new CompletingCart(rs.getLong("id"), rs.getLong("version"), rs.getObject("customer_id", Long.class),
-            rs.getObject("sales_staff_id", Long.class), rs.getLong("currency_id"), rs.getString("place_of_supply"),
-            rs.getObject("location_id", Long.class), rs.getBigDecimal("discount_percent"),
-            rs.getBigDecimal("discount_amount"), rs.getString("discount_reason_code"),
-            rs.getBigDecimal("line_discount_total"), rs.getBigDecimal("order_discount_total"),
-            rs.getBigDecimal("subtotal"), rs.getBigDecimal("tax_total"), rs.getBigDecimal("total")),
-        companyId, id);
+    return Select.from(PosTransaction.DEF).where(PosTransaction.DEF.id().eq(id)).first(uow, companyId)
+        .map(t -> new CompletingCart(t.id(), t.version(), PosTransaction.CUSTOMER_ID.get(t),
+            PosTransaction.SALES_STAFF_ID.get(t), PosTransaction.CURRENCY_ID.get(t),
+            PosTransaction.PLACE_OF_SUPPLY.get(t), PosTransaction.LOCATION_ID.get(t),
+            PosTransaction.DISCOUNT_PERCENT.get(t), PosTransaction.DISCOUNT_AMOUNT.get(t),
+            PosTransaction.DISCOUNT_REASON_CODE.get(t), PosTransaction.LINE_DISCOUNT_TOTAL.get(t),
+            PosTransaction.ORDER_DISCOUNT_TOTAL.get(t), PosTransaction.SUBTOTAL.get(t),
+            PosTransaction.TAX_TOTAL.get(t), PosTransaction.TOTAL.get(t)));
   }
 
   public List<CompletingLine> completingLines(UnitOfWork uow, long companyId, long transactionId) {
-    return Jdbc.queryList(uow, """
-        SELECT id, line_kind, return_of_line_id, location_id, product_id, description, quantity, unit_of_measure_id, unit_quantity, stock_quantity, list_price,
-               unit_price, price_override_reason_code, discount_percent, discount_amount, discount_reason_code,
-               order_discount_amount, tax_category_code, line_amount, tax_amount, sales_staff_id, price_date,
-               price_date_reason_code
-        FROM pos_transaction_lines
-        WHERE company_id = ? AND transaction_id = ? AND deleted_at IS NULL ORDER BY line_no, id""",
-        rs -> new CompletingLine(rs.getLong("id"), LineKind.valueOf(rs.getString("line_kind")),
-            rs.getObject("return_of_line_id", Long.class), rs.getObject("location_id", Long.class),
-            rs.getLong("product_id"), rs.getString("description"),
-            rs.getBigDecimal("quantity"), rs.getLong("unit_of_measure_id"), rs.getBigDecimal("unit_quantity"),
-            rs.getBigDecimal("stock_quantity"), rs.getBigDecimal("list_price"), rs.getBigDecimal("unit_price"),
-            rs.getString("price_override_reason_code"), rs.getBigDecimal("discount_percent"),
-            rs.getBigDecimal("discount_amount"), rs.getString("discount_reason_code"),
-            rs.getBigDecimal("order_discount_amount"), rs.getString("tax_category_code"),
-            rs.getBigDecimal("line_amount"), rs.getBigDecimal("tax_amount"),
-            rs.getObject("sales_staff_id", Long.class), rs.getObject("price_date", LocalDate.class),
-            rs.getString("price_date_reason_code")),
-        companyId, transactionId);
+    return Select.from(PosTransactionLine.DEF)
+        .where(PosTransactionLine.TRANSACTION_ID.eq(transactionId))
+        .orderBy(PosTransactionLine.LINE_NO).orderBy(PosTransactionLine.DEF.id())
+        .list(uow, companyId).stream()
+        .map(l -> new CompletingLine(l.id(), PosTransactionLine.LINE_KIND.get(l),
+            PosTransactionLine.RETURN_OF_LINE_ID.get(l), PosTransactionLine.LOCATION_ID.get(l),
+            PosTransactionLine.PRODUCT_ID.get(l), PosTransactionLine.DESCRIPTION.get(l),
+            PosTransactionLine.QUANTITY.get(l), PosTransactionLine.UNIT_OF_MEASURE_ID.get(l),
+            PosTransactionLine.UNIT_QUANTITY.get(l), PosTransactionLine.STOCK_QUANTITY.get(l),
+            PosTransactionLine.LIST_PRICE.get(l), PosTransactionLine.UNIT_PRICE.get(l),
+            PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.get(l), PosTransactionLine.DISCOUNT_PERCENT.get(l),
+            PosTransactionLine.DISCOUNT_AMOUNT.get(l), PosTransactionLine.DISCOUNT_REASON_CODE.get(l),
+            PosTransactionLine.ORDER_DISCOUNT_AMOUNT.get(l), PosTransactionLine.TAX_CATEGORY_CODE.get(l),
+            PosTransactionLine.LINE_AMOUNT.get(l), PosTransactionLine.TAX_AMOUNT.get(l),
+            PosTransactionLine.SALES_STAFF_ID.get(l), PosTransactionLine.PRICE_DATE.get(l),
+            PosTransactionLine.PRICE_DATE_REASON_CODE.get(l)))
+        .toList();
   }
 
   /** OPEN to COMPLETED, with what completing wrote; 0 when it wasn't open. */
   public int complete(UnitOfWork uow, Completion c) {
-    return Jdbc.update(uow, """
-        UPDATE pos_transactions SET status = 'COMPLETED', open_key = NULL, receipt_no = ?, business_date = ?,
-          completed_at = ?, completed_by_employee_id = ?, invoiced_customer_id = ?, invoice_id = ?,
-          journal_entry_id = ?, register_entry_id = ?, paid_amount = ?, change_given = ?, cash_rounding = ?,
-          version = version + 1, updated_at = ?, updated_by = ?
-        WHERE company_id = ? AND id = ? AND status = 'OPEN'""",
-        c.receiptNo(), c.businessDate(), c.at(), c.employeeId(), c.invoicedCustomerId(), c.invoiceId(),
-        c.journalEntryId(), c.registerEntryId(), c.paidAmount(), c.changeGiven(), c.cashRounding(), c.at(),
-        c.userId(), c.companyId(), c.id());
+    return Update.of(PosTransaction.DEF)
+        .set(PosTransaction.STATUS, TransactionStatus.COMPLETED)
+        .set(PosTransaction.OPEN_KEY, null)
+        .set(PosTransaction.RECEIPT_NO, c.receiptNo())
+        .set(PosTransaction.BUSINESS_DATE, c.businessDate())
+        .set(PosTransaction.COMPLETED_AT, c.at())
+        .set(PosTransaction.COMPLETED_BY_EMPLOYEE_ID, c.employeeId())
+        .set(PosTransaction.INVOICED_CUSTOMER_ID, c.invoicedCustomerId())
+        .set(PosTransaction.INVOICE_ID, c.invoiceId())
+        .set(PosTransaction.JOURNAL_ENTRY_ID, c.journalEntryId())
+        .set(PosTransaction.REGISTER_ENTRY_ID, c.registerEntryId())
+        .set(PosTransaction.PAID_AMOUNT, c.paidAmount())
+        .set(PosTransaction.CHANGE_GIVEN, c.changeGiven())
+        .set(PosTransaction.CASH_ROUNDING, c.cashRounding())
+        .where(PosTransaction.DEF.id().eq(c.id()))
+        .where(PosTransaction.STATUS.eq(TransactionStatus.OPEN))
+        .run(uow, new WriteContext(c.companyId(), c.userId(), c.at()));
   }
 
   // ---- a drawer session's sales ----

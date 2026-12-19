@@ -11,8 +11,13 @@ import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Limits;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.ReasonKind;
+import com.lesconstructionssapete.stempyerpserver.modules.company.Company;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Insert;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Update;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
 /**
  * Dated prices and price changes beyond the document routes
@@ -62,17 +67,17 @@ public class PricingRepository {
     if (productIds.isEmpty()) {
       return List.of();
     }
-    List<Object> params = new ArrayList<>();
-    params.add(companyId);
-    params.addAll(productIds);
-    return Jdbc.queryList(uow, """
-        SELECT id, product_id, unit_price, starts_on, ends_on, source_type, source_id FROM product_prices
-        WHERE company_id = ? AND price_type = 'REGULAR' AND product_id IN (""" + marks(productIds.size())
-        + ") ORDER BY product_id, starts_on, id",
-        rs -> new PriceRow(rs.getLong("id"), rs.getLong("product_id"), rs.getBigDecimal("unit_price"),
-            rs.getObject("starts_on", LocalDate.class), rs.getObject("ends_on", LocalDate.class),
-            PriceSource.valueOf(rs.getString("source_type")), rs.getObject("source_id", Long.class)),
-        params.toArray());
+    return Select.from(ProductPrice.DEF)
+        .where(ProductPrice.PRICE_TYPE.eq(PriceType.REGULAR))
+        .where(ProductPrice.PRODUCT_ID.in(productIds))
+        .orderBy(ProductPrice.PRODUCT_ID)
+        .orderBy(ProductPrice.STARTS_ON)
+        .orderBy(ProductPrice.ID)
+        .list(uow, companyId).stream()
+        .map(p -> new PriceRow(ProductPrice.ID.get(p), ProductPrice.PRODUCT_ID.get(p), ProductPrice.UNIT_PRICE.get(p),
+            ProductPrice.STARTS_ON.get(p), ProductPrice.ENDS_ON.get(p), ProductPrice.SOURCE_TYPE.get(p),
+            ProductPrice.SOURCE_ID.get(p)))
+        .toList();
   }
 
   /**
@@ -115,17 +120,22 @@ public class PricingRepository {
   }
 
   public void insertPrice(UnitOfWork uow, NewPrice p) {
-    Jdbc.update(uow, """
-        INSERT INTO product_prices (company_id, product_id, price_type, unit_price, starts_on, source_type,
-                                    source_id, created_at, created_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        p.companyId(), p.productId(), p.priceType(), p.unitPrice(), p.startsOn(), p.sourceType(), p.sourceId(),
-        p.createdAt(), p.createdBy());
+    Insert.into(ProductPrice.DEF)
+        .set(ProductPrice.PRODUCT_ID, p.productId())
+        .set(ProductPrice.PRICE_TYPE, p.priceType())
+        .set(ProductPrice.UNIT_PRICE, p.unitPrice())
+        .set(ProductPrice.STARTS_ON, p.startsOn())
+        .set(ProductPrice.SOURCE_TYPE, p.sourceType())
+        .set(ProductPrice.SOURCE_ID, p.sourceId())
+        .set(ProductPrice.CREATED_AT, p.createdAt())
+        .set(ProductPrice.CREATED_BY, p.createdBy())
+        .run(uow, new WriteContext(p.companyId(), p.createdBy(), p.createdAt()));
   }
 
   /** The company's time zone (an IANA id), if the company exists. */
   public Optional<String> companyTimeZone(UnitOfWork uow, long companyId) {
-    return Jdbc.queryFirst(uow, "SELECT time_zone FROM companies WHERE id = ?", rs -> rs.getString(1), companyId);
+    // Company.DEF is scoped by its id: the request's company is that row.
+    return Select.from(Company.DEF).first(uow, companyId, Company.TIME_ZONE);
   }
 
   /** The live change, locked until the caller ends: two actions on one change run one after the other. */
@@ -139,13 +149,15 @@ public class PricingRepository {
         id, companyId);
   }
 
-  public List<ChangeLineRow> changeLines(UnitOfWork uow, long changeId) {
-    return Jdbc.queryList(uow, """
-        SELECT id, line_no, product_id, new_price FROM price_change_lines
-        WHERE change_id = ? AND deleted_at IS NULL ORDER BY line_no, id""",
-        rs -> new ChangeLineRow(rs.getLong("id"), rs.getLong("line_no"), rs.getLong("product_id"),
-            rs.getBigDecimal("new_price")),
-        changeId);
+  public List<ChangeLineRow> changeLines(UnitOfWork uow, long companyId, long changeId) {
+    return Select.from(PriceChangeLine.DEF)
+        .where(PriceChangeLine.CHANGE_ID.eq(changeId))
+        .orderBy(PriceChangeLine.LINE_NO)
+        .orderBy(PriceChangeLine.DEF.id())
+        .list(uow, companyId).stream()
+        .map(l -> new ChangeLineRow(l.id(), PriceChangeLine.LINE_NO.get(l), PriceChangeLine.PRODUCT_ID.get(l),
+            PriceChangeLine.NEW_PRICE.get(l)))
+        .toList();
   }
 
   /** Other approved changes of the company on {@code date} that change one of {@code productIds}. */
@@ -170,29 +182,36 @@ public class PricingRepository {
 
   /** The draft becomes approved; 0 when its version moved on or it is no longer a draft. */
   public int markApproved(UnitOfWork uow, Approved a) {
-    return Jdbc.update(uow, """
-        UPDATE price_changes SET status = 'APPROVED', change_no = ?, approved_at = ?, approved_by = ?,
-          updated_at = ?, updated_by = ?, version = version + 1
-        WHERE id = ? AND company_id = ? AND version = ? AND status = 'DRAFT' AND deleted_at IS NULL""",
-        a.changeNo(), a.at(), a.userId(), a.at(), a.userId(), a.id(), a.companyId(), a.version());
+    return Update.of(PriceChange.DEF)
+        .set(PriceChange.STATUS, PriceChangeStatus.APPROVED)
+        .set(PriceChange.CHANGE_NO, a.changeNo())
+        .set(PriceChange.APPROVED_AT, a.at())
+        .set(PriceChange.APPROVED_BY, a.userId())
+        .where(PriceChange.DEF.id().eq(a.id()))
+        .where(PriceChange.DEF.versionField().eq(a.version()))
+        .where(PriceChange.STATUS.eq(PriceChangeStatus.DRAFT))
+        .run(uow, new WriteContext(a.companyId(), a.userId(), a.at()));
   }
 
   /** The approved change is called off; 0 when it is no longer approved. */
-  public int markCancelled(UnitOfWork uow, long id, Instant at, long userId) {
-    return Jdbc.update(uow, """
-        UPDATE price_changes SET status = 'CANCELLED', cancelled_at = ?, cancelled_by = ?, updated_at = ?,
-          updated_by = ?, version = version + 1
-        WHERE id = ? AND status = 'APPROVED' AND deleted_at IS NULL""",
-        at, userId, at, userId, id);
+  public int markCancelled(UnitOfWork uow, WriteContext ctx, long id) {
+    return Update.of(PriceChange.DEF)
+        .set(PriceChange.STATUS, PriceChangeStatus.CANCELLED)
+        .set(PriceChange.CANCELLED_AT, ctx.now())
+        .set(PriceChange.CANCELLED_BY, ctx.userId())
+        .where(PriceChange.DEF.id().eq(id))
+        .where(PriceChange.STATUS.eq(PriceChangeStatus.APPROVED))
+        .run(uow, ctx);
   }
 
   /** The approved change took effect; 0 when it is no longer approved. */
-  public int markApplied(UnitOfWork uow, long id, Instant at, long userId) {
-    return Jdbc.update(uow, """
-        UPDATE price_changes SET status = 'APPLIED', applied_at = ?, updated_at = ?, updated_by = ?,
-          version = version + 1
-        WHERE id = ? AND status = 'APPROVED' AND deleted_at IS NULL""",
-        at, at, userId, id);
+  public int markApplied(UnitOfWork uow, WriteContext ctx, long id) {
+    return Update.of(PriceChange.DEF)
+        .set(PriceChange.STATUS, PriceChangeStatus.APPLIED)
+        .set(PriceChange.APPLIED_AT, ctx.now())
+        .where(PriceChange.DEF.id().eq(id))
+        .where(PriceChange.STATUS.eq(PriceChangeStatus.APPROVED))
+        .run(uow, ctx);
   }
 
   /** A line as applied: the price it replaced and the change in percent. */
@@ -227,15 +246,10 @@ public class PricingRepository {
     if (codes.isEmpty()) {
       return List.of();
     }
-    List<Object> params = new ArrayList<>();
-    params.add(companyId);
-    params.addAll(codes);
-    return Jdbc.queryList(uow, "SELECT code, name, kind, is_enabled FROM reason_codes"
-        + " WHERE company_id = ? AND deleted_at IS NULL AND code IN ("
-        + String.join(", ", Collections.nCopies(codes.size(), "?")) + ")",
-        rs -> new ReasonRow(rs.getString("code"), rs.getString("name"), ReasonKind.valueOf(rs.getString("kind")),
-            rs.getBoolean("is_enabled")),
-        params.toArray());
+    return Select.from(ReasonCode.DEF).where(ReasonCode.CODE.in(codes)).list(uow, companyId).stream()
+        .map(r -> new ReasonRow(ReasonCode.CODE.get(r), ReasonCode.NAME.get(r), ReasonCode.KIND.get(r),
+            ReasonCode.IS_ENABLED.get(r)))
+        .toList();
   }
 
   /** The live, enabled discount limits of these roles of the company. */
@@ -243,18 +257,19 @@ public class PricingRepository {
     if (roleIds.isEmpty()) {
       return List.of();
     }
-    List<Object> params = new ArrayList<>();
-    params.add(companyId);
-    params.addAll(roleIds);
-    return Jdbc.queryList(uow, """
-        SELECT max_line_discount_percent, max_document_discount_percent, may_override_price,
-               max_price_override_percent, may_sell_below_cost, may_use_historical_price, may_adjust_price
-        FROM discount_limits WHERE company_id = ? AND deleted_at IS NULL AND is_enabled AND role_id IN ("""
-        + String.join(", ", Collections.nCopies(roleIds.size(), "?")) + ")",
-        rs -> new Limits(false, rs.getBigDecimal("max_line_discount_percent"),
-            rs.getBigDecimal("max_document_discount_percent"), rs.getBoolean("may_override_price"),
-            rs.getBigDecimal("max_price_override_percent"), rs.getBoolean("may_sell_below_cost"),
-            rs.getBoolean("may_use_historical_price"), rs.getBoolean("may_adjust_price")),
-        params.toArray());
+    return Select.from(DiscountLimit.DEF)
+        .where(DiscountLimit.IS_ENABLED.eq(true))
+        .where(DiscountLimit.ROLE_ID.in(roleIds))
+        .list(uow, companyId).stream()
+        .map(d -> new Limits(false, DiscountLimit.MAX_LINE_DISCOUNT_PERCENT.get(d),
+            DiscountLimit.MAX_DOCUMENT_DISCOUNT_PERCENT.get(d), isTrue(DiscountLimit.MAY_OVERRIDE_PRICE.get(d)),
+            DiscountLimit.MAX_PRICE_OVERRIDE_PERCENT.get(d), isTrue(DiscountLimit.MAY_SELL_BELOW_COST.get(d)),
+            isTrue(DiscountLimit.MAY_USE_HISTORICAL_PRICE.get(d)), isTrue(DiscountLimit.MAY_ADJUST_PRICE.get(d))))
+        .toList();
+  }
+
+  /** A NULL flag reads as false, as ResultSet.getBoolean read it. */
+  private static boolean isTrue(Boolean b) {
+    return Boolean.TRUE.equals(b);
   }
 }

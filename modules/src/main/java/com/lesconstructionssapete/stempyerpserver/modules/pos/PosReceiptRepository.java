@@ -12,6 +12,9 @@ import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Insert;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 
 /**
@@ -74,9 +77,8 @@ public class PosReceiptRepository {
 
   /** Locks the transaction FOR UPDATE; false when there is none. */
   public boolean lock(UnitOfWork uow, long companyId, long transactionId) {
-    return Jdbc.queryFirst(uow, """
-        SELECT id FROM pos_transactions WHERE company_id = ? AND id = ? AND deleted_at IS NULL FOR UPDATE""",
-        rs -> rs.getLong(1), companyId, transactionId).isPresent();
+    return Select.from(PosTransaction.DEF).where(PosTransaction.DEF.id().eq(transactionId)).forUpdate()
+        .exists(uow, companyId);
   }
 
   public Optional<ReceiptSource> source(UnitOfWork uow, long companyId, long transactionId) {
@@ -129,28 +131,26 @@ public class PosReceiptRepository {
 
   /** The transaction's prints, oldest first. */
   public List<StoredPrint> prints(UnitOfWork uow, long companyId, long transactionId) {
-    return Jdbc.queryList(uow, """
-        SELECT id, transaction_id, print_no, kind, is_copy, language, register_id, employee_id,
-               approved_by_employee_id, created_at
-        FROM pos_receipt_prints WHERE company_id = ? AND transaction_id = ? ORDER BY print_no""",
-        PosReceiptRepository::print, companyId, transactionId);
+    return Select.from(PosReceiptPrint.DEF).where(PosReceiptPrint.TRANSACTION_ID.eq(transactionId))
+        .orderBy(PosReceiptPrint.PRINT_NO).list(uow, companyId).stream().map(PosReceiptRepository::print).toList();
   }
 
   public Optional<StoredPrint> print(UnitOfWork uow, long companyId, long id) {
-    return Jdbc.queryFirst(uow, """
-        SELECT id, transaction_id, print_no, kind, is_copy, language, register_id, employee_id,
-               approved_by_employee_id, created_at
-        FROM pos_receipt_prints WHERE company_id = ? AND id = ?""", PosReceiptRepository::print, companyId, id);
+    return Select.from(PosReceiptPrint.DEF).where(PosReceiptPrint.DEF.id().eq(id)).first(uow, companyId)
+        .map(PosReceiptRepository::print);
   }
 
   public long insertPrint(UnitOfWork uow, NewPrint p) {
-    return Jdbc.insert(uow, """
-        INSERT INTO pos_receipt_prints (company_id, version, transaction_id, print_no, kind, is_copy, language,
-                                        register_id, employee_id, approved_by_employee_id, created_at, created_by,
-                                        updated_at, updated_by)
-        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        p.companyId(), p.transactionId(), p.printNo(), p.kind().name(), p.isCopy(), p.language(), p.registerId(),
-        p.employeeId(), p.approvedByEmployeeId(), p.now(), p.userId(), p.now(), p.userId());
+    return Insert.into(PosReceiptPrint.DEF)
+        .set(PosReceiptPrint.TRANSACTION_ID, p.transactionId())
+        .set(PosReceiptPrint.PRINT_NO, (long) p.printNo())
+        .set(PosReceiptPrint.KIND, p.kind())
+        .set(PosReceiptPrint.IS_COPY, p.isCopy())
+        .set(PosReceiptPrint.LANGUAGE, p.language())
+        .set(PosReceiptPrint.REGISTER_ID, p.registerId())
+        .set(PosReceiptPrint.EMPLOYEE_ID, p.employeeId())
+        .set(PosReceiptPrint.APPROVED_BY_EMPLOYEE_ID, p.approvedByEmployeeId())
+        .run(uow, new WriteContext(p.companyId(), p.userId(), p.now()));
   }
 
   /** One page of the store's completed and voided transactions, newest first; one row more than the limit. */
@@ -276,11 +276,12 @@ public class PosReceiptRepository {
         rs.getString("currency_code"), rs.getString("post_void_of"));
   }
 
-  private static StoredPrint print(ResultSet rs) throws SQLException {
-    return new StoredPrint(rs.getLong("id"), rs.getLong("transaction_id"), rs.getInt("print_no"),
-        ReceiptKind.valueOf(rs.getString("kind")), rs.getBoolean("is_copy"), rs.getString("language"),
-        rs.getLong("register_id"), rs.getLong("employee_id"), rs.getObject("approved_by_employee_id", Long.class),
-        Timestamps.read(rs, "created_at"));
+  private static StoredPrint print(PosReceiptPrint p) {
+    return new StoredPrint(p.id(), PosReceiptPrint.TRANSACTION_ID.get(p),
+        PosReceiptPrint.PRINT_NO.get(p).intValue(), PosReceiptPrint.KIND.get(p),
+        Boolean.TRUE.equals(PosReceiptPrint.IS_COPY.get(p)), PosReceiptPrint.LANGUAGE.get(p),
+        PosReceiptPrint.REGISTER_ID.get(p), PosReceiptPrint.EMPLOYEE_ID.get(p),
+        PosReceiptPrint.APPROVED_BY_EMPLOYEE_ID.get(p), p.createdAt());
   }
 
   private static String join(String a, String b) {

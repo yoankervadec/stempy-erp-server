@@ -3,12 +3,12 @@ package com.lesconstructionssapete.stempyerpserver.modules.tax;
 import java.time.LocalDate;
 import java.util.List;
 
-import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxKind;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxRuleSet.GroupLine;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxRuleSet.Rate;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxRuleSet.Rule;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
 
 /**
  * Reads a company's tax data (the tax_* tables), live enabled rows only. Each
@@ -25,42 +25,31 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 public class TaxRepository {
 
   public List<String> jurisdictionCodes(UnitOfWork uow, long companyId) {
-    return Jdbc.queryList(uow, "SELECT code FROM tax_jurisdictions WHERE company_id = ? AND is_enabled",
-        rs -> rs.getString(1), companyId);
+    return Select.from(TaxJurisdiction.DEF).where(TaxJurisdiction.IS_ENABLED.eq(true))
+        .list(uow, companyId, TaxJurisdiction.CODE);
   }
 
   /** Whether an enabled category has this code (the column's collation decides the case). */
   public boolean categoryEnabled(UnitOfWork uow, long companyId, String code) {
-    return Jdbc.queryFirst(uow, "SELECT 1 FROM tax_categories WHERE company_id = ? AND code = ? AND is_enabled",
-        rs -> true, companyId, code).isPresent();
+    return Select.from(TaxCategory.DEF).where(TaxCategory.CODE.eq(code)).where(TaxCategory.IS_ENABLED.eq(true))
+        .exists(uow, companyId);
   }
 
   public List<String> categoryCodes(UnitOfWork uow, long companyId) {
-    return Jdbc.queryList(uow, "SELECT code FROM tax_categories WHERE company_id = ? AND is_enabled",
-        rs -> rs.getString(1), companyId);
+    return Select.from(TaxCategory.DEF).where(TaxCategory.IS_ENABLED.eq(true)).list(uow, companyId, TaxCategory.CODE);
   }
 
   public List<String> groupCodes(UnitOfWork uow, long companyId) {
-    return Jdbc.queryList(uow, "SELECT code FROM tax_groups WHERE company_id = ? AND is_enabled AND deleted_at IS NULL",
-        rs -> rs.getString(1), companyId);
+    return Select.from(TaxGroup.DEF).where(TaxGroup.IS_ENABLED.eq(true)).list(uow, companyId, TaxGroup.CODE);
   }
 
   public List<Rate> rates(UnitOfWork uow, long companyId) {
-    return Jdbc.queryList(uow, """
-        SELECT code, description, tax_kind, rate, is_compound, recoverable_percent, calculation_order,
-               valid_from_date, valid_to_date
-        FROM tax_rates WHERE company_id = ? AND is_enabled AND deleted_at IS NULL""",
-        rs -> new Rate(
-            rs.getString("code"),
-            rs.getString("description"),
-            TaxKind.valueOf(rs.getString("tax_kind")),
-            rs.getBigDecimal("rate"),
-            rs.getBoolean("is_compound"),
-            rs.getBigDecimal("recoverable_percent"),
-            rs.getInt("calculation_order"),
-            rs.getObject("valid_from_date", LocalDate.class),
-            rs.getObject("valid_to_date", LocalDate.class)),
-        companyId);
+    return Select.from(TaxRate.DEF).where(TaxRate.IS_ENABLED.eq(true)).list(uow, companyId).stream()
+        .map(r -> new Rate(TaxRate.CODE.get(r), TaxRate.DESCRIPTION.get(r), TaxRate.TAX_KIND.get(r),
+            TaxRate.RATE.get(r), Boolean.TRUE.equals(TaxRate.IS_COMPOUND.get(r)), TaxRate.RECOVERABLE_PERCENT.get(r),
+            TaxRate.CALCULATION_ORDER.get(r) == null ? 0 : TaxRate.CALCULATION_ORDER.get(r).intValue(),
+            TaxRate.VALID_FROM_DATE.get(r), TaxRate.VALID_TO_DATE.get(r)))
+        .toList();
   }
 
   public List<GroupLine> groupLines(UnitOfWork uow, long companyId) {

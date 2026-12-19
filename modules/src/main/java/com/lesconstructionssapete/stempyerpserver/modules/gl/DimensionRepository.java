@@ -8,6 +8,7 @@ import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
 import java.util.stream.Stream;
 
 /**
@@ -41,11 +42,8 @@ public class DimensionRepository {
 
   /** The company's dimension with this code (case-insensitive, like the unique key). */
   public Optional<DimensionRow> findDimension(UnitOfWork uow, long companyId, String code) {
-    return Jdbc.queryFirst(uow, """
-        SELECT id, code, is_enabled FROM gl_dimensions
-         WHERE company_id = ? AND code = ? AND deleted_at IS NULL""",
-        rs -> new DimensionRow(rs.getLong("id"), rs.getString("code"), rs.getBoolean("is_enabled")),
-        companyId, code);
+    return Select.from(Dimension.DEF).where(Dimension.CODE.eq(code)).first(uow, companyId)
+        .map(d -> new DimensionRow(d.id(), d.code(), d.isEnabled()));
   }
 
   /** A dimension value of the company by id, deleted or not, with its dimension. */

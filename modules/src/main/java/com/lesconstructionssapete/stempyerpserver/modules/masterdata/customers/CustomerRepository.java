@@ -3,28 +3,22 @@ package com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi.CustomerInfo;
-import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
 
 /** What the customers module reads beyond the generic routes. Raw JDBC, no rules. */
 public class CustomerRepository {
 
   /** A live customer of the company. */
   public Optional<CustomerInfo> find(UnitOfWork uow, long companyId, long id) {
-    return Jdbc.queryFirst(uow, """
-        SELECT id, customer_no, name, address_line1, address_line2, city, province_code, postal_code, country_code,
-               currency_id, language, is_enabled
-        FROM customers WHERE id = ? AND company_id = ? AND deleted_at IS NULL""",
-        rs -> new CustomerInfo(rs.getLong("id"), rs.getString("customer_no"), rs.getString("name"),
-            rs.getString("address_line1"), rs.getString("address_line2"), rs.getString("city"),
-            rs.getString("province_code"), rs.getString("postal_code"), rs.getString("country_code"),
-            rs.getLong("currency_id"), rs.getString("language"), rs.getBoolean("is_enabled")),
-        id, companyId);
+    return Select.from(Customer.DEF).where(Customer.DEF.id().eq(id)).first(uow, companyId)
+        .map(c -> new CustomerInfo(c.id(), c.customerNo(), c.name(), c.addressLine1(), c.addressLine2(), c.city(),
+            c.provinceCode(), c.postalCode(), c.countryCode(), c.currencyId(), c.language(), c.isEnabled()));
   }
 
   /** Whether a customer of the company has this number, deleted ones included (their numbers stay taken). */
   public boolean numberTaken(UnitOfWork uow, long companyId, String customerNo) {
-    return Jdbc.queryFirst(uow, "SELECT 1 FROM customers WHERE company_id = ? AND customer_no = ?",
-        rs -> true, companyId, customerNo).isPresent();
+    return Select.from(Customer.DEF).includeDeleted().where(Customer.CUSTOMER_NO.eq(customerNo))
+        .exists(uow, companyId);
   }
 }

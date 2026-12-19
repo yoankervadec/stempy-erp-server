@@ -9,6 +9,7 @@ import java.util.Optional;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 
 /**
@@ -53,9 +54,8 @@ public class NumberSeriesAdminRepository {
 
   /** Deleted series included: a code is never reused (uq_number_series). */
   public boolean codeTaken(UnitOfWork uow, long companyId, String documentType, String code) {
-    return Jdbc.queryFirst(uow,
-        "SELECT 1 FROM number_series WHERE company_id = ? AND document_type = ? AND code = ?",
-        rs -> true, companyId, documentType, code).isPresent();
+    return Select.from(NumberSeries.DEF).includeDeleted().where(NumberSeries.DOCUMENT_TYPE.eq(documentType))
+        .where(NumberSeries.CODE.eq(code)).exists(uow, companyId);
   }
 
   /** The default series (enabled or not), locked until the transaction ends. */

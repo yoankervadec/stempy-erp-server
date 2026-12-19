@@ -14,6 +14,7 @@ import java.util.Optional;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.EntryType;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
 
 /**
  * The ledger and the balances (docs/ARCHITECTURE.md §30.4): inventory_entries,
@@ -40,15 +41,8 @@ public class LedgerRepository {
     if (ids.isEmpty()) {
       return out;
     }
-    List<Object> params = new ArrayList<>();
-    params.add(companyId);
-    params.addAll(ids);
-    for (LocationRow row : Jdbc.queryList(uow, """
-        SELECT id, is_enabled, negative_policy FROM locations
-        WHERE company_id = ? AND deleted_at IS NULL AND id IN (""" + marks(ids.size()) + ")",
-        rs -> new LocationRow(rs.getLong("id"), rs.getBoolean("is_enabled"), policy(rs.getString("negative_policy"))),
-        params.toArray())) {
-      out.put(row.id(), row);
+    for (Location l : Select.from(Location.DEF).where(Location.DEF.id().in(ids)).list(uow, companyId)) {
+      out.put(l.id(), new LocationRow(l.id(), l.isEnabled(), l.negativePolicy()));
     }
     return out;
   }
@@ -135,16 +129,10 @@ public class LedgerRepository {
 
   /** The negative stock policy of the company's live inventory setup, if it has one. */
   public Optional<NegativeStockPolicy> companyPolicy(UnitOfWork uow, long companyId) {
-    return Jdbc.queryFirst(uow,
-        "SELECT negative_policy FROM inventory_setup WHERE company_id = ? AND deleted_at IS NULL",
-        rs -> NegativeStockPolicy.valueOf(rs.getString(1)), companyId);
+    return Select.from(InventorySetup.DEF).first(uow, companyId, InventorySetup.NEGATIVE_POLICY);
   }
 
   /** A location's own policy; null: the company's. */
-  private static NegativeStockPolicy policy(String name) {
-    return name == null ? null : NegativeStockPolicy.valueOf(name);
-  }
-
   /** What is on hand of each product at each location, read without locks; absent: none ever. */
   public Map<List<Long>, BigDecimal> onHand(UnitOfWork uow, long companyId, Collection<Long> productIds,
       Collection<Long> locationIds) {

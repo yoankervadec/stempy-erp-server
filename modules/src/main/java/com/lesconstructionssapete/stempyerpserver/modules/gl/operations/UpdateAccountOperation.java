@@ -14,6 +14,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.gl.StoredAccount;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
@@ -69,12 +70,12 @@ public class UpdateAccountOperation implements Operation<UpdateAccountOperation.
     if (after.parentId() != null && !after.parentId().equals(before.parentId())) {
       checkParent(uow, v, current, after.parentId());
     }
-    if (before.isHeading() && !after.isHeading() && repository.hasChildren(uow, current.id())) {
+    if (before.isHeading() && !after.isHeading() && repository.hasChildren(uow, current.companyId(), current.id())) {
       v.add("isHeading", "HAS_CHILDREN", "accounts are grouped under this heading; move them first");
     }
     boolean typeChanged = before.accountType() != after.accountType();
     boolean headingChanged = before.isHeading() != after.isHeading();
-    if ((typeChanged || headingChanged) && repository.hasPostings(uow, current.id())) {
+    if ((typeChanged || headingChanged) && repository.hasPostings(uow, current.companyId(), current.id())) {
       String message = "the account has postings: changing it would change what they mean";
       if (typeChanged) {
         v.add("accountType", "HAS_POSTINGS", message);
@@ -85,7 +86,8 @@ public class UpdateAccountOperation implements Operation<UpdateAccountOperation.
     }
     v.throwIfInvalid();
 
-    if (repository.update(uow, current.companyId(), current.id(), in.version(), after, in.userId(), in.now()) == 0) {
+    if (repository.update(uow, new WriteContext(current.companyId(), in.userId(), in.now()), current.id(), in.version(),
+        after) == 0) {
       throw new IllegalStateException("account " + current.id() + " changed while locked");
     }
     Map<String, FieldChange> changes = AccountFields.changes(before, after);

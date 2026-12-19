@@ -6,8 +6,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import com.lesconstructionssapete.stempyerpserver.modules.company.Company;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
 
 /**
  * SQL for the GL reports (docs/ARCHITECTURE.md §22.6), computed from the lines
@@ -32,12 +34,8 @@ public class ReportRepository {
 
   /** Every account of the company, disabled ones included (they may hold balances). */
   public List<ChartRow> chart(UnitOfWork uow, long companyId) {
-    return Jdbc.queryList(uow, """
-        SELECT id, account_no, name, account_type, parent_id, is_heading, is_enabled
-          FROM gl_accounts WHERE company_id = ? AND deleted_at IS NULL ORDER BY account_no""",
-        rs -> new ChartRow(rs.getLong(1), rs.getString(2), rs.getString(3), AccountType.valueOf(rs.getString(4)),
-            rs.getObject(5, Long.class), rs.getBoolean(6), rs.getBoolean(7)),
-        companyId);
+    return Select.from(Account.DEF).orderBy(Account.ACCOUNT_NO).list(uow, companyId).stream()
+        .map(ReportRepository::chartRow).toList();
   }
 
   /**
@@ -112,12 +110,13 @@ public class ReportRepository {
 
   /** The company's account with this number (case-insensitive). */
   public Optional<ChartRow> account(UnitOfWork uow, long companyId, String accountNo) {
-    return Jdbc.queryFirst(uow, """
-        SELECT id, account_no, name, account_type, parent_id, is_heading, is_enabled
-          FROM gl_accounts WHERE company_id = ? AND account_no = ? AND deleted_at IS NULL""",
-        rs -> new ChartRow(rs.getLong(1), rs.getString(2), rs.getString(3), AccountType.valueOf(rs.getString(4)),
-            rs.getObject(5, Long.class), rs.getBoolean(6), rs.getBoolean(7)),
-        companyId, accountNo);
+    return Select.from(Account.DEF).where(Account.ACCOUNT_NO.eq(accountNo)).first(uow, companyId)
+        .map(ReportRepository::chartRow);
+  }
+
+  private static ChartRow chartRow(Account a) {
+    return new ChartRow(a.id(), a.accountNo(), a.name(), a.accountType(), a.parentId(), a.isHeading(),
+        a.isEnabled());
   }
 
   /** The id of a dimension value by codes (case-insensitive), enabled or not: reports cover history. */
@@ -131,7 +130,7 @@ public class ReportRepository {
 
   /** The company's base currency. */
   public String currency(UnitOfWork uow, long companyId) {
-    return Jdbc.queryFirst(uow, "SELECT base_currency_code FROM companies WHERE id = ?", rs -> rs.getString(1),
-        companyId).orElseThrow(() -> new IllegalStateException("company " + companyId + " not found"));
+    // Company.DEF is scoped by its id: the request's company is that row.
+    return Select.from(Company.DEF).first(uow, companyId, Company.BASE_CURRENCY_CODE).orElseThrow(() -> new IllegalStateException("company " + companyId + " not found"));
   }
 }

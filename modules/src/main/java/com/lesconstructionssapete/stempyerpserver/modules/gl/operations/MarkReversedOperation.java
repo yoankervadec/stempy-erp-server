@@ -9,6 +9,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.gl.StoredEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
 
@@ -35,7 +36,8 @@ public class MarkReversedOperation implements Operation<MarkReversedOperation.In
 
   @Override
   public Void execute(UnitOfWork uow, Input in) {
-    if (!repository.setReversedBy(uow, in.companyId(), in.entryId(), in.reversalId())) {
+    if (!repository.setReversedBy(uow, new WriteContext(in.companyId(), in.userId(), in.now()), in.entryId(),
+        in.reversalId())) {
       throw new ConflictException("ALREADY_REVERSED", "The entry has already been reversed");
     }
     audit.record(uow, new AuditEntry(StoredEntry.AUDIT_ENTITY, in.entryId(), in.companyId(),

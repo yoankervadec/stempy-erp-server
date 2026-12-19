@@ -10,6 +10,9 @@ import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Update;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
 /**
  * The inventory setup and journals beyond the document routes
@@ -43,31 +46,26 @@ public class InventoryJournalRepository {
 
   /** The company's live setup, if it has one. */
   public Optional<Long> findSetupId(UnitOfWork uow, long companyId) {
-    return Jdbc.queryFirst(uow, "SELECT id FROM inventory_setup WHERE company_id = ? AND deleted_at IS NULL",
-        rs -> rs.getLong(1), companyId);
+    return Select.from(InventorySetup.DEF).first(uow, companyId, InventorySetup.DEF.id());
   }
 
   public Optional<PostingSetup> setup(UnitOfWork uow, long companyId) {
-    record Row(long id, Long inventory, Long cogs, Long adjustment, Long opening) {
-    }
-    return Jdbc.queryFirst(uow, """
-        SELECT id, inventory_account_id, cogs_account_id, adjustment_account_id, opening_account_id
-        FROM inventory_setup WHERE company_id = ? AND deleted_at IS NULL""",
-        rs -> new Row(rs.getLong("id"), rs.getObject("inventory_account_id", Long.class),
-            rs.getObject("cogs_account_id", Long.class), rs.getObject("adjustment_account_id", Long.class),
-            rs.getObject("opening_account_id", Long.class)),
-        companyId).map(r -> new PostingSetup(r.inventory(), r.cogs(), r.adjustment(), r.opening(),
-            categoryAccounts(uow, r.id())));
+    return Select.from(InventorySetup.DEF).first(uow, companyId)
+        .map(s -> new PostingSetup(InventorySetup.INVENTORY_ACCOUNT_ID.get(s), InventorySetup.COGS_ACCOUNT_ID.get(s),
+            InventorySetup.ADJUSTMENT_ACCOUNT_ID.get(s), InventorySetup.OPENING_ACCOUNT_ID.get(s),
+            categoryAccounts(uow, companyId, s.id())));
   }
 
-  private static Map<Long, CategoryAccounts> categoryAccounts(UnitOfWork uow, long setupId) {
+  private static Map<Long, CategoryAccounts> categoryAccounts(UnitOfWork uow, long companyId, long setupId) {
     Map<Long, CategoryAccounts> out = new HashMap<>();
-    Jdbc.queryList(uow, """
-        SELECT product_category_id, inventory_account_id, cogs_account_id, adjustment_account_id
-        FROM inventory_category_accounts WHERE setup_id = ? AND deleted_at IS NULL AND is_enabled""",
-        rs -> Map.entry(rs.getLong(1), new CategoryAccounts(rs.getObject(2, Long.class), rs.getObject(3, Long.class),
-            rs.getObject(4, Long.class))),
-        setupId).forEach(e -> out.put(e.getKey(), e.getValue()));
+    for (InventoryCategoryAccount a : Select.from(InventoryCategoryAccount.DEF)
+        .where(InventoryCategoryAccount.SETUP_ID.eq(setupId))
+        .where(InventoryCategoryAccount.IS_ENABLED.eq(true))
+        .list(uow, companyId)) {
+      out.put(InventoryCategoryAccount.PRODUCT_CATEGORY_ID.get(a), new CategoryAccounts(
+          InventoryCategoryAccount.INVENTORY_ACCOUNT_ID.get(a), InventoryCategoryAccount.COGS_ACCOUNT_ID.get(a),
+          InventoryCategoryAccount.ADJUSTMENT_ACCOUNT_ID.get(a)));
+    }
     return out;
   }
 
@@ -81,25 +79,32 @@ public class InventoryJournalRepository {
         id, companyId);
   }
 
-  public List<JournalLineRow> lines(UnitOfWork uow, long journalId) {
-    return Jdbc.queryList(uow, """
-        SELECT id, line_no, line_type, product_id, location_id, quantity, unit_cost FROM inventory_journal_lines
-        WHERE journal_id = ? AND deleted_at IS NULL ORDER BY line_no, id""",
-        rs -> new JournalLineRow(rs.getLong("id"), rs.getLong("line_no"),
-            JournalLineType.valueOf(rs.getString("line_type")),
-            rs.getLong("product_id"), rs.getLong("location_id"), rs.getBigDecimal("quantity"),
-            rs.getBigDecimal("unit_cost")),
-        journalId);
+  public List<JournalLineRow> lines(UnitOfWork uow, long companyId, long journalId) {
+    return Select.from(InventoryJournalLine.DEF)
+        .where(InventoryJournalLine.JOURNAL_ID.eq(journalId))
+        .orderBy(InventoryJournalLine.LINE_NO)
+        .orderBy(InventoryJournalLine.DEF.id())
+        .list(uow, companyId).stream()
+        .map(l -> new JournalLineRow(l.id(), InventoryJournalLine.LINE_NO.get(l),
+            InventoryJournalLine.LINE_TYPE.get(l), InventoryJournalLine.PRODUCT_ID.get(l),
+            InventoryJournalLine.LOCATION_ID.get(l), InventoryJournalLine.QUANTITY.get(l),
+            InventoryJournalLine.UNIT_COST.get(l)))
+        .toList();
   }
 
   /** The draft becomes posted; 0 when its version moved on or it is no longer a draft. */
   public int markPosted(UnitOfWork uow, Posted p) {
-    return Jdbc.update(uow, """
-        UPDATE inventory_journals SET status = 'POSTED', journal_no = ?, total_value = ?, posted_at = ?,
-          posted_by = ?, journal_entry_id = ?, updated_at = ?, updated_by = ?, version = version + 1
-        WHERE id = ? AND company_id = ? AND version = ? AND status = 'DRAFT' AND deleted_at IS NULL""",
-        p.journalNo(), p.totalValue(), p.postedAt(), p.postedBy(), p.journalEntryId(), p.postedAt(), p.postedBy(),
-        p.id(), p.companyId(), p.version());
+    return Update.of(InventoryJournal.DEF)
+        .set(InventoryJournal.STATUS, JournalStatus.POSTED)
+        .set(InventoryJournal.JOURNAL_NO, p.journalNo())
+        .set(InventoryJournal.TOTAL_VALUE, p.totalValue())
+        .set(InventoryJournal.POSTED_AT, p.postedAt())
+        .set(InventoryJournal.POSTED_BY, p.postedBy())
+        .set(InventoryJournal.JOURNAL_ENTRY_ID, p.journalEntryId())
+        .where(InventoryJournal.DEF.id().eq(p.id()))
+        .where(InventoryJournal.DEF.versionField().eq(p.version()))
+        .where(InventoryJournal.STATUS.eq(JournalStatus.DRAFT))
+        .run(uow, new WriteContext(p.companyId(), p.postedBy(), p.postedAt()));
   }
 
   public void markLinePosted(UnitOfWork uow, long lineId, BigDecimal amount, long entryId) {

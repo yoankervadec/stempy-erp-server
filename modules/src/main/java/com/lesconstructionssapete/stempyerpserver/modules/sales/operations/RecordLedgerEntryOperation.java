@@ -7,6 +7,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.CustomerLedgerRe
 import com.lesconstructionssapete.stempyerpserver.modules.sales.CustomerLedgerRepository.NewEntry;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.CustomerLedgerRepository.OpenEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
 /**
  * Writes a customer ledger entry (docs/ARCHITECTURE.md §33.6), applied to
@@ -35,8 +36,8 @@ public class RecordLedgerEntryOperation implements Operation<NewEntry, Long> {
       }
       BigDecimal applied = applied(in.amount(), target.openAmount());
       if (applied.signum() != 0) {
-        ledger.updateOpen(uow, target.id(), target.openAmount().subtract(applied.multiply(
-            BigDecimal.valueOf(target.openAmount().signum()))), in.at(), in.userId());
+        ledger.updateOpen(uow, new WriteContext(in.companyId(), in.userId(), in.at()), target.id(),
+            target.openAmount().subtract(applied.multiply(BigDecimal.valueOf(target.openAmount().signum()))));
         open = in.amount().subtract(applied.multiply(BigDecimal.valueOf(in.amount().signum())));
       }
     }

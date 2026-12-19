@@ -104,7 +104,7 @@ class CommissionPostingService {
       entries.add(entry(companyId, invoice.id(), line.id(), invoice.invoiceDate(), CommissionEntryKind.POSTING, s,
           plans, line.productId() == null ? null : products.get(line.productId()), line.productId(), basis));
     }
-    record.execute(uow, new RecordCommissionsOperation.Input(allocation.lineStaff(), entries, at, userId));
+    record.execute(uow, new RecordCommissionsOperation.Input(companyId, allocation.lineStaff(), entries, at, userId));
   }
 
   /** An entry for {@code s} on a line with this basis, at their plan's rate for the product. */

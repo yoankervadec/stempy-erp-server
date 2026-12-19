@@ -28,6 +28,6 @@ public class LockPriceChangeOperation
   @Override
   public Optional<Loaded> execute(UnitOfWork uow, Input in) {
     return prices.lockChange(uow, in.companyId(), in.changeId())
-        .map(c -> new Loaded(c, prices.changeLines(uow, c.id())));
+        .map(c -> new Loaded(c, prices.changeLines(uow, in.companyId(), c.id())));
   }
 }

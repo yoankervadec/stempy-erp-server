@@ -7,6 +7,9 @@ import java.util.List;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Insert;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Update;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
 /**
  * What commissions read and write beyond the generic routes
@@ -36,19 +39,25 @@ public class CommissionRepository {
   }
 
   public void insertEntry(UnitOfWork uow, EntryRow e, Instant at, long userId) {
-    Jdbc.update(uow, """
-        INSERT INTO commission_entries (company_id, version, sales_staff_id, invoice_id, line_id, entry_date, kind,
-          commission_plan_id, basis_amount, rate_percent, commission_amount, created_at, created_by, updated_at,
-          updated_by, live_key) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
-        e.companyId(), e.salesStaffId(), e.invoiceId(), e.lineId(), e.entryDate(), e.kind().name(), e.planId(),
-        e.basisAmount(), e.ratePercent(), e.commissionAmount(), at, userId, at, userId);
+    Insert.into(CommissionEntry.DEF)
+        .set(CommissionEntry.SALES_STAFF_ID, e.salesStaffId())
+        .set(CommissionEntry.INVOICE_ID, e.invoiceId())
+        .set(CommissionEntry.LINE_ID, e.lineId())
+        .set(CommissionEntry.ENTRY_DATE, e.entryDate())
+        .set(CommissionEntry.KIND, e.kind())
+        .set(CommissionEntry.COMMISSION_PLAN_ID, e.planId())
+        .set(CommissionEntry.BASIS_AMOUNT, e.basisAmount())
+        .set(CommissionEntry.RATE_PERCENT, e.ratePercent())
+        .set(CommissionEntry.COMMISSION_AMOUNT, e.commissionAmount())
+        .run(uow, new WriteContext(e.companyId(), userId, at));
   }
 
   /** Who a posted line is allocated to. */
-  public void setLineSalesStaff(UnitOfWork uow, long lineId, long salesStaffId, Instant at, long userId) {
-    Jdbc.update(uow, """
-        UPDATE posted_sales_invoice_lines SET sales_staff_id = ?, updated_at = ?, updated_by = ?, version = version + 1
-        WHERE id = ?""", salesStaffId, at, userId, lineId);
+  public void setLineSalesStaff(UnitOfWork uow, WriteContext ctx, long lineId, long salesStaffId) {
+    Update.of(PostedSalesInvoiceLine.DEF)
+        .set(PostedSalesInvoiceLine.SALES_STAFF_ID, salesStaffId)
+        .where(PostedSalesInvoiceLine.DEF.id().eq(lineId))
+        .run(uow, ctx);
   }
 
   /** A posted invoice changed: its version moves on, and who it is allocated to when given (null: as it is). */

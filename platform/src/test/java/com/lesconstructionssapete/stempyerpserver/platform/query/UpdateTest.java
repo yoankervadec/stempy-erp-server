@@ -46,6 +46,15 @@ class UpdateTest {
   }
 
   @Test
+  void touchMovesOnlyTheVersionAndUpdateStamps() {
+    Statement s = Update.touch(TestStock.DEF).where(TestStock.DEF.id().eq(5L)).statement(CTX);
+
+    assertEquals("UPDATE stock SET updated_at = ?, updated_by = ?, version = version + 1"
+        + " WHERE company_id = ? AND deleted_at IS NULL AND id = ?", s.sql());
+    assertThrows(IllegalStateException.class, () -> Update.touch(TestWidget.DEF));
+  }
+
+  @Test
   void aPlainTableGetsNoBookkeeping() {
     Statement s = Update.of(TestWidget.DEF).set(TestWidget.NAME, "b").where(TestWidget.ID.eq(1L)).statement(CTX);
 

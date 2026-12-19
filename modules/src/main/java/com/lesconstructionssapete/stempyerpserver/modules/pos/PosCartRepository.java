@@ -10,6 +10,9 @@ import java.util.Optional;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Update;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
 /**
  * The carts (pos_transactions and their lines; docs/ARCHITECTURE.md §33.4)
@@ -71,35 +74,45 @@ public class PosCartRepository {
   }
 
   /** OPEN to SUSPENDED: no longer the register's open cart. */
-  public void suspend(UnitOfWork uow, long companyId, long id, Instant at, long employeeId, String note,
-      long userId) {
-    Jdbc.update(uow, """
-        UPDATE pos_transactions SET status = 'SUSPENDED', open_key = NULL, suspended_at = ?,
-          suspended_by_employee_id = ?, note = ?, version = version + 1, updated_at = ?, updated_by = ?
-        WHERE company_id = ? AND id = ? AND status = 'OPEN'""",
-        at, employeeId, note, at, userId, companyId, id);
+  public void suspend(UnitOfWork uow, WriteContext ctx, long id, long employeeId, String note) {
+    Update.of(PosTransaction.DEF)
+        .set(PosTransaction.STATUS, TransactionStatus.SUSPENDED)
+        .set(PosTransaction.OPEN_KEY, null)
+        .set(PosTransaction.SUSPENDED_AT, ctx.now())
+        .set(PosTransaction.SUSPENDED_BY_EMPLOYEE_ID, employeeId)
+        .set(PosTransaction.NOTE, note)
+        .where(PosTransaction.DEF.id().eq(id))
+        .where(PosTransaction.STATUS.eq(TransactionStatus.OPEN))
+        .run(uow, ctx);
   }
 
   /** SUSPENDED to OPEN on a register and its session. */
-  public void resume(UnitOfWork uow, long companyId, long id, long registerId, long sessionId, Instant at,
-      long userId) {
-    Jdbc.update(uow, """
-        UPDATE pos_transactions SET status = 'OPEN', open_key = 1, register_id = ?, session_id = ?,
-          version = version + 1, updated_at = ?, updated_by = ?
-        WHERE company_id = ? AND id = ? AND status = 'SUSPENDED'""",
-        registerId, sessionId, at, userId, companyId, id);
+  public void resume(UnitOfWork uow, WriteContext ctx, long id, long registerId, long sessionId) {
+    Update.of(PosTransaction.DEF)
+        .set(PosTransaction.STATUS, TransactionStatus.OPEN)
+        .set(PosTransaction.OPEN_KEY, 1L)
+        .set(PosTransaction.REGISTER_ID, registerId)
+        .set(PosTransaction.SESSION_ID, sessionId)
+        .where(PosTransaction.DEF.id().eq(id))
+        .where(PosTransaction.STATUS.eq(TransactionStatus.SUSPENDED))
+        .run(uow, ctx);
   }
 
   /** OPEN or SUSPENDED to VOIDED, for good. */
   /** @param approvedBy who approved the void when the cashier may not void; null otherwise */
-  public void voidCart(UnitOfWork uow, long companyId, long id, Instant at, long employeeId, String reasonCode,
-      String note, Long approvedBy, long userId) {
-    Jdbc.update(uow, """
-        UPDATE pos_transactions SET status = 'VOIDED', open_key = NULL, voided_at = ?, voided_by_employee_id = ?,
-          void_reason_code = ?, void_note = ?, void_approved_by_employee_id = ?, version = version + 1,
-          updated_at = ?, updated_by = ?
-        WHERE company_id = ? AND id = ? AND status IN ('OPEN', 'SUSPENDED')""",
-        at, employeeId, reasonCode, note, approvedBy, at, userId, companyId, id);
+  public void voidCart(UnitOfWork uow, WriteContext ctx, long id, long employeeId, String reasonCode,
+      String note, Long approvedBy) {
+    Update.of(PosTransaction.DEF)
+        .set(PosTransaction.STATUS, TransactionStatus.VOIDED)
+        .set(PosTransaction.OPEN_KEY, null)
+        .set(PosTransaction.VOIDED_AT, ctx.now())
+        .set(PosTransaction.VOIDED_BY_EMPLOYEE_ID, employeeId)
+        .set(PosTransaction.VOID_REASON_CODE, reasonCode)
+        .set(PosTransaction.VOID_NOTE, note)
+        .set(PosTransaction.VOID_APPROVED_BY_EMPLOYEE_ID, approvedBy)
+        .where(PosTransaction.DEF.id().eq(id))
+        .where(PosTransaction.STATUS.in(List.of(TransactionStatus.OPEN, TransactionStatus.SUSPENDED)))
+        .run(uow, ctx);
   }
 
   /**
@@ -107,17 +120,17 @@ public class PosCartRepository {
    * line number: a return asks no limit (its approvals are PosCartService's).
    */
   public Optional<CartLimits.CartState> limitState(UnitOfWork uow, long companyId, long id) {
-    List<CartLimits.LineState> lines = Jdbc.queryList(uow, """
-        SELECT id, product_id, quantity, list_price, unit_price, discount_percent, line_amount,
-               order_discount_amount, approved_by_employee_id, price_date
-        FROM pos_transaction_lines
-        WHERE company_id = ? AND transaction_id = ? AND line_kind = 'SALE' AND deleted_at IS NULL
-        ORDER BY line_no, id""",
-        rs -> new CartLimits.LineState(rs.getLong("id"), rs.getLong("product_id"), rs.getBigDecimal("quantity"),
-            rs.getBigDecimal("list_price"), rs.getBigDecimal("unit_price"), rs.getBigDecimal("discount_percent"),
-            rs.getBigDecimal("line_amount"), rs.getBigDecimal("order_discount_amount"),
-            rs.getObject("approved_by_employee_id", Long.class), rs.getObject("price_date") != null),
-        companyId, id);
+    List<CartLimits.LineState> lines = Select.from(PosTransactionLine.DEF)
+        .where(PosTransactionLine.TRANSACTION_ID.eq(id))
+        .where(PosTransactionLine.LINE_KIND.eq(LineKind.SALE))
+        .orderBy(PosTransactionLine.LINE_NO).orderBy(PosTransactionLine.DEF.id())
+        .list(uow, companyId).stream()
+        .map(l -> new CartLimits.LineState(l.id(), PosTransactionLine.PRODUCT_ID.get(l),
+            PosTransactionLine.QUANTITY.get(l), PosTransactionLine.LIST_PRICE.get(l),
+            PosTransactionLine.UNIT_PRICE.get(l), PosTransactionLine.DISCOUNT_PERCENT.get(l),
+            PosTransactionLine.LINE_AMOUNT.get(l), PosTransactionLine.ORDER_DISCOUNT_AMOUNT.get(l),
+            PosTransactionLine.APPROVED_BY_EMPLOYEE_ID.get(l), PosTransactionLine.PRICE_DATE.get(l) != null))
+        .toList();
     return Jdbc.queryFirst(uow, """
         SELECT c.code, t.subtotal, t.order_discount_total, t.discount_percent, t.discount_approved_by_employee_id
         FROM pos_transactions t JOIN currencies c ON c.company_id = t.company_id AND c.id = t.currency_id
@@ -169,24 +182,27 @@ public class PosCartRepository {
 
   /** A cart's live lines, by line number. */
   public List<CartLine> lines(UnitOfWork uow, long companyId, long transactionId) {
-    return Jdbc.queryList(uow, """
-        SELECT id, line_kind, product_id, unit_of_measure_id, quantity, unit_quantity, stock_quantity,
-               sales_staff_id, price_date
-        FROM pos_transaction_lines
-        WHERE company_id = ? AND transaction_id = ? AND deleted_at IS NULL ORDER BY line_no, id""",
-        rs -> new CartLine(rs.getLong("id"), LineKind.valueOf(rs.getString("line_kind")), rs.getLong("product_id"), rs.getLong("unit_of_measure_id"),
-            rs.getBigDecimal("quantity"), rs.getBigDecimal("unit_quantity"), rs.getBigDecimal("stock_quantity"),
-            rs.getObject("sales_staff_id", Long.class), rs.getObject("price_date") != null),
-        companyId, transactionId);
+    return Select.from(PosTransactionLine.DEF)
+        .where(PosTransactionLine.TRANSACTION_ID.eq(transactionId))
+        .orderBy(PosTransactionLine.LINE_NO).orderBy(PosTransactionLine.DEF.id())
+        .list(uow, companyId).stream()
+        .map(l -> new CartLine(l.id(), PosTransactionLine.LINE_KIND.get(l), PosTransactionLine.PRODUCT_ID.get(l),
+            PosTransactionLine.UNIT_OF_MEASURE_ID.get(l), PosTransactionLine.QUANTITY.get(l),
+            PosTransactionLine.UNIT_QUANTITY.get(l), PosTransactionLine.STOCK_QUANTITY.get(l),
+            PosTransactionLine.SALES_STAFF_ID.get(l), PosTransactionLine.PRICE_DATE.get(l) != null))
+        .toList();
   }
 
   /** A store of the company, deleted or not (a cart keeps its store). */
   public Optional<CartStore> store(UnitOfWork uow, long companyId, long storeId) {
-    return Jdbc.queryFirst(uow, """
-        SELECT id, site_id, is_enabled, no_receipt_price_days FROM pos_stores WHERE company_id = ? AND id = ?""",
-        rs -> new CartStore(rs.getLong("id"), rs.getLong("site_id"), rs.getBoolean("is_enabled"),
-            rs.getInt("no_receipt_price_days")),
-        companyId, storeId);
+    return Select.from(PosStore.DEF).where(PosStore.DEF.id().eq(storeId)).includeDeleted()
+        .first(uow, companyId)
+        .map(s -> new CartStore(s.id(), PosStore.SITE_ID.get(s), Boolean.TRUE.equals(PosStore.IS_ENABLED.get(s)),
+            intOrZero(PosStore.NO_RECEIPT_PRICE_DAYS.get(s))));
+  }
+
+  private static int intOrZero(Long v) {
+    return v == null ? 0 : v.intValue();
   }
 
   private static StoredCart cart(ResultSet rs) throws SQLException {

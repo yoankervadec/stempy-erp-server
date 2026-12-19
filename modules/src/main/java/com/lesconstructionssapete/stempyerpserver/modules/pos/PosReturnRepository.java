@@ -16,6 +16,9 @@ import java.util.Optional;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Update;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
 /**
  * Returns at the till (docs/ARCHITECTURE.md §33.10, §33.15 step 5a): the
@@ -112,41 +115,48 @@ public class PosReturnRepository {
 
   /** A cart's live RETURN and PRICE_ADJUSTMENT lines, in line order. */
   public List<ReturnLine> returnLines(UnitOfWork uow, long companyId, long transactionId) {
-    return Jdbc.queryList(uow, """
-        SELECT id, line_no, line_kind, return_of_line_id, product_id, quantity, location_id, approved_by_employee_id
-        FROM pos_transaction_lines
-        WHERE company_id = ? AND transaction_id = ? AND line_kind IN ('RETURN', 'PRICE_ADJUSTMENT')
-          AND deleted_at IS NULL
-        ORDER BY line_no, id""",
-        rs -> new ReturnLine(rs.getLong("id"), rs.getLong("line_no"), LineKind.valueOf(rs.getString("line_kind")),
-            rs.getObject("return_of_line_id", Long.class), rs.getLong("product_id"), rs.getBigDecimal("quantity"),
-            rs.getObject("location_id", Long.class), rs.getObject("approved_by_employee_id", Long.class)),
-        companyId, transactionId);
+    return Select.from(PosTransactionLine.DEF)
+        .where(PosTransactionLine.TRANSACTION_ID.eq(transactionId))
+        .where(PosTransactionLine.LINE_KIND.in(List.of(LineKind.RETURN, LineKind.PRICE_ADJUSTMENT)))
+        .orderBy(PosTransactionLine.LINE_NO).orderBy(PosTransactionLine.DEF.id())
+        .list(uow, companyId).stream()
+        .map(l -> new ReturnLine(l.id(), PosTransactionLine.LINE_NO.get(l), PosTransactionLine.LINE_KIND.get(l),
+            PosTransactionLine.RETURN_OF_LINE_ID.get(l), PosTransactionLine.PRODUCT_ID.get(l),
+            PosTransactionLine.QUANTITY.get(l), PosTransactionLine.LOCATION_ID.get(l),
+            PosTransactionLine.APPROVED_BY_EMPLOYEE_ID.get(l)))
+        .toList();
   }
 
   /** A cart's live SALE lines at a past price, in line order. */
   public List<PastPriceLine> pastPriceLines(UnitOfWork uow, long companyId, long transactionId) {
-    return Jdbc.queryList(uow, """
-        SELECT id, line_no, price_date, price_date_approved_by_employee_id
-        FROM pos_transaction_lines
-        WHERE company_id = ? AND transaction_id = ? AND line_kind = 'SALE' AND price_date IS NOT NULL
-          AND deleted_at IS NULL
-        ORDER BY line_no, id""",
-        rs -> new PastPriceLine(rs.getLong("id"), rs.getLong("line_no"), rs.getObject("price_date", LocalDate.class),
-            rs.getObject("price_date_approved_by_employee_id", Long.class)),
-        companyId, transactionId);
+    return Select.from(PosTransactionLine.DEF)
+        .where(PosTransactionLine.TRANSACTION_ID.eq(transactionId))
+        .where(PosTransactionLine.LINE_KIND.eq(LineKind.SALE))
+        .where(PosTransactionLine.PRICE_DATE.isNotNull())
+        .orderBy(PosTransactionLine.LINE_NO).orderBy(PosTransactionLine.DEF.id())
+        .list(uow, companyId).stream()
+        .map(l -> new PastPriceLine(l.id(), PosTransactionLine.LINE_NO.get(l), PosTransactionLine.PRICE_DATE.get(l),
+            PosTransactionLine.PRICE_DATE_APPROVED_BY_EMPLOYEE_ID.get(l)))
+        .toList();
   }
 
   /** A store's return window in days (§33.2), deleted or not. */
   public Optional<Integer> returnDays(UnitOfWork uow, long companyId, long storeId) {
-    return Jdbc.queryFirst(uow, "SELECT return_days FROM pos_stores WHERE company_id = ? AND id = ?",
-        rs -> rs.getInt(1), companyId, storeId);
+    return store(uow, companyId, storeId).map(s -> intOrZero(PosStore.RETURN_DAYS.get(s)));
   }
 
   /** A store's price adjustment window in days (§33.2, §33.10), deleted or not. */
   public Optional<Integer> priceAdjustmentDays(UnitOfWork uow, long companyId, long storeId) {
-    return Jdbc.queryFirst(uow, "SELECT price_adjustment_days FROM pos_stores WHERE company_id = ? AND id = ?",
-        rs -> rs.getInt(1), companyId, storeId);
+    return store(uow, companyId, storeId).map(s -> intOrZero(PosStore.PRICE_ADJUSTMENT_DAYS.get(s)));
+  }
+
+  private static Optional<PosStore> store(UnitOfWork uow, long companyId, long storeId) {
+    return Select.from(PosStore.DEF).where(PosStore.DEF.id().eq(storeId)).includeDeleted().first(uow, companyId);
+  }
+
+  /** NULL read as 0, as the column did. */
+  private static int intOrZero(Long v) {
+    return v == null ? 0 : v.intValue();
   }
 
   /** The company's completed transactions, newest first, any store. */
@@ -312,11 +322,12 @@ public class PosReturnRepository {
 
   /** A cart made a post-void of a receipt. */
   public void markPostVoid(UnitOfWork uow, PostVoidMark m) {
-    Jdbc.update(uow, """
-        UPDATE pos_transactions SET post_void_of_id = ?, post_void_reason_code = ?,
-          post_void_approved_by_employee_id = ?, version = version + 1, updated_at = ?, updated_by = ?
-        WHERE company_id = ? AND id = ?""", m.originalId(), m.reasonCode(), m.approvedByEmployeeId(), m.at(),
-        m.userId(), m.companyId(), m.transactionId());
+    Update.of(PosTransaction.DEF)
+        .set(PosTransaction.POST_VOID_OF_ID, m.originalId())
+        .set(PosTransaction.POST_VOID_REASON_CODE, m.reasonCode())
+        .set(PosTransaction.POST_VOID_APPROVED_BY_EMPLOYEE_ID, m.approvedByEmployeeId())
+        .where(PosTransaction.DEF.id().eq(m.transactionId()))
+        .run(uow, new WriteContext(m.companyId(), m.userId(), m.at()));
   }
 
   /** Each line of a completed cart: the invoice or credit note line it was posted as. */

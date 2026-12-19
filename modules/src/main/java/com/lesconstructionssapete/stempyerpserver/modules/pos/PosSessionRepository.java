@@ -9,8 +9,10 @@ import java.util.List;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
-import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Update;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
 /**
  * Drawer sessions, their cash movements and counts (pos_sessions,
@@ -49,11 +51,6 @@ public class PosSessionRepository {
   public record SessionAccounts(Long safeAccountId, Long overShortAccountId, Long roundingAccountId) {
   }
 
-  private static final String SESSION_COLUMNS = """
-      id, version, register_id, session_no, status, workstation_id, business_date, opened_at,
-      opened_by_employee_id, opening_float, float_from_safe, opening_journal_entry_id, closed_at,
-      closed_by_employee_id, cash_expected, cash_counted, cash_over_short, closing_float, closing_journal_entry_id""";
-
   // ---- registers ----
 
   /** The live register on this workstation, with its store; lock: FOR UPDATE (both rows). */
@@ -82,29 +79,29 @@ public class PosSessionRepository {
 
   /** Whether the register ever had a session: then it can't be deleted. */
   public boolean hasSessions(UnitOfWork uow, long companyId, long registerId) {
-    return Jdbc.queryFirst(uow, "SELECT 1 FROM pos_sessions WHERE company_id = ? AND register_id = ? LIMIT 1",
-        rs -> true, companyId, registerId).isPresent();
+    return Select.from(PosSession.DEF).where(PosSession.REGISTER_ID.eq(registerId)).includeDeleted()
+        .exists(uow, companyId);
   }
 
   // ---- sessions ----
 
   /** The register's OPEN session; lock: FOR UPDATE. */
   public Optional<StoredSession> openSession(UnitOfWork uow, long companyId, long registerId, boolean lock) {
-    return Jdbc.queryFirst(uow, "SELECT " + SESSION_COLUMNS + " FROM pos_sessions"
-        + " WHERE company_id = ? AND register_id = ? AND status = 'OPEN'" + (lock ? " FOR UPDATE" : ""),
-        PosSessionRepository::session, companyId, registerId);
+    Select<PosSession> q = Select.from(PosSession.DEF).includeDeleted()
+        .where(PosSession.REGISTER_ID.eq(registerId)).where(PosSession.STATUS.eq(SessionStatus.OPEN));
+    return (lock ? q.forUpdate() : q).first(uow, companyId).map(PosSessionRepository::session);
   }
 
   public Optional<StoredSession> session(UnitOfWork uow, long companyId, long id) {
-    return Jdbc.queryFirst(uow, "SELECT " + SESSION_COLUMNS + " FROM pos_sessions WHERE company_id = ? AND id = ?",
-        PosSessionRepository::session, companyId, id);
+    return Select.from(PosSession.DEF).includeDeleted().where(PosSession.DEF.id().eq(id)).first(uow, companyId)
+        .map(PosSessionRepository::session);
   }
 
   /** The register's last CLOSED session. */
   public Optional<StoredSession> lastClosed(UnitOfWork uow, long companyId, long registerId) {
-    return Jdbc.queryFirst(uow, "SELECT " + SESSION_COLUMNS + " FROM pos_sessions"
-        + " WHERE company_id = ? AND register_id = ? AND status = 'CLOSED' ORDER BY session_no DESC LIMIT 1",
-        PosSessionRepository::session, companyId, registerId);
+    return Select.from(PosSession.DEF).includeDeleted()
+        .where(PosSession.REGISTER_ID.eq(registerId)).where(PosSession.STATUS.eq(SessionStatus.CLOSED))
+        .orderByDesc(PosSession.SESSION_NO).first(uow, companyId).map(PosSessionRepository::session);
   }
 
   /** The next session number of the register (the register row is locked by the caller). */
@@ -134,13 +131,19 @@ public class PosSessionRepository {
   public void close(UnitOfWork uow, long companyId, long sessionId, Instant closedAt, long employeeId,
       BigDecimal cashExpected, BigDecimal cashCounted, BigDecimal cashOverShort, BigDecimal closingFloat,
       Long journalEntryId, long userId) {
-    Jdbc.update(uow, """
-        UPDATE pos_sessions SET status = 'CLOSED', open_key = NULL, closed_at = ?, closed_by_employee_id = ?,
-          cash_expected = ?, cash_counted = ?, cash_over_short = ?, closing_float = ?, closing_journal_entry_id = ?,
-          version = version + 1, updated_at = ?, updated_by = ?
-        WHERE company_id = ? AND id = ? AND status = 'OPEN'""",
-        closedAt, employeeId, cashExpected, cashCounted, cashOverShort, closingFloat, journalEntryId, closedAt,
-        userId, companyId, sessionId);
+    Update.of(PosSession.DEF)
+        .set(PosSession.STATUS, SessionStatus.CLOSED)
+        .set(PosSession.OPEN_KEY, null)
+        .set(PosSession.CLOSED_AT, closedAt)
+        .set(PosSession.CLOSED_BY_EMPLOYEE_ID, employeeId)
+        .set(PosSession.CASH_EXPECTED, cashExpected)
+        .set(PosSession.CASH_COUNTED, cashCounted)
+        .set(PosSession.CASH_OVER_SHORT, cashOverShort)
+        .set(PosSession.CLOSING_FLOAT, closingFloat)
+        .set(PosSession.CLOSING_JOURNAL_ENTRY_ID, journalEntryId)
+        .where(PosSession.DEF.id().eq(sessionId))
+        .where(PosSession.STATUS.eq(SessionStatus.OPEN))
+        .run(uow, new WriteContext(companyId, userId, closedAt));
   }
 
   // ---- cash movements ----
@@ -166,31 +169,14 @@ public class PosSessionRepository {
 
   /** The session's movements, in order. */
   public List<StoredMovement> movements(UnitOfWork uow, long companyId, long sessionId) {
-    return Jdbc.queryList(uow, """
-        SELECT id, session_id, movement_no, kind, amount, gl_account_id, reason_code, note, employee_id,
-               approved_by_employee_id, journal_entry_id, created_at
-        FROM pos_cash_movements WHERE company_id = ? AND session_id = ? ORDER BY movement_no""",
-        rs -> new StoredMovement(rs.getLong("id"), rs.getLong("session_id"), rs.getInt("movement_no"),
-            CashMovementKind.valueOf(rs.getString("kind")), rs.getBigDecimal("amount"),
-            rs.getObject("gl_account_id", Long.class), rs.getString("reason_code"), rs.getString("note"),
-            rs.getLong("employee_id"), rs.getObject("approved_by_employee_id", Long.class),
-            rs.getObject("journal_entry_id", Long.class),
-            Timestamps.read(rs, "created_at")),
-        companyId, sessionId);
+    return Select.from(PosCashMovement.DEF).includeDeleted().where(PosCashMovement.SESSION_ID.eq(sessionId))
+        .orderBy(PosCashMovement.MOVEMENT_NO).list(uow, companyId).stream()
+        .map(PosSessionRepository::movement).toList();
   }
 
   public Optional<StoredMovement> movement(UnitOfWork uow, long companyId, long id) {
-    return Jdbc.queryFirst(uow, """
-        SELECT id, session_id, movement_no, kind, amount, gl_account_id, reason_code, note, employee_id,
-               approved_by_employee_id, journal_entry_id, created_at
-        FROM pos_cash_movements WHERE company_id = ? AND id = ?""",
-        rs -> new StoredMovement(rs.getLong("id"), rs.getLong("session_id"), rs.getInt("movement_no"),
-            CashMovementKind.valueOf(rs.getString("kind")), rs.getBigDecimal("amount"),
-            rs.getObject("gl_account_id", Long.class), rs.getString("reason_code"), rs.getString("note"),
-            rs.getLong("employee_id"), rs.getObject("approved_by_employee_id", Long.class),
-            rs.getObject("journal_entry_id", Long.class),
-            Timestamps.read(rs, "created_at")),
-        companyId, id);
+    return Select.from(PosCashMovement.DEF).includeDeleted().where(PosCashMovement.DEF.id().eq(id))
+        .first(uow, companyId).map(PosSessionRepository::movement);
   }
 
   // ---- counts ----
@@ -216,13 +202,10 @@ public class PosSessionRepository {
 
   /** The company's enabled live tender types counted at the close, in their order. */
   public List<CountedTender> countedTenders(UnitOfWork uow, long companyId) {
-    return Jdbc.queryList(uow, """
-        SELECT id, code, name, kind, gl_account_id FROM tender_types
-        WHERE company_id = ? AND is_counted = TRUE AND is_enabled = TRUE AND deleted_at IS NULL
-        ORDER BY sort_order, code""",
-        rs -> new CountedTender(rs.getLong("id"), rs.getString("code"), rs.getString("name"),
-            TenderKind.valueOf(rs.getString("kind")), rs.getObject("gl_account_id", Long.class)),
-        companyId);
+    return Select.from(TenderType.DEF)
+        .where(TenderType.IS_COUNTED.eq(true)).where(TenderType.IS_ENABLED.eq(true))
+        .orderBy(TenderType.SORT_ORDER).orderBy(TenderType.CODE)
+        .list(uow, companyId).stream().map(PosSessionRepository::tender).toList();
   }
 
   /** Tender types by id, enabled or not, deleted included: what a closed session's counts name. */
@@ -230,25 +213,15 @@ public class PosSessionRepository {
     if (ids.isEmpty()) {
       return List.of();
     }
-    String marks = String.join(", ", java.util.Collections.nCopies(ids.size(), "?"));
-    Object[] params = new Object[ids.size() + 1];
-    params[0] = companyId;
-    for (int i = 0; i < ids.size(); i++) {
-      params[i + 1] = ids.get(i);
-    }
-    return Jdbc.queryList(uow, "SELECT id, code, name, kind, gl_account_id FROM tender_types"
-        + " WHERE company_id = ? AND id IN (" + marks + ") ORDER BY sort_order, code",
-        rs -> new CountedTender(rs.getLong("id"), rs.getString("code"), rs.getString("name"),
-            TenderKind.valueOf(rs.getString("kind")), rs.getObject("gl_account_id", Long.class)),
-        params);
+    return Select.from(TenderType.DEF).includeDeleted().where(TenderType.DEF.id().in(ids))
+        .orderBy(TenderType.SORT_ORDER).orderBy(TenderType.CODE)
+        .list(uow, companyId).stream().map(PosSessionRepository::tender).toList();
   }
 
   public SessionAccounts accounts(UnitOfWork uow, long companyId) {
-    return Jdbc.queryFirst(uow, """
-        SELECT safe_account_id, over_short_account_id, rounding_account_id FROM pos_setup
-        WHERE company_id = ? AND deleted_at IS NULL""",
-        rs -> new SessionAccounts(rs.getObject(1, Long.class), rs.getObject(2, Long.class),
-            rs.getObject(3, Long.class)), companyId)
+    return Select.from(PosSetup.DEF).first(uow, companyId)
+        .map(s -> new SessionAccounts(PosSetup.SAFE_ACCOUNT_ID.get(s), PosSetup.OVER_SHORT_ACCOUNT_ID.get(s),
+            PosSetup.ROUNDING_ACCOUNT_ID.get(s)))
         .orElse(new SessionAccounts(null, null, null));
   }
 
@@ -262,14 +235,26 @@ public class PosSessionRepository {
         rs.getObject("gl_dimension_value_id", Long.class));
   }
 
-  private static StoredSession session(ResultSet rs) throws SQLException {
-    return new StoredSession(rs.getLong("id"), rs.getLong("version"), rs.getLong("register_id"),
-        rs.getInt("session_no"), SessionStatus.valueOf(rs.getString("status")), rs.getLong("workstation_id"),
-        rs.getObject("business_date", LocalDate.class), Timestamps.read(rs, "opened_at"),
-        rs.getLong("opened_by_employee_id"), rs.getBigDecimal("opening_float"), rs.getBigDecimal("float_from_safe"),
-        rs.getObject("opening_journal_entry_id", Long.class), Timestamps.read(rs, "closed_at"),
-        rs.getObject("closed_by_employee_id", Long.class), rs.getBigDecimal("cash_expected"),
-        rs.getBigDecimal("cash_counted"), rs.getBigDecimal("cash_over_short"), rs.getBigDecimal("closing_float"),
-        rs.getObject("closing_journal_entry_id", Long.class));
+  private static StoredSession session(PosSession s) {
+    return new StoredSession(s.id(), s.version(), PosSession.REGISTER_ID.get(s),
+        PosSession.SESSION_NO.get(s).intValue(), PosSession.STATUS.get(s), PosSession.WORKSTATION_ID.get(s),
+        PosSession.BUSINESS_DATE.get(s), PosSession.OPENED_AT.get(s), PosSession.OPENED_BY_EMPLOYEE_ID.get(s),
+        PosSession.OPENING_FLOAT.get(s), PosSession.FLOAT_FROM_SAFE.get(s),
+        PosSession.OPENING_JOURNAL_ENTRY_ID.get(s), PosSession.CLOSED_AT.get(s),
+        PosSession.CLOSED_BY_EMPLOYEE_ID.get(s), PosSession.CASH_EXPECTED.get(s), PosSession.CASH_COUNTED.get(s),
+        PosSession.CASH_OVER_SHORT.get(s), PosSession.CLOSING_FLOAT.get(s),
+        PosSession.CLOSING_JOURNAL_ENTRY_ID.get(s));
+  }
+
+  private static StoredMovement movement(PosCashMovement m) {
+    return new StoredMovement(m.id(), PosCashMovement.SESSION_ID.get(m), PosCashMovement.MOVEMENT_NO.get(m).intValue(),
+        PosCashMovement.KIND.get(m), PosCashMovement.AMOUNT.get(m), PosCashMovement.GL_ACCOUNT_ID.get(m),
+        PosCashMovement.REASON_CODE.get(m), PosCashMovement.NOTE.get(m), PosCashMovement.EMPLOYEE_ID.get(m),
+        PosCashMovement.APPROVED_BY_EMPLOYEE_ID.get(m), PosCashMovement.JOURNAL_ENTRY_ID.get(m), m.createdAt());
+  }
+
+  private static CountedTender tender(TenderType t) {
+    return new CountedTender(t.id(), TenderType.CODE.get(t), TenderType.NAME.get(t), TenderType.KIND.get(t),
+        TenderType.GL_ACCOUNT_ID.get(t));
   }
 }

@@ -10,6 +10,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.gl.StoredPeriod;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
@@ -46,7 +47,7 @@ public class ChangePeriodStatusOperation implements Operation<ChangePeriodStatus
       throw new ConflictException(in.target() == PeriodStatus.CLOSED ? "PERIOD_ALREADY_CLOSED"
           : "PERIOD_ALREADY_OPEN", "The period is already " + in.target().name().toLowerCase(java.util.Locale.ROOT));
     }
-    repository.setStatus(uow, p.companyId(), p.id(), in.target(), in.userId(), in.now());
+    repository.setStatus(uow, new WriteContext(p.companyId(), in.userId(), in.now()), p.id(), in.target());
     audit.record(uow, new AuditEntry(AUDIT_ENTITY, p.id(), p.companyId(),
         in.target() == PeriodStatus.CLOSED ? CLOSED : REOPENED, in.userId(), in.requestId(), in.now(),
         Map.of("status", new FieldChange(p.status().name(), in.target().name()))));
