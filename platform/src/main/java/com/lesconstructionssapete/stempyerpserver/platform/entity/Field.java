@@ -448,6 +448,46 @@ public final class Field<E, V> {
     return writePermission;
   }
 
+  // ---- typed conditions (platform.query.Select / Update) ----
+
+  public Condition<E> eq(V value) {
+    return new Condition.Compare<>(this, Condition.Comparison.EQ, value);
+  }
+
+  /** Null-safe: a row whose column is NULL counts as different. */
+  public Condition<E> ne(V value) {
+    return new Condition.Compare<>(this, Condition.Comparison.NE, value);
+  }
+
+  public Condition<E> gt(V value) {
+    return new Condition.Compare<>(this, Condition.Comparison.GT, value);
+  }
+
+  public Condition<E> ge(V value) {
+    return new Condition.Compare<>(this, Condition.Comparison.GE, value);
+  }
+
+  public Condition<E> lt(V value) {
+    return new Condition.Compare<>(this, Condition.Comparison.LT, value);
+  }
+
+  public Condition<E> le(V value) {
+    return new Condition.Compare<>(this, Condition.Comparison.LE, value);
+  }
+
+  /** Never true for an empty collection. */
+  public Condition<E> in(Collection<? extends V> values) {
+    return new Condition.In<>(this, List.copyOf(values));
+  }
+
+  public Condition<E> isNull() {
+    return new Condition.IsNull<>(this, true);
+  }
+
+  public Condition<E> isNotNull() {
+    return new Condition.IsNull<>(this, false);
+  }
+
   // ---- behaviour ----
 
   public V get(E entity) {

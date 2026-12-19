@@ -7,18 +7,23 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.currencies.Currency;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SystemActor;
 
-/** What the company module reads beyond the generic routes: companies, currencies, exchange_rates. No rules. */
+/**
+ * What the company module reads beyond the generic routes: companies, currencies, exchange_rates. No rules.
+ * Single-table reads go through Select; joins, the logo (no entity) and inserts stay hand-written SQL.
+ */
 public class CompanyRepository {
 
   /** companies.base_currency_code, if the company exists. */
   public Optional<String> findBaseCurrencyCode(UnitOfWork uow, long companyId) {
-    return Jdbc.queryFirst(uow, "SELECT base_currency_code FROM companies WHERE id = ?",
-        rs -> rs.getString(1), companyId);
+    // Company.DEF is scoped by its id: the request's company is that row.
+    return Select.from(Company.DEF).first(uow, companyId, Company.BASE_CURRENCY_CODE);
   }
 
   /** What a company's setup needs to know about it (CompanySetupService). */
@@ -27,9 +32,8 @@ public class CompanyRepository {
 
   /** Locks the company's row, so two setups of one company run one after the other. */
   public Optional<SetupSettings> findSetupSettings(UnitOfWork uow, long companyId) {
-    return Jdbc.queryFirst(uow, "SELECT code, base_currency_code, default_language, time_zone FROM companies "
-        + "WHERE id = ? FOR UPDATE", rs -> new SetupSettings(rs.getString(1), rs.getString(2), rs.getString(3),
-            rs.getString(4)), companyId);
+    return Select.from(Company.DEF).forUpdate().first(uow, companyId)
+        .map(c -> new SetupSettings(c.code(), c.baseCurrencyCode(), c.defaultLanguage(), c.timeZone()));
   }
 
   /** Whether a company has this code; companies are never deleted. */
@@ -54,29 +58,21 @@ public class CompanyRepository {
   }
 
   public Optional<PrintSettings> findPrintSettings(UnitOfWork uow, long companyId) {
-    return Jdbc.queryFirst(uow, """
-        SELECT COALESCE(NULLIF(TRIM(legal_name), ''), NULLIF(TRIM(description), ''), code) AS name,
-               address_line1, address_line2, city, province_code, postal_code, country_code,
-               phone, email, gst_number, qst_number
-        FROM companies WHERE id = ?""", rs -> {
-      List<String> address = new ArrayList<>();
-      for (String line : new String[] { rs.getString("address_line1"), rs.getString("address_line2") }) {
-        if (line != null && !line.isBlank()) {
-          address.add(line.strip());
-        }
-      }
-      String place = String.join(" ", nonBlank(rs.getString("city"), rs.getString("province_code"),
-          rs.getString("postal_code")));
-      if (!place.isEmpty()) {
-        address.add(place);
-      }
-      String country = rs.getString("country_code");
-      if (!address.isEmpty() && country != null && !"CA".equals(country)) {
-        address.add(country);
-      }
-      return new PrintSettings(rs.getString("name"), List.copyOf(address), rs.getString("phone"),
-          rs.getString("email"), rs.getString("gst_number"), rs.getString("qst_number"));
-    }, companyId);
+    return Select.from(Company.DEF).first(uow, companyId).map(CompanyRepository::printSettings);
+  }
+
+  private static PrintSettings printSettings(Company c) {
+    String name = nonBlank(c.legalName(), c.description()).stream().findFirst().orElse(c.code());
+    List<String> address = nonBlank(c.addressLine1(), c.addressLine2());
+    String place = String.join(" ", nonBlank(c.city(), c.provinceCode(), c.postalCode()));
+    if (!place.isEmpty()) {
+      address.add(place);
+    }
+    String country = c.countryCode();
+    if (!address.isEmpty() && country != null && !"CA".equals(country)) {
+      address.add(country);
+    }
+    return new PrintSettings(name, List.copyOf(address), c.phone(), c.email(), c.gstNumber(), c.qstNumber());
   }
 
   private static List<String> nonBlank(String... values) {
@@ -126,17 +122,20 @@ public class CompanyRepository {
 
   /** The code of a live currency of the company. */
   public Optional<String> findCurrencyCode(UnitOfWork uow, long companyId, long currencyId) {
-    return Jdbc.queryFirst(uow, "SELECT code FROM currencies WHERE company_id = ? AND id = ? AND deleted_at IS NULL",
-        rs -> rs.getString(1), companyId, currencyId);
+    return Select.from(Currency.DEF)
+        .where(Currency.DEF.id().eq(currencyId))
+        .first(uow, companyId, Currency.CODE);
   }
 
   /** Whether a live rate of the currency starts on the date, other than {@code excludeId} (null: none). */
   public boolean rateStartsOn(UnitOfWork uow, long companyId, long currencyId, LocalDate date, Long excludeId) {
-    return Jdbc.queryFirst(uow, """
-        SELECT 1 FROM exchange_rates
-        WHERE company_id = ? AND currency_id = ? AND starting_date = ? AND deleted_at IS NULL
-          AND id <> ?""", rs -> true, companyId, currencyId, date, excludeId == null ? 0L : excludeId)
-        .isPresent();
+    Select<ExchangeRate> rates = Select.from(ExchangeRate.DEF)
+        .where(ExchangeRate.CURRENCY_ID.eq(currencyId))
+        .where(ExchangeRate.STARTING_DATE.eq(date));
+    if (excludeId != null) {
+      rates.where(ExchangeRate.DEF.id().ne(excludeId));
+    }
+    return rates.exists(uow, companyId);
   }
 
   /** The live, enabled rate of the currency that applies on the date: the latest starting on or before it. */
