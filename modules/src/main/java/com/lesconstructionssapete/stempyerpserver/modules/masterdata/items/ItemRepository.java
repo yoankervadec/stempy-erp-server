@@ -13,8 +13,15 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Items
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Update;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
-/** What the items module reads beyond its own entities. Raw JDBC, no rules. */
+/**
+ * What the items module reads and writes beyond the generic routes. No rules.
+ * Single-table reads and server writes go through Select / Update; joins stay
+ * hand-written SQL.
+ */
 public class ItemRepository {
 
   /** The live products of the company among {@code ids} (at most a document's lines). */
@@ -46,24 +53,28 @@ public class ItemRepository {
    * {@code limit} of them (a price change takes 1000 lines).
    */
   public List<Long> findCategoryProductIds(UnitOfWork uow, long companyId, long categoryId, int limit) {
-    return Jdbc.queryList(uow, """
-        SELECT id FROM products
-        WHERE company_id = ? AND product_category_id = ? AND deleted_at IS NULL AND is_enabled = TRUE
-        ORDER BY product_no LIMIT ?""", rs -> rs.getLong("id"), companyId, categoryId, limit);
+    return Select.from(Product.DEF)
+        .where(Product.PRODUCT_CATEGORY_ID.eq(categoryId))
+        .where(Product.IS_ENABLED.eq(true))
+        .orderBy(Product.PRODUCT_NO)
+        .limit(limit)
+        .list(uow, companyId, Product.DEF.id());
   }
 
   /** The live product's unit_amount, locked until the caller ends; empty when it isn't one of the company's. */
   public Optional<BigDecimal> lockUnitAmount(UnitOfWork uow, long companyId, long productId) {
-    return Jdbc.queryFirst(uow, """
-        SELECT unit_amount FROM products WHERE id = ? AND company_id = ? AND deleted_at IS NULL FOR UPDATE""",
-        rs -> rs.getBigDecimal(1), productId, companyId);
+    return Select.from(Product.DEF)
+        .where(Product.DEF.id().eq(productId))
+        .forUpdate()
+        .first(uow, companyId, Product.UNIT_AMOUNT);
   }
 
-  /** The current price, as a write by the server (version, updated_at / updated_by move on). */
-  public void setUnitAmount(UnitOfWork uow, long productId, BigDecimal unitAmount, Instant at, long userId) {
-    Jdbc.update(uow, """
-        UPDATE products SET unit_amount = ?, updated_at = ?, updated_by = ?, version = version + 1 WHERE id = ?""",
-        unitAmount, at, userId, productId);
+  /** The current price of a live product, as a write by the server (version, updated_at / updated_by move on). */
+  public void setUnitAmount(UnitOfWork uow, WriteContext ctx, long productId, BigDecimal unitAmount) {
+    Update.of(Product.DEF)
+        .set(Product.UNIT_AMOUNT, unitAmount)
+        .where(Product.DEF.id().eq(productId))
+        .run(uow, ctx);
   }
 
   /** The company's live currencies row of its base currency (companies.base_currency_code), if there is one. */
@@ -75,10 +86,6 @@ public class ItemRepository {
 
   // ---- barcodes (docs/ARCHITECTURE.md §32.8) ----
 
-  /** A live barcode row as the rules need it. */
-  public record BarcodeRow(long id, long productId, String barcode, boolean isPrimary) {
-  }
-
   /** The product number owning a live barcode with this lookup key, other than {@code excludeId}. */
   public Optional<String> findBarcodeOwner(UnitOfWork uow, long companyId, String lookupKey, Long excludeId) {
     return Jdbc.queryFirst(uow, """
@@ -87,33 +94,36 @@ public class ItemRepository {
         rs -> rs.getString(1), companyId, lookupKey, excludeId == null ? 0L : excludeId);
   }
 
-  /** A barcode row, live or deleted, of the company. */
-  public Optional<BarcodeRow> findBarcode(UnitOfWork uow, long companyId, long id) {
-    return Jdbc.queryFirst(uow, """
-        SELECT id, product_id, barcode, is_primary FROM product_barcodes WHERE id = ? AND company_id = ?""",
-        ItemRepository::barcodeRow, id, companyId);
+  /** A barcode of the company, live or deleted. */
+  public Optional<ProductBarcode> findBarcode(UnitOfWork uow, long companyId, long id) {
+    return Select.from(ProductBarcode.DEF)
+        .includeDeleted()
+        .where(ProductBarcode.DEF.id().eq(id))
+        .first(uow, companyId);
   }
 
   /** The product's live barcodes, oldest first, locked until the caller ends. */
-  public List<BarcodeRow> lockBarcodes(UnitOfWork uow, long productId) {
-    return Jdbc.queryList(uow, """
-        SELECT id, product_id, barcode, is_primary FROM product_barcodes
-        WHERE product_id = ? AND deleted_at IS NULL ORDER BY id FOR UPDATE""", ItemRepository::barcodeRow, productId);
+  public List<ProductBarcode> lockBarcodes(UnitOfWork uow, long companyId, long productId) {
+    return Select.from(ProductBarcode.DEF)
+        .where(ProductBarcode.PRODUCT_ID.eq(productId))
+        .orderBy(ProductBarcode.DEF.id())
+        .forUpdate()
+        .list(uow, companyId);
   }
 
-  /** Sets is_primary, as a write by the server (version, updated_at / updated_by move on). */
-  public void setPrimary(UnitOfWork uow, long id, boolean primary, Instant at, long userId) {
-    Jdbc.update(uow, """
-        UPDATE product_barcodes SET is_primary = ?, updated_at = ?, updated_by = ?, version = version + 1
-        WHERE id = ?""", primary, at, userId, id);
+  /** Sets is_primary of a live barcode, as a write by the server (version, updated_at / updated_by move on). */
+  public void setPrimary(UnitOfWork uow, WriteContext ctx, long id, boolean primary) {
+    Update.of(ProductBarcode.DEF)
+        .set(ProductBarcode.IS_PRIMARY, primary)
+        .where(ProductBarcode.DEF.id().eq(id))
+        .run(uow, ctx);
   }
 
-  /** Soft-deletes a barcode, as a write by the server. */
-  public void deleteBarcode(UnitOfWork uow, long id, Instant at, long userId) {
-    Jdbc.update(uow, """
-        UPDATE product_barcodes SET deleted_at = ?, live_key = NULL, updated_at = ?, updated_by = ?,
-               version = version + 1
-        WHERE id = ? AND deleted_at IS NULL""", at, at, userId, id);
+  /** Soft-deletes a live barcode, as a write by the server. */
+  public void deleteBarcode(UnitOfWork uow, WriteContext ctx, long id) {
+    Update.softDelete(ProductBarcode.DEF)
+        .where(ProductBarcode.DEF.id().eq(id))
+        .run(uow, ctx);
   }
 
   /**
@@ -130,9 +140,10 @@ public class ItemRepository {
     if (barcode.isPresent()) {
       return barcode;
     }
-    return Jdbc.queryFirst(uow, """
-        SELECT id FROM products WHERE company_id = ? AND product_no = ? AND deleted_at IS NULL""",
-        rs -> new CodeMatch(rs.getLong("id"), BigDecimal.ONE, null), companyId, code);
+    return Select.from(Product.DEF)
+        .where(Product.PRODUCT_NO.eq(code))
+        .first(uow, companyId, Product.DEF.id())
+        .map(id -> new CodeMatch(id, BigDecimal.ONE, null));
   }
 
   /**
@@ -168,10 +179,5 @@ public class ItemRepository {
             rs.getString("lookup_key"), rs.getBigDecimal("quantity"), rs.getBoolean("is_enabled"),
             rs.getBoolean("is_deleted"), Timestamps.read(rs, "updated_at")),
         companyId, after, after, afterId, limit);
-  }
-
-  private static BarcodeRow barcodeRow(java.sql.ResultSet rs) throws java.sql.SQLException {
-    return new BarcodeRow(rs.getLong("id"), rs.getLong("product_id"), rs.getString("barcode"),
-        rs.getBoolean("is_primary"));
   }
 }

@@ -14,6 +14,9 @@ import java.util.Optional;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Insert;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Update;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.events.DomainEvent;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
@@ -177,7 +180,7 @@ class ArchitectureTest {
   static final ArchRule only_repositories_touch_sql = noClasses()
       .that(not(partOf("Repository")))
       .should().dependOnClassesThat().resideInAPackage("java.sql..")
-      .orShould().dependOnClassesThat().belongToAnyOf(Jdbc.class)
+      .orShould().dependOnClassesThat().belongToAnyOf(Jdbc.class, Select.class, Update.class, Insert.class)
       .orShould().callMethod(UnitOfWork.class, "connection")
       .because("SQL lives in repositories (docs/ARCHITECTURE.md §7)");
 

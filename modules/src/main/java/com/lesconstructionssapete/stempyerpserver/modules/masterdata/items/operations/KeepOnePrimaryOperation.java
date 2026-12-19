@@ -6,12 +6,12 @@ import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemRepository;
-import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemRepository.BarcodeRow;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ProductBarcode;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
 /**
  * Leaves a product with exactly one primary barcode when it has any
@@ -36,17 +36,21 @@ public class KeepOnePrimaryOperation implements Operation<KeepOnePrimaryOperatio
 
   @Override
   public Void execute(UnitOfWork uow, Input in) {
-    List<BarcodeRow> rows = items.lockBarcodes(uow, in.productId());
+    List<ProductBarcode> rows = items.lockBarcodes(uow, in.companyId(), in.productId());
     if (rows.isEmpty()) {
       return null;
     }
-    long keep = in.primaryId() != null && rows.stream().anyMatch(r -> r.id() == in.primaryId()) ? in.primaryId()
-        : rows.stream().filter(BarcodeRow::isPrimary).findFirst().orElse(rows.get(0)).id();
-    for (BarcodeRow r : rows) {
-      boolean primary = r.id() == keep;
+    // ids unboxed before comparing: id() is a Long
+    long keep = in.primaryId() != null && rows.stream().anyMatch(r -> r.id().longValue() == in.primaryId())
+        ? in.primaryId()
+        : rows.stream().filter(ProductBarcode::isPrimary).findFirst().orElse(rows.get(0)).id();
+    WriteContext ctx = new WriteContext(in.companyId(), in.userId(), in.at());
+    for (ProductBarcode r : rows) {
+      long id = r.id();
+      boolean primary = id == keep;
       if (r.isPrimary() != primary) {
-        items.setPrimary(uow, r.id(), primary, in.at(), in.userId());
-        audit.record(uow, new AuditEntry(ProductBarcode.DEF.name(), r.id(), in.companyId(), AuditEntry.UPDATED,
+        items.setPrimary(uow, ctx, id, primary);
+        audit.record(uow, new AuditEntry(ProductBarcode.DEF.name(), id, in.companyId(), AuditEntry.UPDATED,
             in.userId(), in.requestId(), in.at(),
             Map.of(ProductBarcode.IS_PRIMARY.name(), new FieldChange(r.isPrimary(), primary))));
       }

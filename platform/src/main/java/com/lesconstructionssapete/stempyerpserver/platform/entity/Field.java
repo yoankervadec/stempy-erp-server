@@ -448,6 +448,58 @@ public final class Field<E, V> {
     return writePermission;
   }
 
+  // ---- typed conditions (platform.query.Select / Update) ----
+  // Each operator must be one the field's type allows (FieldType.operators),
+  // as in a client's filter; otherwise IllegalArgumentException.
+
+  public Condition<E> eq(V value) {
+    return new Condition.Compare<>(this, Operator.EQUALS, value);
+  }
+
+  /** Null-safe: a row whose column is NULL counts as different. */
+  public Condition<E> ne(V value) {
+    return new Condition.Compare<>(this, Operator.NOT_EQUALS, value);
+  }
+
+  public Condition<E> gt(V value) {
+    return new Condition.Compare<>(this, Operator.GREATER_THAN, value);
+  }
+
+  public Condition<E> ge(V value) {
+    return new Condition.Compare<>(this, Operator.GREATER_THAN_OR_EQUALS, value);
+  }
+
+  public Condition<E> lt(V value) {
+    return new Condition.Compare<>(this, Operator.LESS_THAN, value);
+  }
+
+  public Condition<E> le(V value) {
+    return new Condition.Compare<>(this, Operator.LESS_THAN_OR_EQUALS, value);
+  }
+
+  /** A text field containing {@code text}, taken literally (% and _ match themselves). */
+  public Condition<E> contains(V text) {
+    return new Condition.Compare<>(this, Operator.CONTAINS, text);
+  }
+
+  /** A text field starting with {@code text}, taken literally. */
+  public Condition<E> startsWith(V text) {
+    return new Condition.Compare<>(this, Operator.STARTS_WITH, text);
+  }
+
+  /** Never true for an empty collection. */
+  public Condition<E> in(Collection<? extends V> values) {
+    return new Condition.In<>(this, List.copyOf(values));
+  }
+
+  public Condition<E> isNull() {
+    return new Condition.IsNull<>(this, true);
+  }
+
+  public Condition<E> isNotNull() {
+    return new Condition.IsNull<>(this, false);
+  }
+
   // ---- behaviour ----
 
   public V get(E entity) {

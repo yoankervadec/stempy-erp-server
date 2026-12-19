@@ -57,7 +57,7 @@ public class ProductBarcodeService implements RecordRules {
     }
     if (id != null && Boolean.FALSE.equals(record.get(ProductBarcode.IS_PRIMARY.name()))
         && findBarcode.execute(uow, new FindBarcodeOperation.Input(rc.companyId(), id))
-            .map(ItemRepository.BarcodeRow::isPrimary).orElse(false)) {
+            .map(ProductBarcode::isPrimary).orElse(false)) {
       v.add(ProductBarcode.IS_PRIMARY.name(), "PRIMARY_REQUIRED",
           "make another barcode of the product primary instead");
     }

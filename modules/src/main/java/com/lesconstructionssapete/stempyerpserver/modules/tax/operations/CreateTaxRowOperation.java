@@ -8,7 +8,9 @@ import java.util.List;
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxKind;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxSetupRepository;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxSetupRepository.GroupLine;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
 /**
  * Inserts one row of a company's tax data, checked by TaxSetupService
@@ -41,9 +43,6 @@ public class CreateTaxRowOperation implements Operation<CreateTaxRowOperation.In
   public record Group(String code, String description, boolean enabled, List<GroupLine> lines) implements Row {
   }
 
-  public record GroupLine(long rateId, int sortOrder) {
-  }
-
   /** {@code groupId} null: no tax (zero-rated or exempt). */
   public record Rule(long jurisdictionId, long categoryId, Long groupId, LocalDate validFrom, LocalDate validTo,
       boolean enabled) implements Row {
@@ -57,25 +56,15 @@ public class CreateTaxRowOperation implements Operation<CreateTaxRowOperation.In
 
   @Override
   public Long execute(UnitOfWork uow, Input in) {
-    long company = in.companyId();
-    long by = in.createdBy();
-    Instant now = in.now();
+    WriteContext ctx = new WriteContext(in.companyId(), in.createdBy(), in.now());
     return switch (in.row()) {
-      case Jurisdiction j -> taxes.insertJurisdiction(uow, company, j.code(), j.name(), j.parentId(), j.enabled(),
-          by, now);
-      case Category c -> taxes.insertCategory(uow, company, c.code(), c.description(), c.enabled(), by, now);
-      case Rate r -> taxes.insertRate(uow, company, r.code(), r.description(), r.jurisdictionId(), r.kind(),
-          r.rate(), r.compound(), r.recoverablePercent(), r.calculationOrder(), r.validFrom(), r.validTo(),
-          r.enabled(), by, now);
-      case Group g -> {
-        long id = taxes.insertGroup(uow, company, g.code(), g.description(), g.enabled(), by, now);
-        for (GroupLine l : g.lines()) {
-          taxes.insertGroupLine(uow, company, id, l.rateId(), l.sortOrder(), by, now);
-        }
-        yield id;
-      }
-      case Rule r -> taxes.insertRule(uow, company, r.jurisdictionId(), r.categoryId(), r.groupId(), r.validFrom(),
-          r.validTo(), r.enabled(), by, now);
+      case Jurisdiction j -> taxes.insertJurisdiction(uow, ctx, j.code(), j.name(), j.parentId(), j.enabled());
+      case Category c -> taxes.insertCategory(uow, ctx, c.code(), c.description(), c.enabled());
+      case Rate r -> taxes.insertRate(uow, ctx, r.code(), r.description(), r.jurisdictionId(), r.kind(), r.rate(),
+          r.compound(), r.recoverablePercent(), r.calculationOrder(), r.validFrom(), r.validTo(), r.enabled());
+      case Group g -> taxes.insertGroup(uow, ctx, g.code(), g.description(), g.enabled(), g.lines());
+      case Rule r -> taxes.insertRule(uow, ctx, r.jurisdictionId(), r.categoryId(), r.groupId(), r.validFrom(),
+          r.validTo(), r.enabled());
     };
   }
 }

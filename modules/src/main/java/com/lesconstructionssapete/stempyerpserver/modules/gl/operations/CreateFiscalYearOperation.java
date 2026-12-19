@@ -2,11 +2,14 @@ package com.lesconstructionssapete.stempyerpserver.modules.gl.operations;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.PeriodRepository;
+import com.lesconstructionssapete.stempyerpserver.modules.gl.PeriodRepository.NewPeriod;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.StoredFiscalYear;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
@@ -14,6 +17,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
 /**
  * Creates a fiscal year starting on {@code startDate} (the 1st of a month,
@@ -55,12 +59,14 @@ public class CreateFiscalYearOperation implements Operation<CreateFiscalYearOper
       }
     }
     LocalDate end = in.startDate().plusMonths(PERIODS).minusDays(1);
-    long yearId = repository.insertFiscalYear(uow, in.companyId(), in.startDate(), end, in.userId(), in.now());
+    WriteContext ctx = new WriteContext(in.companyId(), in.userId(), in.now());
+    long yearId = repository.insertFiscalYear(uow, ctx, in.startDate(), end);
+    List<NewPeriod> periods = new ArrayList<>();
     for (int n = 1; n <= PERIODS; n++) {
       LocalDate start = in.startDate().plusMonths(n - 1L);
-      repository.insertPeriod(uow, in.companyId(), yearId, n, start, start.plusMonths(1).minusDays(1),
-          in.userId(), in.now());
+      periods.add(new NewPeriod(n, start, start.plusMonths(1).minusDays(1)));
     }
+    repository.insertPeriods(uow, ctx, yearId, periods);
     Map<String, FieldChange> changes = new LinkedHashMap<>();
     changes.put("startDate", new FieldChange(null, in.startDate().toString()));
     changes.put("endDate", new FieldChange(null, end.toString()));

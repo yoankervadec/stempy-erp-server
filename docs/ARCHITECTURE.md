@@ -240,13 +240,15 @@ platform/
 │   ├── EntityRegistry.java         All entity DEFs; freeze() validates every DEF and relation target.
 │   └── EntityDefinitionScanner.java  TEST-ONLY: finds classes with a DEF constant (no startup scanning).
 │
-├── query/                          Safe client-driven SQL (see §5)
+├── query/                          Safe client-driven SQL (see §5), and typed server SQL (§8.4)
 │   ├── QuerySpecParser.java        JSON body {where, sort, page} -> QuerySpec. Shape + limits only.
 │   ├── QuerySpec.java, FilterNode.java   Parsed query (and/or/not/condition tree).
 │   ├── QueryLimits.java            Caps: depth 4, 20 conditions, 3 sorts, page ≤ 200 (default 50), ...
 │   ├── QueryTranslator.java        QuerySpec + EntityDefinition -> parameterized SELECT. Adds company
 │   │                               and soft-delete predicates first; to-one = LEFT JOIN, to-many = EXISTS.
 │   ├── QueryExecutor.java          Runs an SQLQuery, maps rows, returns entities or visible-field maps.
+│   ├── Select, Update, Insert      Repositories' typed single-table reads and server writes (§8.4), from
+│   │                               the entity's DEF and Condition (entity/); Statement renders and runs them.
 │   └── SQLQuery.java, SQLUpdate.java, Bind.java
 │
 ├── write/                          Generic writes (§5.3): WriteBuilder (pure checks), WriteExecutor (in the
@@ -458,7 +460,8 @@ modules/<module>/
 │                                    (uowFactory.execute), event emission.
 ├── operations/                      SINGLE-OPERATION layer (layer 2). One class = one job.
 │   └── <Verb><Noun>Operation.java   implements modules.Operation<I, O>; nested record Input.
-├── <Thing>Repository.java           PERSISTENCE (layer 3). Hand-written SQL through platform.db.Jdbc. No business rules.
+├── <Thing>Repository.java           PERSISTENCE (layer 3). Select / Update on entities, else hand-written SQL through
+│                                    platform.db.Jdbc (§8.4). No business rules.
 ├── <Thing>.java                     Entity: `extends StandardEntity`, `DEF = Entities.define(...)`, and one
 │                                    Field/Relation constant per column of its OWN (standard columns are inherited).
 ├── events/                           PUBLIC contract with other modules.
@@ -725,6 +728,8 @@ Keep this package tiny. If a class has business meaning, it belongs in a module.
 | `StandardEntity` | `platform.entity` | 8 fields, 8 Field constants, 16 accessors per entity |
 | `Entities.define` | `modules.common` | the createdByUser / updatedByUser relations per entity |
 | `Jdbc.update / queryFirst / queryList` | `platform.db` | prepare / bind / catch SQLException per repository method |
+| `Select` / `Update` / `Insert` | `platform.query` | single-table SQL on an entity: column names, company and soft-delete conditions, row mapping, version, live_key and audit columns, batches |
+| `ServerColumns` | `platform.write` | the columns every write fills (version, company, live_key, audit), shared by the generic writes and `Insert` / `Update` |
 | `Timestamps` | `platform.db` | Instant <-> UTC DATETIME (also used by `FieldType.INSTANT`) |
 | `Validation` | `platform.error` | hand-built `List<FieldError>` + throw |
 
@@ -826,6 +831,43 @@ public class SalesOrderRepository {
 ```
 
 `Jdbc` binds parameters in order by type (Instant through `Timestamps` in UTC, enums by name, the rest via `setObject`) and wraps `SQLException` in `DataAccessException`. Drop to `uow.connection()` only for what it can't do (batches, generated keys, streaming).
+
+**Typed reads and writes on one entity.** A read or server write of one entity's table goes through `Select` / `Update` / `Insert` (`platform.query`) rather than SQL text. Fields come from the entity (`Product.UNIT_AMOUNT`, `Product.DEF.id()`), so a mistyped column or a value of the wrong type does not compile:
+
+```java
+List<ProductBarcode> barcodes = Select.from(ProductBarcode.DEF)
+    .where(ProductBarcode.PRODUCT_ID.eq(productId))      // eq, ne (null-safe), gt, ge, lt, le, contains, startsWith,
+                                                         // in, isNull, isNotNull
+    .orderBy(ProductBarcode.DEF.id())
+    .forUpdate()
+    .list(uow, companyId);                               // whole entities: every field of the DEF
+
+Optional<BigDecimal> price = Select.from(Product.DEF)
+    .where(Product.DEF.id().eq(productId))
+    .first(uow, companyId, Product.UNIT_AMOUNT);         // one column; also exists(uow, companyId)
+
+Update.of(Product.DEF).set(Product.UNIT_AMOUNT, amount).where(Product.DEF.id().eq(productId)).run(uow, ctx);
+Update.softDelete(ProductBarcode.DEF).where(ProductBarcode.DEF.id().eq(id)).run(uow, ctx);
+
+long groupId = Insert.into(TaxGroup.DEF).set(TaxGroup.CODE, code).set(TaxGroup.DESCRIPTION, text).run(uow, ctx);
+
+// Batches: what the builder sets is shared by every row, the lambda adds each item's own
+List<Long> ids = Insert.into(TaxGroupLine.DEF)
+    .set(TaxGroupLine.TAX_GROUP_ID, groupId)
+    .runAll(uow, ctx, lines, (row, l) -> row.set(TaxGroupLine.TAX_RATE_ID, l.rateId()));
+int[] changed = Update.of(ProductBarcode.DEF)
+    .runAll(uow, ctx, barcodes, (u, b) -> u.set(ProductBarcode.IS_PRIMARY, b.id() == keep)
+        .where(ProductBarcode.DEF.id().eq(b.id())));
+```
+
+- Conditions use the clients' operators (`Operator`), and a field accepts only those its `FieldType` allows, as in a client's filter (`contains` on a number is an `IllegalArgumentException`). `contains` / `startsWith` take the text literally; LIKE patterns are left to clients.
+- Like `QueryTranslator`, both always filter on the company (`companyFor`, so SYSTEM-scoped entities work) and, on a soft-deleted table, on live rows; `Select.includeDeleted()` reads deleted rows too.
+- A whole-entity read selects every field the DEF declares, by name: a column added to the entity is read without touching the repository.
+- `Update` writes as the server: `version + 1` and `updated_at` / `updated_by` from the `WriteContext`, when the entity has them; `softDelete` also sets `deleted_at` and clears `live_key` (§35.5). It refuses to run without a condition, and refuses to set the id, version, audit or company columns. Like hand-written SQL, it publishes no `EntityChanged` and writes no audit entry: the operation records what it changed.
+- `Insert` fills the server's columns as a generic create does (`ServerColumns`: company, version 0, `live_key` 1, created_* and updated_*), gives a field left out its declared default, and refuses a required field without a value (`IllegalStateException`, a bug). It checks nothing else (lengths, ranges, references): the caller's rules and the database do. Not for `Company` (scoped by its own id), rows with a given id, upserts or `INSERT ... SELECT`.
+- `runAll` sends one JDBC batch, which the driver rewrites into a multi-row INSERT (`rewriteBatchedStatements`). Every row must give the same SQL: set the same fields, conditions of the same shape (same `IN` sizes); otherwise `IllegalArgumentException` before anything runs. `Insert.runAll` answers the new ids in the items' order, `Update.runAll` the rows each item changed.
+- An insert can set only fields the DEF declares: a column the table has but the DEF doesn't (with no database default, §35.1) must be declared first, `internal()` if clients shouldn't see it (`Period.CREATED_AT`).
+- Joins, subqueries, aggregates, expressions, upserts, keyset paging and tables without an entity stay hand-written through `Jdbc`. Only repositories may use `Select` / `Update` / `Insert` (`ArchitectureTest`).
 
 Bind times from Java (`Instant`), never `NOW()` in SQL, so rules don't depend on the MySQL session time zone. Optimistic locking: `UPDATE ... WHERE id = ? AND version = ?`, and 0 rows updated = conflict (`WriteExecutor` already does this generically).
 

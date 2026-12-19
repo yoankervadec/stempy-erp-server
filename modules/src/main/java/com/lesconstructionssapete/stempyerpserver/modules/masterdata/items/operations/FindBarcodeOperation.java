@@ -4,11 +4,11 @@ import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemRepository;
-import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemRepository.BarcodeRow;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ProductBarcode;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /** A barcode row of the company, live or deleted. */
-public class FindBarcodeOperation implements Operation<FindBarcodeOperation.Input, Optional<BarcodeRow>> {
+public class FindBarcodeOperation implements Operation<FindBarcodeOperation.Input, Optional<ProductBarcode>> {
 
   public record Input(long companyId, long id) {
   }
@@ -20,7 +20,7 @@ public class FindBarcodeOperation implements Operation<FindBarcodeOperation.Inpu
   }
 
   @Override
-  public Optional<BarcodeRow> execute(UnitOfWork uow, Input in) {
+  public Optional<ProductBarcode> execute(UnitOfWork uow, Input in) {
     return items.findBarcode(uow, in.companyId(), in.id());
   }
 }

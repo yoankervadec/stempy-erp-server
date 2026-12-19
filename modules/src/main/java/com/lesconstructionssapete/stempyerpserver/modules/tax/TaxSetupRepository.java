@@ -1,20 +1,21 @@
 package com.lesconstructionssapete.stempyerpserver.modules.tax;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxKind;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Insert;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
 /**
  * Writes a company's tax data from setup profiles (docs/ARCHITECTURE.md §34);
  * the admin routes write it through the generic entity writes (§19.6). No
- * rules: TaxSetupService checks every row first. Each insert writes every
- * standard column itself (§35.1): version 0, updated_* as created_*, and
- * live_key 1 on the soft-deleted tables (rates, groups, their lines, rules).
+ * rules: TaxSetupService checks every row first. The inserts go through
+ * Insert, which fills the standard columns as a generic create does (§35.1).
  */
 public class TaxSetupRepository {
 
@@ -39,52 +40,61 @@ public class TaxSetupRepository {
         + (table.softDeleted ? " AND deleted_at IS NULL" : ""), rs -> rs.getLong(1), companyId, code);
   }
 
-  public long insertJurisdiction(UnitOfWork uow, long companyId, String code, String name, Long parentId,
-      boolean enabled, long createdBy, Instant now) {
-    return Jdbc.insert(uow, """
-        INSERT INTO tax_jurisdictions (company_id, version, code, name, parent_id, is_enabled, created_at, created_by,
-          updated_at, updated_by)
-        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?)""", companyId, code, name, parentId, enabled, now, createdBy, now,
-        createdBy);
+  public long insertJurisdiction(UnitOfWork uow, WriteContext ctx, String code, String name, Long parentId,
+      boolean enabled) {
+    return Insert.into(TaxJurisdiction.DEF)
+        .set(TaxJurisdiction.CODE, code)
+        .set(TaxJurisdiction.NAME, name)
+        .set(TaxJurisdiction.PARENT_ID, parentId)
+        .set(TaxJurisdiction.IS_ENABLED, enabled)
+        .run(uow, ctx);
   }
 
-  public long insertCategory(UnitOfWork uow, long companyId, String code, String description, boolean enabled,
-      long createdBy, Instant now) {
-    return Jdbc.insert(uow, """
-        INSERT INTO tax_categories (company_id, version, code, description, is_enabled, created_at, created_by,
-          updated_at, updated_by)
-        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?)""", companyId, code, description, enabled, now, createdBy, now,
-        createdBy);
+  public long insertCategory(UnitOfWork uow, WriteContext ctx, String code, String description, boolean enabled) {
+    return Insert.into(TaxCategory.DEF)
+        .set(TaxCategory.CODE, code)
+        .set(TaxCategory.DESCRIPTION, description)
+        .set(TaxCategory.IS_ENABLED, enabled)
+        .run(uow, ctx);
   }
 
-  public long insertRate(UnitOfWork uow, long companyId, String code, String description, long jurisdictionId,
+  public long insertRate(UnitOfWork uow, WriteContext ctx, String code, String description, long jurisdictionId,
       TaxKind kind, BigDecimal rate, boolean compound, BigDecimal recoverablePercent, int calculationOrder,
-      LocalDate validFrom, LocalDate validTo, boolean enabled, long createdBy, Instant now) {
-    return Jdbc.insert(uow, """
-        INSERT INTO tax_rates (company_id, version, code, description, jurisdiction_id, tax_kind, rate, is_compound,
-          recoverable_percent, calculation_order, valid_from_date, valid_to_date, is_enabled, created_at, created_by,
-          updated_at, updated_by, live_key)
-        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""", companyId, code, description,
-        jurisdictionId, kind.name(), rate, compound, recoverablePercent, calculationOrder, validFrom, validTo, enabled,
-        now, createdBy, now, createdBy);
+      LocalDate validFrom, LocalDate validTo, boolean enabled) {
+    return Insert.into(TaxRate.DEF)
+        .set(TaxRate.CODE, code)
+        .set(TaxRate.DESCRIPTION, description)
+        .set(TaxRate.JURISDICTION_ID, jurisdictionId)
+        .set(TaxRate.TAX_KIND, kind)
+        .set(TaxRate.RATE, rate)
+        .set(TaxRate.IS_COMPOUND, compound)
+        .set(TaxRate.RECOVERABLE_PERCENT, recoverablePercent)
+        .set(TaxRate.CALCULATION_ORDER, (long) calculationOrder)
+        .set(TaxRate.VALID_FROM_DATE, validFrom)
+        .set(TaxRate.VALID_TO_DATE, validTo)
+        .set(TaxRate.IS_ENABLED, enabled)
+        .run(uow, ctx);
   }
 
-  public long insertGroup(UnitOfWork uow, long companyId, String code, String description, boolean enabled,
-      long createdBy, Instant now) {
-    return Jdbc.insert(uow, """
-        INSERT INTO tax_groups (company_id, version, code, description, is_enabled, created_at, created_by, updated_at,
-          updated_by, live_key)
-        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, 1)""", companyId, code, description, enabled, now, createdBy, now,
-        createdBy);
+  /** A line of a new group: a rate and its place in the group. */
+  public record GroupLine(long rateId, int sortOrder) {
   }
 
-  public void insertGroupLine(UnitOfWork uow, long companyId, long groupId, long rateId, int sortOrder,
-      long createdBy, Instant now) {
-    Jdbc.update(uow, """
-        INSERT INTO tax_group_lines (company_id, version, tax_group_id, tax_rate_id, sort_order, is_enabled, created_at,
-          created_by, updated_at, updated_by, live_key)
-        VALUES (?, 0, ?, ?, ?, TRUE, ?, ?, ?, ?, 1)""", companyId, groupId, rateId, sortOrder, now, createdBy, now,
-        createdBy);
+  /** A group and its lines (enabled), the lines in one batch. Returns the group's id. */
+  public long insertGroup(UnitOfWork uow, WriteContext ctx, String code, String description, boolean enabled,
+      List<GroupLine> lines) {
+    long groupId = Insert.into(TaxGroup.DEF)
+        .set(TaxGroup.CODE, code)
+        .set(TaxGroup.DESCRIPTION, description)
+        .set(TaxGroup.IS_ENABLED, enabled)
+        .run(uow, ctx);
+    Insert.into(TaxGroupLine.DEF)
+        .set(TaxGroupLine.TAX_GROUP_ID, groupId)
+        .set(TaxGroupLine.IS_ENABLED, true)
+        .runAll(uow, ctx, lines, (row, l) -> row
+            .set(TaxGroupLine.TAX_RATE_ID, l.rateId())
+            .set(TaxGroupLine.SORT_ORDER, (long) l.sortOrder()));
+    return groupId;
   }
 
   /**
@@ -103,12 +113,15 @@ public class TaxSetupRepository {
         .isPresent();
   }
 
-  public long insertRule(UnitOfWork uow, long companyId, long jurisdictionId, long categoryId, Long groupId,
-      LocalDate validFrom, LocalDate validTo, boolean enabled, long createdBy, Instant now) {
-    return Jdbc.insert(uow, """
-        INSERT INTO tax_rules (company_id, version, jurisdiction_id, tax_category_id, tax_group_id, valid_from_date,
-          valid_to_date, is_enabled, created_at, created_by, updated_at, updated_by, live_key)
-        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""", companyId, jurisdictionId, categoryId, groupId, validFrom,
-        validTo, enabled, now, createdBy, now, createdBy);
+  public long insertRule(UnitOfWork uow, WriteContext ctx, long jurisdictionId, long categoryId, Long groupId,
+      LocalDate validFrom, LocalDate validTo, boolean enabled) {
+    return Insert.into(TaxRule.DEF)
+        .set(TaxRule.JURISDICTION_ID, jurisdictionId)
+        .set(TaxRule.TAX_CATEGORY_ID, categoryId)
+        .set(TaxRule.TAX_GROUP_ID, groupId)
+        .set(TaxRule.VALID_FROM_DATE, validFrom)
+        .set(TaxRule.VALID_TO_DATE, validTo)
+        .set(TaxRule.IS_ENABLED, enabled)
+        .run(uow, ctx);
   }
 }

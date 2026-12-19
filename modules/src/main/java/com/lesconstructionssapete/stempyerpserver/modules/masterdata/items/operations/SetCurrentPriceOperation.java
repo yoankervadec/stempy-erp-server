@@ -11,6 +11,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Produ
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
 
 /**
@@ -38,7 +39,7 @@ public class SetCurrentPriceOperation implements Operation<PriceUpdate, Boolean>
     if (current.get().compareTo(in.unitAmount()) == 0) {
       return true;
     }
-    items.setUnitAmount(uow, in.productId(), in.unitAmount(), in.at(), in.userId());
+    items.setUnitAmount(uow, new WriteContext(in.companyId(), in.userId(), in.at()), in.productId(), in.unitAmount());
     audit.record(uow, new AuditEntry(Product.DEF.name(), in.productId(), in.companyId(), "UPDATED", in.userId(),
         in.requestId(), in.at(), Map.of(
             Product.UNIT_AMOUNT.name(), new FieldChange(current.get().toPlainString(),

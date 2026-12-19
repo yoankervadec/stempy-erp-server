@@ -51,7 +51,7 @@ public class PrimaryBarcodeService {
         }
       }
       case EntityChanged.Deleted d -> findBarcode.execute(uow, new FindBarcodeOperation.Input(d.companyId(), d.id()))
-          .filter(ItemRepository.BarcodeRow::isPrimary)
+          .filter(ProductBarcode::isPrimary)
           .ifPresent(b -> keep(uow, d, d.companyId(), b.productId(), null));
     }
   }
