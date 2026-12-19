@@ -1,0 +1,4 @@
+// The customer a POS sale is made to when the cashier names none (docs/ARCHITECTURE.md §33.16).
+[
+  { "customerNo": "WALKIN", "name": { "fr": "Client comptant", "en": "Walk-in customer" } }
+]

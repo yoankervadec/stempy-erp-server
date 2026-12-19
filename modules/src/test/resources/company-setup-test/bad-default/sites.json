@@ -1,0 +1,8 @@
+[
+  {
+    "code": "S2",
+    "name": "Site two",
+    "locations": [{ "code": "S2", "name": "Stock", "purpose": "STOCK" }],
+    "defaultLocationId": "S9"
+  }
+]

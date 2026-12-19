@@ -4,5 +4,7 @@
   "base": {"description": {"fr": "Base", "en": "Base"}},
   "broken": {"description": "A good row, then a bad one"},
   "series": {"description": "A web store's invoice series"},
-  "patterns": {"description": "A role given by permission patterns"}
+  "patterns": {"description": "A role given by permission patterns"},
+  "bad-location": {"description": "A site whose second location is wrong"},
+  "bad-default": {"description": "A site whose default location isn't one of its own"}
 }

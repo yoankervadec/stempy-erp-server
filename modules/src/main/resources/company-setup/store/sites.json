@@ -1,0 +1,16 @@
+// A first store and its locations (docs/ARCHITECTURE.md §34.8). Rename it and give it its address once the
+// company is set up; its code stays. Location codes are unique in the company, so they carry the site's.
+[
+  {
+    "code": "MAIN",
+    "name": { "fr": "Magasin principal", "en": "Main store" },
+    "kind": "STORE",
+    "locations": [
+      { "code": "MAIN", "name": { "fr": "Entrepôt du magasin", "en": "Store stock" }, "purpose": "STOCK" },
+      { "code": "MAIN-FLOOR", "name": { "fr": "Plancher de vente", "en": "Sales floor" }, "purpose": "DISPLAY" },
+      { "code": "MAIN-RECV", "name": { "fr": "Réception", "en": "Receiving" }, "purpose": "RECEIVING" },
+      { "code": "MAIN-DEFECT", "name": { "fr": "Défectueux", "en": "Defective" }, "purpose": "DEFECTIVE" }
+    ],
+    "defaultLocationId": "MAIN"
+  }
+]

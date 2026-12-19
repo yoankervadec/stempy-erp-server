@@ -1,0 +1,10 @@
+[
+  {
+    "code": "S1",
+    "name": "Site one",
+    "locations": [
+      { "code": "S1", "name": "Stock", "purpose": "STOCK" },
+      { "code": "S1-X", "name": "Nowhere", "purpose": "BASEMENT" }
+    ]
+  }
+]

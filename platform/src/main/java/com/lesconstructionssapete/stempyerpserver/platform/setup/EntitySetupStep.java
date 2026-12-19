@@ -21,7 +21,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.JsonMapperFactory
  * A resource on the generic routes, written as its POST would write it
  * (docs/ARCHITECTURE.md §34): EntityEndpoints.create, or DocumentEndpoints.create
  * with its lines when the entity heads a registered document. References by
- * code are resolved first (SetupReferences), the lines' too.
+ * code are resolved first (SetupReferences), the lines' too; a required
+ * field the row leaves out takes its new-record default (SetupDefaults).
  *
  * A row exists when the company has a live row with its code (the entity's
  * title field, which must be a unique text), or, for a per-company setup
@@ -89,6 +90,7 @@ public final class EntitySetupStep implements SetupStep {
   @Override
   public void create(UnitOfWork uow, SetupContext ctx, ObjectNode row) {
     ObjectNode body = row.deepCopy();
+    SetupDefaults.fillRequired(uow, ctx, entities, entity, body);
     SetupReferences.resolve(uow, entity, body, ctx.companyId());
     Optional<Document> document = documents.find(entity);
     if (document.isEmpty()) {

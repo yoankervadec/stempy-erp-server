@@ -1,0 +1,10 @@
+// The main store at the POS (docs/ARCHITECTURE.md §34.8), with the policies' defaults (§33.16). Its registers
+// are added by hand: each has its own till account and workstation.
+[
+  {
+    "code": "MAIN",
+    "name": { "fr": "Magasin principal", "en": "Main store" },
+    "siteId": "MAIN",
+    "walkInCustomerId": "WALKIN"
+  }
+]

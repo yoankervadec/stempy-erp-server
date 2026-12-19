@@ -1,0 +1,35 @@
+// More units of measure, for most trades (docs/ARCHITECTURE.md §34.8): metric and imperial, packaging, time.
+// base already has UN, H, KG, M, M2, M3, L. A product converts between its own units (§33.17).
+[
+  // mass
+  { "code": "G", "description": { "fr": "Gramme", "en": "Gram" }, "decimals": 0 },
+  { "code": "T", "description": { "fr": "Tonne métrique", "en": "Metric tonne" }, "decimals": 3 },
+  { "code": "LB", "description": { "fr": "Livre", "en": "Pound" }, "decimals": 3 },
+  { "code": "OZ", "description": { "fr": "Once", "en": "Ounce" }, "decimals": 2 },
+  // length
+  { "code": "MM", "description": { "fr": "Millimètre", "en": "Millimetre" }, "decimals": 0 },
+  { "code": "CM", "description": { "fr": "Centimètre", "en": "Centimetre" }, "decimals": 1 },
+  { "code": "KM", "description": { "fr": "Kilomètre", "en": "Kilometre" }, "decimals": 3 },
+  { "code": "IN", "description": { "fr": "Pouce", "en": "Inch" }, "decimals": 2 },
+  { "code": "FT", "description": { "fr": "Pied", "en": "Foot" }, "decimals": 2 },
+  { "code": "YD", "description": { "fr": "Verge", "en": "Yard" }, "decimals": 2 },
+  // area and volume
+  { "code": "FT2", "description": { "fr": "Pied carré", "en": "Square foot" }, "decimals": 2 },
+  { "code": "ML", "description": { "fr": "Millilitre", "en": "Millilitre" }, "decimals": 0 },
+  { "code": "GAL", "description": { "fr": "Gallon", "en": "Gallon" }, "decimals": 3 },
+  // packaging: whole numbers
+  { "code": "PK", "description": { "fr": "Paquet", "en": "Pack" }, "decimals": 0 },
+  { "code": "BOX", "description": { "fr": "Boîte", "en": "Box" }, "decimals": 0 },
+  { "code": "CS", "description": { "fr": "Caisse", "en": "Case" }, "decimals": 0 },
+  { "code": "BAG", "description": { "fr": "Sac", "en": "Bag" }, "decimals": 0 },
+  { "code": "ROLL", "description": { "fr": "Rouleau", "en": "Roll" }, "decimals": 0 },
+  { "code": "PR", "description": { "fr": "Paire", "en": "Pair" }, "decimals": 0 },
+  { "code": "SET", "description": { "fr": "Ensemble", "en": "Set" }, "decimals": 0 },
+  { "code": "DZ", "description": { "fr": "Douzaine", "en": "Dozen" }, "decimals": 0 },
+  { "code": "PAL", "description": { "fr": "Palette", "en": "Pallet" }, "decimals": 0 },
+  // time
+  { "code": "MIN", "description": { "fr": "Minute", "en": "Minute" }, "decimals": 0 },
+  { "code": "DAY", "description": { "fr": "Jour", "en": "Day" }, "decimals": 1 },
+  { "code": "WK", "description": { "fr": "Semaine", "en": "Week" }, "decimals": 1 },
+  { "code": "MO", "description": { "fr": "Mois", "en": "Month" }, "decimals": 1 }
+]

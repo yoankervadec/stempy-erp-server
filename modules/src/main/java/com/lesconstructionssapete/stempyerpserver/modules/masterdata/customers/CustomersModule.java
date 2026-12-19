@@ -11,6 +11,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTyp
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTypes;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.CompanySetupSteps;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.EntitySetupStep;
+import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordLayout;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
@@ -58,6 +61,17 @@ public class CustomersModule implements ERPModule {
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
     entityRegistry.registerAll(Customer.class);
+  }
+
+  /**
+   * A profile's customers.json (docs/ARCHITECTURE.md §34.8), known by their
+   * customerNo: a profile gives it, since a row without one would be a new
+   * customer at every apply.
+   */
+  @Override
+  public void registerSetupSteps(CompanySetupSteps steps, ServiceRegistry serviceRegistry) {
+    steps.register(new EntitySetupStep("customers", Customer.DEF, serviceRegistry.get(EntityEndpoints.class),
+        serviceRegistry.get(DocumentEndpoints.class)));
   }
 
   @Override

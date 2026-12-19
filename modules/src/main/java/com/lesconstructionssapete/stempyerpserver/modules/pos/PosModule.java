@@ -210,15 +210,18 @@ public class PosModule implements ERPModule {
   }
 
   /**
-   * A profile's pos-setup.json (one per company) and tender-types.json (by
-   * code). Stores and registers are the company's own: no profile has them.
+   * A profile's pos-setup.json (one per company), tender-types.json and
+   * pos-stores.json (by code; a store names its site and walk-in customer by
+   * theirs, §34.8). Registers are the company's own: each has its own till
+   * account and workstation, so no profile has them.
    */
   @Override
   public void registerSetupSteps(CompanySetupSteps steps, ServiceRegistry serviceRegistry) {
     EntityEndpoints entities = serviceRegistry.get(EntityEndpoints.class);
     DocumentEndpoints documents = serviceRegistry.get(DocumentEndpoints.class);
     steps.register(EntitySetupStep.onePerCompany("pos-setup", PosSetup.DEF, entities, documents))
-        .register(new EntitySetupStep("tender-types", TenderType.DEF, entities, documents));
+        .register(new EntitySetupStep("tender-types", TenderType.DEF, entities, documents))
+        .register(new EntitySetupStep("pos-stores", PosStore.DEF, entities, documents));
   }
 
   @Override
