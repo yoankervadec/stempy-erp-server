@@ -167,6 +167,63 @@ class CompanySetupMySqlTest {
   }
 
   @Test
+  void theRetailBundleSetsUpAStoreAtThePos() {
+    CompanySetupApi.Result r = setup.create(company("RETAILCO"), List.of("ca-retail"), SystemActor.USER_ID);
+    long id = r.companyId();
+
+    assertEquals(List.of("base", "ca-tax", "ca-accounts", "units-extended", "store", "pos", "store-pos",
+        "standard-roles", "ca-retail"), r.profiles());
+    assertEquals(List.of(), r.warnings());
+    assertTrue(count("SELECT COUNT(*) FROM units_of_measure WHERE company_id = ?", id) > 30);
+    assertEquals("Main store", text("SELECT name FROM sites WHERE company_id = ? AND code = 'MAIN'", id));
+    assertEquals(4, count("SELECT COUNT(*) FROM locations l JOIN sites s ON s.id = l.site_id"
+        + " WHERE s.company_id = ? AND s.code = 'MAIN'", id));
+    assertEquals("MAIN", text("SELECT l.code FROM sites s JOIN locations l ON l.id = s.default_location_id"
+        + " WHERE s.company_id = ? AND s.code = 'MAIN'", id));
+    assertEquals(0, count("SELECT COUNT(*) FROM locations WHERE company_id = ? AND code = 'MAIN-RECV'"
+        + " AND is_sellable", id), "a receiving location is never sellable");
+    assertEquals("WALKIN", text("SELECT c.customer_no FROM pos_stores p JOIN customers c"
+        + " ON c.id = p.walk_in_customer_id JOIN sites s ON s.id = p.site_id"
+        + " WHERE p.company_id = ? AND p.code = 'MAIN' AND s.code = 'MAIN'", id));
+    assertEquals(1, count("SELECT COUNT(*) FROM audit_log WHERE company_id = ? AND entity = 'site'"
+        + " AND action = 'UPDATED'", id), "the default location is set by an ordinary change");
+
+    // again: the site is skipped whole, its locations with it
+    CompanySetupApi.Result again = setup.apply(id, List.of("ca-retail"), SystemActor.USER_ID);
+    assertEquals(0, again.created());
+    assertTrue(again.skipped().contains("store/sites[0]: MAIN"), again.skipped().toString());
+    assertTrue(again.skipped().contains("store-pos/pos-stores[0]: MAIN"), again.skipped().toString());
+  }
+
+  @Test
+  void theWholesaleAndServicesBundlesStandAlone() {
+    CompanySetupApi.Result wholesale = setup.create(company("WHOLESALECO"), List.of("ca-wholesale"),
+        SystemActor.USER_ID);
+    assertEquals(List.of(), wholesale.warnings());
+    assertEquals("WAREHOUSE", text("SELECT kind FROM sites WHERE company_id = ? AND code = 'WH'",
+        wholesale.companyId()));
+    assertEquals(0, count("SELECT COUNT(*) FROM pos_stores WHERE company_id = ?", wholesale.companyId()));
+
+    CompanySetupApi.Result services = setup.create(company("SERVICESCO"), List.of("ca-services"),
+        SystemActor.USER_ID);
+    assertEquals(List.of(), services.warnings());
+    assertEquals(0, count("SELECT COUNT(*) FROM sites WHERE company_id = ?", services.companyId()));
+    assertEquals(11, count("SELECT COUNT(*) FROM roles WHERE company_id = ?", services.companyId()));
+  }
+
+  @Test
+  void aSitesLocationOrDefaultThatIsWrongSaysWhere() {
+    CompanySetupApi profiles = onTestProfiles();
+    var e = assertThrows(ValidationFailedException.class,
+        () -> profiles.create(company("BADLOC"), List.of("bad-location"), SystemActor.USER_ID));
+    assertEquals(Map.of("bad-location/sites[0].locations[1].purpose", "INVALID_VALUE"), fieldErrors(e));
+    e = assertThrows(ValidationFailedException.class,
+        () -> profiles.create(company("BADDEFAULT"), List.of("bad-default"), SystemActor.USER_ID));
+    assertEquals(Map.of("bad-default/sites[0].defaultLocationId", "INVALID_REFERENCE"), fieldErrors(e));
+    assertEquals(0, count("SELECT COUNT(*) FROM companies WHERE code IN ('BADLOC', 'BADDEFAULT')"));
+  }
+
+  @Test
   void eachProfileStandsAlone() {
     long base = setup.create(company("BASEONLY", "baseCurrencyCode", "USD", "defaultLanguage", "fr"), List.of(),
         SystemActor.USER_ID).companyId();
@@ -230,7 +287,7 @@ class CompanySetupMySqlTest {
     assertEquals("broken/units-of-measure[1].code", error.field());
     assertEquals("INVALID_FORMAT", error.code());
     assertEquals(0, count("SELECT COUNT(*) FROM companies WHERE code = 'BROKEN'"));
-    assertEquals(0, count("SELECT COUNT(*) FROM units_of_measure WHERE code = 'BOX'"));
+    assertEquals(0, count("SELECT COUNT(*) FROM units_of_measure WHERE code = 'BROKENOK'"));
   }
 
   // ---- a company in use ----
@@ -317,7 +374,9 @@ class CompanySetupMySqlTest {
     }
     assertEquals(List.of(), problems);
     for (SetupProfiles.Profile p : profiles.all()) {
-      assertTrue(Files.isDirectory(root.resolve(p.name())), p.name() + " has no folder");
+      // a bundle has no files of its own, only what it requires
+      assertTrue(Files.isDirectory(root.resolve(p.name())) || !p.requires().isEmpty(),
+          p.name() + " has no folder and requires nothing");
       JsonNode description = p.description();
       assertTrue(description.has("fr") && description.has("en"), p.name() + " is described in fr and en");
     }

@@ -979,6 +979,54 @@ public final class EntityEndpoints {
     return insert(uow, entity, body, writes.insert(entity, body, wc, access(rc)), wc, rc);
   }
 
+  /**
+   * What GET {path}/new would fill a creatable field with, nulls left out:
+   * the field's default, then the resource's own (RecordRules.defaults, such
+   * as the company's base currency). For a company's setup profiles, whose
+   * rows are what a client would POST after GET /new: a row leaves these out
+   * as a user leaves the form's prefilled values. Checks no permission.
+   */
+  public <E> Map<String, Object> newRecordDefaults(UnitOfWork uow, RequestContext rc, EntityDefinition<E> entity) {
+    Map<String, Object> row = new LinkedHashMap<>();
+    for (Field<E, ?> f : entity.readableFields(access(rc))) {
+      if (f.isCreatable()) {
+        row.put(f.name(), f.defaultValue());
+      }
+    }
+    catalog.forEntity(entity).map(Resource::rules).ifPresent(rules -> rules.defaults(uow, rc)
+        .forEach((field, value) -> {
+          if (row.containsKey(field)) {
+            row.put(field, value);
+          }
+        }));
+    row.values().removeIf(java.util.Objects::isNull);
+    return row;
+  }
+
+  /**
+   * Changes a record exactly as PATCH {path}/{id} with {@code patch} would
+   * (field checks, the resource's rules and locks, references, the event and
+   * its audit entry), in the caller's transaction, at the version the record
+   * has in it: for a company's setup profiles, which change only rows they
+   * just created (docs/ARCHITECTURE.md §34). No permission is checked: the
+   * caller checked its own. 404 when the record isn't there.
+   */
+  public <E> void update(UnitOfWork uow, RequestContext rc, EntityDefinition<E> entity, long id,
+      Map<String, Object> patch) {
+    Map<String, Object> current = plainRow(uow, entity, id, rc).orElseThrow(() -> notFound(entity));
+    Long version = entity.versionField() == null ? null
+        : FieldType.LONG.coerce(current.get(entity.versionField().name()));
+    WriteContext wc = writeContext(rc);
+    SQLWrite<E> update = writes.update(entity, id, version, patch, wc, access(rc));
+    Set<String> changed = update.values().keySet().stream().map(f -> f.name())
+        .collect(java.util.stream.Collectors.toSet());
+    enforceRules(uow, entity, id, patch.keySet(), rc, false);
+    validateUpdate(uow, entity, id, update, rc);
+    var before = writer.update(uow, update, id, rc.companyId());
+    eventBus.publish(uow, new EntityChanged.Updated(entity.name(), id, rc.companyId(), rc.userId(),
+        rc.requestId(), wc.now(), changed, FieldChanges.updated(before, update.values())));
+  }
+
   private <E> long insert(UnitOfWork uow, EntityDefinition<E> entity, Map<String, Object> body, SQLWrite<E> checked,
       WriteContext wc, RequestContext rc) {
     SQLWrite<E> insert = assignOnCreate(uow, entity, body, checked, wc, rc);

@@ -1,0 +1,15 @@
+// A warehouse and its locations (docs/ARCHITECTURE.md §34.8). Rename it and give it its address once the
+// company is set up; its code stays.
+[
+  {
+    "code": "WH",
+    "name": { "fr": "Entrepôt", "en": "Warehouse" },
+    "kind": "WAREHOUSE",
+    "locations": [
+      { "code": "WH", "name": { "fr": "Entreposage", "en": "Storage" }, "purpose": "STOCK" },
+      { "code": "WH-RECV", "name": { "fr": "Réception", "en": "Receiving" }, "purpose": "RECEIVING" },
+      { "code": "WH-DEFECT", "name": { "fr": "Défectueux", "en": "Defective" }, "purpose": "DEFECTIVE" }
+    ],
+    "defaultLocationId": "WH"
+  }
+]

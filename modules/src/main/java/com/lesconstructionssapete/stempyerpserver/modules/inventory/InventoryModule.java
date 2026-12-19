@@ -158,11 +158,16 @@ public class InventoryModule implements ERPModule {
         InventoryCategoryAccount.class, InventoryJournal.class, InventoryJournalLine.class);
   }
 
-  /** A profile's inventory-setup.json: the setup document, its category lines included. */
+  /**
+   * A profile's sites.json (a site with its locations, SiteSetupStep) and
+   * inventory-setup.json (the setup document, its category lines included).
+   */
   @Override
   public void registerSetupSteps(CompanySetupSteps steps, ServiceRegistry serviceRegistry) {
-    steps.register(EntitySetupStep.onePerCompany("inventory-setup", InventorySetup.DEF,
-        serviceRegistry.get(EntityEndpoints.class), serviceRegistry.get(DocumentEndpoints.class)));
+    EntityEndpoints entities = serviceRegistry.get(EntityEndpoints.class);
+    steps.register(new SiteSetupStep(entities))
+        .register(EntitySetupStep.onePerCompany("inventory-setup", InventorySetup.DEF, entities,
+            serviceRegistry.get(DocumentEndpoints.class)));
   }
 
   @Override

@@ -37,5 +37,55 @@
       "en": "Common roles, for any kind of business: controller, accountant, accounts receivable clerk, sales representative, sales manager, product manager, inventory manager, inventory clerk, store manager, auditor"
     },
     "requires": []
+  },
+  "units-extended": {
+    "description": {
+      "fr": "Plus d'unités de mesure, pour la plupart des métiers : métriques et impériales (g, lb, pi, po, pi², gal...), emballages (paquet, boîte, caisse, rouleau, palette...) et durées (jour, semaine, mois)",
+      "en": "More units of measure, for most trades: metric and imperial (g, lb, ft, in, sq ft, gal...), packaging (pack, box, case, roll, pallet...) and time (day, week, month)"
+    },
+    "requires": []
+  },
+  "store": {
+    "description": {
+      "fr": "Un premier magasin, MAIN, avec ses emplacements : entrepôt du magasin (par défaut), plancher de vente, réception, défectueux",
+      "en": "A first store, MAIN, with its locations: store stock (the default), sales floor, receiving, defective"
+    },
+    "requires": []
+  },
+  "store-pos": {
+    "description": {
+      "fr": "Le magasin MAIN au point de vente, avec son client comptant; ses caisses s'ajoutent à la main",
+      "en": "The MAIN store at the point of sale, with its walk-in customer; its registers are added by hand"
+    },
+    "requires": ["store", "pos"]
+  },
+  "warehouse": {
+    "description": {
+      "fr": "Un entrepôt, WH, avec ses emplacements : entreposage (par défaut), réception, défectueux",
+      "en": "A warehouse, WH, with its locations: storage (the default), receiving, defective"
+    },
+    "requires": []
+  },
+  // Bundles: a profile with no files of its own, only what it requires, so one name sets up a whole company.
+  "ca-services": {
+    "description": {
+      "fr": "Ensemble pour une entreprise de services au Canada : taxes, plan comptable, rôles courants",
+      "en": "Bundle for a service business in Canada: taxes, chart of accounts, common roles"
+    },
+    "requires": ["ca-tax", "ca-accounts", "standard-roles"]
+  },
+  "ca-retail": {
+    "description": {
+      "fr": "Ensemble pour un commerce de détail au Canada : taxes, plan comptable, unités, un magasin au point de vente, rôles courants",
+      "en": "Bundle for a retailer in Canada: taxes, chart of accounts, units, a store at the point of sale, common roles"
+    },
+    "requires": ["ca-tax", "ca-accounts", "units-extended", "store-pos", "standard-roles"]
+  },
+  "ca-wholesale": {
+    "description": {
+      "fr": "Ensemble pour un distributeur au Canada : taxes, plan comptable, unités, un entrepôt, rôles courants",
+      "en": "Bundle for a distributor in Canada: taxes, chart of accounts, units, a warehouse, common roles"
+    },
+    "requires": ["ca-tax", "ca-accounts", "units-extended", "warehouse", "standard-roles"]
   }
 }

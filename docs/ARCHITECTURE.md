@@ -45,6 +45,7 @@ Everything marked done below is merged into `main`, which is pushed up to POS st
 - Sales loose ends (§28.11): payments and receivables (AR, with POS step 7), ship-to, payment terms, tax-included prices, a "credit this invoice" form (the creditable lines route of 5b is its data), zero-rated exports.
 - **Inventory (§30)**: steps 1 to 4 and 6 done; step 5 (reservations) comes with sales orders (POS step 9), step 7 (transfer orders) with POS step 10.
 - **Charges (§31)**, designed 2026-12-05: delivery and assembly fees as service products on lines; built with sales orders and the POS cart (step 11).
+- **Templates (§34.9)**, designed 2026-12-19: record templates (saved values for a new product, location, customer...) first, then bundle templates (several resources at once, a company's roles included). `demo-data` waits for a products setup step (§34.6).
 - Then vendors, purchasing, bank, fixed assets, approvals; each new document gets printing through `DocumentPrint` (§29.6 step 7), and `sales` (§28) is the pattern to copy.
 
 ### Progress
@@ -3933,7 +3934,7 @@ _Status: planned with the user 2026-12-14; the units designed with the user the 
 
 ## 34. Company setup profiles
 
-_Status: built 2026-12-11 in two steps: the file format and loader, `CompanySetupApi`, the profiles `base`, `ca-tax` and `ca-accounts`, the `create-company` CLI, the test stack's companies; then the install administration API (`/system/companies`, `/system/setup-profiles`), profiles added to a company in use, and number series in profiles. 2026-12-19: the `standard-roles` profile, the `SENIOR_CASHIER` POS role, and permission patterns in profile files (§34.7)._
+_Status: built 2026-12-11 in two steps: the file format and loader, `CompanySetupApi`, the profiles `base`, `ca-tax` and `ca-accounts`, the `create-company` CLI, the test stack's companies; then the install administration API (`/system/companies`, `/system/setup-profiles`), profiles added to a company in use, and number series in profiles. 2026-12-19: the `standard-roles` profile, the `SENIOR_CASHIER` POS role, and permission patterns in profile files (§34.7); then sites, customers and POS stores in profiles, required fields' defaults, the profiles `units-extended`, `store`, `store-pos`, `warehouse` and the bundles `ca-services`, `ca-retail`, `ca-wholesale` (§34.8). Templates are designed, not built (§34.9)._
 
 A new company is filled from the setup profiles it chooses, instead of fixed seeds. Nothing in the migrations fills a company.
 
@@ -3957,6 +3958,11 @@ modules/src/main/resources/company-setup/<profile>/<resource>.json   an array of
 | `ca-accounts` | a small chart of accounts, and the sales (§28) and inventory (§30) posting setup on it |
 | `pos` | the POS accounts and setup, five tender types, the POS roles `CASHIER`, `SENIOR_CASHIER` and `SUPERVISOR`; requires `ca-accounts` |
 | `standard-roles` | ten back-office roles for any kind of business (§34.7) |
+| `units-extended` | more units for most trades: metric and imperial, packaging, time (§34.8) |
+| `store` | the site `MAIN` (a store) with four locations: stock (its default), sales floor, receiving, defective |
+| `store-pos` | the `MAIN` store at the POS and its walk-in customer `WALKIN`; requires `store` and `pos` |
+| `warehouse` | the site `WH` (a warehouse) with three locations: storage (its default), receiving, defective |
+| `ca-services`, `ca-retail`, `ca-wholesale` | bundles: no files, only what they require (§34.8) |
 
 No shipped profile defines number series: a document type's default series is created on first use (§21). A profile that wants other series lists them in `number-series.json` (`{documentType, code, description, pattern, mode, startValue, isDefault}`, as `POST /numbering/series` takes them).
 
@@ -3966,7 +3972,7 @@ A module declares what setup may write in the phase `registerSetupSteps(CompanyS
 
 **Setup only adds.** Before writing a row, its step says whether the company already has it (`SetupStep.existing`); if so the row is skipped and reported (`"ca-tax/tax-rates[0]: GST_5"`), never changed. So a profile can be added to a company in use, applying one twice changes nothing, and two profiles may hold the same row. A row is known by its code: the entity's title field (`EntitySetupStep`, which refuses an entity without a unique text one), `code` for roles and the tax code tables, `accountNo`, `documentType` and `code` for a number series (a deleted series' code counts: codes are never reused); a one-row setup (`EntitySetupStep.onePerCompany`: `sales-setup`, `inventory-setup`) exists once the company has one; a tax rule exists when a rule of its jurisdiction and category covers some of its days.
 
-- **Generic resources** (`currencies`, `units-of-measure`, `sales-setup`, `inventory-setup`) go through `EntitySetupStep`: the entity's create path (`EntityEndpoints.create`, or `DocumentEndpoints.create` for a document), with its field validation, record rules and audit. Those rules are registered with the routes, so a CLI command calls `ModuleHost.registerResources()` first; `CompanySetupService` refuses to run without them.
+- **Generic resources** (`currencies`, `units-of-measure`, `customers`, `sales-setup`, `inventory-setup`, `tender-types`, `pos-setup`, `pos-stores`) go through `EntitySetupStep`: the entity's create path (`EntityEndpoints.create`, or `DocumentEndpoints.create` for a document), with its field validation, record rules and audit. Those rules are registered with the routes, so a CLI command calls `ModuleHost.registerResources()` first; `CompanySetupService` refuses to run without them. A required field the row leaves out takes what `GET .../new` would prefill it with (`SetupDefaults`, from `EntityEndpoints.newRecordDefaults`: the field's default, then the resource's `RecordRules.defaults`), so a customer gets the company's base currency whatever it is; an optional field left out keeps the meaning its create gives it (a location's `isSellable` follows its purpose).
 - **Hand-written resources** call their service's in-transaction methods (`existingForSetup`, `createForSetup`): `roles` (`RoleService`: a permission no loaded module declares is left out with a warning, §16.5), `gl-accounts` (`AccountService`), `number-series` (`NumberingService`: the POST's checks against the document type, no permission), and the five `tax-*` resources (`TaxSetupService`, the tables' only write path; it checks codes, references, percent ranges, duplicate rates in a group and overlapping rules, and writes no audit history, like the other tax admin that does not exist yet).
 
 ### 34.3 `CompanySetupApi`
@@ -4003,7 +4009,9 @@ A new company has no members. The install administrator gives its roles with `PO
 
 ### 34.6 Known gaps and limits
 
-- **Not written yet:** `retail-pos` (waits for the POS) and `demo-data`.
+- **Not written yet:** `demo-data` (customers, products and prices to try things on): products need their own setup step (units, category, tax category, prices through a price change, §32).
+- **No register in a profile**: each has its own till account and workstation (§33.2); `store-pos` stops at the store.
+- **Bundles are Canadian** (`ca-*`), since taxes and the chart of accounts are; another country is another `xx-tax` and `xx-accounts`, then its bundles.
 - **No action copies a role's definition** to the same code in other companies; if keeping roles alike becomes tedious, one run on purpose, never a silent sync (§16.2).
 - No `apply-profiles` CLI command: the API covers it (§34.5).
 - **A profile only adds**, roles included: when a release changes a shipped role (`standard-roles`, `pos`), companies set up earlier keep theirs. Re-applying the profile skips the role, by its code.
@@ -4042,7 +4050,20 @@ A role row (`roles.json`, back office; `pos-roles.json`, POS, §37.2) is the bod
 
 ---
 
-## 35. Schema conventions
+### 34.8 Sites, stores and bundles (2026-12-19)
+
+- **`sites`** (`SiteSetupStep`, inventory): a site row as `POST /inventory/sites` takes it, plus `locations` (each as `POST /inventory/locations` takes it, without `siteId`) and `defaultLocationId` given as the code of one of them. A site's default location must be its own (§30.3), so the step creates the site, then its locations, then changes the site to point at its default: three ordinary writes with their rules and audit entries (`EntityEndpoints.update`, the in-transaction twin of `create`, at the version the row has). A site is known by its code; one the company has is skipped whole, its locations with it. Errors name the location: `store/sites[0].locations[1].purpose`. Location codes are unique in the company, not the site, so a profile's carry their site's (`MAIN-RECV`, `WH-RECV`).
+- **`customers`**: known by `customerNo`, which a profile row must give (without it, each apply would make a new customer). **`pos-stores`**: by code; `siteId` and `walkInCustomerId` by their codes. Module order (§4.1) puts customers and inventory before the POS.
+- **Rename, don't recode**: the shipped store, warehouse and walk-in customer are placeholders a company renames and gives an address once set up; their codes are what re-applying a profile recognizes.
+- **Bundles** are profiles with no folder, only `requires`, so one name sets up a company: `ca-services` (taxes, accounts, standard roles), `ca-retail` (plus `units-extended` and `store-pos`), `ca-wholesale` (plus `units-extended` and `warehouse`). A bundle is listed in the result's `profiles` like any other. `CompanySetupMySqlTest` accepts a profile without a folder only if it requires something.
+
+### 34.9 Templates (designed 2026-12-19, not built)
+
+Profiles are the install's, shipped as files. Companies also want **their own** starting points, saved from the screens. Two kinds, built in this order:
+
+1. **Record templates**: saved values for one new record (a product of a usual kind, a location, a customer). One generic per-company table, `record_templates` (`company_id`, `entity`, `code`, `name`, `values` JSON, the standard columns), so every entity on the generic routes has them at once. Routes under the resource: `GET {path}/templates`, `POST {path}/templates` (from a body, or `fromId` to copy a record's creatable fields), `DELETE {path}/templates/{id}`, and `GET {path}/new?template=CODE`: the new-record defaults with the template's values over them, which the client shows and POSTs as usual. Nothing new on the write path: validation, rules, audit and numbering are the POST's. A template stores only creatable fields the saver may **write**, and `new?template` drops fields the caller may not write (a template can't hand out `unitCost`, §16.3). Values are stored by field name and checked again when used: a field a release removes is dropped, not an error. Permissions per entity: using a template needs `.create`; saving and deleting one, a new `{prefix}.template.manage`.
+2. **Bundle templates**: several resources at once (a new store: site, locations, POS store, tender types), saved from a company and applied to it or to another, through the setup engine of §34.2 with profiles stored in the database instead of files (`setup_templates`: `company_id` null for the install's, `name`, `description`, the rows per resource as profile files hold them, references by code). Apply-only-adds and skipping by code carry over as they are. "Save this company's roles as a template" is one of these, and covers the gap of §34.6: copying role definitions between companies, as one deliberate run.
+
 
 _Status: decided and built 2026-12-09 to 2026-12-11, in the foundation work that paused features (F1 to F12); the baseline froze at V9 on 2026-12-11 (§35.7)._
 
