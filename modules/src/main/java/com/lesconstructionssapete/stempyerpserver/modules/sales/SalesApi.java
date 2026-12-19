@@ -28,7 +28,12 @@ public interface SalesApi {
     /** A sales order posted outside the POS (§33.8). */
     SALES_ORDER,
     /** A back-office invoice or credit note posted. */
-    SALES_INVOICE
+    SALES_INVOICE,
+    /**
+     * A back-office payment, or its reversal (§33.15 step 7): a source of
+     * customer ledger entries only, never of a register entry.
+     */
+    SALES_PAYMENT
   }
 
   /** What a sales register entry posted, one link each (docs/ARCHITECTURE.md §28.12). */

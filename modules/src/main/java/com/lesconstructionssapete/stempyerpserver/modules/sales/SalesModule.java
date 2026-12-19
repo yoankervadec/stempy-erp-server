@@ -12,6 +12,13 @@ import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Rea
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.ReasonCode;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyCreditOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyLedgerEntryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindPaymentMethodOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.InsertPaymentOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LockPaymentOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.MarkPaymentPostedOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.MarkPaymentReversedOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.UnapplyLedgerOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindLedgerEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.InsertSaleDraftOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordLedgerEntryOperation;
@@ -48,6 +55,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
+import com.lesconstructionssapete.stempyerpserver.platform.idempotency.Idempotency;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentNumbers;
@@ -89,6 +97,11 @@ public class SalesModule implements ERPModule {
   public static final String REGISTER_PATH = "/sales/register";
   static final String LEDGER = "sales.customerLedger";
   public static final String LEDGER_PATH = "/sales/customer-ledger";
+  public static final String APPLICATIONS_PATH = "/sales/customer-ledger-applications";
+  static final String PAYMENT = "sales.payment";
+  public static final String PAYMENTS_PATH = "/sales/payments";
+  static final String PAYMENT_METHOD = "sales.paymentMethod";
+  public static final String PAYMENT_METHODS_PATH = "/sales/payment-methods";
 
   /** Offered on a draft to holders of sales.invoice.post; the confirmation names the total. */
   static final ResourceAction POST = ResourceAction.onRecord("post").post("/post")
@@ -98,6 +111,7 @@ public class SalesModule implements ERPModule {
   private final SalesRepository repository = new SalesRepository();
   private final CommissionRepository commissionRepository = new CommissionRepository();
   private final CustomerLedgerRepository ledgerRepository = new CustomerLedgerRepository();
+  private final PaymentRepository paymentRepository = new PaymentRepository();
   private SalesPostingService posting; // built in registerServices, used by registerRoutes
   private CommissionPostingService commissions; // likewise
   private CustomerCreditService credit; // likewise
@@ -118,6 +132,14 @@ public class SalesModule implements ERPModule {
     permissions.declareEntity(INVOICE, "sales invoices: drafts, and posted ones (read only)");
     permissions.declareEntity(REGISTER, "the sales register: every posted sale and what it posted", Action.READ);
     permissions.declareEntity(LEDGER, "the customer ledger: what each customer owes, entry by entry", Action.READ);
+    permissions.declareEntity(PAYMENT_METHOD, "payment methods (how customers pay in the back office)");
+    permissions.declareEntity(PAYMENT, "payments received in the back office", Action.READ);
+    permissions.declare(SalesPaymentService.POST_PERMISSION,
+        "Post payments received: number them and record them in the general ledger and the customer ledger");
+    permissions.declare(SalesPaymentService.REVERSE_PERMISSION,
+        "Reverse posted payments (a bounced cheque, a mistake): what they paid is owed again");
+    permissions.declare(SalesPaymentService.APPLY_PERMISSION,
+        "Apply customer ledger entries to each other (a payment to invoices), and undo applications");
     permissions.declare(SalesPostingService.POST_PERMISSION,
         "Post sales invoices: number them and record them in the general ledger");
     permissions.declare(CustomerCreditService.OVER_LIMIT_PERMISSION,
@@ -168,20 +190,28 @@ public class SalesModule implements ERPModule {
         .withGaplessSeries("INV", "INV-{SEQ:6}"));
     documentTypes.register(DocumentType.of(SalesPostingService.CREDIT_NOTE_TYPE, "Sales credit notes")
         .withGaplessSeries("CN", "CN-{SEQ:6}"));
+    documentTypes.register(DocumentType.of(SalesPaymentService.DOCUMENT_TYPE, "Customer payments")
+        .withGaplessSeries("PAY", "PAY-{SEQ:6}"));
   }
 
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
     entityRegistry.registerAll(SalesSetup.class, SalesCategoryAccount.class, SalesInvoice.class,
         SalesInvoiceLine.class, PostedSalesInvoice.class, PostedSalesInvoiceLine.class, CommissionEntry.class,
-        SalesRegisterEntry.class, SalesRegisterLink.class, CustomerLedgerEntry.class);
+        SalesRegisterEntry.class, SalesRegisterLink.class, CustomerLedgerEntry.class, CustomerLedgerApplication.class,
+        PaymentMethod.class, SalesPayment.class);
   }
 
-  /** A profile's sales-setup.json: the setup document, its category lines included. */
+  /**
+   * A profile's sales-setup.json (the setup document, its category lines
+   * included) and payment-methods.json.
+   */
   @Override
   public void registerSetupSteps(CompanySetupSteps steps, ServiceRegistry serviceRegistry) {
-    steps.register(EntitySetupStep.onePerCompany("sales-setup", SalesSetup.DEF,
-        serviceRegistry.get(EntityEndpoints.class), serviceRegistry.get(DocumentEndpoints.class)));
+    EntityEndpoints entities = serviceRegistry.get(EntityEndpoints.class);
+    DocumentEndpoints documents = serviceRegistry.get(DocumentEndpoints.class);
+    steps.register(EntitySetupStep.onePerCompany("sales-setup", SalesSetup.DEF, entities, documents))
+        .register(new EntitySetupStep("payment-methods", PaymentMethod.DEF, entities, documents));
   }
 
   @Override
@@ -242,6 +272,19 @@ public class SalesModule implements ERPModule {
         .register(routes);
     // a customer's balance against their credit limit (§33.15 step 7): a report and FactBoxes
     new CustomerBalanceController(credit, entities).register(routes);
+    // payments in the back office, applying the customer ledger (§33.15 step 7b)
+    entities.register(routes, PAYMENT_METHODS_PATH, PaymentMethod.DEF, PAYMENT_METHOD);
+    entities.rules(PaymentMethod.DEF, new PaymentMethodRules(generalLedger));
+    entities.layout(PaymentMethod.DEF, RecordLayout.of(PaymentMethod.DEF)
+        .section("general", 2, PaymentMethod.CODE, PaymentMethod.NAME, PaymentMethod.GL_ACCOUNT_ID,
+            PaymentMethod.SORT_ORDER, PaymentMethod.IS_ENABLED));
+    new SalesPaymentController(new SalesPaymentService(uowFactory, permissions, customers, company, generalLedger,
+        serviceRegistry.get(DocumentNumbers.class), serviceRegistry.get(Idempotency.class), clock,
+        new LoadPostingSetupOperation(repository), new FindPaymentMethodOperation(paymentRepository),
+        new InsertPaymentOperation(paymentRepository), new MarkPaymentPostedOperation(paymentRepository, audit),
+        new LockPaymentOperation(paymentRepository), new MarkPaymentReversedOperation(paymentRepository, audit),
+        new RecordLedgerEntryOperation(ledgerRepository), new ApplyLedgerEntryOperation(ledgerRepository),
+        new UnapplyLedgerOperation(ledgerRepository)), entities).register(routes);
     // commission entries; reassigning a posted invoice; the reports (§33.11). Sales staff are employees and
     // their plans the staff module's (StaffApi).
     entities.register(routes, "/sales/commission-entries", CommissionEntry.DEF, "sales.commission", Action.READ);

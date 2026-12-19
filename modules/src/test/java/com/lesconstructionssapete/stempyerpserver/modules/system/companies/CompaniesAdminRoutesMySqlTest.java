@@ -151,7 +151,7 @@ class CompaniesAdminRoutesMySqlTest {
     String path = CompaniesAdminController.COMPANIES + "/" + id + "/apply-profiles";
 
     JsonNode added = ok(200, send("POST", path, "{\"profiles\": [\"ca-accounts\"]}", root, SYSTEM));
-    assertEquals(14, added.get("created").asInt());
+    assertEquals(16, added.get("created").asInt()); // 12 accounts, 2 setups, 2 payment methods
     assertTrue(added.get("skipped").toString().contains("base/roles[0]: ADMINISTRATOR"), added.toString());
     assertEquals(0, ok(200, send("POST", path, "{\"profiles\": [\"ca-accounts\"]}", root, SYSTEM))
         .get("created").asInt());

@@ -318,7 +318,7 @@ class CompanySetupMySqlTest {
 
     // accounts and the one-row setups, then once more
     CompanySetupApi.Result accounts = setup.apply(id, List.of("ca-accounts"), SystemActor.USER_ID);
-    assertEquals(14, accounts.created()); // 12 accounts, the sales and the inventory setup
+    assertEquals(16, accounts.created()); // 12 accounts, the sales and the inventory setup, 2 payment methods
     CompanySetupApi.Result twice = setup.apply(id, List.of("ca-accounts"), SystemActor.USER_ID);
     assertEquals(0, twice.created());
     assertTrue(twice.skipped().contains("ca-accounts/sales-setup[0]: salesSetup"), twice.skipped().toString());

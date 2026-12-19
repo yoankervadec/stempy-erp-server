@@ -6,7 +6,31 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-19 (latest): customer balances, credit limits and payment terms (step 7a)
+## 2026-12-19 (latest): payments in the back office (step 7b1)
+
+POS step 7b1. Full contract in API_GUIDE §13 ("The customer ledger", "Payments"); design in ARCHITECTURE §33.15
+step 7. Statements and the ageing report come in 7b2.
+
+- **Payments**: `/sales/payments` (resource `salesPayment`). Posted as they are created: the generic create form
+  posts to `POST /sales/payments` (send an `Idempotency-Key`); there is no draft, no edit and no delete. The body may
+  carry `applications` (`[{entryId, amount}]`): left out, the customer's oldest open entries are settled first; `[]`
+  settles nothing. A picker of the customer's open entries (`QUERY /sales/customer-ledger`, `openAmount` not 0) with
+  an amount each is the one screen to build; the rest is generic. New `422` codes on `applications[i]`:
+  `ENTRY_OTHER_CUSTOMER`, `APPLIED_TWICE`, `NOTHING_TO_SETTLE`, `OVER_OPEN_AMOUNT` (`open`); on `applications`:
+  `OVER_AVAILABLE` (`available`, `total`).
+- **Reverse** (a bounced cheque, a mistake): record action `reverse` with `reversalDate` and `reason`, generic.
+  The payment becomes `REVERSED`; what it settled is owed again.
+- **Apply and unapply** on customer ledger entries: record actions `apply` (oldest first, or the same
+  `applications` body) and `unapply`; and on the new read-only `/sales/customer-ledger-applications`, `unapply` one.
+  FactBoxes `appliedTo` / `appliedFrom` on entries, `applications` on payments. All generic.
+- **Payment methods**: `/sales/payment-methods`, a plain entity (code, name, GL account, sort order, enabled). The
+  `ca-accounts` profile adds CHEQUE and TRANSFER; a new setup step "payment-methods".
+- **Ledger entries**: new `entryType` `PAYMENT_REVERSAL`, new `sourceType` `SALES_PAYMENT` (Navigate works).
+- **Permissions**: `sales.payment.read/post/reverse`, `sales.customerLedger.apply`, `sales.paymentMethod.*`.
+  AR_CLERK posts and applies but doesn't reverse; SALES_MANAGER and CONTROLLER reverse.
+- A customer with a ledger entry (a payment included) can't be deleted (`409`, as with invoices).
+
+## 2026-12-19: customer balances, credit limits and payment terms (step 7a)
 
 POS step 7a, the first of sales on account. Full contract in API_GUIDE §5 (customers) and §13 (setup, drafts, posting,
 the customer ledger); design in ARCHITECTURE §33.15 step 7.

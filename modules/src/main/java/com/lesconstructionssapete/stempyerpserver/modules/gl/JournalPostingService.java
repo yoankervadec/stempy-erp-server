@@ -293,6 +293,7 @@ public class JournalPostingService implements GeneralLedgerApi {
    * @throws ConflictException         ALREADY_REVERSED, CANNOT_REVERSE_A_REVERSAL,
    *                                   PERIOD_NOT_FOUND, PERIOD_CLOSED
    */
+  @Override
   public JournalEntryRef reverse(UnitOfWork uow, RequestContext rc, long entryId, LocalDate postingDate,
       String description) {
     StoredEntry original = findEntry.execute(uow, new FindJournalEntryOperation.Input(rc.companyId(), entryId, true))

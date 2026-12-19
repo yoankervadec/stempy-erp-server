@@ -31,13 +31,15 @@ public class SalesRepository {
     return Select.from(SalesSetup.DEF).first(uow, companyId, SalesSetup.DEF.id());
   }
 
-  /** Whether an invoice of the company, a live draft or a posted one, is the customer's. */
+  /** Whether the customer has an invoice (a live draft or a posted one) or a ledger entry (a payment). */
   public boolean customerHasInvoices(UnitOfWork uow, long companyId, long customerId) {
     return Jdbc.queryFirst(uow, """
         SELECT 1 FROM posted_sales_invoices WHERE company_id = ? AND customer_id = ?
         UNION ALL
-        SELECT 1 FROM sales_invoices WHERE company_id = ? AND customer_id = ? AND deleted_at IS NULL LIMIT 1""",
-        rs -> true, companyId, customerId, companyId, customerId).isPresent();
+        SELECT 1 FROM sales_invoices WHERE company_id = ? AND customer_id = ? AND deleted_at IS NULL
+        UNION ALL
+        SELECT 1 FROM customer_ledger_entries WHERE company_id = ? AND customer_id = ? LIMIT 1""",
+        rs -> true, companyId, customerId, companyId, customerId, companyId, customerId).isPresent();
   }
 
   // ---- posting (docs/ARCHITECTURE.md §28.5) ----
