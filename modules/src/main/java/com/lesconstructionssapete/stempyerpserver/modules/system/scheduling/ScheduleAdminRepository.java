@@ -8,6 +8,7 @@ import java.util.Optional;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.MisfirePolicy;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.RunStatus;
 import com.lesconstructionssapete.stempyerpserver.platform.scheduler.TriggerType;
@@ -36,10 +37,8 @@ public class ScheduleAdminRepository {
 
   /** Whether another live schedule of the company (SYSTEM: install-wide) has this name. */
   public boolean nameTaken(UnitOfWork uow, long companyId, String name, long exceptId) {
-    return Jdbc.queryFirst(uow, """
-        SELECT 1 FROM scheduled_jobs
-        WHERE company_id = ? AND name = ? AND deleted_at IS NULL AND id <> ?
-        LIMIT 1""", rs -> true, companyId, name, exceptId).isPresent();
+    return Select.from(Schedule.DEF).where(Schedule.NAME.eq(name)).where(Schedule.DEF.id().ne(exceptId))
+        .exists(uow, companyId);
   }
 
   public long insertSchedule(UnitOfWork uow, long companyId, ScheduleFields f, long userId, Instant now) {

@@ -839,7 +839,7 @@ List<ProductBarcode> barcodes = Select.from(ProductBarcode.DEF)
     .where(ProductBarcode.PRODUCT_ID.eq(productId))      // eq, ne (null-safe), gt, ge, lt, le, contains, startsWith,
                                                          // in, isNull, isNotNull
     .orderBy(ProductBarcode.DEF.id())
-    .forUpdate()
+    .forUpdate()                                         // or forShare(); limit(n), offset(n) after a limit
     .list(uow, companyId);                               // whole entities: every field of the DEF
 
 Optional<BigDecimal> price = Select.from(Product.DEF)
@@ -848,6 +848,7 @@ Optional<BigDecimal> price = Select.from(Product.DEF)
 
 Update.of(Product.DEF).set(Product.UNIT_AMOUNT, amount).where(Product.DEF.id().eq(productId)).run(uow, ctx);
 Update.softDelete(ProductBarcode.DEF).where(ProductBarcode.DEF.id().eq(id)).run(uow, ctx);
+Update.touch(Account.DEF).where(Account.DEF.id().eq(id)).run(uow, ctx);   // version and updated_* only
 
 long groupId = Insert.into(TaxGroup.DEF).set(TaxGroup.CODE, code).set(TaxGroup.DESCRIPTION, text).run(uow, ctx);
 
@@ -863,10 +864,10 @@ int[] changed = Update.of(ProductBarcode.DEF)
 - Conditions use the clients' operators (`Operator`), and a field accepts only those its `FieldType` allows, as in a client's filter (`contains` on a number is an `IllegalArgumentException`). `contains` / `startsWith` take the text literally; LIKE patterns are left to clients.
 - Like `QueryTranslator`, both always filter on the company (`companyFor`, so SYSTEM-scoped entities work) and, on a soft-deleted table, on live rows; `Select.includeDeleted()` reads deleted rows too.
 - A whole-entity read selects every field the DEF declares, by name: a column added to the entity is read without touching the repository.
-- `Update` writes as the server: `version + 1` and `updated_at` / `updated_by` from the `WriteContext`, when the entity has them; `softDelete` also sets `deleted_at` and clears `live_key` (§35.5). It refuses to run without a condition, and refuses to set the id, version, audit or company columns. Like hand-written SQL, it publishes no `EntityChanged` and writes no audit entry: the operation records what it changed.
+- `Update` writes as the server: `version + 1` and `updated_at` / `updated_by` from the `WriteContext`, when the entity has them; `softDelete` also sets `deleted_at` and clears `live_key` (§35.5); `touch` sets nothing else (a change of a child row that should move the parent's version), and needs an entity with a version or `updated_at`. It refuses to run without a condition, and refuses to set the id, version, audit or company columns. Like hand-written SQL, it publishes no `EntityChanged` and writes no audit entry: the operation records what it changed.
 - `Insert` fills the server's columns as a generic create does (`ServerColumns`: company, version 0, `live_key` 1, created_* and updated_*), gives a field left out its declared default, and refuses a required field without a value (`IllegalStateException`, a bug). It checks nothing else (lengths, ranges, references): the caller's rules and the database do. Not for `Company` (scoped by its own id), rows with a given id, upserts or `INSERT ... SELECT`.
 - `runAll` sends one JDBC batch, which the driver rewrites into a multi-row INSERT (`rewriteBatchedStatements`). Every row must give the same SQL: set the same fields, conditions of the same shape (same `IN` sizes); otherwise `IllegalArgumentException` before anything runs. `Insert.runAll` answers the new ids in the items' order, `Update.runAll` the rows each item changed.
-- An insert can set only fields the DEF declares: a column the table has but the DEF doesn't (with no database default, §35.1) must be declared first, `internal()` if clients shouldn't see it (`Period.CREATED_AT`).
+- An insert can set only fields the DEF declares: a column the table has but the DEF doesn't (with no database default, §35.1) must be declared first, `internal()` if clients shouldn't see it (`Period.CREATED_AT`, `PosTransaction.OPEN_KEY`).
 - Joins, subqueries, aggregates, expressions, upserts, keyset paging and tables without an entity stay hand-written through `Jdbc`. Only repositories may use `Select` / `Update` / `Insert` (`ArchitectureTest`).
 
 Bind times from Java (`Instant`), never `NOW()` in SQL, so rules don't depend on the MySQL session time zone. Optimistic locking: `UPDATE ... WHERE id = ? AND version = ?`, and 0 rows updated = conflict (`WriteExecutor` already does this generically).
