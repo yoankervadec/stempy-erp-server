@@ -10,6 +10,7 @@ import java.util.Optional;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindByCodeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.LoadCatalogChangesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindCategoryProductsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindProductUnitsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.FindProductsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.operations.SetCurrentPriceOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -23,10 +24,12 @@ public class ItemsApiService implements ItemsApi {
   private final SetCurrentPriceOperation setCurrentPrice;
   private final ProductUsage usage;
   private final LoadCatalogChangesOperation loadCatalogChanges;
+  private final FindProductUnitsOperation findUnits;
 
   ItemsApiService(FindProductsOperation findProducts, FindCategoryProductsOperation findCategoryProducts,
       FindByCodeOperation findByCode, SetCurrentPriceOperation setCurrentPrice, ProductUsage usage,
-      LoadCatalogChangesOperation loadCatalogChanges) {
+      LoadCatalogChangesOperation loadCatalogChanges, FindProductUnitsOperation findUnits) {
+    this.findUnits = findUnits;
     this.loadCatalogChanges = loadCatalogChanges;
     this.findProducts = findProducts;
     this.findCategoryProducts = findCategoryProducts;
@@ -65,6 +68,11 @@ public class ItemsApiService implements ItemsApi {
       Instant barcodesAfter, long barcodesAfterId, int limit) {
     return loadCatalogChanges.execute(uow, new LoadCatalogChangesOperation.Input(companyId, productsAfter,
         productsAfterId, barcodesAfter, barcodesAfterId, limit));
+  }
+
+  @Override
+  public Map<Long, ProductUnits> units(UnitOfWork uow, long companyId, Collection<Long> productIds) {
+    return findUnits.execute(uow, new FindProductUnitsOperation.Input(companyId, productIds));
   }
 
   @Override

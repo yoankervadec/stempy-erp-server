@@ -119,11 +119,11 @@ class ItemWriteRoutesMySqlTest {
               (3, 2, 'OLD', 'Deleted category', 2, 2, CURRENT_TIMESTAMP, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     seed.st().execute(
         """
-            INSERT INTO products (id, company_id, product_no, name, unit_of_measure_id, unit_amount, currency_id,
+            INSERT INTO products (id, company_id, product_no, name, unit_of_measure_id, sales_unit_id, price_unit_id, unit_amount, currency_id,
                                   product_category_id, created_by, updated_by, deleted_at, version, type, tax_category_code, costing_method, is_enabled, created_at, updated_at) VALUES
-              (1, 2, 'P-001', 'Hex Bolt M8', 1, 0.2500, 1, 1, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-              (2, 2, 'P-DEL', 'Deleted product', 1, 1.0000, 1, 1, 2, 2, CURRENT_TIMESTAMP, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-              (3, 2, 'P-OLDCAT', 'In a deleted category', 1, 1.0000, 1, 3, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+              (1, 2, 'P-001', 'Hex Bolt M8', 1, 1, 1, 0.2500, 1, 1, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (2, 2, 'P-DEL', 'Deleted product', 1, 1, 1, 1.0000, 1, 1, 2, 2, CURRENT_TIMESTAMP, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (3, 2, 'P-OLDCAT', 'In a deleted category', 1, 1, 1, 1.0000, 1, 3, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     seed.productsInBaseUnitAndCurrency(); // the 1s above are placeholders
   }
 
@@ -235,10 +235,13 @@ class ItemWriteRoutesMySqlTest {
         fieldErrors(send("POST", PRODUCTS, product("P-REF1", "productCategoryId", 2), editor)));
     assertEquals(Map.of("productCategoryId", "INVALID_REFERENCE"), // soft-deleted
         fieldErrors(send("POST", PRODUCTS, product("P-REF2", "productCategoryId", 3), editor)));
-    assertEquals(Map.of("currencyId", "INVALID_REFERENCE", "unitOfMeasureId", "INVALID_REFERENCE"), // OTHER's
+    // OTHER's; the sales and price units left out take the stock unit, and are refused with it
+    assertEquals(Map.of("currencyId", "INVALID_REFERENCE", "unitOfMeasureId", "INVALID_REFERENCE",
+        "salesUnitId", "INVALID_REFERENCE", "priceUnitId", "INVALID_REFERENCE"),
         fieldErrors(send("POST", PRODUCTS, product("P-REF3", "currencyId", otherCad, "unitOfMeasureId", otherUnit), editor)));
     // an unknown one is refused too
-    assertEquals(Map.of("currencyId", "INVALID_REFERENCE", "unitOfMeasureId", "INVALID_REFERENCE"),
+    assertEquals(Map.of("currencyId", "INVALID_REFERENCE", "unitOfMeasureId", "INVALID_REFERENCE",
+        "salesUnitId", "INVALID_REFERENCE", "priceUnitId", "INVALID_REFERENCE"),
         fieldErrors(send("POST", PRODUCTS, product("P-REF3", "currencyId", 999, "unitOfMeasureId", 999), editor)));
   }
 
@@ -273,7 +276,8 @@ class ItemWriteRoutesMySqlTest {
         Map.of("version", 0, "name", "Steel washer", "unitCost", "0.75"), editor);
     assertEquals(200, r.statusCode(), r.body());
     EntityChanged.Updated u = (EntityChanged.Updated) eventsFor(id).getLast();
-    assertEquals(Set.of("name", "unitCost"), u.fields());
+    // a product is a document (§33.17): its event lists what really changed
+    assertEquals(Set.of("name"), u.fields());
     assertEquals(Map.of("name", new EntityChanged.FieldChange("Washer", "Steel washer")), u.changes());
 
     // A PATCH that changes nothing still writes (version, updated_at) but carries
@@ -556,7 +560,7 @@ class ItemWriteRoutesMySqlTest {
 
     assertEquals("{\"update\":true,\"delete\":true,\"print\":false}", editorMeta.get("can").toString());
     assertEquals("{\"update\":false,\"delete\":false,\"print\":false}", readerMeta.get("can").toString());
-    assertEquals("[]", editorMeta.get("locked").toString());
+    assertEquals("[\"priceUnitId\"]", editorMeta.get("locked").toString()); // its prices are in it (§33.17)
     assertEquals("[]", editorMeta.get("actions").toString());
   }
 
@@ -587,8 +591,10 @@ class ItemWriteRoutesMySqlTest {
     JsonNode sections = product.get("layout").get("sections");
     assertEquals("Général", sections.get(0).get("label").asText());
     assertEquals("Prix", sections.get(1).get("label").asText());
-    assertEquals("[\"unitAmount\",\"currencyId\",\"unitOfMeasureId\",\"taxCategoryCode\"]",
+    assertEquals("[\"unitAmount\",\"currencyId\",\"priceUnitId\",\"taxCategoryCode\"]",
         sections.get(1).get("fields").toString());
+    assertEquals("Unités", sections.get(2).get("label").asText());
+    assertEquals("[\"unitOfMeasureId\",\"salesUnitId\"]", sections.get(2).get("fields").toString());
     // a category's page lists its products: QUERY /masterdata/products where
     // productCategoryId = its id
     JsonNode products = category.get("layout").get("collections").get(0);

@@ -83,16 +83,16 @@ class ProductSiteRoutesMySqlTest {
             INSERT INTO product_categories (id, company_id, code, description, created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
               (1, 2, 'HW', 'Hardware', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 3, 'HW', 'Hardware', 1, 1, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     StringBuilder products = new StringBuilder("""
-        INSERT INTO products (id, company_id, product_no, name, type, unit_of_measure_id, unit_amount, currency_id,
+        INSERT INTO products (id, company_id, product_no, name, type, unit_of_measure_id, sales_unit_id, price_unit_id, unit_amount, currency_id,
                               product_category_id, created_by, updated_by, version, tax_category_code,
                               costing_method, is_enabled, created_at, updated_at) VALUES """);
     String rest = ", 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())";
     for (int i = 1; i <= 20; i++) {
       products.append("(").append(i).append(", 2, 'P-").append(i).append("', 'Product ").append(i)
-          .append("', 'INVENTORY', 1, 1, 1, 1, 1, 1").append(rest).append(", ");
+          .append("', 'INVENTORY', 1, 1, 1, 1, 1, 1, 1, 1").append(rest).append(", ");
     }
-    products.append("(90, 2, 'SVC', 'Installation', 'SERVICE', 1, 1, 1, 1, 1, 1").append(rest).append(", ")
-        .append("(91, 3, 'O-1', 'Their product', 'INVENTORY', 1, 1, 1, 2, 1, 1").append(rest);
+    products.append("(90, 2, 'SVC', 'Installation', 'SERVICE', 1, 1, 1, 1, 1, 1, 1, 1").append(rest).append(", ")
+        .append("(91, 3, 'O-1', 'Their product', 'INVENTORY', 1, 1, 1, 1, 1, 2, 1, 1").append(rest);
     seed.st().execute(products.toString());
     seed.productsInBaseUnitAndCurrency(); // the 1s above are placeholders
   }

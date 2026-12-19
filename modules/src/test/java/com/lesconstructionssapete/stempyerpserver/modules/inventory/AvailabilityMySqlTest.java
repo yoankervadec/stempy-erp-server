@@ -119,13 +119,13 @@ class AvailabilityMySqlTest {
               (1, 2, 'HW', 'Hardware', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()), (2, 3, 'X', 'Theirs', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     seed.st().execute(
         """
-            INSERT INTO products (id, company_id, product_no, name, type, unit_of_measure_id, unit_amount, currency_id,
+            INSERT INTO products (id, company_id, product_no, name, type, unit_of_measure_id, sales_unit_id, price_unit_id, unit_amount, currency_id,
                                   product_category_id, created_by, updated_by, version, tax_category_code, costing_method, is_enabled, created_at, updated_at) VALUES
-              (1, 2, 'DRILL', 'Drill', 'INVENTORY', 1, 1, 1, 1, 2, 2, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-              (2, 2, 'BITS', 'Bits', 'INVENTORY', 1, 1, 1, 1, 2, 2, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-              (3, 2, 'SAW', 'Saw', 'INVENTORY', 1, 1, 1, 1, 2, 2, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-              (90, 2, 'SVC', 'Installation', 'SERVICE', 1, 1, 1, 1, 2, 2, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-              (91, 3, 'O-1', 'Their product', 'INVENTORY', 1, 1, 1, 2, 2, 2, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+              (1, 2, 'DRILL', 'Drill', 'INVENTORY', 1, 1, 1, 1, 1, 1, 2, 2, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (2, 2, 'BITS', 'Bits', 'INVENTORY', 1, 1, 1, 1, 1, 1, 2, 2, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (3, 2, 'SAW', 'Saw', 'INVENTORY', 1, 1, 1, 1, 1, 1, 2, 2, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (90, 2, 'SVC', 'Installation', 'SERVICE', 1, 1, 1, 1, 1, 1, 2, 2, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (91, 3, 'O-1', 'Their product', 'INVENTORY', 1, 1, 1, 1, 1, 2, 2, 2, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     seed.productsInBaseUnitAndCurrency(); // the 1s above are placeholders
     seed.st().execute(
         """

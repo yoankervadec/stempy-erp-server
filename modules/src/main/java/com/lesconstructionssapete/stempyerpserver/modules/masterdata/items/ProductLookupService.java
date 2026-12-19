@@ -17,7 +17,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 /**
  * GET /masterdata/products/lookup?code=... (docs/ARCHITECTURE.md §32.8): the
  * product a scanned or typed code stands for, a barcode first, then a product
- * number, with how many units the scan is (orchestrator). Needs
+ * number, with how many of which unit the scan is (§33.17: the barcode's
+ * unit, else the product's sales unit) (orchestrator). Needs
  * masterdata.product.read; 404 NOT_FOUND when nothing matches.
  */
 public class ProductLookupService {
@@ -37,7 +38,10 @@ public class ProductLookupService {
     this.findProducts = findProducts;
   }
 
-  /** {"productId", "productNo", "name", "isEnabled", "quantity", "barcode" (null for a product number)}. */
+  /**
+   * {"productId", "productNo", "name", "isEnabled", "quantity", "unitOfMeasureId", "barcode" (null for a product
+   * number)}.
+   */
   public Map<String, Object> lookup(RequestContext rc, String code) {
     permissions.require(rc, READ);
     if (code == null || code.isBlank()) {
@@ -55,6 +59,7 @@ public class ProductLookupService {
       out.put("name", p.name());
       out.put("isEnabled", p.isEnabled());
       out.put("quantity", match.quantity());
+      out.put("unitOfMeasureId", match.unitOfMeasureId());
       out.put("barcode", match.barcode());
       return out;
     });

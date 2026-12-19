@@ -20,6 +20,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
 import com.lesconstructionssapete.stempyerpserver.platform.query.Insert;
 import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
+import com.lesconstructionssapete.stempyerpserver.shared.UnitConversion;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 
 /** What the sales module reads and writes beyond the generic routes: the setup, posting. No rules. */
@@ -113,8 +114,7 @@ public class SalesRepository {
 
     /** The quantity in the product's stock unit (§33.17), to 4 decimals. */
     public BigDecimal stockUnits() {
-      return unitQuantity.compareTo(stockQuantity) == 0 ? quantity
-          : quantity.multiply(stockQuantity).divide(unitQuantity, 4, java.math.RoundingMode.HALF_UP);
+      return UnitConversion.of(unitQuantity, stockQuantity).toStock(quantity);
     }
   }
 

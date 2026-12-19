@@ -126,9 +126,9 @@ class InventoryJournalMySqlTest {
               (90, 3, 'X', 'Theirs', 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     seed.st().execute(
         """
-            INSERT INTO products (id, company_id, product_no, name, type, unit_of_measure_id, unit_amount, currency_id,
+            INSERT INTO products (id, company_id, product_no, name, type, unit_of_measure_id, sales_unit_id, price_unit_id, unit_amount, currency_id,
                                   product_category_id, created_by, updated_by, version, tax_category_code, costing_method, is_enabled, created_at, updated_at) VALUES
-              (90, 3, 'O-1', 'Their product', 'INVENTORY', 1, 1, 1, 90, 2, 2, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+              (90, 3, 'O-1', 'Their product', 'INVENTORY', 1, 1, 1, 1, 1, 90, 2, 2, 0, 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     seed.productsInBaseUnitAndCurrency(); // the 1s above are placeholders
   }
 

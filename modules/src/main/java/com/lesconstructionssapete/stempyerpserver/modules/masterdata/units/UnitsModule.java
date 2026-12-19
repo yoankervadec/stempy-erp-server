@@ -60,6 +60,7 @@ public class UnitsModule implements ERPModule {
     EntityEndpoints crud = serviceRegistry.get(EntityEndpoints.class);
     crud.register(routes, "/masterdata/units-of-measure", UnitOfMeasure.DEF, PERMISSION, ROUTES);
     crud.layout(UnitOfMeasure.DEF, RecordLayout.of(UnitOfMeasure.DEF)
-        .section("general", 2, UnitOfMeasure.CODE, UnitOfMeasure.DESCRIPTION, UnitOfMeasure.IS_ENABLED));
+        .section("general", 2, UnitOfMeasure.CODE, UnitOfMeasure.DESCRIPTION, UnitOfMeasure.DECIMALS,
+            UnitOfMeasure.IS_ENABLED));
   }
 }

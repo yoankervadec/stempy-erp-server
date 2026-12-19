@@ -90,13 +90,13 @@ class ItemRoutesMySqlTest {
               (3, 3, 'HW-B', 'Other hardware', 3, 3, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     seed.st().execute(
         """
-            INSERT INTO products (id, company_id, product_no, name, unit_of_measure_id, unit_amount,
+            INSERT INTO products (id, company_id, product_no, name, unit_of_measure_id, sales_unit_id, price_unit_id, unit_amount,
                                   currency_id, product_category_id, created_by, updated_by, deleted_at, version, type, tax_category_code, costing_method, is_enabled, created_at, updated_at) VALUES
-              (1, 2, 'P-001', 'Hex Bolt M8',        1, 0.2500, 1, 1, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-              (2, 2, 'P-002', 'Wood screw 50% off', 1, 0.1000, 1, 1, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-              (3, 2, 'P-003', 'Wire 14 AWG',        1, 1.7500, 1, 2, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-              (4, 2, 'P-004', 'Old bolt',           1, 1.0000, 1, 1, 2, 2, CURRENT_TIMESTAMP, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-              (5, 3, 'P-B01', 'Hex Bolt M8',        1, 0.3000, 1, 3, 3, 3, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+              (1, 2, 'P-001', 'Hex Bolt M8',        1, 1, 1, 0.2500, 1, 1, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (2, 2, 'P-002', 'Wood screw 50% off', 1, 1, 1, 0.1000, 1, 1, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (3, 2, 'P-003', 'Wire 14 AWG',        1, 1, 1, 1.7500, 1, 2, 2, 2, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (4, 2, 'P-004', 'Old bolt',           1, 1, 1, 1.0000, 1, 1, 2, 2, CURRENT_TIMESTAMP, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+              (5, 3, 'P-B01', 'Hex Bolt M8',        1, 1, 1, 0.3000, 1, 3, 3, 3, NULL, 0, 'INVENTORY', 'STANDARD', 'AVERAGE', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
     seed.productsInBaseUnitAndCurrency(); // the 1s above are placeholders
   }
 

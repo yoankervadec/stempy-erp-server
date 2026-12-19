@@ -309,6 +309,7 @@ Server-managed on every row (returned, never accepted in a body: sending one giv
 | --- | --- | --- | --- |
 | `code` | string | required | 1 to 10 upper case letters and digits, starting with a letter (`UN`, `BOX`, `M2`), unique; can be corrected |
 | `description` | string | required | max 255 |
+| `decimals` | integer | optional (default `0`) | 0 to 4: the decimals a quantity in this unit may have (0 for a piece or a bundle, 2 for a board foot, 3 for a kilogram). Document lines refuse more (`TOO_MANY_DECIMALS`, from step 6b of the POS). Units made before 2026-12-18 have 4 |
 | `isEnabled` | boolean | optional (default `true`) | |
 
 Currencies and units have no `DELETE` (`404`): disable them (`isEnabled: false`) instead. Their permissions are `masterdata.currency.*` and `masterdata.unitOfMeasure.*` (`read`, `create`, `update`); since the lists are shared, a change made in one company shows in all of them.
@@ -362,9 +363,9 @@ A site with live locations, or that a product is replenished at or from (a produ
 
 A site's default location can't be deleted either (`409 RECORD_LOCKED`): point the site elsewhere first. Nor can a location where stock has moved: disable it instead. Permissions: `inventory.location.{read,create,update,delete}`.
 
-**Product barcode** (`/masterdata/product-barcodes`, permissions `masterdata.productBarcode.*`): `productId` and `barcode` (both create-only), `quantity` (units one scan stands for, default 1: a case's barcode with 6), `isPrimary`. 8, 12, 13 or 14 digits must be a GTIN with a valid check digit (`INVALID_CHECK_DIGIT`); other printable codes are accepted. A barcode belongs to one product: `BARCODE_IN_USE` (`productNo`), the 12-digit UPC-A and its 13-digit form counting as one. A product's first barcode is primary; making another primary takes the flag from it; un-setting the primary is `PRIMARY_REQUIRED`; deleting it passes the flag to the oldest one left. Shelf labels print the primary barcode.
+**Product barcode** (`/masterdata/product-barcodes`, permissions `masterdata.productBarcode.*`): `productId` and `barcode` (both create-only), `unitOfMeasureId` (the unit a scan is in: the product's stock unit or a sellable one of its `units`, else `NOT_A_PRODUCT_UNIT` / `NOT_SELLABLE`; null: the product's sales unit), `quantity` (how many of that unit one scan stands for, default 1: a case's barcode with 6, a bundle's own barcode in `BDL` with 1), `isPrimary`. 8, 12, 13 or 14 digits must be a GTIN with a valid check digit (`INVALID_CHECK_DIGIT`); other printable codes are accepted. A barcode belongs to one product: `BARCODE_IN_USE` (`productNo`), the 12-digit UPC-A and its 13-digit form counting as one. A product's first barcode is primary; making another primary takes the flag from it; un-setting the primary is `PRIMARY_REQUIRED`; deleting it passes the flag to the oldest one left. Shelf labels print the primary barcode.
 
-**Scanning**: `GET /masterdata/products/lookup?code=0036000291452` (`masterdata.product.read`) answers `{"productId", "productNo", "name", "isEnabled", "quantity", "barcode"}` for a barcode (either form of a GTIN), else for a product number (`barcode` null, `quantity` 1); `404 NOT_FOUND` when nothing matches.
+**Scanning**: `GET /masterdata/products/lookup?code=0036000291452` (`masterdata.product.read`) answers `{"productId", "productNo", "name", "isEnabled", "quantity", "unitOfMeasureId", "barcode"}` for a barcode (either form of a GTIN), else for a product number (`barcode` null, `quantity` 1); `unitOfMeasureId` is the barcode's unit, else the product's sales unit; `404 NOT_FOUND` when nothing matches.
 
 **Product site** (`/inventory/product-sites`): how a product is replenished at one site, and its lead time there. What the ETA of an unavailable product reads; a product with no row at a site has no lead time there.
 
@@ -379,15 +380,18 @@ A site's default location can't be deleted either (`409 RECORD_LOCKED`): point t
 
 Filter by `product.productNo`, `site.code`, `replenishedFromSite.code`. Permissions: `inventory.productSite.{read,create,update,delete}`.
 
-**Product**
+**Product** (a document since 2026-12-18, see **Documents** above: its `units` are read and written with it, and `POST {base}[/{id}]/calculate` is offered)
 
 | Field | Type | Create | Rules |
 | --- | --- | --- | --- |
 | `productNo` | string | required | max 50, unique in the company |
 | `name` | string | required | max 255 |
-| `unitAmount` | decimal | required | ≥ 0, 4 decimals stored. Set on create only: later prices come from price changes (§13d) |
+| `unitAmount` | decimal | required | ≥ 0, 4 decimals stored, per one of the price unit. Set on create only: later prices come from price changes (§13d) |
 | `productCategoryId` | integer | required | a live category of **your** company |
-| `unitOfMeasureId` | integer | required | an existing unit of measure (`unitOfMeasure.code` in filters and sorts) |
+| `unitOfMeasureId` | integer | required | the stock unit: what inventory counts and costs in, and what every unit converts to (`unitOfMeasure.code` in filters and sorts). Can't change once the product has moved stock (`LOCKED`, and in `_meta.locked`); before that, a sales or price unit that was the stock unit follows it |
+| `salesUnitId` | integer | optional (default the stock unit) | what a search or a barcode without a unit puts on a sales line: the stock unit or a sellable row of `units` (`NOT_A_PRODUCT_UNIT`, `NOT_SELLABLE`) |
+| `priceUnitId` | integer | optional (default the stock unit) | what `unitAmount` and every dated price is per one of: the stock unit or a row of `units` (`NOT_A_PRODUCT_UNIT`). Chosen on create, then fixed (`LOCKED`, always in `_meta.locked`) |
+| `units` | lines | optional | the product's other units, below |
 | `currencyId` | integer | required | an existing currency (`currency.code` in filters and sorts) |
 | `taxCategoryCode` | string | optional (default `STANDARD`) | an enabled tax category: `STANDARD`, `ZERO_RATED`, `EXEMPT` (`UNKNOWN_TAX_CATEGORY` otherwise); what its sales lines start from |
 | `type` | string | optional (default `INVENTORY`) | `INVENTORY` (has stock), `NON_INVENTORY`, `SERVICE`; can't change once the product has moved stock (`LOCKED`, and `type` in `_meta.locked`) |
@@ -396,6 +400,25 @@ Filter by `product.productNo`, `site.code`, `replenishedFromSite.code`. Permissi
 | `isEnabled` | boolean | optional (default `true`) | |
 
 A product that has moved stock, or that has a product site, can't be deleted (`409 RECORD_LOCKED`, and `_meta.can.delete` false): disable it instead.
+
+**Product units** (`units` on a product, ARCHITECTURE §33.17): each line is another unit and its conversion to the stock unit, as a ratio: `unitQuantity` of this unit = `stockQuantity` of the stock unit. A 2x4x8 stocked by the piece is `16 FBM = 3 UN`, a bundle `1 BDL = 294 UN`.
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `unitOfMeasureId` | integer | required, set when the line is added (remove the line instead); never the stock unit (`STOCK_UNIT`), each unit once (`DUPLICATE_UNIT`) |
+| `unitQuantity`, `stockQuantity` | decimal | required, above 0, 4 decimals |
+| `isSellable` | boolean | optional (default `true`): offered on sales lines and barcodes |
+| `isPurchasable` | boolean | optional (default `true`): offered on purchase lines, once purchasing exists |
+
+A line the sales unit, the price unit or a barcode is in can't be removed or made unsellable (`NOT_A_PRODUCT_UNIT` / `NOT_SELLABLE` on the default, `UNIT_IN_USE` with `barcode` on `units`). Lines on documents keep the conversion they were made with, so changing or removing a line never changes a document. A price in another unit than the price unit is converted and rounded to the cent once: at 0.85 / FBM, a piece of that 2x4x8 is 0.85 x 16 / 3 = 4.53.
+
+```http
+POST /masterdata/products
+{ "productNo": "2X4X8", "name": "2x4x8 SPF", "unitAmount": "0.85", "currencyId": 1, "productCategoryId": 3,
+  "unitOfMeasureId": 11, "priceUnitId": 12,
+  "units": [{ "unitOfMeasureId": 12, "unitQuantity": "16", "stockQuantity": "3" },
+            { "unitOfMeasureId": 13, "unitQuantity": "1", "stockQuantity": "294", "isSellable": false }] }
+```
 
 ### Create
 
