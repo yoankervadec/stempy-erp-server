@@ -11,6 +11,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.CommissionReposi
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
 
 /**
@@ -42,7 +43,8 @@ public class ReassignSalesStaffOperation implements Operation<ReassignSalesStaff
 
   @Override
   public Void execute(UnitOfWork uow, Input in) {
-    in.lineIds().forEach(line -> staff.setLineSalesStaff(uow, line, in.salesStaffId(), in.at(), in.userId()));
+    in.lineIds().forEach(line -> staff.setLineSalesStaff(uow, new WriteContext(in.companyId(), in.userId(), in.at()),
+        line, in.salesStaffId()));
     staff.touchInvoice(uow, in.invoiceId(), in.header() ? in.salesStaffId() : null, in.at(), in.userId());
     in.entries().forEach(e -> staff.insertEntry(uow, e, in.at(), in.userId()));
     audit.record(uow, new AuditEntry(PostedSalesInvoice.DEF.name(), in.invoiceId(), in.companyId(), REASSIGNED,

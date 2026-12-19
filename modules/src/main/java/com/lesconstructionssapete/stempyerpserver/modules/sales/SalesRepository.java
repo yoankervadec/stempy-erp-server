@@ -7,7 +7,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,14 +17,17 @@ import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxKind;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxRateInfo;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Insert;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 
 /** What the sales module reads and writes beyond the generic routes: the setup, posting. No rules. */
 public class SalesRepository {
 
   /** The company's live setup, if it has one. */
   public Optional<Long> findSetupId(UnitOfWork uow, long companyId) {
-    return Jdbc.queryFirst(uow, "SELECT id FROM sales_setup WHERE company_id = ? AND deleted_at IS NULL",
-        rs -> rs.getLong(1), companyId);
+    return Select.from(SalesSetup.DEF).first(uow, companyId, SalesSetup.DEF.id());
   }
 
   /** Whether an invoice of the company, a live draft or a posted one, is the customer's. */
@@ -55,30 +57,35 @@ public class SalesRepository {
       Long salesStaffId, Long locationId, BigDecimal discountTotal) {
   }
 
-  private static final String DRAFT_COLUMNS = """
-      id, version, kind, status, NULL AS invoice_no, customer_id, credited_invoice_id, currency_id, invoice_date,
-      due_date, place_of_supply, total, 0 AS credited_total, NULL AS exchange_rate, sales_staff_id, location_id,
-      line_discount_total + order_discount_total AS discount_total""";
+  private static PostingInvoice draft(SalesInvoice i) {
+    return new PostingInvoice(i.id(), i.version(), SalesInvoice.KIND.get(i), SalesInvoice.STATUS.get(i), null,
+        SalesInvoice.CUSTOMER_ID.get(i), SalesInvoice.CREDITED_INVOICE_ID.get(i), SalesInvoice.CURRENCY_ID.get(i),
+        SalesInvoice.INVOICE_DATE.get(i), SalesInvoice.DUE_DATE.get(i), SalesInvoice.PLACE_OF_SUPPLY.get(i),
+        SalesInvoice.TOTAL.get(i), BigDecimal.ZERO, null, SalesInvoice.SALES_STAFF_ID.get(i),
+        SalesInvoice.LOCATION_ID.get(i),
+        sum(SalesInvoice.LINE_DISCOUNT_TOTAL.get(i), SalesInvoice.ORDER_DISCOUNT_TOTAL.get(i)));
+  }
 
-  private static final String POSTED_COLUMNS = """
-      id, version, kind, status, invoice_no, customer_id, credited_invoice_id, currency_id, invoice_date, due_date,
-      place_of_supply, total, credited_total, exchange_rate, sales_staff_id, location_id,
-      line_discount_total + order_discount_total AS discount_total""";
+  private static PostingInvoice posted(PostedSalesInvoice i) {
+    return new PostingInvoice(i.id(), i.version(), PostedSalesInvoice.KIND.get(i), PostedSalesInvoice.STATUS.get(i),
+        PostedSalesInvoice.INVOICE_NO.get(i), PostedSalesInvoice.CUSTOMER_ID.get(i),
+        PostedSalesInvoice.CREDITED_INVOICE_ID.get(i), PostedSalesInvoice.CURRENCY_ID.get(i),
+        PostedSalesInvoice.INVOICE_DATE.get(i), PostedSalesInvoice.DUE_DATE.get(i),
+        PostedSalesInvoice.PLACE_OF_SUPPLY.get(i), PostedSalesInvoice.TOTAL.get(i),
+        PostedSalesInvoice.CREDITED_TOTAL.get(i), PostedSalesInvoice.EXCHANGE_RATE.get(i),
+        PostedSalesInvoice.SALES_STAFF_ID.get(i), PostedSalesInvoice.LOCATION_ID.get(i),
+        sum(PostedSalesInvoice.LINE_DISCOUNT_TOTAL.get(i), PostedSalesInvoice.ORDER_DISCOUNT_TOTAL.get(i)));
+  }
 
-  private static PostingInvoice invoice(ResultSet rs) throws SQLException {
-    return new PostingInvoice(rs.getLong("id"), rs.getLong("version"), InvoiceKind.valueOf(rs.getString("kind")),
-        InvoiceStatus.valueOf(rs.getString("status")), rs.getString("invoice_no"), rs.getLong("customer_id"),
-        rs.getObject("credited_invoice_id", Long.class), rs.getLong("currency_id"),
-        rs.getObject("invoice_date", LocalDate.class), rs.getObject("due_date", LocalDate.class),
-        rs.getString("place_of_supply"), rs.getBigDecimal("total"), rs.getBigDecimal("credited_total"),
-        rs.getBigDecimal("exchange_rate"), rs.getObject("sales_staff_id", Long.class),
-        rs.getObject("location_id", Long.class), rs.getBigDecimal("discount_total"));
+  /** a + b, null when either is (as SQL adds). */
+  private static BigDecimal sum(BigDecimal a, BigDecimal b) {
+    return a == null || b == null ? null : a.add(b);
   }
 
   /** A posted invoice of the company, read without locking it (a credit note's rules, on every save). */
   public Optional<PostingInvoice> findPosted(UnitOfWork uow, long companyId, long id) {
-    return Jdbc.queryFirst(uow, "SELECT " + POSTED_COLUMNS
-        + " FROM posted_sales_invoices WHERE id = ? AND company_id = ?", SalesRepository::invoice, id, companyId);
+    return Select.from(PostedSalesInvoice.DEF).where(PostedSalesInvoice.DEF.id().eq(id)).first(uow, companyId)
+        .map(SalesRepository::posted);
   }
 
   /**
@@ -86,9 +93,8 @@ public class SalesRepository {
    * of one invoice, and reassignments, run one after the other.
    */
   public Optional<PostingInvoice> lockPosted(UnitOfWork uow, long companyId, long id) {
-    return Jdbc.queryFirst(uow, "SELECT " + POSTED_COLUMNS
-        + " FROM posted_sales_invoices WHERE id = ? AND company_id = ? FOR UPDATE", SalesRepository::invoice, id,
-        companyId);
+    return Select.from(PostedSalesInvoice.DEF).where(PostedSalesInvoice.DEF.id().eq(id)).forUpdate()
+        .first(uow, companyId).map(SalesRepository::posted);
   }
 
   /**
@@ -132,45 +138,48 @@ public class SalesRepository {
 
   /** The live draft, locked until the caller ends: two posts of one draft run one after the other. */
   public Optional<PostingInvoice> lockDraft(UnitOfWork uow, long companyId, long id) {
-    return Jdbc.queryFirst(uow, "SELECT " + DRAFT_COLUMNS
-        + " FROM sales_invoices WHERE id = ? AND company_id = ? AND deleted_at IS NULL FOR UPDATE",
-        SalesRepository::invoice, id, companyId);
+    return Select.from(SalesInvoice.DEF).where(SalesInvoice.DEF.id().eq(id)).forUpdate().first(uow, companyId)
+        .map(SalesRepository::draft);
   }
 
-  private static final String LINE_COLUMNS = """
-      id, line_no, product_id, quantity, line_amount, tax_category_code, sales_staff_id, credited_line_id,
-      return_to_stock, unit_quantity, stock_quantity, credit_kind""";
+  private static PostingLine line(SalesInvoiceLine l) {
+    return new PostingLine(l.id(), SalesInvoiceLine.LINE_NO.get(l), SalesInvoiceLine.PRODUCT_ID.get(l),
+        SalesInvoiceLine.QUANTITY.get(l), SalesInvoiceLine.LINE_AMOUNT.get(l),
+        SalesInvoiceLine.TAX_CATEGORY_CODE.get(l), SalesInvoiceLine.SALES_STAFF_ID.get(l),
+        SalesInvoiceLine.CREDITED_LINE_ID.get(l), Boolean.TRUE.equals(SalesInvoiceLine.RETURN_TO_STOCK.get(l)),
+        SalesInvoiceLine.UNIT_QUANTITY.get(l), SalesInvoiceLine.STOCK_QUANTITY.get(l),
+        SalesInvoiceLine.CREDIT_KIND.get(l));
+  }
 
-  private static PostingLine line(ResultSet rs) throws SQLException {
-    return new PostingLine(rs.getLong("id"), rs.getLong("line_no"), rs.getObject("product_id", Long.class),
-        rs.getBigDecimal("quantity"), rs.getBigDecimal("line_amount"), rs.getString("tax_category_code"),
-        rs.getObject("sales_staff_id", Long.class), rs.getObject("credited_line_id", Long.class),
-        rs.getBoolean("return_to_stock"), rs.getBigDecimal("unit_quantity"), rs.getBigDecimal("stock_quantity"),
-        rs.getString("credit_kind") == null ? null : CreditKind.valueOf(rs.getString("credit_kind")));
+  private static PostingLine line(PostedSalesInvoiceLine l) {
+    return new PostingLine(l.id(), PostedSalesInvoiceLine.LINE_NO.get(l), PostedSalesInvoiceLine.PRODUCT_ID.get(l),
+        PostedSalesInvoiceLine.QUANTITY.get(l), PostedSalesInvoiceLine.LINE_AMOUNT.get(l),
+        PostedSalesInvoiceLine.TAX_CATEGORY_CODE.get(l), PostedSalesInvoiceLine.SALES_STAFF_ID.get(l),
+        PostedSalesInvoiceLine.CREDITED_LINE_ID.get(l),
+        Boolean.TRUE.equals(PostedSalesInvoiceLine.RETURN_TO_STOCK.get(l)),
+        PostedSalesInvoiceLine.UNIT_QUANTITY.get(l), PostedSalesInvoiceLine.STOCK_QUANTITY.get(l),
+        PostedSalesInvoiceLine.CREDIT_KIND.get(l));
   }
 
   /** A draft's live lines. */
-  public List<PostingLine> lines(UnitOfWork uow, long invoiceId) {
-    return Jdbc.queryList(uow, "SELECT " + LINE_COLUMNS
-        + " FROM sales_invoice_lines WHERE invoice_id = ? AND deleted_at IS NULL ORDER BY line_no, id",
-        SalesRepository::line, invoiceId);
+  public List<PostingLine> lines(UnitOfWork uow, long companyId, long invoiceId) {
+    return Select.from(SalesInvoiceLine.DEF).where(SalesInvoiceLine.INVOICE_ID.eq(invoiceId))
+        .orderBy(SalesInvoiceLine.LINE_NO).orderBy(SalesInvoiceLine.DEF.id())
+        .list(uow, companyId).stream().map(SalesRepository::line).toList();
   }
 
   /** A posted invoice's lines. */
-  public List<PostingLine> postedLines(UnitOfWork uow, long invoiceId) {
-    return Jdbc.queryList(uow, "SELECT " + LINE_COLUMNS
-        + " FROM posted_sales_invoice_lines WHERE invoice_id = ? ORDER BY line_no, id", SalesRepository::line,
-        invoiceId);
+  public List<PostingLine> postedLines(UnitOfWork uow, long companyId, long invoiceId) {
+    return Select.from(PostedSalesInvoiceLine.DEF).where(PostedSalesInvoiceLine.INVOICE_ID.eq(invoiceId))
+        .orderBy(PostedSalesInvoiceLine.LINE_NO).orderBy(PostedSalesInvoiceLine.DEF.id())
+        .list(uow, companyId).stream().map(SalesRepository::line).toList();
   }
 
   // ---- stock (§30.8) ----
 
   /** The default location of the company's live sales setup, if it names one. */
   public Optional<Long> defaultLocation(UnitOfWork uow, long companyId) {
-    return Jdbc.queryFirst(uow, """
-        SELECT default_location_id FROM sales_setup
-        WHERE company_id = ? AND deleted_at IS NULL AND default_location_id IS NOT NULL""",
-        rs -> rs.getLong(1), companyId);
+    return Select.from(SalesSetup.DEF).first(uow, companyId, SalesSetup.DEFAULT_LOCATION_ID);
   }
 
   /**
@@ -278,27 +287,18 @@ public class SalesRepository {
   }
 
   public Optional<PostingSetup> setup(UnitOfWork uow, long companyId) {
-    record Row(long id, Long receivables, Long revenue, Long gst, Long hst, Long qst, Long pst) {
-    }
-    Optional<Row> row = Jdbc.queryFirst(uow, """
-        SELECT id, receivables_account_id, revenue_account_id, gst_account_id, hst_account_id, qst_account_id,
-               pst_account_id
-        FROM sales_setup WHERE company_id = ? AND deleted_at IS NULL""",
-        rs -> new Row(rs.getLong("id"), rs.getObject("receivables_account_id", Long.class),
-            rs.getObject("revenue_account_id", Long.class), rs.getObject("gst_account_id", Long.class),
-            rs.getObject("hst_account_id", Long.class), rs.getObject("qst_account_id", Long.class),
-            rs.getObject("pst_account_id", Long.class)),
-        companyId);
-    return row.map(r -> new PostingSetup(r.receivables(), r.revenue(), r.gst(), r.hst(), r.qst(), r.pst(),
-        categoryAccounts(uow, r.id())));
+    return Select.from(SalesSetup.DEF).first(uow, companyId)
+        .map(s -> new PostingSetup(SalesSetup.RECEIVABLES_ACCOUNT_ID.get(s), SalesSetup.REVENUE_ACCOUNT_ID.get(s),
+            SalesSetup.GST_ACCOUNT_ID.get(s), SalesSetup.HST_ACCOUNT_ID.get(s), SalesSetup.QST_ACCOUNT_ID.get(s),
+            SalesSetup.PST_ACCOUNT_ID.get(s), categoryAccounts(uow, companyId, s.id())));
   }
 
-  private static Map<Long, Long> categoryAccounts(UnitOfWork uow, long setupId) {
+  private static Map<Long, Long> categoryAccounts(UnitOfWork uow, long companyId, long setupId) {
     Map<Long, Long> out = new HashMap<>();
-    Jdbc.queryList(uow, """
-        SELECT product_category_id, revenue_account_id FROM sales_category_accounts
-        WHERE setup_id = ? AND deleted_at IS NULL AND is_enabled""",
-        rs -> Map.entry(rs.getLong(1), rs.getLong(2)), setupId).forEach(e -> out.put(e.getKey(), e.getValue()));
+    Select.from(SalesCategoryAccount.DEF).where(SalesCategoryAccount.SETUP_ID.eq(setupId))
+        .where(SalesCategoryAccount.IS_ENABLED.eq(true)).list(uow, companyId)
+        .forEach(a -> out.put(SalesCategoryAccount.PRODUCT_CATEGORY_ID.get(a),
+            SalesCategoryAccount.REVENUE_ACCOUNT_ID.get(a)));
     return out;
   }
 
@@ -409,34 +409,58 @@ public class SalesRepository {
    * lines bringing their goods back.
    */
   public long insertSaleDraft(UnitOfWork uow, InvoiceKind kind, SaleDraft d, List<SaleDraftLine> lines) {
-    long id = Jdbc.insert(uow, """
-        INSERT INTO sales_invoices (company_id, version, kind, status, customer_id, credited_invoice_id, currency_id,
-          invoice_date, due_date, place_of_supply, location_id, customer_reference, sales_staff_id, notes,
-          discount_percent, discount_amount, discount_reason_code, subtotal, line_discount_total, order_discount_total,
-          gst_amount, hst_amount, qst_amount, pst_amount, tax_total, total, created_at, created_by, updated_at,
-          updated_by, deleted_at, live_key)
-        VALUES (?, 0, ?, 'DRAFT', ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?,
-          ?, ?, ?, ?, ?, NULL, 1)""",
-        d.companyId(), kind.name(), d.customerId(), d.currencyId(), d.date(), d.date(), d.placeOfSupply(), d.locationId(),
-        d.customerReference(), d.salesStaffId(), d.discountPercent(), d.discountAmount(), d.discountReasonCode(),
-        d.subtotal(), d.lineDiscountTotal(), d.orderDiscountTotal(), d.taxTotal(), d.total(), d.at(), d.userId(),
-        d.at(), d.userId());
-    for (SaleDraftLine l : lines) {
-      Jdbc.insert(uow, """
-          INSERT INTO sales_invoice_lines (company_id, version, invoice_id, line_no, product_id, credited_line_id,
-            return_to_stock, description, quantity, unit_of_measure_id, unit_quantity, stock_quantity, list_price,
-            price_date, price_date_reason_code, unit_price, price_override_reason_code, discount_percent,
-            discount_amount, discount_reason_code, order_discount_amount, tax_category_code, line_amount, tax_amount,
-            sales_staff_id, created_at, created_by, updated_at, updated_by, deleted_at, live_key)
-          VALUES (?, 0, ?, ?, ?, NULL, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-            NULL, 1)""",
-          d.companyId(), id, l.lineNo(), l.productId(), l.description(), l.quantity(), l.unitOfMeasureId(),
-          l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.priceDate(), l.priceDateReasonCode(), l.unitPrice(),
-          l.priceOverrideReasonCode(),
-          l.discountPercent(), l.discountAmount(), l.discountReasonCode(), l.orderDiscountAmount(),
-          l.taxCategoryCode(), l.lineAmount(), l.taxAmount(), l.salesStaffId(), d.at(), d.userId(), d.at(),
-          d.userId());
-    }
+    WriteContext ctx = new WriteContext(d.companyId(), d.userId(), d.at());
+    long id = Insert.into(SalesInvoice.DEF)
+        .set(SalesInvoice.KIND, kind)
+        .set(SalesInvoice.STATUS, InvoiceStatus.DRAFT)
+        .set(SalesInvoice.CUSTOMER_ID, d.customerId())
+        .set(SalesInvoice.CREDITED_INVOICE_ID, null)
+        .set(SalesInvoice.CURRENCY_ID, d.currencyId())
+        .set(SalesInvoice.INVOICE_DATE, d.date())
+        .set(SalesInvoice.DUE_DATE, d.date())
+        .set(SalesInvoice.PLACE_OF_SUPPLY, d.placeOfSupply())
+        .set(SalesInvoice.LOCATION_ID, d.locationId())
+        .set(SalesInvoice.CUSTOMER_REFERENCE, d.customerReference())
+        .set(SalesInvoice.SALES_STAFF_ID, d.salesStaffId())
+        .set(SalesInvoice.NOTES, null)
+        .set(SalesInvoice.DISCOUNT_PERCENT, d.discountPercent())
+        .set(SalesInvoice.DISCOUNT_AMOUNT, d.discountAmount())
+        .set(SalesInvoice.DISCOUNT_REASON_CODE, d.discountReasonCode())
+        .set(SalesInvoice.SUBTOTAL, d.subtotal())
+        .set(SalesInvoice.LINE_DISCOUNT_TOTAL, d.lineDiscountTotal())
+        .set(SalesInvoice.ORDER_DISCOUNT_TOTAL, d.orderDiscountTotal())
+        .set(SalesInvoice.GST_AMOUNT, BigDecimal.ZERO)
+        .set(SalesInvoice.HST_AMOUNT, BigDecimal.ZERO)
+        .set(SalesInvoice.QST_AMOUNT, BigDecimal.ZERO)
+        .set(SalesInvoice.PST_AMOUNT, BigDecimal.ZERO)
+        .set(SalesInvoice.TAX_TOTAL, d.taxTotal())
+        .set(SalesInvoice.TOTAL, d.total())
+        .run(uow, ctx);
+    Insert.into(SalesInvoiceLine.DEF)
+        .set(SalesInvoiceLine.INVOICE_ID, id)
+        .set(SalesInvoiceLine.CREDITED_LINE_ID, null)
+        .set(SalesInvoiceLine.RETURN_TO_STOCK, true)
+        .runAll(uow, ctx, lines, (q, l) -> q
+            .set(SalesInvoiceLine.LINE_NO, l.lineNo())
+            .set(SalesInvoiceLine.PRODUCT_ID, l.productId())
+            .set(SalesInvoiceLine.DESCRIPTION, l.description())
+            .set(SalesInvoiceLine.QUANTITY, l.quantity())
+            .set(SalesInvoiceLine.UNIT_OF_MEASURE_ID, l.unitOfMeasureId())
+            .set(SalesInvoiceLine.UNIT_QUANTITY, l.unitQuantity())
+            .set(SalesInvoiceLine.STOCK_QUANTITY, l.stockQuantity())
+            .set(SalesInvoiceLine.LIST_PRICE, l.listPrice())
+            .set(SalesInvoiceLine.PRICE_DATE, l.priceDate())
+            .set(SalesInvoiceLine.PRICE_DATE_REASON_CODE, l.priceDateReasonCode())
+            .set(SalesInvoiceLine.UNIT_PRICE, l.unitPrice())
+            .set(SalesInvoiceLine.PRICE_OVERRIDE_REASON_CODE, l.priceOverrideReasonCode())
+            .set(SalesInvoiceLine.DISCOUNT_PERCENT, l.discountPercent())
+            .set(SalesInvoiceLine.DISCOUNT_AMOUNT, l.discountAmount())
+            .set(SalesInvoiceLine.DISCOUNT_REASON_CODE, l.discountReasonCode())
+            .set(SalesInvoiceLine.ORDER_DISCOUNT_AMOUNT, l.orderDiscountAmount())
+            .set(SalesInvoiceLine.TAX_CATEGORY_CODE, l.taxCategoryCode())
+            .set(SalesInvoiceLine.LINE_AMOUNT, l.lineAmount())
+            .set(SalesInvoiceLine.TAX_AMOUNT, l.taxAmount())
+            .set(SalesInvoiceLine.SALES_STAFF_ID, l.salesStaffId()));
     return id;
   }
 
@@ -446,13 +470,8 @@ public class SalesRepository {
     if (lineIds.isEmpty()) {
       return out;
     }
-    String marks = String.join(", ", Collections.nCopies(lineIds.size(), "?"));
-    List<Object> params = new ArrayList<>();
-    params.add(companyId);
-    params.addAll(lineIds);
-    Jdbc.queryList(uow, "SELECT id, invoice_id FROM posted_sales_invoice_lines WHERE company_id = ? AND id IN ("
-        + marks + ")", rs -> Map.entry(rs.getLong(1), rs.getLong(2)), params.toArray())
-        .forEach(e -> out.put(e.getKey(), e.getValue()));
+    Select.from(PostedSalesInvoiceLine.DEF).where(PostedSalesInvoiceLine.DEF.id().in(lineIds)).list(uow, companyId)
+        .forEach(l -> out.put(l.id(), PostedSalesInvoiceLine.INVOICE_ID.get(l)));
     return out;
   }
 
@@ -478,37 +497,59 @@ public class SalesRepository {
    */
   public long insertCreditDraft(UnitOfWork uow, long companyId, PostingInvoice invoice, LocalDate date,
       Long locationId, String customerReference, List<CreditDraftLine> lines, Instant at, long userId) {
-    long id = Jdbc.insert(uow, """
-        INSERT INTO sales_invoices (company_id, version, kind, status, customer_id, credited_invoice_id, currency_id,
-          invoice_date, due_date, place_of_supply, location_id, customer_reference, sales_staff_id, notes,
-          discount_percent, discount_amount, discount_reason_code, subtotal, line_discount_total, order_discount_total,
-          gst_amount, hst_amount, qst_amount, pst_amount, tax_total, total, created_at, created_by, updated_at,
-          updated_by, deleted_at, live_key)
-        VALUES (?, 0, 'CREDIT_NOTE', 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0, 0,
-          0, 0, ?, ?, ?, ?, NULL, 1)""",
-        companyId, invoice.customerId(), invoice.id(), invoice.currencyId(), date, date, invoice.placeOfSupply(),
-        locationId, customerReference, invoice.salesStaffId(), at, userId, at, userId);
-    for (CreditDraftLine l : lines) {
-      Jdbc.insert(uow, """
-          INSERT INTO sales_invoice_lines (company_id, version, invoice_id, line_no, product_id, credited_line_id,
-            credit_kind, return_to_stock, description, quantity, unit_of_measure_id, unit_quantity, stock_quantity,
-            list_price, unit_price, price_override_reason_code, discount_percent, discount_amount, discount_reason_code,
-            order_discount_amount, tax_category_code, line_amount, tax_amount, sales_staff_id, created_at, created_by,
-            updated_at, updated_by, deleted_at, live_key)
-          VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL, NULL, NULL, NULL, 0, ?, ?, 0, ?, ?, ?,
-            ?, ?, NULL, 1)""",
-          companyId, id, l.lineNo(), l.productId(), l.creditedLineId(), l.isPrice() ? "PRICE" : "RETURN",
-          !l.isPrice() && l.returnToStock(), l.description(), l.quantity(), l.unitOfMeasureId(), l.unitQuantity(),
-          l.stockQuantity(), l.unitPrice(), l.taxCategoryCode(), l.isPrice() ? l.lineAmount() : BigDecimal.ZERO,
-          l.salesStaffId(), at, userId, at, userId);
+    WriteContext ctx = new WriteContext(companyId, userId, at);
+    Insert<SalesInvoice> header = Insert.into(SalesInvoice.DEF)
+        .set(SalesInvoice.KIND, InvoiceKind.CREDIT_NOTE)
+        .set(SalesInvoice.STATUS, InvoiceStatus.DRAFT)
+        .set(SalesInvoice.CUSTOMER_ID, invoice.customerId())
+        .set(SalesInvoice.CREDITED_INVOICE_ID, invoice.id())
+        .set(SalesInvoice.CURRENCY_ID, invoice.currencyId())
+        .set(SalesInvoice.INVOICE_DATE, date)
+        .set(SalesInvoice.DUE_DATE, date)
+        .set(SalesInvoice.PLACE_OF_SUPPLY, invoice.placeOfSupply())
+        .set(SalesInvoice.LOCATION_ID, locationId)
+        .set(SalesInvoice.CUSTOMER_REFERENCE, customerReference)
+        .set(SalesInvoice.SALES_STAFF_ID, invoice.salesStaffId())
+        .set(SalesInvoice.NOTES, null)
+        .set(SalesInvoice.DISCOUNT_PERCENT, null)
+        .set(SalesInvoice.DISCOUNT_AMOUNT, null)
+        .set(SalesInvoice.DISCOUNT_REASON_CODE, null);
+    for (Field<SalesInvoice, BigDecimal> f : List.of(SalesInvoice.SUBTOTAL, SalesInvoice.LINE_DISCOUNT_TOTAL,
+        SalesInvoice.ORDER_DISCOUNT_TOTAL, SalesInvoice.GST_AMOUNT, SalesInvoice.HST_AMOUNT, SalesInvoice.QST_AMOUNT,
+        SalesInvoice.PST_AMOUNT, SalesInvoice.TAX_TOTAL, SalesInvoice.TOTAL)) {
+      header.set(f, BigDecimal.ZERO);
     }
+    long id = header.run(uow, ctx);
+    Insert.into(SalesInvoiceLine.DEF)
+        .set(SalesInvoiceLine.INVOICE_ID, id)
+        .set(SalesInvoiceLine.LIST_PRICE, null)
+        .set(SalesInvoiceLine.PRICE_OVERRIDE_REASON_CODE, null)
+        .set(SalesInvoiceLine.DISCOUNT_PERCENT, null)
+        .set(SalesInvoiceLine.DISCOUNT_AMOUNT, null)
+        .set(SalesInvoiceLine.DISCOUNT_REASON_CODE, null)
+        .set(SalesInvoiceLine.ORDER_DISCOUNT_AMOUNT, BigDecimal.ZERO)
+        .set(SalesInvoiceLine.TAX_AMOUNT, BigDecimal.ZERO)
+        .runAll(uow, ctx, lines, (q, l) -> q
+            .set(SalesInvoiceLine.LINE_NO, l.lineNo())
+            .set(SalesInvoiceLine.PRODUCT_ID, l.productId())
+            .set(SalesInvoiceLine.CREDITED_LINE_ID, l.creditedLineId())
+            .set(SalesInvoiceLine.CREDIT_KIND, l.isPrice() ? CreditKind.PRICE : CreditKind.RETURN)
+            .set(SalesInvoiceLine.RETURN_TO_STOCK, !l.isPrice() && l.returnToStock())
+            .set(SalesInvoiceLine.DESCRIPTION, l.description())
+            .set(SalesInvoiceLine.QUANTITY, l.quantity())
+            .set(SalesInvoiceLine.UNIT_OF_MEASURE_ID, l.unitOfMeasureId())
+            .set(SalesInvoiceLine.UNIT_QUANTITY, l.unitQuantity())
+            .set(SalesInvoiceLine.STOCK_QUANTITY, l.stockQuantity())
+            .set(SalesInvoiceLine.UNIT_PRICE, l.unitPrice())
+            .set(SalesInvoiceLine.TAX_CATEGORY_CODE, l.taxCategoryCode())
+            .set(SalesInvoiceLine.LINE_AMOUNT, l.isPrice() ? l.lineAmount() : BigDecimal.ZERO)
+            .set(SalesInvoiceLine.SALES_STAFF_ID, l.salesStaffId()));
     return id;
   }
 
   /** Whether the company has a posted invoice of this id (a draft posted meanwhile). */
   public boolean isPosted(UnitOfWork uow, long companyId, long id) {
-    return Jdbc.queryFirst(uow, "SELECT 1 FROM posted_sales_invoices WHERE id = ? AND company_id = ?",
-        rs -> true, id, companyId).isPresent();
+    return Select.from(PostedSalesInvoice.DEF).where(PostedSalesInvoice.DEF.id().eq(id)).exists(uow, companyId);
   }
 
   /**

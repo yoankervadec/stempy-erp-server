@@ -28,6 +28,6 @@ public class LoadInvoiceForPostingOperation implements Operation<LoadInvoiceForP
   @Override
   public Optional<Output> execute(UnitOfWork uow, Input in) {
     return sales.lockDraft(uow, in.companyId(), in.invoiceId())
-        .map(invoice -> new Output(invoice, sales.lines(uow, invoice.id())));
+        .map(invoice -> new Output(invoice, sales.lines(uow, in.companyId(), invoice.id())));
   }
 }
