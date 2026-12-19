@@ -40,12 +40,12 @@
     "code": "AR_CLERK",
     "name": { "fr": "Commis aux comptes clients", "en": "Accounts receivable clerk" },
     "description": {
-      "fr": "Les clients, les factures de vente jusqu'à leur report, et ce que chaque client doit",
-      "en": "Customers, sales invoices up to posting them, and what each customer owes"
+      "fr": "Les clients, les factures de vente jusqu'à leur report (dans la limite de crédit), et ce que chaque client doit",
+      "en": "Customers, sales invoices up to posting them (within the credit limit), and what each customer owes"
     },
     "permissions": [
       "masterdata.customer.*", "!masterdata.customer.delete",
-      "sales.invoice.*", "sales.register.read", "sales.customerLedger.read",
+      "sales.invoice.*", "!sales.invoice.overCreditLimit", "sales.register.read", "sales.customerLedger.read",
       "masterdata.product.read", "pricing.price.read", "inventory.availability.read"
     ]
   },
