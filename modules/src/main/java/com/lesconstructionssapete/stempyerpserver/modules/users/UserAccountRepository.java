@@ -5,7 +5,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -13,6 +12,10 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.UsersApi.RoleGra
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.UserProfile;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Insert;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Update;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 import com.lesconstructionssapete.stempyerpserver.platform.security.UserDirectory.UserSummary;
 
 /** users + user_credentials, for authentication. Raw JDBC, no rules. */
@@ -68,8 +71,8 @@ public class UserAccountRepository {
   }
 
   public Optional<UserRef> findByUserNo(UnitOfWork uow, String userNo) {
-    return Jdbc.queryFirst(uow, "SELECT id FROM users WHERE user_no = ? AND deleted_at IS NULL",
-        rs -> new UserRef(rs.getLong("id")), userNo);
+    return Select.from(User.DEF).where(User.USER_NO.eq(userNo)).first(uow, SystemActor.COMPANY_ID, User.DEF.id())
+        .map(UserRef::new);
   }
 
   /** Id, user number and name of these users, deleted ones included; at most 1000 ids at a time. */
@@ -77,14 +80,14 @@ public class UserAccountRepository {
     if (ids.isEmpty()) {
       return List.of();
     }
-    return Jdbc.queryList(uow, "SELECT id, user_no, name FROM users WHERE id IN ("
-        + String.join(", ", Collections.nCopies(ids.size(), "?")) + ")",
-        rs -> new UserSummary(rs.getLong("id"), rs.getString("user_no"), rs.getString("name")), ids.toArray());
+    return Select.from(User.DEF).includeDeleted().where(User.DEF.id().in(ids)).list(uow, SystemActor.COMPANY_ID)
+        .stream().map(u -> new UserSummary(u.id(), u.userNo(), u.name())).toList();
   }
 
   /** The user with this user number, deleted or not (user numbers are unique across both). */
   public Optional<UserRef> findAnyByUserNo(UnitOfWork uow, String userNo) {
-    return Jdbc.queryFirst(uow, "SELECT id FROM users WHERE user_no = ?", rs -> new UserRef(rs.getLong("id")), userNo);
+    return Select.from(User.DEF).includeDeleted().where(User.USER_NO.eq(userNo))
+        .first(uow, SystemActor.COMPANY_ID, User.DEF.id()).map(UserRef::new);
   }
 
   /**
@@ -183,34 +186,36 @@ public class UserAccountRepository {
   // ---- account administration ----
 
   public Optional<StoredUser> findAccount(UnitOfWork uow, long id) {
-    return Jdbc.queryFirst(uow, "SELECT id, version, user_no, name, is_enabled FROM users"
-        + " WHERE id = ? AND deleted_at IS NULL", UserAccountRepository::stored, id);
+    return Select.from(User.DEF).where(User.DEF.id().eq(id)).first(uow, SystemActor.COMPANY_ID)
+        .map(UserAccountRepository::stored);
   }
 
   public Optional<StoredUser> findAccountForUpdate(UnitOfWork uow, long id) {
-    return Jdbc.queryFirst(uow, "SELECT id, version, user_no, name, is_enabled FROM users"
-        + " WHERE id = ? AND deleted_at IS NULL FOR UPDATE", UserAccountRepository::stored, id);
+    return Select.from(User.DEF).where(User.DEF.id().eq(id)).forUpdate().first(uow, SystemActor.COMPANY_ID)
+        .map(UserAccountRepository::stored);
   }
 
   public long insertUser(UnitOfWork uow, UserFields f, long actingUserId, Instant now) {
-    return Jdbc.insert(uow, """
-        INSERT INTO users (company_id, version, user_no, name, is_enabled, created_at, created_by, updated_at,
-          updated_by, live_key)
-        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, 1)""",
-        SystemActor.COMPANY_ID, f.userNo(), f.name(), f.isEnabled(), now, actingUserId, now, actingUserId);
+    return Insert.into(User.DEF)
+        .set(User.USER_NO, f.userNo())
+        .set(User.NAME, f.name())
+        .set(User.IS_ENABLED, f.isEnabled())
+        .run(uow, new WriteContext(SystemActor.COMPANY_ID, actingUserId, now));
   }
 
   /** Name and enabled flag, if the row is still at {@code version}; bumps it. Returns the rows changed. */
   public int updateUser(UnitOfWork uow, long id, int version, UserFields f, long actingUserId, Instant now) {
-    return Jdbc.update(uow, """
-        UPDATE users SET name = ?, is_enabled = ?, version = version + 1, updated_at = ?, updated_by = ?
-        WHERE id = ? AND version = ? AND deleted_at IS NULL""",
-        f.name(), f.isEnabled(), now, actingUserId, id, version);
+    return Update.of(User.DEF)
+        .set(User.NAME, f.name())
+        .set(User.IS_ENABLED, f.isEnabled())
+        .where(User.DEF.id().eq(id))
+        .where(User.DEF.versionField().eq((long) version))
+        .run(uow, new WriteContext(SystemActor.COMPANY_ID, actingUserId, now));
   }
 
-  private static StoredUser stored(ResultSet rs) throws SQLException {
-    return new StoredUser(rs.getLong("id"), rs.getInt("version"),
-        new UserFields(rs.getString("user_no"), rs.getString("name"), rs.getBoolean("is_enabled")));
+  private static StoredUser stored(User u) {
+    return new StoredUser(u.id(), u.version().intValue(),
+        new UserFields(u.userNo(), u.name(), Boolean.TRUE.equals(u.isEnabled())));
   }
 
   // ---- hashes ----
