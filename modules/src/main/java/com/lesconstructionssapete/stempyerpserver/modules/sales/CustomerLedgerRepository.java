@@ -5,6 +5,9 @@ import java.time.Instant;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -197,5 +200,107 @@ public class CustomerLedgerRepository {
         .set(CustomerLedgerEntry.OPEN_AMOUNT, openAmount)
         .where(CustomerLedgerEntry.DEF.id().eq(id))
         .run(uow, ctx);
+  }
+  // ---- statements and the ageing (§33.15 step 7b2) ----
+
+  /** What the customer owed at the start of {@code date}: the amounts of their entries dated before it. */
+  public BigDecimal balanceBefore(UnitOfWork uow, long companyId, long customerId, LocalDate date) {
+    return Jdbc.queryFirst(uow, """
+        SELECT COALESCE(SUM(amount), 0) FROM customer_ledger_entries
+        WHERE company_id = ? AND customer_id = ? AND entry_date < ?""",
+        rs -> rs.getBigDecimal(1), companyId, customerId, date).orElseThrow();
+  }
+
+  /** The customer's entries dated {@code from} to {@code to}, by date then id. */
+  public List<StatementLines.Entry> entriesBetween(UnitOfWork uow, long companyId, long customerId, LocalDate from,
+      LocalDate to) {
+    return Jdbc.queryList(uow, """
+        SELECT id, entry_date, due_date, entry_type, source_no, amount FROM customer_ledger_entries
+        WHERE company_id = ? AND customer_id = ? AND entry_date BETWEEN ? AND ?
+        ORDER BY entry_date, id""",
+        rs -> new StatementLines.Entry(rs.getLong("id"), rs.getObject("entry_date", LocalDate.class),
+            rs.getObject("due_date", LocalDate.class), LedgerEntryType.valueOf(rs.getString("entry_type")),
+            rs.getString("source_no"), rs.getBigDecimal("amount")),
+        companyId, customerId, from, to);
+  }
+
+  /** The balance of each customer whose entries dated up to {@code date} don't add up to zero. */
+  public Map<Long, BigDecimal> balancesAt(UnitOfWork uow, long companyId, LocalDate date) {
+    Map<Long, BigDecimal> out = new LinkedHashMap<>();
+    Jdbc.queryList(uow, """
+        SELECT customer_id, SUM(amount) FROM customer_ledger_entries
+        WHERE company_id = ? AND entry_date <= ?
+        GROUP BY customer_id HAVING SUM(amount) <> 0 ORDER BY customer_id""",
+        rs -> Map.entry(rs.getLong(1), rs.getBigDecimal(2)), companyId, date)
+        .forEach(e -> out.put(e.getKey(), e.getValue()));
+    return out;
+  }
+
+  /** An entry open at the end of a day, and how much of it. */
+  public record OpenAt(long entryId, long customerId, LocalDate dueDate, BigDecimal open) {
+  }
+
+  /**
+   * The entries open at the end of {@code asOf}, rebuilt from the entries
+   * dated up to it and the applications in force then: an application counts
+   * from its date (once both its entries exist) until it was undone. Undone
+   * means {@code unapplied_at} before {@code undoneBefore} (the start of the
+   * next day, UTC as stored), or its payment reversed by a reversal dated up
+   * to {@code asOf}: a reversal undoes the payment's applications when it is
+   * made, but takes effect on its own date. {@code customerId} null: every
+   * customer. By customer, due date, id.
+   */
+  public List<OpenAt> openAt(UnitOfWork uow, long companyId, Long customerId, LocalDate asOf,
+      LocalDateTime undoneBefore) {
+    // text blocks joined: each part keeps a space at the join
+    String customer = customerId == null ? " " : " AND a.customer_id = ? ";
+    List<Object> params = new ArrayList<>(List.of(companyId));
+    if (customerId != null) {
+      params.add(customerId);
+    }
+    params.addAll(List.of(asOf, asOf, asOf, undoneBefore, asOf, companyId));
+    if (customerId != null) {
+      params.add(customerId);
+    }
+    params.add(asOf);
+    return Jdbc.queryList(uow, """
+        WITH applied AS (
+          SELECT a.entry_id, a.applied_to_entry_id, a.amount
+          FROM customer_ledger_applications a
+          JOIN customer_ledger_entries x ON x.company_id = a.company_id AND x.id = a.entry_id
+          JOIN customer_ledger_entries y ON y.company_id = a.company_id AND y.id = a.applied_to_entry_id
+          WHERE a.company_id = ?""" + customer + """
+           AND a.application_date <= ? AND x.entry_date <= ? AND y.entry_date <= ?
+           AND (a.unapplied_at IS NULL OR a.unapplied_at >= ?)
+           AND NOT EXISTS (
+             SELECT 1 FROM customer_ledger_entries r
+             WHERE r.company_id = a.company_id AND r.entry_type = 'PAYMENT_REVERSAL' AND r.entry_date <= ?
+               AND r.id <> a.entry_id AND r.id <> a.applied_to_entry_id
+               AND ((x.entry_type = 'PAYMENT' AND r.source_type = x.source_type AND r.source_id = x.source_id)
+                 OR (y.entry_type = 'PAYMENT' AND r.source_type = y.source_type AND r.source_id = y.source_id)))
+        ), touched AS (
+          SELECT entry_id AS eid, amount FROM applied
+          UNION ALL
+          SELECT applied_to_entry_id, amount FROM applied
+        ), settled AS (
+          SELECT eid, SUM(amount) AS amount FROM touched GROUP BY eid
+        )
+        SELECT o.id, o.customer_id, o.due_date, o.open_at FROM (
+          SELECT e.id, e.customer_id, e.due_date, e.amount - SIGN(e.amount) * COALESCE(s.amount, 0) AS open_at
+          FROM customer_ledger_entries e
+          LEFT JOIN settled s ON s.eid = e.id
+          WHERE e.company_id = ?""" + customer.replace("a.", "e.") + """
+           AND e.entry_date <= ?
+        ) o
+        WHERE o.open_at <> 0
+        ORDER BY o.customer_id, o.due_date, o.id""",
+        rs -> new OpenAt(rs.getLong(1), rs.getLong(2), rs.getObject(3, LocalDate.class), rs.getBigDecimal(4)),
+        params.toArray());
+  }
+
+  /** The company's default language ("fr", "en"), what a customer without one reads. */
+  public Optional<String> companyLanguage(UnitOfWork uow, long companyId) {
+    return Jdbc.queryFirst(uow, "SELECT default_language FROM companies WHERE id = ?", rs -> rs.getString(1),
+        companyId);
   }
 }

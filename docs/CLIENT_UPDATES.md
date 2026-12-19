@@ -6,7 +6,33 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-19 (latest): payments in the back office (step 7b1)
+## 2026-12-19 (latest): customer statements and the ageing (step 7b2)
+
+POS step 7b2. Full contract in API_GUIDE §13 ("Statements and the ageing"); design in ARCHITECTURE §33.15 step 7.
+Both need `sales.customerLedger.read` (no new permission).
+
+- **Two new reports** in the sales menu, generic: `salesCustomerStatement` (`/sales/reports/customer-statement`)
+  and `salesAgeing` (`/sales/reports/ageing`). The report page, its csv / xlsx / pdf export and
+  the drill-downs work as for any report.
+  - The statement: params `customerId`, `from` (optional: the first of `to`'s month), `to` (work date). Figures
+    `opening`, `closing` and the ageing at `to`; rows `lines` (date, document, due date, charges, credits, running
+    balance), each opening its ledger entry.
+  - The ageing: params `asOf` (work date) and an optional `customerId`; one row per customer with something open
+    that day, by days past due (not yet due, 1-30, 31-60, 61-90, over 90), with totals. **As of the day**: what was
+    open then, not today, so a month's end keeps its figures. A row opens the customer's statement up to `asOf`.
+- **The statement as the customer gets it** (a designed PDF, not the report's table export), in the **customer's
+  language** (theirs, else the company's), `?language=fr|en` to override, `?download=true` as usual:
+  - `GET /sales/reports/customer-statement/pdf?customerId=&from=&to=`: one customer. A "Print statement" button
+    on the report page and on the customer card.
+  - `POST /sales/reports/customer-statement/pdf/bulk` `{"ids"?, "from"?, "to"?, "offset"?, "language"?}`: several in
+    one PDF, each with its own pages. With `ids` (at most 30): those customers; one that doesn't exist is left out
+    and named in `X-Skipped-Ids`. **Without `ids`: every customer with a balance at `to`**, 30 at a time: when more
+    follow, the answer carries `X-Next-Offset`; ask again with that `offset` until it is absent. `404
+    NOTHING_TO_PRINT` when there is none. A "Print all statements" action on the ageing page fits: it loops on
+    the offset and saves or prints each part.
+- `X-Next-Offset` is exposed by CORS.
+
+## 2026-12-19: payments in the back office (step 7b1)
 
 POS step 7b1. Full contract in API_GUIDE §13 ("The customer ledger", "Payments"); design in ARCHITECTURE §33.15
 step 7. Statements and the ageing report come in 7b2.

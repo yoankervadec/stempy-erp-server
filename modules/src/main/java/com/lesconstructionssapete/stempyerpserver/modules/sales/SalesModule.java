@@ -25,6 +25,11 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.Recor
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CheckCustomerInvoicesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindDefaultLocationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindDefaultPaymentDaysOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindCompanyLanguageOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadBalancesAtOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadOpenAtOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadStatementOperation;
+import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCustomerBalanceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindSetupIdOperation;
@@ -272,6 +277,12 @@ public class SalesModule implements ERPModule {
         .register(routes);
     // a customer's balance against their credit limit (§33.15 step 7): a report and FactBoxes
     new CustomerBalanceController(credit, entities).register(routes);
+    // customer statements and the ageing, as reports and statement PDFs (§33.15 step 7b2)
+    Messages messages = serviceRegistry.get(Messages.class);
+    new CustomerStatementController(new CustomerStatementService(uowFactory, permissions, customers, company,
+        messages, new LoadStatementOperation(ledgerRepository), new LoadOpenAtOperation(ledgerRepository),
+        new LoadBalancesAtOperation(ledgerRepository), new FindCompanyLanguageOperation(ledgerRepository)),
+        entities, messages).register(routes);
     // payments in the back office, applying the customer ledger (§33.15 step 7b)
     entities.register(routes, PAYMENT_METHODS_PATH, PaymentMethod.DEF, PAYMENT_METHOD);
     entities.rules(PaymentMethod.DEF, new PaymentMethodRules(generalLedger));

@@ -472,13 +472,60 @@ public final class EntityEndpoints {
         skipped.isEmpty() ? "" : "(skipped " + skipped + ")", rc.userId(), rc.companyId());
   }
 
+  /** A paged print's next offset, when more remain (§29.8): the client asks again from there. */
+  public static final String NEXT_OFFSET_HEADER = "X-Next-Offset";
+
+  /**
+   * One page on a module's own print route (§29.4): the language it prints
+   * in, and how it is built in a context of that language. Built when its
+   * turn comes, so a long print loads one page's data at a time.
+   */
+  public record PrintJob(Language language, java.util.function.Function<DocumentPrint.Context,
+      DocumentPrint.Printed> page) {
+
+    public PrintJob {
+      Objects.requireNonNull(language, "language");
+      Objects.requireNonNull(page, "page");
+    }
+  }
+
+  /**
+   * A module's own print route, for pages that aren't one record each (a
+   * customer's statement for a period, §33.15 step 7b2): each job built and
+   * rendered one after the other, as bulk print does (§29.8), each in its own
+   * language with its own page numbers, then joined in order. One job keeps
+   * its file name; several take {@code manyTitle} and the day. Inline unless
+   * ?download=true. No job is 404 NOTHING_TO_PRINT; a refusal or an outage
+   * fails it whole. The caller checks the permission and caps the jobs.
+   */
+  public void sendPrinted(Context ctx, RequestContext rc, List<PrintJob> jobs, String manyTitle) {
+    if (jobs.isEmpty()) {
+      throw new ResourceNotFoundException("NOTHING_TO_PRINT", "Nothing to print");
+    }
+    PdfExport export = pdfExport();
+    Map<Language, DocumentPrint.Context> contexts = new java.util.EnumMap<>(Language.class);
+    List<byte[]> pdfs = new ArrayList<>();
+    String firstTitle = null;
+    for (PrintJob job : jobs) {
+      DocumentPrint.Context context = contexts.computeIfAbsent(job.language(),
+          l -> export.context(rc, l, clock.instant()));
+      DocumentPrint.Printed printed = job.page().apply(context);
+      pdfs.add(export.render(printed.page()));
+      firstTitle = firstTitle == null ? printed.fileTitle() : firstTitle;
+    }
+    String title = pdfs.size() == 1 ? firstTitle : manyTitle + " " + today(rc);
+    new ExportFile(pdfFileName(title), ExportFormat.PDF.contentType,
+        pdfs.size() == 1 ? pdfs.get(0) : PdfMerger.merge(pdfs))
+        .send(ctx, "true".equalsIgnoreCase(ctx.queryParam("download")));
+  }
+
   /** A title as a file name: no characters a file system refuses. */
   private static String pdfFileName(String title) {
     return title.replaceAll("[\\\\/:*?\"<>|]", " ").strip() + ".pdf";
   }
 
   /** The caller's language, or the one asked for (?language= or "language"): fr or en, else 422. */
-  private static Language printLanguage(RequestContext rc, String asked) {
+  public static Language printLanguage(RequestContext rc, String asked) {
     if (asked == null || asked.isBlank()) {
       return rc.language();
     }
