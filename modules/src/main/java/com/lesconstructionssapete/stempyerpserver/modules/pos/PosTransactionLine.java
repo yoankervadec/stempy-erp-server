@@ -22,9 +22,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity
  * discount with their reasons (§32.5, step 4f). Everything else is the
  * server's: the description, unit and tax category from the product, the
  * list price from PricingApi on the business date, the amounts, the share of
- * the cart's discount, the approver. The unit and its conversion
- * to the product's stock unit are the ones in force when the line was made
- * (§33.17): the stock unit, 1 = 1, until units with conversions (step 6).
+ * the cart's discount, the approver. A SALE line is in the unit its barcode
+ * was scanned in, else the product's sales unit, or in any sellable unit of
+ * the product the till names (§33.15 step 6b); its conversion to the stock
+ * unit is the one in force when the unit was chosen (§33.17).
  */
 public final class PosTransactionLine extends StandardEntity {
 
@@ -58,14 +59,19 @@ public final class PosTransactionLine extends StandardEntity {
       l -> l.description, (l, v) -> l.description = v).readOnly();
   public static final Field<PosTransactionLine, BigDecimal> QUANTITY = DEF.quantity("quantity", "quantity",
       l -> l.quantity, (l, v) -> l.quantity = v).required();
+  /**
+   * A sellable unit of the product (§33.17): none given, the scan's or the
+   * sales unit. A RETURN or PRICE_ADJUSTMENT is in the unit of the line it
+   * credits, which never changes.
+   */
   public static final Field<PosTransactionLine, Long> UNIT_OF_MEASURE_ID = DEF.integer("unitOfMeasureId",
-      "unit_of_measure_id", l -> l.unitOfMeasureId, (l, v) -> l.unitOfMeasureId = v).readOnly();
+      "unit_of_measure_id", l -> l.unitOfMeasureId, (l, v) -> l.unitOfMeasureId = v);
   /** unitQuantity of the line's unit = stockQuantity of the product's stock unit (§33.17). */
   public static final Field<PosTransactionLine, BigDecimal> UNIT_QUANTITY = DEF.quantity("unitQuantity",
       "unit_quantity", l -> l.unitQuantity, (l, v) -> l.unitQuantity = v).readOnly();
   public static final Field<PosTransactionLine, BigDecimal> STOCK_QUANTITY = DEF.quantity("stockQuantity",
       "stock_quantity", l -> l.stockQuantity, (l, v) -> l.stockQuantity = v).readOnly();
-  /** The product's price on the business date, in its price unit (the stock unit until step 6). */
+  /** The product's price on the business date, per its price unit. */
   public static final Field<PosTransactionLine, BigDecimal> PRICE_UNIT_PRICE = DEF.unitPrice("priceUnitPrice",
       "price_unit_price", l -> l.priceUnitPrice, (l, v) -> l.priceUnitPrice = v).readOnly();
   /** That price in the line's unit, to the cent: what the line charges unless overridden. */

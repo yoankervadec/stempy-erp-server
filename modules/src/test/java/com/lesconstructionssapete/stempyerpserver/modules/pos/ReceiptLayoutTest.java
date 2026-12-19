@@ -111,6 +111,27 @@ class ReceiptLayoutTest {
   }
 
   @Test
+  void oneOfAnotherUnitThanTheStockUnitShowsItsUnit() {
+    Receipt r = sale(ReceiptKind.RECEIPT, false);
+    // one bundle says so; one piece (the stock unit) goes without saying
+    List<Receipt.Line> lines = List.of(
+        new Receipt.Line(1, "S-1", "2x4x8", BigDecimal.ONE, "BDL", new BigDecimal("942.93"),
+            new BigDecimal("942.93"), null, null, null, false, false, null, true),
+        new Receipt.Line(2, "S-1", "2x4x8", BigDecimal.ONE, "UN", new BigDecimal("4.53"), new BigDecimal("4.53"),
+            null, null, null, false));
+    Receipt bundled = new Receipt(r.receiptNo(), r.kind(), false, r.language(), r.currencyCode(), r.company(),
+        r.store(), r.registerCode(), r.sessionNo(), r.businessDate(), r.completedAt(), r.cashier(), null, null,
+        lines, null, null, new BigDecimal("947.46"), r.taxes(), r.total(), r.tenders(), r.paid(), r.change(),
+        r.cashRounding(), null, null, null, r.barcode(), null);
+    String plain = ReceiptLayout.of(bundled, LABELS, 32).plain();
+    assertTrue(plain.contains("""
+        2x4x8                     942,93
+          1 BDL x 942,93
+        2x4x8                       4,53
+        """), plain);
+  }
+
+  @Test
   void discountsPrintUnderTheirLineAndBeforeTheSubtotal() {
     Receipt r = sale(ReceiptKind.RECEIPT, false);
     // the plank 10 % off (2.00), the cut 0.50 off as an amount, then 5 % off the sale (1.00)

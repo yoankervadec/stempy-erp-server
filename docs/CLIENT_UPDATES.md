@@ -6,7 +6,33 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-18 (latest): units with conversions, master data (step 6a)
+## 2026-12-18 (latest): sales lines in a product's units (step 6b)
+
+POS step 6b. Full contract in API_GUIDE §13l (cart, scans, catalog), §13q (returns without a receipt) and §13
+(invoices); design in ARCHITECTURE §33.17 and §33.15 step 6b.
+
+- **A cart line is in a unit of its product**: a scan's line is in the barcode's unit, else the product's sales unit;
+  a scan adds only to a line in the same unit. `PATCH` may name `unitOfMeasureId` on a new line, or change a sale
+  line's unit (`{id, unitOfMeasureId}`): the line is priced again in the new unit, its price override dropped unless
+  the same `PATCH` sends `unitPrice`. Offer the catalog's `units` of the product as the choices.
+- **Prices**: `priceUnitPrice` is per the product's price unit, `listPrice` and `unitPrice` per the line's unit
+  (rounded to the cent once). `unitQuantity` / `stockQuantity` give the ratio ("16 FBM = 3 UN") if you show it.
+- **Decimals**: a quantity has at most its unit's `decimals`. Refused scans: `scans[i].quantity: TOO_MANY_DECIMALS`
+  with `params: {scale, code}` (it was always 4), and two new codes on `scans[i].code`: `NOT_SELLABLE`,
+  `UNIT_DISABLED`. A `PATCH` or the returns route: `lines[i].quantity: TOO_MANY_DECIMALS`. The base profile's `UN`
+  is whole now: a till that let a cashier type 1.5 pieces gets a refusal; check `decimals` before sending.
+- **New refusals on `lines[i].unitOfMeasureId`**: `NOT_A_PRODUCT_UNIT`, `NOT_SELLABLE`, `UNIT_DISABLED` (`code`),
+  and `UNIT_AS_SOLD`: a return or price adjustment of a receipt line stays in the unit it was sold in.
+- **The register catalog**: products gain `salesUnitId` and `units` (`{unitOfMeasureId, code, decimals,
+  unitQuantity, stockQuantity, isEnabled}`, the stock unit first; only the units it sells in); barcodes gain
+  `unitOfMeasureId` (null: the sales unit). Show a scanned line in its unit at once from these.
+- **The receipt** prints the quantity and unit of a line in another unit than the stock unit even for one
+  ("1 BDL x 942,93").
+- **Back-office invoices and credit notes**: a product line takes the sales unit when it names none, may name any
+  sellable unit (same refusals), and is priced through the price unit; a line crediting an invoice line keeps that
+  line's unit (`UNIT_AS_SOLD`).
+
+## 2026-12-18: units with conversions, master data (step 6a)
 
 Not a roadmap ask: the master data units are counted in, for every module (ARCHITECTURE §33.17, §33.15 step 6a;
 API_GUIDE §5). Lines don't use it yet: the POS and back-office sales lines take it at 6b, inventory journals and price

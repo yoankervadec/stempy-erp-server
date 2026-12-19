@@ -21,6 +21,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.CodeMatch;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductUnits;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.UnitInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.CartLimits.CartState;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.CartLimits.Subject;
@@ -317,10 +319,12 @@ public class PosCartService {
    * Each code is a barcode (its quantity multiplies the scan's) or a product
    * number. A scan of a product already on a line of the same unit with no
    * sales staff of its own and no past price adds to that line; others add
-   * lines. A scan that
+   * lines. A scan is in its barcode's unit (a product number: the sales
+   * unit), and adds only to a line in that unit (§33.17). A scan that
    * can't be added is answered in "rejected" (scans[i].code: UNKNOWN_CODE,
-   * PRODUCT_DISABLED, NOT_PRICED; scans[i].quantity: TOO_MANY_DECIMALS) and
-   * the others are added. No version: scans add to whatever the cart is.
+   * PRODUCT_DISABLED, NOT_PRICED, NOT_SELLABLE, UNIT_DISABLED;
+   * scans[i].quantity: TOO_MANY_DECIMALS, more decimals than the unit
+   * allows) and the others are added. No version: scans add to whatever the cart is.
    * With an Idempotency-Key, a retry answers the cart as it is now and the
    * first request's refusals, adding nothing.
    */
@@ -388,7 +392,8 @@ public class PosCartService {
         Map<Long, BigDecimal> grown = new LinkedHashMap<>();
         List<Map<String, Object>> added = new ArrayList<>();
         for (ReturnAsk r : asks) {
-          ReturnLine same = returnsBefore.stream().filter(l -> r.sameAs(l.returnOfLineId(), l.productId())
+          ReturnLine same = returnsBefore.stream().filter(l -> r.sameAs(l.returnOfLineId(), l.productId(),
+              l.unitOfMeasureId())
               && (r.locationId() == null || r.locationId().equals(l.locationId()))).findFirst().orElse(null);
           if (same != null) {
             grown.merge(same.id(), same.quantity().add(r.quantity()), (old, ignored) -> old.add(r.quantity()));
@@ -396,7 +401,8 @@ public class PosCartService {
           }
           Map<String, Object> line = added.stream().filter(l -> r.sameAs(
               (Long) l.get(PosTransactionLine.RETURN_OF_LINE_ID.name()),
-              (Long) l.get(PosTransactionLine.PRODUCT_ID.name())) && Objects.equals(r.locationId(),
+              (Long) l.get(PosTransactionLine.PRODUCT_ID.name()),
+              (Long) l.get(PosTransactionLine.UNIT_OF_MEASURE_ID.name())) && Objects.equals(r.locationId(),
                   l.get(PosTransactionLine.LOCATION_ID.name()))).findFirst().orElse(null);
           if (line != null) {
             line.put(PosTransactionLine.QUANTITY.name(),
@@ -409,6 +415,7 @@ public class PosCartService {
             line.put(PosTransactionLine.RETURN_OF_LINE_ID.name(), r.lineId());
           } else {
             line.put(PosTransactionLine.PRODUCT_ID.name(), r.productId());
+            line.put(PosTransactionLine.UNIT_OF_MEASURE_ID.name(), r.unitOfMeasureId());
           }
           line.put(PosTransactionLine.QUANTITY.name(), r.quantity());
           if (r.locationId() != null) {
@@ -491,11 +498,17 @@ public class PosCartService {
     return answer(rc, id, warnings);
   }
 
-  /** A line of the returns route resolved: the sale line, or without a receipt the product. */
-  private record ReturnAsk(Long lineId, Long productId, BigDecimal quantity, Long locationId) {
+  /**
+   * A line of the returns route resolved: the sale line, or without a receipt
+   * the product and its unit (the code's, else the sales unit).
+   */
+  private record ReturnAsk(Long lineId, Long productId, Long unitOfMeasureId, BigDecimal quantity,
+      Long locationId) {
 
-    boolean sameAs(Long returnOfLineId, Long product) {
-      return lineId != null ? lineId.equals(returnOfLineId) : returnOfLineId == null && productId.equals(product);
+    /** The same line sold; without a receipt the same product in the same unit. */
+    boolean sameAs(Long returnOfLineId, Long product, Long unit) {
+      return lineId != null ? lineId.equals(returnOfLineId)
+          : returnOfLineId == null && productId.equals(product) && unitOfMeasureId.equals(unit);
     }
   }
 
@@ -515,19 +528,21 @@ public class PosCartService {
     for (int i = 0; i < lines.size(); i++) {
       CartForms.Return r = lines.get(i);
       if (!r.noReceipt()) {
-        out.add(new ReturnAsk(r.lineId(), null, r.quantity(), r.locationId()));
+        out.add(new ReturnAsk(r.lineId(), null, null, r.quantity(), r.locationId()));
       } else if (r.code() != null) {
         CodeMatch m = items.findByCode(uow, rc.companyId(), r.code()).orElse(null);
         if (m == null) {
           v.add("lines[" + i + "].code", "UNKNOWN_CODE", "no product has the code " + r.code(),
               Validation.params("code", r.code()));
         } else {
-          out.add(new ReturnAsk(null, m.productId(), r.quantity().multiply(m.quantity()), r.locationId()));
+          out.add(new ReturnAsk(null, m.productId(), m.unitOfMeasureId(), r.quantity().multiply(m.quantity()),
+              r.locationId()));
         }
       } else if (!products.containsKey(r.productId())) {
         v.add("lines[" + i + "].productId", "NOT_FOUND", "no product " + r.productId());
       } else {
-        out.add(new ReturnAsk(null, r.productId(), r.quantity(), r.locationId()));
+        out.add(new ReturnAsk(null, r.productId(), products.get(r.productId()).salesUnitId(), r.quantity(),
+            r.locationId()));
       }
     }
     v.throwIfInvalid();
@@ -767,6 +782,8 @@ public class PosCartService {
     }
     Map<Long, ProductInfo> products = productIds.isEmpty() ? Map.of()
         : items.products(uow, rc.companyId(), productIds);
+    Map<Long, ProductUnits> units = productIds.isEmpty() ? Map.of()
+        : items.units(uow, rc.companyId(), productIds);
     List<CartLine> stored = loadLines.execute(uow, new LoadCartLinesOperation.Input(rc.companyId(), cart.id()));
     Map<Long, BigDecimal> quantities = new LinkedHashMap<>(); // stored line id -> its new quantity
     List<Map<String, Object>> added = new ArrayList<>();
@@ -790,27 +807,42 @@ public class PosCartService {
             + " is priced in another currency", Map.of("productNo", p.productNo())));
         continue;
       }
-      BigDecimal quantity = s.quantity().multiply(m.quantity());
-      if (quantity.stripTrailingZeros().scale() > 4) {
-        rejected.add(new FieldError(at + ".quantity", "TOO_MANY_DECIMALS", "must have at most 4 decimals",
-            Map.of("scale", 4)));
+      UnitInfo unit = Optional.ofNullable(units.get(p.id())).flatMap(u -> u.unit(m.unitOfMeasureId()))
+          .orElse(null);
+      if (unit == null || !unit.isSellable()) {
+        rejected.add(new FieldError(at + ".code", "NOT_SELLABLE", "product " + p.productNo()
+            + " isn't sold in the unit of code " + s.code(), Map.of("productNo", p.productNo(), "code", s.code())));
         continue;
       }
+      if (!unit.isEnabled()) {
+        rejected.add(new FieldError(at + ".code", "UNIT_DISABLED", "unit " + unit.code() + " is disabled",
+            Map.of("code", unit.code())));
+        continue;
+      }
+      BigDecimal quantity = s.quantity().multiply(m.quantity());
+      if (!unit.fits(quantity)) {
+        rejected.add(new FieldError(at + ".quantity", "TOO_MANY_DECIMALS", "must have at most "
+            + unit.decimals() + " decimals in " + unit.code(), Map.of("scale", unit.decimals(), "code",
+                unit.code())));
+        continue;
+      }
+      long unitId = unit.unitOfMeasureId();
       CartLine same = stored.stream().filter(l -> l.kind() == LineKind.SALE && l.productId() == p.id()
-          && l.unitOfMeasureId() == p.unitOfMeasureId() && l.salesStaffId() == null && !l.pastPrice())
+          && l.unitOfMeasureId() == unitId && l.salesStaffId() == null && !l.pastPrice())
           .findFirst().orElse(null);
       if (same != null) {
         quantities.merge(same.id(), same.quantity().add(quantity), (old, ignored) -> old.add(quantity));
         continue;
       }
-      Map<String, Object> line = added.stream().filter(l -> Long.valueOf(p.id()).equals(l.get("productId")))
-          .findFirst().orElse(null);
+      Map<String, Object> line = added.stream().filter(l -> Long.valueOf(p.id()).equals(l.get("productId"))
+          && Long.valueOf(unitId).equals(l.get("unitOfMeasureId"))).findFirst().orElse(null);
       if (line != null) {
         line.put("quantity", ((BigDecimal) line.get("quantity")).add(quantity));
         continue;
       }
       line = new LinkedHashMap<>();
       line.put("productId", p.id());
+      line.put("unitOfMeasureId", unitId);
       line.put("quantity", quantity);
       if (m.barcode() != null) {
         line.put("barcode", m.barcode());

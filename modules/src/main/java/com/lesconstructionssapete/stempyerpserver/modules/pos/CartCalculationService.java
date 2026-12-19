@@ -24,6 +24,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductUnits;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.UnitInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.CartStore;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartStoreOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReturnOriginalsOperation;
@@ -49,6 +51,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RecordRules;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.shared.Discounts;
 import com.lesconstructionssapete.stempyerpserver.shared.Money;
+import com.lesconstructionssapete.stempyerpserver.shared.UnitConversion;
 
 /**
  * The cart's rules (docs/ARCHITECTURE.md §33.4), on the whole cart as it
@@ -58,9 +61,13 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * calculate: a new cart takes the company's base currency, its store's place
  * of supply (the store site's province) and default location, and its
  * opener as the sales staff. Each line takes from its product the
- * description, the stock unit (1 = 1 until units with conversions, §33.17)
- * and the tax category, and its list price on the business date (the
- * company's today): PricingApi's, else the product's current one. Every save
+ * description and the tax category; its unit is the one it names (a scan's),
+ * else the product's sales unit, with that unit's conversion to the stock
+ * unit, kept while the unit stays (§33.17). Its list price is the product's
+ * on the business date (the company's today), PricingApi's, else its current
+ * one, per the price unit, converted to the line's unit to the cent
+ * (ProductUnits.priceIn); a line changing unit is priced again, an override
+ * dropped unless the same request gives the price. Every save
  * prices again: a cart resumed the next day takes that day's prices. The
  * unit price is the list price, unless the line has a price override reason
  * code (or the request changes the unit price, which validate then asks a
@@ -90,7 +97,10 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  *
  * <p>
  * validate: a quantity above zero; a product newly put on a line enabled
- * (PRODUCT_DISABLED) and priced in the cart's currency (NOT_PRICED); a
+ * (PRODUCT_DISABLED) and priced in the cart's currency (NOT_PRICED); a unit
+ * newly chosen one of the product's (NOT_A_PRODUCT_UNIT), sellable
+ * (NOT_SELLABLE) and enabled (UNIT_DISABLED); a quantity newly given, or of
+ * a unit newly chosen, within the unit's decimals (TOO_MANY_DECIMALS); a
  * customer or sales staff member newly named enabled (CUSTOMER_DISABLED,
  * SALES_STAFF_DISABLED); discounts and overrides well formed, each with an
  * enabled reason code of its kind (CartDiscounts). Limits are not checked
@@ -140,22 +150,27 @@ public class CartCalculationService implements DocumentRules {
         new LoadReturnOriginalsOperation.Input(companyId, ids)), this::todaysPrices);
   }
 
-  /** Today's price of each product priced in the cart's currency: PricingApi's, else its current one. */
-  private Map<Long, BigDecimal> todaysPrices(UnitOfWork uow, RequestContext rc, Collection<Long> productIds,
-      Long currencyId) {
-    Map<Long, BigDecimal> out = new LinkedHashMap<>();
+  /**
+   * Today's price of each product priced in the cart's currency, PricingApi's,
+   * else its current one, per its price unit, with that unit's conversion.
+   */
+  private Map<Long, CartReturns.TodaysPrice> todaysPrices(UnitOfWork uow, RequestContext rc,
+      Collection<Long> productIds, Long currencyId) {
+    Map<Long, CartReturns.TodaysPrice> out = new LinkedHashMap<>();
     if (productIds.isEmpty() || currencyId == null) {
       return out;
     }
     Set<Long> ids = new LinkedHashSet<>(productIds);
     Map<Long, ProductInfo> products = items.products(uow, rc.companyId(), ids);
+    Map<Long, ProductUnits> units = items.units(uow, rc.companyId(), ids);
     Map<Long, Price> prices = pricing.prices(uow, rc.companyId(), ids, rc.today());
     products.forEach((id, p) -> {
       if (p.currencyId() == currencyId) {
         Price dated = prices.get(id);
         BigDecimal price = dated != null ? dated.unitPrice() : p.unitAmount();
+        ProductUnits u = units.get(id);
         if (price != null) {
-          out.put(id, price);
+          out.put(id, new CartReturns.TodaysPrice(price, u == null ? UnitConversion.ONE : u.price().conversion()));
         }
       }
     });
@@ -204,6 +219,8 @@ public class CartCalculationService implements DocumentRules {
     CartReturns.Priced returned = returns.price(uow, rc, draft);
     CartReturns.fill(draft, returned, draft.get(PosTransaction.LOCATION_ID.name()));
     Map<Long, ProductInfo> products = products(uow, rc, draft);
+    Map<Long, ProductUnits> units = products.isEmpty() ? Map.of()
+        : items.units(uow, rc.companyId(), products.keySet());
     Map<Long, Price> prices = products.isEmpty() ? Map.of()
         : pricing.prices(uow, rc.companyId(), products.keySet(), rc.today());
     Map<Long, Price> lowest = lowestPrices(uow, rc, draft, products);
@@ -213,11 +230,11 @@ public class CartCalculationService implements DocumentRules {
       draft.set(LINES, i, PosTransactionLine.LINE_NO.name(), (long) i + 1);
       ProductInfo p = product(draft, i, products);
       if (p != null && CartReturns.isNoReceipt(draft, i)) {
-        fillNoReceipt(draft, i, p, lowest.get(p.id()), currencyId);
+        fillNoReceipt(draft, i, p, units.get(p.id()), lowest.get(p.id()), currencyId);
       } else if (p != null && !CartReturns.isCredit(draft, i)) {
         LocalDate on = pastPriceDate(draft, i, rc.today());
-        fillLine(draft, i, p, on == null ? prices.get(p.id()) : past.getOrDefault(on, Map.of()).get(p.id()),
-            currencyId);
+        fillLine(draft, i, p, units.get(p.id()), on == null ? prices.get(p.id())
+            : past.getOrDefault(on, Map.of()).get(p.id()), currencyId);
       }
     }
     if (currency.isEmpty()) {
@@ -312,30 +329,36 @@ public class CartCalculationService implements DocumentRules {
 
   /**
    * A line's description, unit, conversion, tax category and price from its
-   * product. The price is in the product's price unit (its stock unit until
-   * §33.15 step 6), converted to the line's unit and rounded to the cent when
-   * the units differ (§33.17); the same unit keeps the price as it is. A
+   * product. The price is per the product's price unit, converted to the
+   * line's unit and rounded to the cent when the units differ in size
+   * (§33.17); the same size keeps the price as it is. A line changing unit is
+   * priced again: its override goes unless the request gives the price too. A
    * product priced in another currency gets no price (validate refuses it).
    */
-  private static void fillLine(Draft draft, int i, ProductInfo p, Price dated, Long currencyId) {
+  private static void fillLine(Draft draft, int i, ProductInfo p, ProductUnits units, Price dated,
+      Long currencyId) {
     draft.set(LINES, i, PosTransactionLine.DESCRIPTION.name(), p.name());
-    draft.set(LINES, i, PosTransactionLine.UNIT_OF_MEASURE_ID.name(), p.unitOfMeasureId());
-    draft.set(LINES, i, PosTransactionLine.UNIT_QUANTITY.name(), BigDecimal.ONE);
-    draft.set(LINES, i, PosTransactionLine.STOCK_QUANTITY.name(), BigDecimal.ONE);
+    UnitConversion conversion = fillUnit(draft, i, p, units);
     draft.set(LINES, i, PosTransactionLine.TAX_CATEGORY_CODE.name(), p.taxCategoryCode());
     if (draft.get(LINES, i, PosTransactionLine.LINE_KIND.name()) == null) {
       draft.set(LINES, i, PosTransactionLine.LINE_KIND.name(), LineKind.SALE);
     }
-    boolean priced = currencyId != null && currencyId == p.currencyId();
+    boolean priced = currencyId != null && currencyId == p.currencyId() && conversion != null;
     BigDecimal price = !priced ? null : dated != null ? dated.unitPrice() : p.unitAmount();
     draft.set(LINES, i, PosTransactionLine.PRICE_UNIT_PRICE.name(), price);
-    BigDecimal inLineUnit = price == null ? null : converted(price, BigDecimal.ONE, BigDecimal.ONE);
+    BigDecimal inLineUnit = price == null ? null : conversion.priceFrom(price, priceUnit(units));
     draft.set(LINES, i, PosTransactionLine.LIST_PRICE.name(), inLineUnit);
     BigDecimal given = draft.decimal(LINES, i, PosTransactionLine.UNIT_PRICE.name());
-    boolean keep = inLineUnit != null && given != null && (hasText(draft.get(LINES, i,
-        PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name())) || changed(given, draft.stored(LINES, i,
-            PosTransactionLine.UNIT_PRICE.name())));
-    if (keep && given != null && given.compareTo(inLineUnit) == 0) {
+    Object storedPrice = draft.stored(LINES, i, PosTransactionLine.UNIT_PRICE.name());
+    boolean newUnit = unitChanged(draft, i);
+    boolean keep = inLineUnit != null && given != null && (newUnit ? changed(given, storedPrice)
+        : hasText(draft.get(LINES, i, PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name()))
+            || changed(given, storedPrice));
+    if (newUnit && !keep) {
+      // another unit, no price given with it: the new unit's list price
+      draft.set(LINES, i, PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name(), (Object) null);
+    }
+    if (keep && given.compareTo(inLineUnit) == 0) {
       // no override after all: the line follows the list price again
       keep = false;
       draft.set(LINES, i, PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name(), (Object) null);
@@ -346,19 +369,62 @@ public class CartCalculationService implements DocumentRules {
   /**
    * A return without a receipt's description, unit, conversion and tax
    * category from its product, and its price: the lowest of the store's
-   * window, else the product's current one (a product with no dated price);
-   * none in another currency (validate refuses it). No list price: it is
-   * credited, not sold.
+   * window, else the product's current one (a product with no dated price),
+   * per the price unit, in the line's unit; none in another currency
+   * (validate refuses it). No list price: it is credited, not sold.
    */
-  private static void fillNoReceipt(Draft draft, int i, ProductInfo p, Price lowest, Long currencyId) {
+  private static void fillNoReceipt(Draft draft, int i, ProductInfo p, ProductUnits units, Price lowest,
+      Long currencyId) {
     draft.set(LINES, i, PosTransactionLine.DESCRIPTION.name(), p.name());
-    draft.set(LINES, i, PosTransactionLine.UNIT_OF_MEASURE_ID.name(), p.unitOfMeasureId());
-    draft.set(LINES, i, PosTransactionLine.UNIT_QUANTITY.name(), BigDecimal.ONE);
-    draft.set(LINES, i, PosTransactionLine.STOCK_QUANTITY.name(), BigDecimal.ONE);
+    UnitConversion conversion = fillUnit(draft, i, p, units);
     draft.set(LINES, i, PosTransactionLine.TAX_CATEGORY_CODE.name(), p.taxCategoryCode());
-    boolean priced = currencyId != null && currencyId == p.currencyId();
-    draft.set(LINES, i, PosTransactionLine.UNIT_PRICE.name(), !priced ? null
-        : lowest != null ? lowest.unitPrice() : p.unitAmount());
+    boolean priced = currencyId != null && currencyId == p.currencyId() && conversion != null;
+    BigDecimal price = !priced ? null : lowest != null ? lowest.unitPrice() : p.unitAmount();
+    draft.set(LINES, i, PosTransactionLine.UNIT_PRICE.name(), price == null ? null
+        : conversion.priceFrom(price, priceUnit(units)));
+  }
+
+  /**
+   * The line's unit (the one it names, else the product's sales unit) and its
+   * conversion to the stock unit: the line's own while it stays in the unit
+   * it was saved in (§33.17: as when it was made), else the product's for
+   * that unit; null for a unit the product isn't counted in (validate:
+   * NOT_A_PRODUCT_UNIT).
+   */
+  private static UnitConversion fillUnit(Draft draft, int i, ProductInfo p, ProductUnits units) {
+    String unitField = PosTransactionLine.UNIT_OF_MEASURE_ID.name();
+    long unitId;
+    if (draft.get(LINES, i, unitField) instanceof Long id) {
+      unitId = id; // the client's: never set again (a new line's computed values are the server's)
+    } else {
+      unitId = p.salesUnitId();
+      draft.set(LINES, i, unitField, unitId);
+    }
+    UnitConversion conversion;
+    if (!unitChanged(draft, i) && draft.stored(LINES, i, PosTransactionLine.UNIT_QUANTITY.name()) != null) {
+      conversion = UnitConversion.of(
+          (BigDecimal) draft.stored(LINES, i, PosTransactionLine.UNIT_QUANTITY.name()),
+          (BigDecimal) draft.stored(LINES, i, PosTransactionLine.STOCK_QUANTITY.name()));
+    } else if (units == null) {
+      conversion = unitId == p.unitOfMeasureId() ? UnitConversion.ONE : null;
+    } else {
+      conversion = units.unit(unitId).map(UnitInfo::conversion).orElse(null);
+    }
+    draft.set(LINES, i, PosTransactionLine.UNIT_QUANTITY.name(), conversion == null ? null
+        : conversion.unitQuantity());
+    draft.set(LINES, i, PosTransactionLine.STOCK_QUANTITY.name(), conversion == null ? null
+        : conversion.stockQuantity());
+    return conversion;
+  }
+
+  /** A line saved in another unit than the one it now names. */
+  static boolean unitChanged(Draft draft, int i) {
+    Object stored = draft.stored(LINES, i, PosTransactionLine.UNIT_OF_MEASURE_ID.name());
+    return stored != null && !stored.equals(draft.get(LINES, i, PosTransactionLine.UNIT_OF_MEASURE_ID.name()));
+  }
+
+  private static UnitConversion priceUnit(ProductUnits units) {
+    return units == null ? UnitConversion.ONE : units.price().conversion();
   }
 
   /**
@@ -420,19 +486,6 @@ public class CartCalculationService implements DocumentRules {
 
   static boolean hasText(Object o) {
     return o instanceof String s && !s.isBlank();
-  }
-
-  /**
-   * A price per the price unit in a line's unit (§33.17): the price x how
-   * many price units one line unit holds, rounded to the cent; unchanged for
-   * the same unit. Each unit is given as how many stock units one of it is
-   * (stockQuantity / unitQuantity of its conversion).
-   */
-  static BigDecimal converted(BigDecimal price, BigDecimal lineUnitInStock, BigDecimal priceUnitInStock) {
-    if (lineUnitInStock.compareTo(priceUnitInStock) == 0) {
-      return price;
-    }
-    return price.multiply(lineUnitInStock).divide(priceUnitInStock, 2, RoundingMode.HALF_UP);
   }
 
   private Optional<TaxResult> taxes(UnitOfWork uow, RequestContext rc, Draft draft, Currency currency,
@@ -549,6 +602,7 @@ public class CartCalculationService implements DocumentRules {
             + p.productNo() + " is priced in another currency", Validation.params("productNo", p.productNo()));
       }
     }
+    checkUnits(uow, rc, draft, products, v);
     discounts.validate(uow, rc, draft, v);
     returns.validate(uow, rc, draft, site(uow, rc, draft).orElse(null), v);
     String customerField = PosTransaction.CUSTOMER_ID.name();
@@ -558,6 +612,55 @@ public class CartCalculationService implements DocumentRules {
           Validation.params("customerNo", c.customerNo())));
     }
     checkSalesStaff(uow, rc, draft, v);
+  }
+
+  /**
+   * A unit newly chosen on a SALE line or a return without a receipt: one of
+   * the product's (NOT_A_PRODUCT_UNIT), sellable (NOT_SELLABLE), enabled
+   * (UNIT_DISABLED); a line already saved in it may stay in it. A quantity
+   * newly given, or in a unit newly chosen, has no more decimals than the
+   * unit allows (TOO_MANY_DECIMALS), on every kind of line but a
+   * PRICE_ADJUSTMENT (its quantity is the server's).
+   */
+  private void checkUnits(UnitOfWork uow, RequestContext rc, Draft draft, Map<Long, ProductInfo> products,
+      Validation v) {
+    Map<Long, ProductUnits> units = products.isEmpty() ? Map.of()
+        : items.units(uow, rc.companyId(), products.keySet());
+    String unitField = PosTransactionLine.UNIT_OF_MEASURE_ID.name();
+    String quantityField = PosTransactionLine.QUANTITY.name();
+    for (int i = 0; i < draft.size(LINES); i++) {
+      ProductInfo p = product(draft, i, products);
+      ProductUnits u = p == null ? null : units.get(p.id());
+      if (u == null || !(draft.get(LINES, i, unitField) instanceof Long unitId)
+          || CartReturns.isAdjustment(draft, i)) {
+        continue;
+      }
+      String at = LINES + "[" + i + "].";
+      boolean newUnit = !unitId.equals(draft.stored(LINES, i, unitField));
+      Optional<UnitInfo> unit = u.unit(unitId);
+      if (newUnit && (!CartReturns.isCredit(draft, i) || CartReturns.isNoReceipt(draft, i))) {
+        if (unit.isEmpty()) {
+          v.add(at + unitField, "NOT_A_PRODUCT_UNIT", "isn't a unit product " + p.productNo() + " is counted in",
+              Validation.params("productNo", p.productNo()));
+          continue;
+        }
+        if (!unit.get().isSellable()) {
+          v.add(at + unitField, "NOT_SELLABLE", unit.get().code() + " isn't a unit product " + p.productNo()
+              + " is sold in", Validation.params("productNo", p.productNo(), "code", unit.get().code()));
+        } else if (!unit.get().isEnabled()) {
+          v.add(at + unitField, "UNIT_DISABLED", "unit " + unit.get().code() + " is disabled",
+              Validation.params("code", unit.get().code()));
+        }
+      }
+      BigDecimal quantity = draft.decimal(LINES, i, quantityField);
+      Object stored = draft.stored(LINES, i, quantityField);
+      boolean newQuantity = !(stored instanceof BigDecimal q) || quantity == null || q.compareTo(quantity) != 0;
+      if (quantity != null && unit.isPresent() && (newUnit || newQuantity) && !unit.get().fits(quantity)) {
+        v.add(at + quantityField, "TOO_MANY_DECIMALS", "must have at most " + unit.get().decimals()
+            + " decimals in " + unit.get().code(), Validation.params("scale", unit.get().decimals(),
+                "code", unit.get().code()));
+      }
+    }
   }
 
   /** A sales staff member newly named, on the cart or a line, is enabled; one already saved may stay. */

@@ -24,6 +24,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Draft;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.shared.Money;
+import com.lesconstructionssapete.stempyerpserver.shared.UnitConversion;
 
 /**
  * A cart's RETURN lines (docs/ARCHITECTURE.md §33.10, §33.15 step 5a), run by
@@ -85,11 +86,21 @@ final class CartReturns {
   }
 
   /**
-   * Today's price of each product, in its price unit, for a cart in
+   * Today's price of each product, per its price unit, for a cart in
    * {@code currencyId}; a product priced in another currency is left out.
    */
   interface TodaysPrices {
-    Map<Long, BigDecimal> prices(UnitOfWork uow, RequestContext rc, Collection<Long> productIds, Long currencyId);
+    Map<Long, TodaysPrice> prices(UnitOfWork uow, RequestContext rc, Collection<Long> productIds,
+        Long currencyId);
+  }
+
+  /** A product's price today per its price unit, and that unit's conversion to the stock unit. */
+  record TodaysPrice(BigDecimal price, UnitConversion priceUnit) {
+
+    /** Per one of a line's unit, to the cent when they differ in size (§33.17). */
+    BigDecimal in(UnitConversion lineUnit) {
+      return lineUnit.priceFrom(price, priceUnit);
+    }
   }
 
   CartReturns(SalesApi sales, InventoryApi inventory, Originals loadOriginals, TodaysPrices todaysPrices) {
@@ -178,17 +189,16 @@ final class CartReturns {
     Map<Integer, BigDecimal> todays = new LinkedHashMap<>();
     if (!adjustments.isEmpty()) {
       Long currencyId = draft.get(PosTransaction.CURRENCY_ID.name()) instanceof Long c ? c : null;
-      Map<Long, BigDecimal> prices = todaysPrices.prices(uow, rc, adjustments.stream()
+      Map<Long, TodaysPrice> prices = todaysPrices.prices(uow, rc, adjustments.stream()
           .map(i -> originals.get(i).productId()).distinct().toList(), currencyId);
       for (int i : adjustments) {
         OriginalLine o = originals.get(i);
-        BigDecimal price = prices.get(o.productId());
+        TodaysPrice price = prices.get(o.productId());
         if (price == null) {
           continue; // validate: NOT_PRICED
         }
-        BigDecimal inLineUnit = o.unitQuantity() == null || o.unitQuantity().signum() == 0 ? price
-            : CartCalculationService.converted(price, o.stockQuantity().divide(o.unitQuantity(), 6,
-                RoundingMode.HALF_UP), BigDecimal.ONE);
+        // in the unit it was sold in, at the conversion it was sold at
+        BigDecimal inLineUnit = price.in(UnitConversion.of(o.unitQuantity(), o.stockQuantity()));
         todays.put(i, inLineUnit);
         asked.add(i);
         asks.add(ReturnAsk.priceDownTo(o.postedLineId(), inLineUnit));
@@ -204,6 +214,13 @@ final class CartReturns {
       }
     }
     return new Priced(originals, quotes, todays);
+  }
+
+  /** A line crediting a line sold that names another unit than the one it was sold in, or saved in. */
+  private static boolean soldInAnotherUnit(Draft draft, int i, ReturnQuote q) {
+    Object unit = draft.get(LINES, i, PosTransactionLine.UNIT_OF_MEASURE_ID.name());
+    return CartCalculationService.unitChanged(draft, i)
+        || q != null && unit != null && !unit.equals(q.unitOfMeasureId());
   }
 
   static boolean returnable(OriginalLine o) {
@@ -236,7 +253,10 @@ final class CartReturns {
         continue;
       }
       draft.set(LINES, i, PosTransactionLine.DESCRIPTION.name(), q.description());
-      draft.set(LINES, i, PosTransactionLine.UNIT_OF_MEASURE_ID.name(), q.unitOfMeasureId());
+      if (draft.get(LINES, i, PosTransactionLine.UNIT_OF_MEASURE_ID.name()) == null) {
+        // another unit stays for validate to refuse (UNIT_AS_SOLD)
+        draft.set(LINES, i, PosTransactionLine.UNIT_OF_MEASURE_ID.name(), q.unitOfMeasureId());
+      }
       draft.set(LINES, i, PosTransactionLine.UNIT_QUANTITY.name(), q.unitQuantity());
       draft.set(LINES, i, PosTransactionLine.STOCK_QUANTITY.name(), q.stockQuantity());
       draft.set(LINES, i, PosTransactionLine.TAX_CATEGORY_CODE.name(), q.taxCategoryCode());
@@ -310,6 +330,10 @@ final class CartReturns {
       }
       if (draft.get(LINES, i, PosTransactionLine.PRICE_DATE.name()) != null) {
         v.add(at + PosTransactionLine.PRICE_DATE.name(), "NOT_APPLICABLE", "only a sale takes a past price");
+      }
+      if (returnOf != null && soldInAnotherUnit(draft, i, priced.quotes().get(i))) {
+        v.add(at + PosTransactionLine.UNIT_OF_MEASURE_ID.name(), "UNIT_AS_SOLD",
+            "a return or price adjustment stays in the unit the line was sold in");
       }
       for (String f : List.of(PosTransactionLine.DISCOUNT_PERCENT.name(), PosTransactionLine.DISCOUNT_AMOUNT.name(),
           PosTransactionLine.DISCOUNT_REASON_CODE.name(), PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name())) {
