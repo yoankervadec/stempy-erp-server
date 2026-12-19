@@ -20,7 +20,7 @@ Update this block with every merge. Each line points at its design.
 
 Everything marked done below is merged into `main`, which is pushed up to POS step 4d (2026-12-15).
 
-- **The POS** (§33.15) has its core and its returns: setup, drawer sessions, the cart, pay and complete, receipts, approvals at the till (steps 4a to 4f), then returns with and without a receipt, exchanges, post-voids, price adjustments and past prices (steps 5a to 5c, V22 to V24). §33.15 keeps what each step decided, and what they taught us for the next ones. Step 6, units with conversions (§33.17), is done (6a to 6c, V25 and V26). **Now:** sales on account (step 7, decided with the user 2026-12-19 and split into 7a to 7d): 7a, balances and credit limits in the back office, is done (V27); next 7b, payments in the back office.
+- **The POS** (§33.15) has its core and its returns: setup, drawer sessions, the cart, pay and complete, receipts, approvals at the till (steps 4a to 4f), then returns with and without a receipt, exchanges, post-voids, price adjustments and past prices (steps 5a to 5c, V22 to V24). §33.15 keeps what each step decided, and what they taught us for the next ones. Step 6, units with conversions (§33.17), is done (6a to 6c, V25 and V26). **Now:** sales on account (step 7, decided with the user 2026-12-19 and split into 7a to 7d): 7a, balances and credit limits in the back office, is done (V27); 7b1, payments, applications and reversals in the back office, is done (V28); next 7b2, statements and the ageing report.
 - **The desktop client** picks up the sign-in and the POS screens from `docs/CLIENT_UPDATES.md`, newest first; ESC/POS printing waits for the printer (§33.15, still open).
 - **Sales documents** were redesigned with the user on 2026-12-14, before any of it was built: a POS sale is cash and carry (posted at once) or a **customer order**, which holds one sales order per source location and, for a pickup elsewhere, transfer orders to the pickup store (§33.8, steps 9 and 10). Every posting, back office included, writes a sales register entry (§28.12, built at 3b).
 - **Staff and PIN sign-in** (2026-12-12): users are app accounts for the back office; employees with a PIN and a POS role sign in at the till (§36.6, §37). What it left for later is §37.7.
@@ -2077,6 +2077,7 @@ JournalEntryRef je = generalLedger.post(uow, rc, JournalEntryRequest.of(invoiceD
 - Lines from other modules may post to control accounts (`manual_posting = false`); manual entries may not.
 - In the caller's UnitOfWork: the invoice and its journal entry commit together or not at all.
 - `rc` gives the company and who posted (`posted_by`, audit). Amounts are `BigDecimal`s in the company's base currency, rounded to its minor unit. No permission is checked: the calling module checked its own.
+- `generalLedger.reverse(uow, rc, entryId, postingDate, description)` (since 7b1, §33.15) posts the mirror of a posted entry on that date and links them, as the GL's own reversal; the same period checks apply, and an entry already reversed is `409 ALREADY_REVERSED`. A module reversing its document's entry checks its own state first.
 
 ### 22.8 Tables (V10 to V13)
 
@@ -2754,8 +2755,15 @@ modules/sales/
 ├── SalesCategoryAccount.java     DEF on sales_category_accounts: revenue account per product category
 ├── SalesSetupService.java        DocumentRules of the setup: one per company, postable accounts, warnings
 ├── SalesRepository.java          setup, tax snapshots, status updates; no rules
+├── PaymentMethod.java            DEF on payment_methods (7b1); PaymentMethodRules: a postable, enabled account
+├── SalesPayment.java             DEF on sales_payments (7b1), posted on create; SalesPaymentRules: all locked
+├── SalesPaymentService.java      post, reverse, apply, unapply (orchestrator); SalesPaymentController: routes
+├── CustomerLedgerApplication.java DEF on customer_ledger_applications (§33.6)
+├── LedgerApplications.java       pure: oldest first, the asked applications' checks, settle and unsettle
+├── PaymentRepository.java        methods, payments; CustomerLedgerRepository: entries and applications
 ├── operations/                   FindInvoice, FindSetupId, LoadInvoiceForPosting, LoadPostingSetup,
-│                                 MarkInvoicePosted, ApplyCredit, CheckCustomerInvoices (§26.4)
+│                                 MarkInvoicePosted, ApplyCredit, CheckCustomerInvoices (§26.4);
+│                                 ApplyLedgerEntry, UnapplyLedger, InsertPayment, MarkPaymentPosted, ... (7b1)
 └── events/SalesInvoicePosted.java   published synchronously in the posting transaction
 ```
 
@@ -2911,7 +2919,7 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 
 ### 28.11 Known gaps and limits
 
-- **No payments in the back office yet** (§33.15 step 7b). Open items, balances and the credit check are on the customer ledger since 7a (§33.6).
+- **No statements or ageing report yet** (§33.15 step 7b2). Open items, balances and the credit check are on the customer ledger since 7a, payments and applications since 7b1 (§33.6).
 - **No ship-to address or payment terms** (the salesperson came with V34: sales staff, §33.11), and no dimensions on the entry (a store or project per invoice comes when a screen needs it).
 - **No exports**: a place of supply outside Canada has no tax rules (`TAX_RULE_NOT_FOUND`) until zero-rated exports are seeded.
 - **No tax-included prices** (§19.1). Discounts: §32.9 step 3.
@@ -3653,6 +3661,7 @@ A **session** is one drawer from opening to closing. `pos_sessions`: `register_i
 - The full receivables (customer balances, statements, ageing, payments in the back office, sales on account) are §28.11's and come later on this table.
 - **Built minimal at 4d** (2026-12-15, V19; §33.15 step 4d): `INVOICE`, `CREDIT_NOTE` and `PAYMENT` only, in the base currency, owned by sales (`CustomerLedgerEntry`, `/sales/customer-ledger`, read-only). Every posting writes its entry (a credit note applied to its invoice's); the POS's payment is applied to its invoice. `REFUND` since 5a (each credit note's refund applied to it, so every POS document is settled in full); `DEPOSIT` with step 9; on account (step 7) is the first case leaving an entry open.
 - **Due dates and balances** (7a, V27): every entry has a `due_date` (an invoice's due date, any other entry's own date; V27 backfilled them so), for the ageing. A customer's balance is the sum of the open amounts (`CustomerLedgerRepository.balance`).
+- **Applications** (7b1, V28): `customer_ledger_applications` (`entry_id`, `applied_to_entry_id`, `amount` above zero, `application_date`, `unapplied_at/by`) is what holds now; `applied_to_entry_id` on the entry stays as written, what it was applied to at posting. One entry may settle many and be settled by many; undoing one keeps its row (`unapplied_at`). Every application changes both entries' `open_amount` in the same transaction, toward zero and never past it (pure `LedgerApplications`, tested with random settle-then-undo runs). Locks: the entries first, in id order, then their applications. V28 backfilled a row for each entry applied before it: what it settled, less what the entries applied to it settled. Entry types gained `PAYMENT_REVERSAL` (a reversed payment's, applied to it for good), source types `SALES_PAYMENT`.
 
 ### 33.7 Gift cards and store credit
 
@@ -3892,7 +3901,9 @@ Each step is usable on its own and merged on its own. A built step keeps here on
      - **Cheque limits**: `pos_stores.cheque_limit` (NULL: none), per cheque; above it `pos.cheque.overLimit` or an approval.
      - Kept as defaults: everything on account is in the base currency, as the ledger already is; foreign-currency payments and their exchange differences come later.
    - **7a Balances and credit limits in the back office**. Done 2026-12-19 (V27). `customers.payment_days`, `sales_setup.default_payment_days` (30 for existing setups; a new one's default is the entity's), `customer_ledger_entries.due_date`; a draft's due date from the customer's terms, else the setup's, else 30 (`SalesInvoiceService.fillDueDate`); the customer's balance as the hidden report `salesCustomerBalance` and a FactBox on customers and invoices; the credit check (`CustomerCreditService`, pure `CreditCheck`, `SalesApi.creditCheck` for 7c) when a back-office invoice posts, after the rate and before the number, never for a credit note or a POS sale (`ownEntry`). Decisions while building: **the refusals are `409 NO_CREDIT_ACCOUNT` and `OVER_CREDIT_LIMIT`**, codes of their own rather than the discounts' `OVER_LIMIT` (a 422 on a field, and error texts are per code); their amounts are in the message, since a top-level error carries no params (§28.11). **The check locks the customer (`CustomersApi.lock`) and reads the balance `FOR SHARE`**: under REPEATABLE READ a check that waited for the lock would otherwise read its older snapshot, and two invoices posted at once both passed. No draft warning yet (it would need the rate on every save); the overdue figure has no drill-down (a report's drill-down may not use today's date).
-   - **7b Payments in the back office**: payment methods, the `sales.payment` document and its posting, applications of one payment to many entries (their own table), apply and unapply later; statements and the ageing report.
+   - **7b Payments in the back office**, split with the user 2026-12-19 into 7b1 and 7b2.
+   - **7b1 Payments, applications and reversals**. Done 2026-12-19 (V28). `payment_methods` (code, name, GL account, sort order, enabled; `ca-accounts` seeds CHEQUE and TRANSFER on 1010; a setup step), `sales_payments` (`SalesPayment`, `SalesPaymentService`, `/sales/payments`), `customer_ledger_applications` (§33.6), `POST /sales/customer-ledger/{id}/apply` and `/unapply`, unapplying one application, and the reversal. Decisions: **posted on create** (with the user): no draft, one `POST` with an `Idempotency-Key`, refusals before the number is taken; the generic create form posts to it (`declareWrite`). **Reversal in 7b1** (with the user): it covers NSF (no NSF fee yet); it undoes the payment's applications, posts the mirror GL entry on the reversal date (`GeneralLedgerApi.reverse`, §22.7), writes a `PAYMENT_REVERSAL` entry applied to the payment's, so both are settled and the balance is back; that application can't be undone (`ENTRY_REVERSED`). **Applications**: none given, oldest due date first; a list, exactly those; `[]`, none; what is left stays open as a credit. An invoice can be applied to open credits too. **A payment writes no register entry** (`SALES_PAYMENT` is a ledger source only); 7d's payments at the till will. **A customer without an account, or disabled, may still pay.** A customer with any ledger entry can't be deleted (`customerHasInvoices` counts them). Roles: AR_CLERK posts and applies, not reverses; SALES_MANAGER and CONTROLLER reverse; CONTROLLER manages payment methods. Tests: `LedgerApplicationsTest`, `SalesPaymentsMySqlTest` (two payments of one invoice at once settle it once).
+   - **7b2 Statements and the ageing report**: the activity statement (JSON and PDF, §29) and the ageing, as decided above.
    - **7c On account at the till**: the `ON_ACCOUNT` tender kind, the credit check with its approval, the invoice left open with its due date, returns, post-voids and price adjustments giving back to the account first, the balance on the receipt; cheque limits per store.
    - **7d Payments at the register**: a cart that only takes a payment on account, applied as 7b, counted on the X and Z reports and printed.
 8. **Tax-exempt customers and sales**: an exemption on the customer or the sale, its certificate number kept on the invoice (for example a First Nations status card), in the tax engine (§19). Returns and adjustments already give back the taxes as charged, so an exempt sale comes back without tax by itself; a return without a receipt is taxed today and takes the cart's exemption.
@@ -4052,7 +4063,7 @@ A role row (`roles.json`, back office; `pos-roles.json`, POS, §37.2) is the bod
 | --- | --- |
 | `CONTROLLER` | reads everything (costs and history included), and changes finance and its setup: GL, taxes, the company's settings and exchange rates, currencies, number series, the sales, inventory and POS posting setups, schedules |
 | `ACCOUNTANT` | the GL (not reopening a period), exchange rates; reads what posts to the GL, product costs, history |
-| `AR_CLERK` | customers (not deleting them), sales invoices up to posting (not past a credit limit), the register and customer ledger |
+| `AR_CLERK` | customers (not deleting them), sales invoices up to posting (not past a credit limit), the register and customer ledger, payments (posting and applying them, not reversing) |
 | `SALES_REP` | customers (not deleting them), draft invoices (not posting), prices, availability, the customer ledger |
 | `SALES_MANAGER` | customers, every sales permission but changing the sales setup, commission plans |
 | `PRODUCT_MANAGER` | products (costs included), categories, barcodes, units, products by site, prices and price changes with their approval |

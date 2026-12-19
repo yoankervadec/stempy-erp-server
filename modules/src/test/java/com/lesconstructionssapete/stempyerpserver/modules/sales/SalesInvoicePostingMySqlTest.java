@@ -587,7 +587,7 @@ class SalesInvoicePostingMySqlTest {
     // (inventory journals and the POS's tenders entries post entries too, §30.8, §33.15 step 4d)
     assertEquals("{\"record\":{\"by\":{\"row\":\"sourceType\"},\"resources\":{\"inventory.journal\":"
         + "\"inventoryJournal\",\"sales.invoice\":\"postedSalesInvoice\",\"sales.credit-note\":"
-        + "\"postedSalesInvoice\",\"pos.transaction\":\"posTransaction\"}},"
+        + "\"postedSalesInvoice\",\"sales.payment\":\"salesPayment\",\"pos.transaction\":\"posTransaction\"}},"
         + "\"id\":{\"row\":\"sourceId\"}}", sourceNo.toString());
 
     // the receivables ledger: the invoice's line carries what the link reads

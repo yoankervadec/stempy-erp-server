@@ -57,6 +57,22 @@ public interface GeneralLedgerApi {
   JournalEntryRef post(UnitOfWork uow, RequestContext rc, JournalEntryRequest request);
 
   /**
+   * Posts the mirror of a posted entry in {@code uow} (same accounts and
+   * dimensions, debit and credit swapped) on {@code postingDate}, and links
+   * the two, as POST /gl/journal-entries/{id}/reverse does (§22.5): for a
+   * module taking back what one of its documents posted (a back-office
+   * payment reversed, §33.15 step 7). The reversal keeps the original's
+   * source.
+   *
+   * @param description null: "Reversal of {entryNo}"
+   * @throws com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException
+   *         ALREADY_REVERSED, CANNOT_REVERSE_A_REVERSAL, PERIOD_NOT_FOUND,
+   *         PERIOD_CLOSED
+   */
+  JournalEntryRef reverse(UnitOfWork uow, RequestContext rc, long entryId, LocalDate postingDate,
+      String description);
+
+  /**
    * An account of the company, for a module that checks the accounts of its
    * own setup (a sales setup's receivables, revenue and tax accounts). Empty
    * when {@code accountId} isn't a live account of {@code companyId}.

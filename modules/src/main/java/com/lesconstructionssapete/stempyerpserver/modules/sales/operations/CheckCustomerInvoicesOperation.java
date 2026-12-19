@@ -4,7 +4,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
-/** Whether the customer has a live invoice, draft or posted: then it can't be deleted (§28.9). */
+/** Whether the customer has a live invoice, draft or posted, or a payment: then it can't be deleted (§28.9). */
 public class CheckCustomerInvoicesOperation implements Operation<CheckCustomerInvoicesOperation.Input, Boolean> {
 
   public record Input(long companyId, long customerId) {

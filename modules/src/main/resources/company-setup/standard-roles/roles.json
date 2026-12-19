@@ -15,7 +15,7 @@
     "permissions": [
       "*.*.read", "masterdata.product.field.cost.read", "audit.history.read",
       "gl.**", "tax.**", "company.**", "masterdata.currency.**", "numbering.series.**",
-      "sales.setup.**", "inventory.setup.**", "posAdmin.setup.**",
+      "sales.setup.**", "sales.paymentMethod.**", "inventory.setup.**", "posAdmin.setup.**",
       "scheduler.schedule.**"
     ]
   },
@@ -30,7 +30,7 @@
       "gl.**", "!gl.period.reopen",
       "company.*.read", "company.exchangeRate.**", "masterdata.currency.read", "tax.*.read",
       "masterdata.customer.read", "sales.invoice.read", "sales.register.read", "sales.customerLedger.read",
-      "sales.commission.read", "sales.setup.read",
+      "sales.payment.read", "sales.paymentMethod.read", "sales.commission.read", "sales.setup.read",
       "inventory.journal.read", "inventory.setup.read", "masterdata.product.read", "masterdata.product.field.cost.read",
       "posAdmin.setup.read", "posAdmin.session.read", "posAdmin.transaction.read",
       "numbering.series.read", "audit.history.read"
@@ -40,12 +40,13 @@
     "code": "AR_CLERK",
     "name": { "fr": "Commis aux comptes clients", "en": "Accounts receivable clerk" },
     "description": {
-      "fr": "Les clients, les factures de vente jusqu'à leur report (dans la limite de crédit), et ce que chaque client doit",
-      "en": "Customers, sales invoices up to posting them (within the credit limit), and what each customer owes"
+      "fr": "Les clients, les factures de vente jusqu'à leur report (dans la limite de crédit), les paiements reçus et leur lettrage, et ce que chaque client doit; ne contrepasse pas",
+      "en": "Customers, sales invoices up to posting them (within the credit limit), payments received and applying them, and what each customer owes; does not reverse"
     },
     "permissions": [
       "masterdata.customer.*", "!masterdata.customer.delete",
-      "sales.invoice.*", "!sales.invoice.overCreditLimit", "sales.register.read", "sales.customerLedger.read",
+      "sales.invoice.*", "!sales.invoice.overCreditLimit", "sales.register.read", "sales.customerLedger.*",
+      "sales.payment.*", "!sales.payment.reverse", "sales.paymentMethod.read",
       "masterdata.product.read", "pricing.price.read", "inventory.availability.read"
     ]
   },
@@ -67,11 +68,12 @@
     "code": "SALES_MANAGER",
     "name": { "fr": "Directeur des ventes", "en": "Sales manager" },
     "description": {
-      "fr": "Les ventes de bout en bout : clients, factures et leur report, registre, commissions et leurs régimes",
-      "en": "Sales end to end: customers, invoices and posting them, the register, commissions and their plans"
+      "fr": "Les ventes de bout en bout : clients, factures et leur report, paiements et leur contrepassation, registre, commissions et leurs régimes",
+      "en": "Sales end to end: customers, invoices and posting them, payments and reversing them, the register, commissions and their plans"
     },
     "permissions": [
       "masterdata.customer.**", "sales.**", "!sales.setup.create", "!sales.setup.update", "!sales.setup.delete",
+      "!sales.paymentMethod.create", "!sales.paymentMethod.update", "!sales.paymentMethod.delete",
       "staff.commissionPlan.**", "staff.employee.read",
       "masterdata.product.read", "masterdata.productBarcode.read", "pricing.price.read",
       "pricing.reasonCode.read", "pricing.discountLimit.read", "inventory.availability.read"

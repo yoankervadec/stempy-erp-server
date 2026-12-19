@@ -310,7 +310,7 @@ error.ALREADY_POSTED:
 error.TOTAL_NOT_POSITIVE:
   fr: "Le total d'une facture doit être plus grand que zéro : créditez par une note de crédit"
 error.SALES_SETUP_INCOMPLETE:
-  fr: "Il manque aux paramètres des ventes les comptes de cette facture : {missing}"
+  fr: "Il manque aux paramètres des ventes les comptes de ce document : {missing}"
 error.JOURNAL_ENTRY_REFUSED:
   fr: "Le grand livre a refusé l'écriture du document ({problems}) : vérifiez les comptes de ses paramètres"
 error.NOT_A_CREDIT_NOTE:
@@ -1023,3 +1023,191 @@ error.NO_CREDIT_ACCOUNT:
   fr: "Le client {customerNo} n'a pas de limite de crédit : il n'achète pas à compte"
 error.OVER_CREDIT_LIMIT:
   fr: "La facture de {amount} porte le solde du client {customerNo} ({balance}) au-delà de sa limite de crédit de {limit}"
+
+# ---- sales on account, step 7b1: payments in the back office, applications (docs/ARCHITECTURE.md §33.15 step 7) ----
+
+paymentMethod:
+  en: Payment methods
+  fr: Modes de paiement
+paymentMethod.one:
+  en: Payment method
+  fr: Mode de paiement
+paymentMethod.field.glAccountId:
+  en: GL account
+  fr: Compte de grand livre
+paymentMethod.field.sortOrder:
+  en: Sort order
+  fr: Ordre
+paymentMethod.section.general:
+  en: General
+  fr: Général
+
+salesPayment:
+  en: Customer payments
+  fr: Paiements de clients
+salesPayment.one:
+  en: Customer payment
+  fr: Paiement de client
+salesPayment.field.paymentNo:
+  en: Payment no.
+  fr: No de paiement
+salesPayment.field.status:
+  en: Status
+  fr: Statut
+salesPayment.field.customerId:
+  en: Customer
+  fr: Client
+salesPayment.field.paymentDate:
+  en: Payment date
+  fr: Date du paiement
+salesPayment.field.paymentMethodId:
+  en: Payment method
+  fr: Mode de paiement
+salesPayment.field.amount:
+  en: Amount
+  fr: Montant
+salesPayment.field.reference:
+  en: Reference
+  fr: Référence
+salesPayment.field.notes:
+  en: Notes
+  fr: Notes
+salesPayment.field.journalEntryId:
+  en: Journal entry
+  fr: Écriture de journal
+salesPayment.field.ledgerEntryId:
+  en: Customer ledger entry
+  fr: Écriture du grand livre clients
+salesPayment.field.reversalDate:
+  en: Reversal date
+  fr: Date de la contrepassation
+salesPayment.field.reversalReason:
+  en: Reversal reason
+  fr: Raison de la contrepassation
+salesPayment.field.reversalJournalEntryId:
+  en: Reversal entry
+  fr: Écriture de contrepassation
+salesPayment.field.reversedAt:
+  en: Reversed at
+  fr: Contrepassé le
+salesPayment.field.reversedBy:
+  en: Reversed by
+  fr: Contrepassé par
+salesPayment.section.general:
+  en: General
+  fr: Général
+salesPayment.section.notes:
+  en: Notes
+  fr: Notes
+salesPayment.section.posting:
+  en: Posting
+  fr: Comptabilisation
+salesPayment.section.reversal:
+  en: Reversal
+  fr: Contrepassation
+salesPayment.action.reverse:
+  en: Reverse
+  fr: Contrepasser
+salesPayment.action.reverse.confirm:
+  en: "Reverse payment {paymentNo} of {amount}? What it paid will be owed again."
+  fr: "Contrepasser le paiement {paymentNo} de {amount} ? Ce qu'il a payé sera de nouveau dû."
+salesPayment.action.reverse.param.reversalDate:
+  en: Reversal date
+  fr: Date de la contrepassation
+salesPayment.action.reverse.param.reason:
+  en: Reason
+  fr: Raison
+salesPayment.factbox.applications:
+  en: Applied to
+  fr: Appliqué à
+enum.SalesPaymentStatus.POSTED:
+  en: Posted
+  fr: Comptabilisé
+enum.SalesPaymentStatus.REVERSED:
+  en: Reversed
+  fr: Contrepassé
+
+customerLedgerApplication:
+  en: Customer ledger applications
+  fr: Lettrages du grand livre clients
+customerLedgerApplication.one:
+  en: Customer ledger application
+  fr: Lettrage du grand livre clients
+customerLedgerApplication.field.customerId:
+  en: Customer
+  fr: Client
+customerLedgerApplication.field.entryId:
+  en: Entry applied
+  fr: Écriture appliquée
+customerLedgerApplication.field.appliedToEntryId:
+  en: Applied to
+  fr: Appliquée à
+customerLedgerApplication.field.amount:
+  en: Amount
+  fr: Montant
+customerLedgerApplication.field.applicationDate:
+  en: Date
+  fr: Date
+customerLedgerApplication.field.unappliedAt:
+  en: Unapplied at
+  fr: Annulé le
+customerLedgerApplication.field.unappliedBy:
+  en: Unapplied by
+  fr: Annulé par
+customerLedgerApplication.action.unapply:
+  en: Unapply
+  fr: Annuler le lettrage
+customerLedgerApplication.action.unapply.confirm:
+  en: "Undo this application of {amount}? Both entries will have it open again."
+  fr: "Annuler ce lettrage de {amount} ? Les deux écritures auront de nouveau ce montant d'ouvert."
+
+customerLedgerEntry.action.apply:
+  en: Apply
+  fr: Lettrer
+customerLedgerEntry.action.apply.confirm:
+  en: "Apply {sourceNo} to the customer's open entries, the oldest due date first?"
+  fr: "Lettrer {sourceNo} avec les écritures ouvertes du client, la plus ancienne échéance d'abord ?"
+customerLedgerEntry.action.unapply:
+  en: Unapply
+  fr: Annuler le lettrage
+customerLedgerEntry.action.unapply.confirm:
+  en: "Undo every application of {sourceNo}?"
+  fr: "Annuler tous les lettrages de {sourceNo} ?"
+customerLedgerEntry.factbox.appliedTo:
+  en: Applied to
+  fr: Appliquée à
+customerLedgerEntry.factbox.appliedFrom:
+  en: Settled by
+  fr: Réglée par
+enum.LedgerEntryType.PAYMENT_REVERSAL:
+  en: Payment reversal
+  fr: Contrepassation de paiement
+enum.RegisterSourceType.SALES_PAYMENT:
+  en: Customer payment
+  fr: Paiement de client
+
+error.NOTHING_OPEN:
+  fr: "Cette écriture n'a plus rien d'ouvert à lettrer"
+error.NOTHING_TO_SETTLE:
+  fr: "Le client n'a rien d'ouvert dans l'autre sens que cette écriture puisse régler"
+error.NOTHING_APPLIED:
+  fr: "Cette écriture n'a aucun lettrage à annuler"
+error.ALREADY_UNAPPLIED:
+  fr: "Ce lettrage a déjà été annulé"
+error.ENTRY_REVERSED:
+  fr: "Un paiement contrepassé reste lettré avec sa contrepassation"
+error.ENTRY_OTHER_CUSTOMER:
+  fr: "Cette écriture est celle d'un autre client"
+error.APPLIED_TWICE:
+  fr: "Cette écriture est inscrite deux fois"
+error.OVER_OPEN_AMOUNT:
+  fr: "Plus que ce que l'écriture a d'ouvert ({open})"
+error.OVER_AVAILABLE:
+  fr: "Le total ({total}) dépasse ce que l'écriture lettrée a d'ouvert ({available})"
+error.BEFORE_PAYMENT:
+  fr: "Un paiement ne peut pas être contrepassé avant sa propre date"
+error.PAYMENT_ALREADY_REVERSED:
+  fr: "Ce paiement a déjà été contrepassé"
+numberSeries.value.documentType.sales.payment:
+  en: Customer payments
+  fr: Paiements de clients

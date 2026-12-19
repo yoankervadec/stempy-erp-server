@@ -1,0 +1,16 @@
+// How customers pay in the back office (docs/ARCHITECTURE.md §33.15 step 7): each posts to its account, by number.
+// The chart has no undeposited cheques account outside the pos profile, so cheques go straight to the bank.
+[
+  {
+    "code": "CHEQUE",
+    "name": { "fr": "Chèque", "en": "Cheque" },
+    "glAccountId": "1010",
+    "sortOrder": 10
+  },
+  {
+    "code": "TRANSFER",
+    "name": { "fr": "Virement", "en": "Transfer" },
+    "glAccountId": "1010",
+    "sortOrder": 20
+  }
+]

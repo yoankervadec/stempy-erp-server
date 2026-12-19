@@ -1296,13 +1296,42 @@ Both need `sales.invoice.read` and answer in the company's base currency (`curre
 
 ### The customer ledger
 
-`/sales/customer-ledger` (resource `customerLedgerEntry`, permission `sales.customerLedger.read`): what each customer owes, one entry per document, read-only (`QUERY`, `/export`, `/count`, `GET {id}`). No statements or payments in the back office yet (§33.15 step 7b).
+`/sales/customer-ledger` (resource `customerLedgerEntry`, permission `sales.customerLedger.read`): what each customer owes, one entry per document, read-only (`QUERY`, `/export`, `/count`, `GET {id}`) but for the record actions `apply` and `unapply` (below). No statements yet (§33.15 step 7b2).
 
-- `customerId`, `entryDate`, `dueDate` (an invoice's due date; any other entry's own date), `entryType` (`INVOICE`, `CREDIT_NOTE`, `PAYMENT`), `amount` (base currency, signed: an invoice positive, a credit note and a payment negative), `openAmount` (what is still open of it), `sourceType` and `sourceId` (`SALES_INVOICE` and the posted invoice's id, or `POS_TRANSACTION` and the cart's), `sourceNo`, `customerOrderId` (none yet), `appliedToEntryId`.
+- `customerId`, `entryDate`, `dueDate` (an invoice's due date; any other entry's own date), `entryType` (`INVOICE`, `CREDIT_NOTE`, `PAYMENT`, `REFUND`, `PAYMENT_REVERSAL`), `amount` (base currency, signed: an invoice, a refund and a reversal positive, a credit note and a payment negative), `openAmount` (what is still open of it), `sourceType` and `sourceId` (`SALES_INVOICE` and the posted invoice's id, `POS_TRANSACTION` and the cart's, or `SALES_PAYMENT` and the payment's), `sourceNo`, `customerOrderId` (none yet), `appliedToEntryId` (what it was applied to when it was written; the applications below say what holds now).
 - A credit note is applied to its invoice's entry: both open amounts go down by what it credits. A POS payment is applied to its invoice: nothing stays open.
 - Open entries: `{"where": {"field": "openAmount", "op": "notEquals", "value": 0}}`.
+- FactBoxes on an entry: `appliedTo` (its applications) and `appliedFrom` (the entries applied to it).
+
+**Applications** (since 7b1, V28): `/sales/customer-ledger-applications` (resource `customerLedgerApplication`, permission `sales.customerLedger.read`, read-only: `QUERY`, `/export`, `/count`, `GET {id}`): one row each time an entry settles another. `customerId`, `entryId` (the entry applied: a payment, a credit note, a refund), `appliedToEntryId` (the one it settles), `amount` (what it settled of each, above zero), `applicationDate`, and once undone `unappliedAt` and `unappliedBy` (the row stays). V28 wrote one for each application made before it. In force: `{"field": "unappliedAt", "op": "isNull", "value": true}`.
+
+- `POST /sales/customer-ledger/{id}/apply` (permission `sales.customerLedger.apply`, record action `apply`, offered while the entry has something open): the entry settles the customer's entries open the other way. Without a body, the oldest due date first (then the oldest entry), as far as it has open. With `{"applications": [{"entryId": 12, "amount": "60.00"}]}`, exactly those (see the payment's `applications` below for the checks). An invoice can be applied to open credits the same way. Answers the entry. `409 NOTHING_OPEN` (nothing left on it), `409 NOTHING_TO_SETTLE` (no body, and nothing open the other way).
+- `POST /sales/customer-ledger/{id}/unapply` (same permission, record action `unapply`, offered once something of it is settled): undoes every application in force with the entry on either side; both sides have their open amounts back. Answers the entry. `409 NOTHING_APPLIED`.
+- `POST /sales/customer-ledger-applications/{id}/unapply` (same permission, record action `unapply` while in force): undoes that one. Answers the application. `409 ALREADY_UNAPPLIED`.
+- A reversed payment stays applied to its reversal: undoing that is `409 ENTRY_REVERSED`. Nothing here touches the GL or the balance: both entries are receivables.
 
 **A customer's balance**: `GET /sales/reports/customer-balance?customerId=` (report `salesCustomerBalance`, permission `sales.customerLedger.read`; `404` for no live customer), in the base currency: `balance` (the open amounts added up, owed above zero), `creditLimit` and `available` (the limit less the balance, below zero when over; both null without a limit), `overdue` (owed past its due date, as of today), `oldestDueDate`, `openEntries`, `paymentDays` (the customer's, else the setup's), `currency`. A FactBox on the customer and on invoices (`customerBalance`); `balance` and `openEntries` drill down to the open entries.
+
+### Payments (since 7b1, V28)
+
+`/sales/payments` (resource `salesPayment`, permission `sales.payment.read`): payments received in the back office. A payment is **posted as it is created**: never a draft, never changed or deleted (`_meta.locked` is `ALL`, no `PATCH` or `DELETE`); a mistake or a bounced cheque is reversed. In the base currency, as the customer ledger is. `QUERY` (with `/export` and `/count`), `GET {id}`, `GET /new` (`paymentDate` the work date), `GET {id}/history` (`POSTED`, `REVERSED`). A FactBox `applications` lists what it settles; its journal entries have a Navigate back to it (source `sales.payment`).
+
+- `paymentNo` (`PAY-000001`, gapless, series `PAY` of document type `sales.payment`), `status` (`POSTED`, `REVERSED`), `customerId`, `paymentDate`, `paymentMethodId`, `amount` (above zero), `reference` (a cheque's number, max 50), `notes` (max 255), `journalEntryId`, `ledgerEntryId` (its `PAYMENT` entry: its `openAmount` is what the payment hasn't settled), `reversalDate`, `reversalReason`, `reversalJournalEntryId`, `reversedAt`, `reversedBy`. `createdAt` / `createdBy` are its posting.
+
+`POST /sales/payments` (permission `sales.payment.post`; `Idempotency-Key` honoured: a retry answers `201` with the first payment and `Idempotent-Replayed: true`, another body with the same key is `409 IDEMPOTENCY_KEY_REUSED`):
+
+```json
+{"customerId": 4, "paymentDate": "2026-12-01", "paymentMethodId": 1, "amount": "400.00", "reference": "CHQ 1234",
+ "applications": [{"entryId": 31, "amount": "229.95"}]}
+```
+
+- `paymentDate` left out: the work date. In one transaction: the number, the payment, the GL entry (debit the method's account, credit the setup's receivables, on the payment's date), the customer ledger's `PAYMENT` entry, then what it settles. Answers `201` with the payment and a `Location`.
+- **What it settles**: `applications` left out (or null), the customer's open entries the oldest due date first, as far as the amount goes. A list, exactly those: each `{entryId, amount}`, the amount above zero and at most what the entry has open. `[]`: nothing, all of it stays open. What isn't settled stays open on the payment's entry, a credit on the account (the balance goes below zero), applied later with `apply`.
+- Refusals, before any number is taken: `422` on `customerId` (`REQUIRED`, `INVALID_REFERENCE`), `paymentMethodId` (`REQUIRED`, `INVALID_REFERENCE`, `DISABLED`), `amount` (`REQUIRED`, `TOO_SMALL`, `TOO_MANY_DECIMALS` past the base currency's), `reference` / `notes` (`TOO_LONG`), an unknown field (`UNKNOWN_FIELD`); `applications[i].entryId` (`REQUIRED`, `INVALID_REFERENCE`, `ENTRY_OTHER_CUSTOMER`, `APPLIED_TWICE`, `NOTHING_TO_SETTLE`: open the same way or not at all), `applications[i].amount` (`REQUIRED`, `TOO_SMALL`, `TOO_MANY_DECIMALS`, `OVER_OPEN_AMOUNT` with `open`), `applications` (`OVER_AVAILABLE` with `available` and `total`: more than the payment). `409 SALES_SETUP_INCOMPLETE` (no receivables account), `409 JOURNAL_ENTRY_REFUSED`, `409 PERIOD_CLOSED`. A customer who doesn't buy on account may still pay; a disabled customer too.
+
+`POST /sales/payments/{id}/reverse` (permission `sales.payment.reverse`, record action `reverse` while `POSTED`, confirmed, parameters `reversalDate` (the work date by default) and `reason`), body optional: `{"version": 0, "reversalDate": "2026-12-05", "reason": "NSF"}`. Undoes the payment's applications (what it paid is owed again), posts the mirror of its GL entry on that date (linked as its reversal), writes a `PAYMENT_REVERSAL` entry of the amount applied to the payment's (both settled), and marks it `REVERSED`. Answers the payment. `422 reversalDate: BEFORE_PAYMENT`, `409 PAYMENT_ALREADY_REVERSED`, `409 VERSION_CONFLICT` (with `current`), `409 PERIOD_CLOSED`.
+
+**Payment methods**: `/sales/payment-methods` (resource `paymentMethod`, permissions `sales.paymentMethod.read`, `.create`, `.update`, `.delete`): `code` (unique, `[A-Z][A-Z0-9_-]`, max 20), `name`, `glAccountId` (required: what a payment by it debits; an account that takes postings, else `HEADING_ACCOUNT` / `ACCOUNT_DISABLED`), `sortOrder`, `isEnabled`. The `ca-accounts` profile adds `CHEQUE` and `TRANSFER`, both to the bank (1010). The till's tenders are the POS's own (§13j).
 
 ### Printing
 
