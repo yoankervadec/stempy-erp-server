@@ -11,7 +11,6 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.CreatePosRoleOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.FindPosRoleOperation;
@@ -24,6 +23,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionCh
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry.Permission;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupContext;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupPermissions;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupReferences;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 
@@ -114,28 +114,14 @@ public class PosRoleService {
   }
 
   /**
-   * A profile's pos-roles.json row: a POS role as create takes it. A
-   * permission no module declares, or one that isn't a POS permission, is
-   * left out with a warning, so a profile still applies when a module drops
-   * one.
+   * A profile's pos-roles.json row: a POS role as create takes it, its
+   * permissions possibly patterns (docs/ARCHITECTURE.md §34.7). A permission
+   * no module declares, or one that isn't a POS permission, is left out with
+   * a warning, so a profile still applies when a module drops one.
    */
   public void createForSetup(UnitOfWork uow, SetupContext ctx, ObjectNode row) {
     Set<String> declared = registry.names();
-    JsonNode listed = row.get("permissions");
-    if (listed != null && listed.isArray()) {
-      ArrayNode kept = row.arrayNode();
-      for (JsonNode p : listed) {
-        if (p.isTextual() && !declared.contains(p.textValue())) {
-          ctx.warn("POS role " + row.path("code").asText() + ": no module declares permission " + p.textValue());
-        } else if (p.isTextual() && !PermissionRegistry.isPos(p.textValue())) {
-          ctx.warn("POS role " + row.path("code").asText() + ": " + p.textValue()
-              + " isn't a POS permission, left out");
-        } else {
-          kept.add(p);
-        }
-      }
-      row = row.deepCopy().set("permissions", kept);
-    }
+    row = SetupPermissions.expand(row, registry, true, "POS role", ctx);
     PosRoleForms.Result form = PosRoleForms.parse(row, null, declared);
     RequestContext rc = ctx.rc();
     createRole.execute(uow, new CreatePosRoleOperation.Input(rc.companyId(), form.fields(), form.permissions(),

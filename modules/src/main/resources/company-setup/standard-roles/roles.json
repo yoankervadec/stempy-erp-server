@@ -1,0 +1,145 @@
+// Back-office roles to start from, for any kind of business (docs/ARCHITECTURE.md §34.7).
+// Permissions may be patterns, expanded when the profile is applied: '*' is one segment, a final
+// '**' one or more, and '!' takes away what it matches. A role made here keeps the permissions that
+// existed then: a later release's new ones are given by editing the role (or by ADMINISTRATOR).
+// Nobody here manages access: ADMINISTRATOR (base) does, since only someone who holds a permission
+// may give it (§16.15).
+[
+  {
+    "code": "CONTROLLER",
+    "name": { "fr": "Contrôleur", "en": "Controller" },
+    "description": {
+      "fr": "Les finances et leur configuration : grand livre, taxes, devises, séries, comptes de ventes, de stocks et du PDV; voit tout",
+      "en": "Finance and its setup: general ledger, taxes, currencies, number series, sales, inventory and POS posting; sees everything"
+    },
+    "permissions": [
+      "*.*.read", "masterdata.product.field.cost.read", "audit.history.read",
+      "gl.**", "tax.**", "company.**", "masterdata.currency.**", "numbering.series.**",
+      "sales.setup.**", "inventory.setup.**", "posAdmin.setup.**",
+      "scheduler.schedule.**"
+    ]
+  },
+  {
+    "code": "ACCOUNTANT",
+    "name": { "fr": "Comptable", "en": "Accountant" },
+    "description": {
+      "fr": "Le grand livre au quotidien (écritures, contrepassations, fermeture des périodes, rapports) et la lecture de ce qui y est reporté",
+      "en": "Day-to-day general ledger (entries, reversals, closing periods, reports) and reading what posts to it"
+    },
+    "permissions": [
+      "gl.**", "!gl.period.reopen",
+      "company.*.read", "company.exchangeRate.**", "masterdata.currency.read", "tax.*.read",
+      "masterdata.customer.read", "sales.invoice.read", "sales.register.read", "sales.customerLedger.read",
+      "sales.commission.read", "sales.setup.read",
+      "inventory.journal.read", "inventory.setup.read", "masterdata.product.read", "masterdata.product.field.cost.read",
+      "posAdmin.setup.read", "posAdmin.session.read", "posAdmin.transaction.read",
+      "numbering.series.read", "audit.history.read"
+    ]
+  },
+  {
+    "code": "AR_CLERK",
+    "name": { "fr": "Commis aux comptes clients", "en": "Accounts receivable clerk" },
+    "description": {
+      "fr": "Les clients, les factures de vente jusqu'à leur report, et ce que chaque client doit",
+      "en": "Customers, sales invoices up to posting them, and what each customer owes"
+    },
+    "permissions": [
+      "masterdata.customer.*", "!masterdata.customer.delete",
+      "sales.invoice.*", "sales.register.read", "sales.customerLedger.read",
+      "masterdata.product.read", "pricing.price.read", "inventory.availability.read"
+    ]
+  },
+  {
+    "code": "SALES_REP",
+    "name": { "fr": "Représentant", "en": "Sales representative" },
+    "description": {
+      "fr": "Ses clients et des brouillons de factures, avec les prix et la disponibilité; ne reporte pas",
+      "en": "Customers and draft invoices, with prices and availability; does not post"
+    },
+    "permissions": [
+      "masterdata.customer.read", "masterdata.customer.create", "masterdata.customer.update",
+      "sales.invoice.*", "!sales.invoice.post", "sales.customerLedger.read",
+      "masterdata.product.read", "masterdata.productBarcode.read", "pricing.price.read",
+      "inventory.availability.read"
+    ]
+  },
+  {
+    "code": "SALES_MANAGER",
+    "name": { "fr": "Directeur des ventes", "en": "Sales manager" },
+    "description": {
+      "fr": "Les ventes de bout en bout : clients, factures et leur report, registre, commissions et leurs régimes",
+      "en": "Sales end to end: customers, invoices and posting them, the register, commissions and their plans"
+    },
+    "permissions": [
+      "masterdata.customer.**", "sales.**", "!sales.setup.create", "!sales.setup.update", "!sales.setup.delete",
+      "staff.commissionPlan.**", "staff.employee.read",
+      "masterdata.product.read", "masterdata.productBarcode.read", "pricing.price.read",
+      "pricing.reasonCode.read", "pricing.discountLimit.read", "inventory.availability.read"
+    ]
+  },
+  {
+    "code": "PRODUCT_MANAGER",
+    "name": { "fr": "Gestionnaire de produits", "en": "Product manager" },
+    "description": {
+      "fr": "Le catalogue et les prix : produits, catégories, codes-barres, produits par site, changements de prix et leur approbation; voit les coûts",
+      "en": "The catalogue and prices: products, categories, barcodes, products by site, price changes and approving them; sees costs"
+    },
+    "permissions": [
+      "masterdata.product.**", "masterdata.productCategory.**", "masterdata.productBarcode.**",
+      "masterdata.unitOfMeasure.**", "inventory.productSite.**", "inventory.availability.read",
+      "inventory.site.read", "pricing.**", "tax.category.read"
+    ]
+  },
+  {
+    "code": "INVENTORY_MANAGER",
+    "name": { "fr": "Gestionnaire des stocks", "en": "Inventory manager" },
+    "description": {
+      "fr": "Les stocks : sites, emplacements, produits par site, journaux d'inventaire et leur report; voit les coûts",
+      "en": "Inventory: sites, locations, products by site, inventory journals and posting them; sees costs"
+    },
+    "permissions": [
+      "inventory.**", "!inventory.setup.create", "!inventory.setup.update", "!inventory.setup.delete",
+      "masterdata.product.read", "masterdata.product.field.cost.read", "masterdata.productBarcode.**",
+      "masterdata.productCategory.read", "masterdata.unitOfMeasure.read"
+    ]
+  },
+  {
+    "code": "INVENTORY_CLERK",
+    "name": { "fr": "Commis d'inventaire", "en": "Inventory clerk" },
+    "description": {
+      "fr": "Saisit les journaux d'inventaire (réceptions, ajustements, décomptes) sans les reporter",
+      "en": "Enters inventory journals (receipts, adjustments, counts) without posting them"
+    },
+    "permissions": [
+      "inventory.journal.*", "!inventory.journal.post", "!inventory.journal.delete",
+      "inventory.availability.read", "inventory.site.read", "inventory.location.read", "inventory.productSite.read",
+      "masterdata.product.read", "masterdata.productBarcode.read", "masterdata.productCategory.read",
+      "masterdata.unitOfMeasure.read"
+    ]
+  },
+  {
+    "code": "STORE_MANAGER",
+    "name": { "fr": "Directeur de magasin", "en": "Store manager" },
+    "description": {
+      "fr": "Son magasin : employés et NIP, rôles PDV, caisses, postes de travail, sessions et transactions; lit les ventes et les stocks",
+      "en": "The store: employees and PINs, POS roles, registers, workstations, sessions and transactions; reads sales and inventory"
+    },
+    "permissions": [
+      "staff.**", "devices.**",
+      "posAdmin.**", "!posAdmin.setup.create", "!posAdmin.setup.update", "!posAdmin.setup.delete",
+      "!posAdmin.tenderType.create", "!posAdmin.tenderType.update", "!posAdmin.tenderType.delete",
+      "inventory.site.read", "inventory.location.read", "inventory.availability.read", "inventory.journal.read",
+      "masterdata.product.read", "masterdata.customer.read", "pricing.price.read", "pricing.reasonCode.read",
+      "pricing.discountLimit.read", "sales.invoice.read", "sales.register.read", "sales.commission.read"
+    ]
+  },
+  {
+    "code": "AUDITOR",
+    "name": { "fr": "Vérificateur", "en": "Auditor" },
+    "description": {
+      "fr": "Lit tout, coûts et historique des changements compris; ne change rien",
+      "en": "Reads everything, costs and change history included; changes nothing"
+    },
+    "permissions": ["*.*.read", "masterdata.product.field.cost.read", "audit.history.read"]
+  }
+]

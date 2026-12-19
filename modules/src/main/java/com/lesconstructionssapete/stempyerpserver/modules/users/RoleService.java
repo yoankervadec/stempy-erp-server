@@ -9,7 +9,6 @@ import java.util.Optional;
 import java.util.Set;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.PermissionView;
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.RolePermissions;
@@ -27,6 +26,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupContext;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupPermissions;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupReferences;
 
@@ -122,13 +122,6 @@ public class RoleService {
     });
   }
 
-  /**
-   * A role of a setup profile (docs/ARCHITECTURE.md §34), in the setup's
-   * transaction: the body is POST's. No one holds anything in a new company
-   * yet, so nothing is checked against the creator's own access; a
-   * permission no loaded module declares is left out with a warning, as
-   * stored grants are ignored (§16.5).
-   */
   /** The code of {@code row} when the company already has a live role with it (setup skips it). */
   public Optional<String> existingForSetup(UnitOfWork uow, SetupContext ctx, ObjectNode row) {
     JsonNode code = row.get(Role.CODE.name());
@@ -136,22 +129,16 @@ public class RoleService {
         : SetupReferences.find(uow, Role.DEF, ctx.companyId(), code.textValue()).map(id -> code.textValue());
   }
 
+  /**
+   * A role of a setup profile (docs/ARCHITECTURE.md §34), in the setup's
+   * transaction: the body is POST's. No one holds anything in a new company
+   * yet, so nothing is checked against the creator's own access. Its
+   * permissions may hold patterns (§34.7); a permission no loaded module
+   * declares is left out with a warning, as stored grants are ignored (§16.5).
+   */
   public void createForSetup(UnitOfWork uow, SetupContext ctx, ObjectNode row) {
     Set<String> declared = registry.names();
-    JsonNode listed = row.get("permissions");
-    if (listed != null && listed.isArray()) {
-      ArrayNode kept = row.arrayNode();
-      for (JsonNode p : listed) {
-        if (p.isTextual() && !declared.contains(p.textValue())) {
-          ctx.warn("role " + row.path("code").asText() + ": no module declares permission " + p.textValue());
-        } else if (p.isTextual() && PermissionRegistry.isPos(p.textValue())) {
-          ctx.warn("role " + row.path("code").asText() + ": " + p.textValue() + " is a POS permission, left out");
-        } else {
-          kept.add(p);
-        }
-      }
-      row = row.deepCopy().set("permissions", kept);
-    }
+    row = SetupPermissions.expand(row, registry, false, "role", ctx);
     AccessForms.RoleResult form = AccessForms.role(row, null, declared);
     RequestContext rc = ctx.rc();
     createRole.execute(uow, new CreateRoleOperation.Input(rc.companyId(), form.fields(), form.permissions(),

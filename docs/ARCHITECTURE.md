@@ -3933,7 +3933,7 @@ _Status: planned with the user 2026-12-14; the units designed with the user the 
 
 ## 34. Company setup profiles
 
-_Status: built 2026-12-11 in two steps: the file format and loader, `CompanySetupApi`, the profiles `base`, `ca-tax` and `ca-accounts`, the `create-company` CLI, the test stack's companies; then the install administration API (`/system/companies`, `/system/setup-profiles`), profiles added to a company in use, and number series in profiles._
+_Status: built 2026-12-11 in two steps: the file format and loader, `CompanySetupApi`, the profiles `base`, `ca-tax` and `ca-accounts`, the `create-company` CLI, the test stack's companies; then the install administration API (`/system/companies`, `/system/setup-profiles`), profiles added to a company in use, and number series in profiles. 2026-12-19: the `standard-roles` profile, the `SENIOR_CASHIER` POS role, and permission patterns in profile files (§34.7)._
 
 A new company is filled from the setup profiles it chooses, instead of fixed seeds. Nothing in the migrations fills a company.
 
@@ -3955,6 +3955,8 @@ modules/src/main/resources/company-setup/<profile>/<resource>.json   an array of
 | `base` | the `ADMINISTRATOR` role (every permission, later ones included), units of measure; the base currency is added from the company's `baseCurrencyCode`, named in its language, unless a profile lists it |
 | `ca-tax` | Canada's tax jurisdictions, categories, rates, groups and rules (§19.3) |
 | `ca-accounts` | a small chart of accounts, and the sales (§28) and inventory (§30) posting setup on it |
+| `pos` | the POS accounts and setup, five tender types, the POS roles `CASHIER`, `SENIOR_CASHIER` and `SUPERVISOR`; requires `ca-accounts` |
+| `standard-roles` | ten back-office roles for any kind of business (§34.7) |
 
 No shipped profile defines number series: a document type's default series is created on first use (§21). A profile that wants other series lists them in `number-series.json` (`{documentType, code, description, pattern, mode, startValue, isDefault}`, as `POST /numbering/series` takes them).
 
@@ -4004,6 +4006,39 @@ A new company has no members. The install administrator gives its roles with `PO
 - **Not written yet:** `retail-pos` (waits for the POS) and `demo-data`.
 - **No action copies a role's definition** to the same code in other companies; if keeping roles alike becomes tedious, one run on purpose, never a silent sync (§16.2).
 - No `apply-profiles` CLI command: the API covers it (§34.5).
+- **A profile only adds**, roles included: when a release changes a shipped role (`standard-roles`, `pos`), companies set up earlier keep theirs. Re-applying the profile skips the role, by its code.
+
+### 34.7 Roles in profiles, and permission patterns
+
+A role row (`roles.json`, back office; `pos-roles.json`, POS, §37.2) is the body its POST takes: `code`, `name`, `description`, and either `allPermissions` or a `permissions` list. In a profile file, and only there, that list may hold **patterns** beside names (`PermissionPatterns`, applied by `SetupPermissions` for both kinds of role):
+
+| Entry | Means |
+| --- | --- |
+| `gl.journal.post` | that permission |
+| `gl.*.read` | `*` as a whole segment is exactly one segment: `gl.account.read`, `gl.period.read`, ...; `*.*.read` is every plain read permission, **not** field permissions (five segments) |
+| `sales.**` | `**`, as the last segment only, is one segment or more: every `sales` permission, field permissions included |
+| `!gl.period.reopen` | takes away what it matches, a name or a pattern, whatever its place in the list |
+
+- Patterns are expanded when the profile is applied, against the declared permissions of the role's kind (back-office or POS); only names are stored. The effective permissions (§16.5) know nothing of patterns, and a permission a later release declares is not given by a role made earlier: that is `allPermissions`' job, or an edit of the role.
+- What can't be given is left out with a **warning**, never an error, so a profile still applies when a module drops a permission: a name no module declares, a permission of the other kind, an entry that matches nothing. The shipped profiles are held stricter by `ShippedRolePermissionsTest` (no MySQL): every entry matches something of its kind, every role gives something, none gives `system.*`.
+- Holding a `system.*` permission outside the SYSTEM company gives nothing (§34.5), so patterns don't exclude them; the test keeps the shipped roles clear of them anyway.
+
+**`standard-roles`.** For any kind of business; no access management (only someone who holds a permission may give it, §16.15, so a role that manages access without holding the rest would be useless: `ADMINISTRATOR` does it). Each role's exact list is its file.
+
+| Role | Gives |
+| --- | --- |
+| `CONTROLLER` | reads everything (costs and history included), and changes finance and its setup: GL, taxes, the company's settings and exchange rates, currencies, number series, the sales, inventory and POS posting setups, schedules |
+| `ACCOUNTANT` | the GL (not reopening a period), exchange rates; reads what posts to the GL, product costs, history |
+| `AR_CLERK` | customers (not deleting them), sales invoices up to posting, the register and customer ledger |
+| `SALES_REP` | customers (not deleting them), draft invoices (not posting), prices, availability, the customer ledger |
+| `SALES_MANAGER` | customers, every sales permission but changing the sales setup, commission plans |
+| `PRODUCT_MANAGER` | products (costs included), categories, barcodes, units, products by site, prices and price changes with their approval |
+| `INVENTORY_MANAGER` | inventory but changing its setup: sites, locations, products by site, journals and posting them; product costs |
+| `INVENTORY_CLERK` | inventory journals: create and change drafts, not post or delete them |
+| `STORE_MANAGER` | staff (employees, PINs, POS roles, commission plans), workstations and store accounts, POS stores, registers, sessions and transactions (not the POS setup or tender types); reads sales and inventory |
+| `AUDITOR` | `*.*.read`, product costs and change history: reads everything, changes nothing |
+
+`SENIOR_CASHIER` (`pos`): sells, opens and closes the drawer, drops cash, no sale, the X report, reprints, voids and returns on a receipt; late and no-receipt returns, post-voids, paid in and out, past prices and price adjustments stay the `SUPERVISOR`'s.
 
 ---
 
