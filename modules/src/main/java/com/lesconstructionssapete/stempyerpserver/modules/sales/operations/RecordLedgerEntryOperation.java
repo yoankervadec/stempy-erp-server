@@ -41,9 +41,9 @@ public class RecordLedgerEntryOperation implements Operation<NewEntry, Long> {
         open = in.amount().subtract(applied.multiply(BigDecimal.valueOf(in.amount().signum())));
       }
     }
-    return ledger.insert(uow, new NewEntry(in.companyId(), in.customerId(), in.entryDate(), in.type(), in.amount(),
-        open, in.sourceType(), in.sourceId(), in.sourceNo(), in.customerOrderId(), in.appliedToEntryId(), in.at(),
-        in.userId()));
+    return ledger.insert(uow, new NewEntry(in.companyId(), in.customerId(), in.entryDate(), in.dueDate(), in.type(),
+        in.amount(), open, in.sourceType(), in.sourceId(), in.sourceNo(), in.customerOrderId(), in.appliedToEntryId(),
+        in.at(), in.userId()));
   }
 
   /** What one entry settles of the other: the smaller of the two, when their signs are opposite; else 0. */

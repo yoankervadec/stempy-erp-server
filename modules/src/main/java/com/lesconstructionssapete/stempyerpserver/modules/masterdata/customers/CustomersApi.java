@@ -1,5 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers;
 
+import java.math.BigDecimal;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -14,6 +15,13 @@ public interface CustomersApi {
 
   /** A live customer of the company; empty if there is none with this id. */
   Optional<CustomerInfo> customer(UnitOfWork uow, long companyId, long customerId);
+
+  /**
+   * The same, the customer's row locked until the caller's transaction ends:
+   * what reads and then raises a customer's balance (a credit check, §33.15
+   * step 7) runs one at a time per customer.
+   */
+  Optional<CustomerInfo> lock(UnitOfWork uow, long companyId, long customerId);
 
   /**
    * For a later module whose documents point at customers (sales invoices):
@@ -32,9 +40,11 @@ public interface CustomersApi {
   /**
    * @param provinceCode ISO 3166-2 without its country ("QC"), null outside Canada when none was typed
    * @param language     "fr", "en", or null for the company's default
+   * @param creditLimit  in the base currency; null: no buying on account (§33.15 step 7)
+   * @param paymentDays  net days; null: the company's default
    */
   record CustomerInfo(long id, String customerNo, String name, String addressLine1, String addressLine2,
       String city, String provinceCode, String postalCode, String countryCode, long currencyId, String language,
-      boolean isEnabled) {
+      boolean isEnabled, BigDecimal creditLimit, Long paymentDays) {
   }
 }

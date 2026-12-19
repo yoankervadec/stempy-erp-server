@@ -330,7 +330,8 @@ Currencies and units have no `DELETE` (`404`): disable them (`isEnabled: false`)
 | `countryCode` | string | required | ISO 3166-1 alpha-2 (`CA`, `US`); `GET /new` gives `CA` |
 | `currencyId` | integer | required | an existing currency; `GET /new` gives the company's base currency |
 | `language` | string | optional | `fr` or `en`; null: the company's default language |
-| `creditLimit` | decimal | optional | ≥ 0, 2 decimals, in the company's base currency; null: no limit |
+| `creditLimit` | decimal | optional | ≥ 0, 2 decimals, in the company's base currency; null: the customer doesn't buy on account (a back-office invoice is refused, §13 "Posting"); 0: an account with no credit |
+| `paymentDays` | integer | optional | 0 to 365: payment terms in net days, an invoice's due date; null: the sales setup's `defaultPaymentDays` |
 | `notes` | string | optional | max 2000 |
 | `isEnabled` | boolean | optional (default `true`) | |
 
@@ -1177,6 +1178,7 @@ Which GL accounts invoices post to. One per company, a document like an invoice 
 | `gstAccountId`, `hstAccountId`, `qstAccountId`, `pstAccountId` | the same; only the kinds your invoices charge are needed |
 | `categoryAccounts[]` | `{productCategoryId, revenueAccountId}`, each category once (`DUPLICATE_CATEGORY`) |
 | `defaultLocationId` | where a new invoice's stock leaves from (§13b); optional. A location newly named must be enabled (`LOCATION_DISABLED`) and sell (`LOCATION_NOT_SELLABLE`) |
+| `defaultPaymentDays` | 0 to 365, 30 when left out: the due date of an invoice to a customer without `paymentDays` |
 
 A second setup is `409 SALES_SETUP_EXISTS`. Warnings, never refusals: an account of an unexpected type (`WRONG_ACCOUNT_TYPE`: receivables `ASSET`, revenue `REVENUE`, taxes `LIABILITY`), receivables open to manual entries (`NOT_A_CONTROL_ACCOUNT`).
 
@@ -1199,7 +1201,7 @@ POST /sales/invoices
              { "description": "Labour", "quantity": "3", "unitPrice": "65" } ] }
 ```
 
-**Left out, filled for you** (leave a field out to get it; sending null is `READ_ONLY`): `currencyId` and `placeOfSupply` from the customer (the place only for a Canadian address: `CA-QC`), `dueDate` 30 days after the invoice date, and per line the product's `description`, `unitOfMeasureId` (its sales unit), `unitPrice` (only when the product is priced in the invoice's currency, otherwise the warning `PRICE_IN_OTHER_CURRENCY`) and `taxCategoryCode` (`STANDARD` for a line with no product).
+**Left out, filled for you** (leave a field out to get it; sending null is `READ_ONLY`): `currencyId` and `placeOfSupply` from the customer (the place only for a Canadian address: `CA-QC`), `dueDate` the customer's `paymentDays` after the invoice date (else the setup's `defaultPaymentDays`, else 30), and per line the product's `description`, `unitOfMeasureId` (its sales unit), `unitPrice` (only when the product is priced in the invoice's currency, otherwise the warning `PRICE_IN_OTHER_CURRENCY`) and `taxCategoryCode` (`STANDARD` for a line with no product).
 
 **Units** (ARCHITECTURE §33.17): a product line is in the unit it names, a sellable unit of the product (the stock unit or a sellable row of its `units`), else its sales unit. `unitQuantity` and `stockQuantity` (read-only) are that unit's ratio to the stock unit, copied when the unit is chosen and kept while the line keeps its product and unit; posting takes `quantity x stockQuantity / unitQuantity` out of stock. `listPrice`, and `unitPrice` when left out, are the product's price per its price unit converted to the line's unit, rounded to the cent once (0.85 / FBM is 4.53 a piece of "16 FBM = 3 UN"). Changing a line's unit without sending `unitPrice` prices it again in the new unit (its `priceOverrideReasonCode` is cleared); changing its product without naming a unit takes the new product's sales unit. Errors on `lines[i].unitOfMeasureId`, for a unit newly chosen: `NOT_A_PRODUCT_UNIT`, `NOT_SELLABLE`, `UNIT_DISABLED` (`code`); a line crediting an invoice line stays in that line's unit and ratio (`UNIT_AS_SOLD`). On `lines[i].quantity`: more decimals than the unit allows (`TOO_MANY_DECIMALS`, `scale`, `code`). A line with no product is free: any unit, 1 = 1.
 
@@ -1240,9 +1242,11 @@ POST /sales/invoices
 | `409 INVENTORY_SETUP_INCOMPLETE` | the inventory setup lacks the inventory or cost of goods sold account of a line's category (named in `detail`) |
 | `409 INSUFFICIENT_STOCK` | the location blocks stock below zero (its policy, else the company's) and doesn't have the quantity |
 | `409 NO_COST` | stock leaving a location with no average and a product with no `unitCost` |
+| `409 NO_CREDIT_ACCOUNT` | an invoice (not a credit note) to a customer with no `creditLimit`; the customer number is in `detail` |
+| `409 OVER_CREDIT_LIMIT` | what is open on the customer's ledger plus this invoice's total in the base currency is above their `creditLimit`; the amounts are in `detail` |
 | `409 ALREADY_POSTED`, `VERSION_CONFLICT` | posted already (`current` is the posted invoice), or changed since you read it (`current` is the draft as it is now, whole) |
 
-Any refusal changes nothing: the invoice stays a draft and its number isn't used. A customer with invoices (drafts or posted) can't be deleted (`409 RECORD_LOCKED`): disable it.
+Any refusal changes nothing: the invoice stays a draft and its number isn't used. `NO_CREDIT_ACCOUNT` and `OVER_CREDIT_LIMIT` don't apply to a user holding `sales.invoice.overCreditLimit` (administrators do); two invoices of one customer posting at once are checked one after the other. A customer with invoices (drafts or posted) can't be deleted (`409 RECORD_LOCKED`): disable it.
 
 ### Credit notes
 
@@ -1292,10 +1296,13 @@ Both need `sales.invoice.read` and answer in the company's base currency (`curre
 
 ### The customer ledger
 
-`/sales/customer-ledger` (resource `customerLedgerEntry`, permission `sales.customerLedger.read`): what each customer owes, one entry per document, read-only (`QUERY`, `/export`, `/count`, `GET {id}`). Minimal for now: no balances, statements or payments in the back office yet.
+`/sales/customer-ledger` (resource `customerLedgerEntry`, permission `sales.customerLedger.read`): what each customer owes, one entry per document, read-only (`QUERY`, `/export`, `/count`, `GET {id}`). No statements or payments in the back office yet (§33.15 step 7b).
 
-- `customerId`, `entryDate`, `entryType` (`INVOICE`, `CREDIT_NOTE`, `PAYMENT`), `amount` (base currency, signed: an invoice positive, a credit note and a payment negative), `openAmount` (what is still open of it), `sourceType` and `sourceId` (`SALES_INVOICE` and the posted invoice's id, or `POS_TRANSACTION` and the cart's), `sourceNo`, `customerOrderId` (none yet), `appliedToEntryId`.
+- `customerId`, `entryDate`, `dueDate` (an invoice's due date; any other entry's own date), `entryType` (`INVOICE`, `CREDIT_NOTE`, `PAYMENT`), `amount` (base currency, signed: an invoice positive, a credit note and a payment negative), `openAmount` (what is still open of it), `sourceType` and `sourceId` (`SALES_INVOICE` and the posted invoice's id, or `POS_TRANSACTION` and the cart's), `sourceNo`, `customerOrderId` (none yet), `appliedToEntryId`.
 - A credit note is applied to its invoice's entry: both open amounts go down by what it credits. A POS payment is applied to its invoice: nothing stays open.
+- Open entries: `{"where": {"field": "openAmount", "op": "notEquals", "value": 0}}`.
+
+**A customer's balance**: `GET /sales/reports/customer-balance?customerId=` (report `salesCustomerBalance`, permission `sales.customerLedger.read`; `404` for no live customer), in the base currency: `balance` (the open amounts added up, owed above zero), `creditLimit` and `available` (the limit less the balance, below zero when over; both null without a limit), `overdue` (owed past its due date, as of today), `oldestDueDate`, `openEntries`, `paymentDays` (the customer's, else the setup's), `currency`. A FactBox on the customer and on invoices (`customerBalance`); `balance` and `openEntries` drill down to the open entries.
 
 ### Printing
 

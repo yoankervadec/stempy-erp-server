@@ -50,6 +50,9 @@ customer.field.language:
 customer.field.creditLimit:
   en: Credit limit
   fr: Limite de crédit
+customer.field.paymentDays:
+  en: Payment terms (days)
+  fr: Modalités de paiement (jours)
 customer.field.notes:
   en: Notes
   fr: Notes

@@ -269,7 +269,9 @@ class SalesStatisticsMySqlTest {
   @Test
   void theFactBoxesMetaDescribesOpenTheCustomersFiguresAndInvoices() throws Exception {
     JsonNode boxes = resourceMeta("customer").get("layout").get("factboxes");
-    assertEquals(2, boxes.size());
+    assertEquals(3, boxes.size()); // and the balance (§33.15 step 7a): CustomerCreditMySqlTest
+    assertEquals("Solde", boxes.get(2).get("label").asText());
+    assertAmount("0", runReport(boxes.get(2).get("link"), Map.of("id", quebec)).get("overdue"));
     assertEquals("Ventes", boxes.get(0).get("label").asText());
     Map<String, Object> customer = Map.of("id", american);
 
@@ -294,7 +296,8 @@ class SalesStatisticsMySqlTest {
     // on an invoice: its customer's figures
     for (String resource : List.of("salesInvoice", "postedSalesInvoice")) {
       JsonNode onInvoice = resourceMeta(resource).get("layout").get("factboxes");
-      assertEquals(1, onInvoice.size(), resource);
+      assertEquals(2, onInvoice.size(), resource);
+      assertEquals("Solde du client", onInvoice.get(1).get("label").asText(), resource);
       assertAmount("200.00", runReport(onInvoice.get(0).get("link"), Map.of("customerId", quebec))
           .get("salesThisYear"));
     }

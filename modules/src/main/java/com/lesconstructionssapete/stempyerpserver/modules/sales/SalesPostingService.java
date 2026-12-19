@@ -124,6 +124,7 @@ public class SalesPostingService {
   private final LoadCreditedLinesOperation loadCreditedLines;
   private final InsertCreditDraftOperation insertCreditDraft;
   private final InvoicesOfLinesOperation invoicesOfLines;
+  private final CustomerCreditService credit;
 
   SalesPostingService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, CustomersApi customers,
       ItemsApi items, TaxApi taxes, CompanyApi company, CurrencyResolver currencies, GeneralLedgerApi generalLedger,
@@ -134,7 +135,7 @@ public class SalesPostingService {
       RecordLedgerEntryOperation recordLedgerEntry, FindLedgerEntryOperation findLedgerEntry,
       InsertSaleDraftOperation insertSaleDraft, LoadCreditOriginalsOperation loadOriginals,
       LoadCreditedLinesOperation loadCreditedLines, InsertCreditDraftOperation insertCreditDraft,
-      InvoicesOfLinesOperation invoicesOfLines) {
+      InvoicesOfLinesOperation invoicesOfLines, CustomerCreditService credit) {
     this.uowFactory = uowFactory;
     this.permissions = permissions;
     this.customers = customers;
@@ -162,6 +163,7 @@ public class SalesPostingService {
     this.loadCreditedLines = loadCreditedLines;
     this.insertCreditDraft = insertCreditDraft;
     this.invoicesOfLines = invoicesOfLines;
+    this.credit = credit;
   }
 
   /**
@@ -379,6 +381,36 @@ public class SalesPostingService {
     });
   }
 
+  /**
+   * A back-office invoice goes on the customer's account (§33.15 step 7): a
+   * customer without a credit limit has none (409 NO_CREDIT_ACCOUNT, param
+   * customerNo), and one whose open balance plus {@code amount} (the
+   * invoice's base total) is above their limit is over it (409
+   * OVER_CREDIT_LIMIT, params customerNo, limit, balance, amount,
+   * available), unless the user holds sales.invoice.overCreditLimit. The
+   * customer is locked: two invoices of one customer are checked one after
+   * the other.
+   */
+  private void checkCredit(UnitOfWork uow, RequestContext rc, CustomerInfo customer, Money amount) {
+    SalesApi.CreditStanding standing = credit.check(uow, rc.companyId(), customer.id(), amount.amount())
+        .orElseThrow();
+    if (standing.ok() || permissions.has(rc, CustomerCreditService.OVER_LIMIT_PERMISSION)) {
+      return;
+    }
+    if (standing.outcome() == SalesApi.CreditOutcome.NO_ACCOUNT) {
+      throw (ConflictException) new ConflictException("NO_CREDIT_ACCOUNT", "Customer " + customer.customerNo()
+          + " has no credit limit: they don't buy on account").param("customerNo", customer.customerNo());
+    }
+    Currency currency = amount.currency();
+    throw (ConflictException) new ConflictException("OVER_CREDIT_LIMIT", "The invoice's "
+        + amount.amount().toPlainString() + " takes customer " + customer.customerNo() + "'s balance of "
+        + Money.of(standing.balance(), currency).rounded().amount().toPlainString() + " over their credit limit of "
+        + Money.of(standing.limit(), currency).rounded().amount().toPlainString())
+        .param("customerNo", customer.customerNo()).param("limit", Money.of(standing.limit(), currency).rounded())
+        .param("balance", Money.of(standing.balance(), currency).rounded()).param("amount", amount)
+        .param("available", Money.of(standing.available(), currency).rounded());
+  }
+
   /** @param ownEntry write the posting's own register entry: false for a POS sale, whose caller writes one */
   private Outcome post(UnitOfWork uow, RequestContext rc, long invoiceId, Long expectedVersion, boolean ownEntry) {
     long companyId = rc.companyId();
@@ -513,6 +545,9 @@ public class SalesPostingService {
     BigDecimal rate = credited != null ? credited.exchangeRate()
         : company.exchangeRate(uow, companyId, currency, invoice.invoiceDate());
     Currency base = company.baseCurrency(uow, companyId);
+    if (ownEntry && !creditNote) {
+      checkCredit(uow, rc, customer, Money.of(total.amount().multiply(rate), base).rounded());
+    }
     String documentType = creditNote ? CREDIT_NOTE_TYPE : DOCUMENT_TYPE;
     String invoiceNo = numbers.next(uow, NumberRequest.of(companyId, documentType));
     SalesStockService.Moved moved = stock.move(uow, rc, stockPlan, invoice.invoiceDate(), documentType, invoiceId,
@@ -569,7 +604,8 @@ public class SalesPostingService {
     Long creditedEntry = credited == null ? null : findLedgerEntry.execute(uow, new FindLedgerEntryOperation.Input(
         companyId, RegisterSourceType.SALES_INVOICE, credited.id(), LedgerEntryType.INVOICE)).orElse(null);
     long ledgerEntryId = recordLedgerEntry.execute(uow, new CustomerLedgerRepository.NewEntry(companyId,
-        invoice.customerId(), invoice.invoiceDate(), creditNote ? LedgerEntryType.CREDIT_NOTE : LedgerEntryType.INVOICE,
+        invoice.customerId(), invoice.invoiceDate(), creditNote ? null : invoice.dueDate(),
+        creditNote ? LedgerEntryType.CREDIT_NOTE : LedgerEntryType.INVOICE,
         journal.receivables().amount().multiply(sign), null, RegisterSourceType.SALES_INVOICE, invoiceId, invoiceNo,
         null, creditedEntry, now, rc.userId()));
     Long siteId = siteOf(uow, companyId, invoice);

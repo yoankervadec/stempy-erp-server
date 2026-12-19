@@ -6,7 +6,25 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-19 (latest): journals, price changes and shelf labels in a product's units (step 6c)
+## 2026-12-19 (latest): customer balances, credit limits and payment terms (step 7a)
+
+POS step 7a, the first of sales on account. Full contract in API_GUIDE §5 (customers) and §13 (setup, drafts, posting,
+the customer ledger); design in ARCHITECTURE §33.15 step 7.
+
+- **A credit limit now opens an account**: a customer with no `creditLimit` doesn't buy on account, so posting a
+  back-office invoice to them is `409 NO_CREDIT_ACCOUNT`; above the limit (what they owe plus the invoice) it is
+  `409 OVER_CREDIT_LIMIT`. Show the `detail`: it names the customer and the amounts. A user with
+  `sales.invoice.overCreditLimit` (administrators) posts anyway. Credit notes are never refused. Say on the customer
+  card that an empty limit means "no account", not "no limit".
+- **Payment terms**: customers gain `paymentDays` (0 to 365, optional) and the sales setup `defaultPaymentDays`
+  (30). A new invoice's `dueDate` is the invoice date plus the customer's days, else the setup's; it can still be
+  changed on the draft. Both fields are in the layouts (customer "billing", setup "receivables").
+- **The customer's balance**: a new FactBox on customers and invoices (`customerBalance`, report
+  `salesCustomerBalance`): balance, credit limit, available credit, overdue, oldest due date, open entries, payment
+  terms. Needs `sales.customerLedger.read`. Nothing to build if FactBoxes are generic.
+- **Customer ledger entries** gain `dueDate` (a list column).
+
+## 2026-12-19: journals, price changes and shelf labels in a product's units (step 6c)
 
 POS step 6c, the last of step 6. Full contract in API_GUIDE §13b (inventory journals) and §13d (prices); design in
 ARCHITECTURE §33.17 and §33.15 step 6c.

@@ -20,8 +20,8 @@ public class CustomerLedgerRepository {
   public record OpenEntry(long id, long customerId, BigDecimal amount, BigDecimal openAmount) {
   }
 
-  /** A new entry, as written. */
-  public record NewEntry(long companyId, long customerId, LocalDate entryDate, LedgerEntryType type,
+  /** A new entry, as written. {@code dueDate} null: the entry date. */
+  public record NewEntry(long companyId, long customerId, LocalDate entryDate, LocalDate dueDate, LedgerEntryType type,
       BigDecimal amount, BigDecimal openAmount, RegisterSourceType sourceType, long sourceId, String sourceNo,
       Long customerOrderId, Long appliedToEntryId, Instant at, long userId) {
   }
@@ -30,6 +30,7 @@ public class CustomerLedgerRepository {
     return Insert.into(CustomerLedgerEntry.DEF)
         .set(CustomerLedgerEntry.CUSTOMER_ID, e.customerId())
         .set(CustomerLedgerEntry.ENTRY_DATE, e.entryDate())
+        .set(CustomerLedgerEntry.DUE_DATE, e.dueDate() != null ? e.dueDate() : e.entryDate())
         .set(CustomerLedgerEntry.ENTRY_TYPE, e.type())
         .set(CustomerLedgerEntry.AMOUNT, e.amount())
         .set(CustomerLedgerEntry.OPEN_AMOUNT, e.openAmount())
@@ -60,6 +61,32 @@ public class CustomerLedgerRepository {
         .where(CustomerLedgerEntry.ENTRY_TYPE.eq(type))
         .orderBy(CustomerLedgerEntry.DEF.id())
         .first(uow, companyId, CustomerLedgerEntry.DEF.id());
+  }
+
+  /**
+   * What is open on a customer's ledger (§33.15 step 7), owed above zero.
+   *
+   * @param overdue       what is open and owed past its due date ({@code asOf} after it; none counted without one)
+   * @param oldestDueDate the oldest due date of what is owed; null when nothing is
+   * @param openEntries   the entries not settled, credits included
+   */
+  public record Balance(BigDecimal balance, BigDecimal overdue, LocalDate oldestDueDate, long openEntries) {
+  }
+
+  /**
+   * @param current a locking read (FOR SHARE): the latest committed rows, not
+   *                the transaction's snapshot, as a credit check that waited
+   *                for the customer's lock needs
+   */
+  public Balance balance(UnitOfWork uow, long companyId, long customerId, LocalDate asOf, boolean current) {
+    return Jdbc.queryFirst(uow, """
+        SELECT COALESCE(SUM(open_amount), 0),
+               COALESCE(SUM(CASE WHEN open_amount > 0 AND due_date < ? THEN open_amount END), 0),
+               MIN(CASE WHEN open_amount > 0 THEN due_date END), COUNT(*)
+        FROM customer_ledger_entries
+        WHERE company_id = ? AND customer_id = ? AND open_amount <> 0""" + (current ? " FOR SHARE" : ""),
+        rs -> new Balance(rs.getBigDecimal(1), rs.getBigDecimal(2), rs.getObject(3, LocalDate.class), rs.getLong(4)),
+        asOf, companyId, customerId).orElseThrow();
   }
 
   public void updateOpen(UnitOfWork uow, WriteContext ctx, long id, BigDecimal openAmount) {

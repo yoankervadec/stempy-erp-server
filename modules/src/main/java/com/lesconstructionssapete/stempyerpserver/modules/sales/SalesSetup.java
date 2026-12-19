@@ -16,6 +16,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity
  */
 public final class SalesSetup extends StandardEntity {
 
+  /** The default payment terms without a setup, and a new setup's. */
+  public static final int DEFAULT_DAYS = 30;
+
   public static final EntityDefinition<SalesSetup> DEF = Entities.define("salesSetup", "sales_setup",
       SalesSetup::new);
 
@@ -35,6 +38,15 @@ public final class SalesSetup extends StandardEntity {
   /** Where a new invoice's stock leaves from (§30.8): an enabled, sellable location. Optional. */
   public static final Field<SalesSetup, Long> DEFAULT_LOCATION_ID = DEF.integer("defaultLocationId",
       "default_location_id", s -> s.defaultLocationId, (s, v) -> s.defaultLocationId = v);
+
+  /** A customer's payment terms when they have none of their own (§33.15 step 7): net days. */
+  public static final Field<SalesSetup, Long> DEFAULT_PAYMENT_DAYS = DEF.integer("defaultPaymentDays",
+      "default_payment_days", s -> s.defaultPaymentDays, (s, v) -> s.defaultPaymentDays = v)
+      .min("0").max("365");
+
+  static {
+    DEFAULT_PAYMENT_DAYS.defaultValue((long) DEFAULT_DAYS);
+  }
 
   public static final Relation<SalesSetup, Account> RECEIVABLES_ACCOUNT_REL = DEF.manyToOne("receivablesAccount",
       () -> Account.DEF, "receivables_account_id");
@@ -63,4 +75,5 @@ public final class SalesSetup extends StandardEntity {
   private Long qstAccountId;
   private Long pstAccountId;
   private Long defaultLocationId;
+  private Long defaultPaymentDays;
 }

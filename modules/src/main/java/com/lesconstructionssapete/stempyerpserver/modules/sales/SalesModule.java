@@ -17,6 +17,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.Inser
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordLedgerEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CheckCustomerInvoicesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindDefaultLocationOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindDefaultPaymentDaysOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCustomerBalanceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindSetupIdOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCommissionReportOperation;
@@ -98,6 +100,7 @@ public class SalesModule implements ERPModule {
   private final CustomerLedgerRepository ledgerRepository = new CustomerLedgerRepository();
   private SalesPostingService posting; // built in registerServices, used by registerRoutes
   private CommissionPostingService commissions; // likewise
+  private CustomerCreditService credit; // likewise
   private final Clock clock;
 
   public SalesModule(Clock clock) {
@@ -117,6 +120,8 @@ public class SalesModule implements ERPModule {
     permissions.declareEntity(LEDGER, "the customer ledger: what each customer owes, entry by entry", Action.READ);
     permissions.declare(SalesPostingService.POST_PERMISSION,
         "Post sales invoices: number them and record them in the general ledger");
+    permissions.declare(CustomerCreditService.OVER_LIMIT_PERMISSION,
+        "Post invoices past a customer's credit limit, or to a customer who doesn't buy on account");
     permissions.declare(CommissionService.READ, "See commission entries and the commissions report");
     permissions.declare(CommissionService.REASSIGN,
         "Move a posted invoice's lines to another sales staff member, and their commissions with them");
@@ -131,6 +136,10 @@ public class SalesModule implements ERPModule {
     InventoryApi inventory = serviceRegistry.get(InventoryApi.class);
     var recordEntry = new RecordRegisterEntryOperation(new RegisterRepository());
     var recordLedgerEntry = new RecordLedgerEntryOperation(ledgerRepository);
+    credit = new CustomerCreditService(serviceRegistry.get(UnitOfWorkFactory.class),
+        serviceRegistry.get(PermissionChecker.class), serviceRegistry.get(CustomersApi.class),
+        serviceRegistry.get(CompanyApi.class), new LoadCustomerBalanceOperation(ledgerRepository),
+        new FindDefaultPaymentDaysOperation(repository));
     commissions = new CommissionPostingService(serviceRegistry.get(StaffApi.class),
         new RecordCommissionsOperation(commissionRepository));
     posting = new SalesPostingService(serviceRegistry.get(UnitOfWorkFactory.class),
@@ -145,8 +154,9 @@ public class SalesModule implements ERPModule {
             new RecordLineStockOperation(repository)), inventory, recordEntry, recordLedgerEntry,
         new FindLedgerEntryOperation(ledgerRepository), new InsertSaleDraftOperation(repository),
         new LoadCreditOriginalsOperation(repository), new LoadCreditedLinesOperation(repository),
-        new InsertCreditDraftOperation(repository), new InvoicesOfLinesOperation(repository));
-    serviceRegistry.register(SalesApi.class, new SalesApiService(recordEntry, posting, recordLedgerEntry, clock));
+        new InsertCreditDraftOperation(repository), new InvoicesOfLinesOperation(repository), credit);
+    serviceRegistry.register(SalesApi.class, new SalesApiService(recordEntry, posting, recordLedgerEntry, credit,
+        clock));
     var hasInvoices = new CheckCustomerInvoicesOperation(repository);
     serviceRegistry.get(CustomersApi.class).addUsageCheck((uow, companyId, customerId) ->
         hasInvoices.execute(uow, new CheckCustomerInvoicesOperation.Input(companyId, customerId)));
@@ -193,6 +203,7 @@ public class SalesModule implements ERPModule {
         .collection(SalesInvoice.LINES_REL)
         .rules(new SalesInvoiceService(customers, items, serviceRegistry.get(PricingApi.class), taxes, company,
             findInvoice, staff, inventory, new FindDefaultLocationOperation(repository),
+            new FindDefaultPaymentDaysOperation(repository),
             new LoadCreditedLinesOperation(repository), new LoadCreditOriginalsOperation(repository)));
     documents.register(routes, INVOICES_PATH, invoices, INVOICE);
     // posted invoices and credit notes (§28.12): their own tables, read only but for their record actions; a
@@ -229,6 +240,8 @@ public class SalesModule implements ERPModule {
     new SalesStatisticsController(new SalesStatisticsService(uowFactory, permissions, company,
         new LoadSalesStatisticsOperation(repository), new LoadCustomerActivityOperation(repository)), entities)
         .register(routes);
+    // a customer's balance against their credit limit (§33.15 step 7): a report and FactBoxes
+    new CustomerBalanceController(credit, entities).register(routes);
     // commission entries; reassigning a posted invoice; the reports (§33.11). Sales staff are employees and
     // their plans the staff module's (StaffApi).
     entities.register(routes, "/sales/commission-entries", CommissionEntry.DEF, "sales.commission", Action.READ);
@@ -328,6 +341,7 @@ public class SalesModule implements ERPModule {
         .section("taxes", 2, SalesSetup.GST_ACCOUNT_ID, SalesSetup.HST_ACCOUNT_ID, SalesSetup.QST_ACCOUNT_ID,
             SalesSetup.PST_ACCOUNT_ID)
         .section("stock", 2, SalesSetup.DEFAULT_LOCATION_ID)
+        .section("receivables", 2, SalesSetup.DEFAULT_PAYMENT_DAYS)
         .collection(SalesSetup.CATEGORY_ACCOUNTS_REL, c -> c
             .columns(SalesCategoryAccount.PRODUCT_CATEGORY_ID, SalesCategoryAccount.REVENUE_ACCOUNT_ID).editable()));
   }

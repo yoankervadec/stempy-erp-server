@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxKind;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -40,6 +41,32 @@ public interface SalesApi {
   }
 
 
+  /** What a credit check found (§33.15 step 7). */
+  enum CreditOutcome {
+    /** Within the limit, or not raising what is owed. */
+    OK,
+    /** The customer has no credit limit: no buying on account. */
+    NO_ACCOUNT,
+    /** The balance plus the amount would be above the limit. */
+    OVER_LIMIT
+  }
+
+  /**
+   * A customer's credit as a check saw it, in the base currency.
+   *
+   * @param limit     null: no account
+   * @param balance   what is open on the ledger, owed above zero
+   * @param amount    what the check was for
+   * @param available the limit less the balance (below zero when already over); null without a limit
+   */
+  record CreditStanding(CreditOutcome outcome, BigDecimal limit, BigDecimal balance, BigDecimal amount,
+      BigDecimal available) {
+
+    public boolean ok() {
+      return outcome == CreditOutcome.OK;
+    }
+  }
+
   /** One register entry, with what it posted; returns its id. */
   long register(UnitOfWork uow, RequestContext rc, RegisterEntry entry);
 
@@ -68,6 +95,19 @@ public interface SalesApi {
    * its id. {@code payment.amount()} above zero.
    */
   long recordRefund(UnitOfWork uow, RequestContext rc, LedgerPayment payment);
+
+  /**
+   * Whether the customer may owe {@code amount} more on account (§33.15 step
+   * 7): their credit limit against what is open on their ledger, in the base
+   * currency. The customer's row is locked until the caller's transaction
+   * ends, so two sales on account of one customer are checked one after the
+   * other; the caller writes what raises the balance in the same
+   * transaction. Refuses nothing itself: the caller decides what a NO_ACCOUNT
+   * or OVER_LIMIT means (an approval at the till). Empty for no live customer
+   * of the company.
+   */
+  Optional<CreditStanding> creditCheck(UnitOfWork uow, long companyId, long customerId,
+      BigDecimal amount);
 
   /**
    * What returning units of posted invoice lines comes to (§28.7, §33.10),

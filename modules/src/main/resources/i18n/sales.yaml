@@ -970,3 +970,56 @@ postedSalesInvoiceLine.field.priceDate:
 postedSalesInvoiceLine.field.priceDateReasonCode:
   en: Past price reason
   fr: Raison du prix passé
+
+# ---- sales on account, step 7a: balances, credit limits, due dates (docs/ARCHITECTURE.md §33.15 step 7) ----
+
+salesSetup.field.defaultPaymentDays:
+  en: Default payment terms (days)
+  fr: Modalités de paiement par défaut (jours)
+salesSetup.section.receivables:
+  en: Receivables
+  fr: Comptes clients
+customerLedgerEntry.field.dueDate:
+  en: Due date
+  fr: Échéance
+report.salesCustomerBalance:
+  en: Customer balance
+  fr: Solde du client
+report.salesCustomerBalance.param.customerId:
+  en: Customer
+  fr: Client
+report.salesCustomerBalance.figure.balance:
+  en: Balance
+  fr: Solde
+report.salesCustomerBalance.figure.creditLimit:
+  en: Credit limit
+  fr: Limite de crédit
+report.salesCustomerBalance.figure.available:
+  en: Available credit
+  fr: Crédit disponible
+report.salesCustomerBalance.figure.overdue:
+  en: Overdue
+  fr: En retard
+report.salesCustomerBalance.figure.oldestDueDate:
+  en: Oldest due date
+  fr: Plus ancienne échéance
+report.salesCustomerBalance.figure.openEntries:
+  en: Open entries
+  fr: Écritures ouvertes
+report.salesCustomerBalance.figure.paymentDays:
+  en: Payment terms (days)
+  fr: Modalités de paiement (jours)
+customer.factbox.customerBalance:
+  en: Balance
+  fr: Solde
+salesInvoice.factbox.customerBalance:
+  en: Customer balance
+  fr: Solde du client
+postedSalesInvoice.factbox.customerBalance:
+  en: Customer balance
+  fr: Solde du client
+
+error.NO_CREDIT_ACCOUNT:
+  fr: "Le client {customerNo} n'a pas de limite de crédit : il n'achète pas à compte"
+error.OVER_CREDIT_LIMIT:
+  fr: "La facture de {amount} porte le solde du client {customerNo} ({balance}) au-delà de sa limite de crédit de {limit}"

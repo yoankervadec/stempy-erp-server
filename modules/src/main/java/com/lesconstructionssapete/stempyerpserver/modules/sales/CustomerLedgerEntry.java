@@ -29,6 +29,9 @@ public final class CustomerLedgerEntry extends StandardEntity {
       e -> e.customerId, (e, v) -> e.customerId = v).readOnly();
   public static final Field<CustomerLedgerEntry, LocalDate> ENTRY_DATE = DEF.date("entryDate", "entry_date",
       e -> e.entryDate, (e, v) -> e.entryDate = v).readOnly();
+  /** When it falls due, for the ageing: an invoice's due date; any other entry's own date (§33.15 step 7). */
+  public static final Field<CustomerLedgerEntry, LocalDate> DUE_DATE = DEF.date("dueDate", "due_date",
+      e -> e.dueDate, (e, v) -> e.dueDate = v).readOnly();
   public static final Field<CustomerLedgerEntry, LedgerEntryType> ENTRY_TYPE = DEF.enumeration("entryType",
       "entry_type", LedgerEntryType.class, e -> e.entryType, (e, v) -> e.entryType = v).readOnly();
   /** Signed: what the customer owes is above zero, what they paid or were credited below. */
@@ -61,12 +64,13 @@ public final class CustomerLedgerEntry extends StandardEntity {
     AMOUNT.money().rounded();
     OPEN_AMOUNT.money().rounded();
     DEF.titleField(SOURCE_NO)
-        .listColumns(ENTRY_DATE, CUSTOMER_ID, ENTRY_TYPE, SOURCE_NO, AMOUNT, OPEN_AMOUNT)
+        .listColumns(ENTRY_DATE, CUSTOMER_ID, ENTRY_TYPE, SOURCE_NO, DUE_DATE, AMOUNT, OPEN_AMOUNT)
         .defaultSort(SortKey.desc(ENTRY_DATE), SortKey.desc(DEF.id()));
   }
 
   private Long customerId;
   private LocalDate entryDate;
+  private LocalDate dueDate;
   private LedgerEntryType entryType;
   private BigDecimal amount;
   private BigDecimal openAmount;
