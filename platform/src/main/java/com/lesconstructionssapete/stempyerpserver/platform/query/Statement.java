@@ -43,17 +43,87 @@ record Statement(String sql, List<Bind> binds) {
     }
   }
 
+  /** A single-row INSERT into a table with an AUTO_INCREMENT key: the new key. */
+  long insert(UnitOfWork uow) {
+    return insertAll(uow, List.of(this)).get(0);
+  }
+
+  /**
+   * One JDBC batch of INSERTs sharing their SQL: the new keys, in order. The
+   * driver rewrites it into one multi-row INSERT (rewriteBatchedStatements).
+   */
+  static List<Long> insertAll(UnitOfWork uow, List<Statement> rows) {
+    if (rows.isEmpty()) {
+      return List.of();
+    }
+    String sql = sharedSql(rows);
+    try (PreparedStatement ps = uow.connection().prepareStatement(sql, java.sql.Statement.RETURN_GENERATED_KEYS)) {
+      for (Statement row : rows) {
+        row.bind(ps);
+        ps.addBatch();
+      }
+      ps.executeBatch();
+      List<Long> keys = new ArrayList<>(rows.size());
+      try (ResultSet rs = ps.getGeneratedKeys()) {
+        while (rs.next()) {
+          keys.add(rs.getLong(1));
+        }
+      }
+      if (keys.size() != rows.size()) {
+        throw new DataAccessException(rows.size() + " rows inserted but " + keys.size() + " keys returned",
+            new SQLException(sql));
+      }
+      return keys;
+    } catch (SQLException e) {
+      throw new DataAccessException(e);
+    }
+  }
+
+  /** One JDBC batch of UPDATEs sharing their SQL: the rows each changed, in order. */
+  static int[] updateAll(UnitOfWork uow, List<Statement> rows) {
+    if (rows.isEmpty()) {
+      return new int[0];
+    }
+    String sql = sharedSql(rows);
+    try (PreparedStatement ps = uow.connection().prepareStatement(sql)) {
+      for (Statement row : rows) {
+        row.bind(ps);
+        ps.addBatch();
+      }
+      return ps.executeBatch();
+    } catch (SQLException e) {
+      throw new DataAccessException(e);
+    }
+  }
+
+  /** A batch runs one SQL text: each row must set the same fields, its conditions of the same shape. */
+  private static String sharedSql(List<Statement> rows) {
+    String sql = rows.get(0).sql();
+    for (int i = 1; i < rows.size(); i++) {
+      if (!rows.get(i).sql().equals(sql)) {
+        throw new IllegalArgumentException("row " + i + " of a batch differs from row 0: every row must set the"
+            + " same fields, and its conditions have the same shape (same IN sizes)\n  row 0: " + sql
+            + "\n  row " + i + ": " + rows.get(i).sql());
+      }
+    }
+    return sql;
+  }
+
   private PreparedStatement prepare(UnitOfWork uow) throws SQLException {
     PreparedStatement ps = uow.connection().prepareStatement(sql);
     try {
-      int index = 1;
-      for (Bind bind : binds) {
-        bind.apply(ps, index++);
-      }
+      bind(ps);
       return ps;
     } catch (SQLException | RuntimeException e) {
       ps.close();
       throw e;
+    }
+  }
+
+  private void bind(PreparedStatement ps) throws SQLException {
+    int index = 1;
+    for (Bind bind : binds) {
+      bind.apply(ps, index++);
     }
   }
 

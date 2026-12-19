@@ -118,7 +118,7 @@ public class TaxSetupService {
     String code = r.code(uow, ctx, Table.GROUP);
     String description = r.text("description", false, 255);
     boolean enabled = r.bool("isEnabled", true);
-    List<CreateTaxRowOperation.GroupLine> lines = new ArrayList<>();
+    List<TaxSetupRepository.GroupLine> lines = new ArrayList<>();
     JsonNode raw = row.path("lines");
     if (!raw.isMissingNode() && !raw.isArray()) {
       r.v.add("lines", "INVALID_TYPE", "must be a list of {taxRateId, sortOrder}");
@@ -136,7 +136,7 @@ public class TaxSetupService {
         if (rate != null && !rates.add(rate)) {
           r.v.add(at + "taxRateId", "DUPLICATE_RATE", "the group already holds this rate");
         } else if (rate != null) {
-          lines.add(new CreateTaxRowOperation.GroupLine(rate, sortOrder));
+          lines.add(new TaxSetupRepository.GroupLine(rate, sortOrder));
         }
       }
       i++;

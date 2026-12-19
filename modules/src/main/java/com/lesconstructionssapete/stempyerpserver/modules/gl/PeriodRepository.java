@@ -10,6 +10,8 @@ import java.util.Optional;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Insert;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
 /** SQL for gl_fiscal_years and gl_periods. */
 public class PeriodRepository {
@@ -55,19 +57,30 @@ public class PeriodRepository {
           FROM gl_fiscal_years WHERE company_id = ? ORDER BY start_date""", PeriodRepository::year, companyId);
   }
 
-  public long insertFiscalYear(UnitOfWork uow, long companyId, LocalDate start, LocalDate end, long userId,
-      Instant now) {
-    return Jdbc.insert(uow, """
-        INSERT INTO gl_fiscal_years (company_id, start_date, end_date, created_at, created_by)
-        VALUES (?, ?, ?, ?, ?)""", companyId, start, end, now, userId);
+  public long insertFiscalYear(UnitOfWork uow, WriteContext ctx, LocalDate start, LocalDate end) {
+    return Insert.into(FiscalYear.DEF)
+        .set(FiscalYear.START_DATE, start)
+        .set(FiscalYear.END_DATE, end)
+        .set(FiscalYear.CREATED_AT, ctx.now())
+        .set(FiscalYear.CREATED_BY, ctx.userId())
+        .run(uow, ctx);
   }
 
-  public void insertPeriod(UnitOfWork uow, long companyId, long fiscalYearId, int periodNo, LocalDate start,
-      LocalDate end, long userId, Instant now) {
-    Jdbc.insert(uow, """
-        INSERT INTO gl_periods (company_id, fiscal_year_id, period_no, start_date, end_date, status, version,
-          created_at, created_by)
-        VALUES (?, ?, ?, ?, ?, 'OPEN', 0, ?, ?)""", companyId, fiscalYearId, periodNo, start, end, now, userId);
+  /** A period to create: its number in the year and its dates. */
+  public record NewPeriod(int periodNo, LocalDate start, LocalDate end) {
+  }
+
+  /** The year's periods, open, in one batch. */
+  public void insertPeriods(UnitOfWork uow, WriteContext ctx, long fiscalYearId, List<NewPeriod> periods) {
+    Insert.into(Period.DEF)
+        .set(Period.FISCAL_YEAR_ID, fiscalYearId)
+        .set(Period.STATUS, PeriodStatus.OPEN)
+        .set(Period.CREATED_AT, ctx.now())
+        .set(Period.CREATED_BY, ctx.userId())
+        .runAll(uow, ctx, periods, (row, p) -> row
+            .set(Period.PERIOD_NO, (long) p.periodNo())
+            .set(Period.START_DATE, p.start())
+            .set(Period.END_DATE, p.end()));
   }
 
   /** Every period of the company, by date. */

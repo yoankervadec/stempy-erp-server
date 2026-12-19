@@ -1,17 +1,19 @@
 package com.lesconstructionssapete.stempyerpserver.platform.query;
 
-import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Condition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.FieldType;
+import com.lesconstructionssapete.stempyerpserver.platform.write.ServerColumns;
 import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
 /**
@@ -88,6 +90,36 @@ public final class Update<E> {
     return statement(ctx).update(uow);
   }
 
+  /**
+   * An update per item, in one batch: what this builder sets and its
+   * conditions, plus what {@code fill} adds for the item (every item must set
+   * the same fields and give conditions of the same shape). The rows each
+   * changed, in the items' order; nothing runs for no items.
+   *
+   * <pre>
+   * Update.of(ProductBarcode.DEF).runAll(uow, ctx, rows, (u, r) -&gt; u
+   *     .set(ProductBarcode.IS_PRIMARY, r.id() == keep)
+   *     .where(ProductBarcode.DEF.id().eq(r.id())));
+   * </pre>
+   */
+  public <T> int[] runAll(UnitOfWork uow, WriteContext ctx, Collection<? extends T> items,
+      BiConsumer<Update<E>, ? super T> fill) {
+    return Statement.updateAll(uow, statements(ctx, items, fill));
+  }
+
+  <T> List<Statement> statements(WriteContext ctx, Collection<? extends T> items,
+      BiConsumer<Update<E>, ? super T> fill) {
+    List<Statement> rows = new ArrayList<>(items.size());
+    for (T item : items) {
+      Update<E> row = new Update<>(def, softDelete);
+      row.assignments.putAll(assignments);
+      row.where.addAll(where);
+      fill.accept(row, item);
+      rows.add(row.statement(ctx));
+    }
+    return rows;
+  }
+
   Statement statement(WriteContext ctx) {
     if (where.isEmpty()) {
       throw new IllegalStateException("UPDATE " + def.table() + " needs a condition");
@@ -101,22 +133,10 @@ public final class Update<E> {
       sets.add(a.field().column() + " = ?");
       binds.add(new Bind(a.field().type(), a.value()));
     }
-    Instant now = ctx.now();
     if (softDelete) {
-      sets.add(def.softDeleteColumn() + " = ?");
-      binds.add(new Bind(FieldType.INSTANT, now));
-      sets.add(def.liveKeyColumn() + " = NULL");
+      ServerColumns.onSoftDelete(def, ctx, sets, binds);
     }
-    if (def.updatedAtColumn() != null) {
-      sets.add(def.updatedAtColumn() + " = ?");
-      binds.add(new Bind(FieldType.INSTANT, now));
-      sets.add(def.updatedByColumn() + " = ?");
-      binds.add(new Bind(FieldType.LONG, ctx.userId()));
-    }
-    if (def.versionField() != null) {
-      String v = def.versionField().column();
-      sets.add(v + " = " + v + " + 1");
-    }
+    ServerColumns.onUpdate(def, ctx, sets, binds);
 
     StringBuilder sql = new StringBuilder("UPDATE ").append(def.table())
         .append(" SET ").append(String.join(", ", sets))

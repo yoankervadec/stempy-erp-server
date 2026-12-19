@@ -35,6 +35,11 @@ public final class Period {
       "status_changed_at", p -> p.statusChangedAt, (p, v) -> p.statusChangedAt = v).readOnly();
   public static final Field<Period, Long> STATUS_CHANGED_BY = DEF.integer("statusChangedBy", "status_changed_by",
       p -> p.statusChangedBy, (p, v) -> p.statusChangedBy = v).readOnly();
+  /** Written when the year is created (PeriodRepository.insertPeriods); not shown to clients. */
+  public static final Field<Period, Instant> CREATED_AT = DEF.instant("createdAt", "created_at", p -> p.createdAt,
+      (p, v) -> p.createdAt = v).internal();
+  public static final Field<Period, Long> CREATED_BY = DEF.integer("createdBy", "created_by", p -> p.createdBy,
+      (p, v) -> p.createdBy = v).internal();
 
   public static final Relation<Period, FiscalYear> FISCAL_YEAR_REL = DEF.manyToOne("fiscalYear",
       () -> FiscalYear.DEF, "fiscal_year_id");
@@ -55,4 +60,6 @@ public final class Period {
   private Long version;
   private Instant statusChangedAt;
   private Long statusChangedBy;
+  private Instant createdAt;
+  private Long createdBy;
 }

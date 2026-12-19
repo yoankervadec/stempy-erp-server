@@ -34,7 +34,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.query.Bind;
 public final class WriteBuilder {
 
   /** live_key of a live row; NULL once deleted (docs/ARCHITECTURE.md §35.5). */
-  public static final long LIVE = 1L;
+  public static final long LIVE = ServerColumns.LIVE;
 
   public <E> SQLWrite<E> insert(EntityDefinition<E> def, Map<String, ?> body, WriteContext ctx,
       FieldAccess access) {
@@ -73,18 +73,7 @@ public final class WriteBuilder {
       columns.add(f.column());
       binds.add(new Bind(f.type(), v));
     });
-    if (def.versionField() != null) {
-      columns.add(def.versionField().column());
-      binds.add(new Bind(FieldType.LONG, 0L));
-    }
-    columns.add(def.companyColumn());
-    binds.add(new Bind(FieldType.LONG, def.companyFor(ctx.companyId())));
-    if (def.liveKeyColumn() != null) {
-      columns.add(def.liveKeyColumn());
-      binds.add(new Bind(FieldType.LONG, LIVE));
-    }
-    addAudit(def.createdAtColumn(), def.createdByColumn(), ctx, columns, binds);
-    addAudit(def.updatedAtColumn(), def.updatedByColumn(), ctx, columns, binds);
+    ServerColumns.onInsert(def, ctx, columns, binds);
 
     String sql = "INSERT INTO " + def.table() + " (" + String.join(", ", columns) + ") VALUES ("
         + String.join(", ", columns.stream().map(c -> "?").toList()) + ")";
@@ -131,13 +120,11 @@ public final class WriteBuilder {
 
   /** Sets the soft-delete column and clears live_key; refuses entities without one. */
   public <E> SQLWrite<E> softDelete(EntityDefinition<E> def, long id, Long expectedVersion, WriteContext ctx) {
-    if (def.softDeleteColumn() == null) {
-      throw new IllegalStateException(def.name() + " has no soft-delete column");
-    }
+    List<String> sets = new ArrayList<>();
+    List<Bind> binds = new ArrayList<>();
+    ServerColumns.onSoftDelete(def, ctx, sets, binds);
     requireVersion(def, expectedVersion);
-    return guarded(def, id, expectedVersion, ctx,
-        new ArrayList<>(List.of(def.softDeleteColumn() + " = ?", def.liveKeyColumn() + " = NULL")),
-        new ArrayList<>(List.of(new Bind(FieldType.INSTANT, ctx.now()))), Map.of());
+    return guarded(def, id, expectedVersion, ctx, sets, binds, Map.of());
   }
 
   // ---- internals ----
@@ -218,16 +205,7 @@ public final class WriteBuilder {
 
   private static <E> SQLWrite<E> guarded(EntityDefinition<E> def, long id, Long expectedVersion, WriteContext ctx,
       List<String> set, List<Bind> binds, Map<Field<E, ?>, Object> values) {
-    if (def.updatedAtColumn() != null) {
-      set.add(def.updatedAtColumn() + " = ?");
-      binds.add(new Bind(FieldType.INSTANT, ctx.now()));
-      set.add(def.updatedByColumn() + " = ?");
-      binds.add(new Bind(FieldType.LONG, ctx.userId()));
-    }
-    if (def.versionField() != null) {
-      String v = def.versionField().column();
-      set.add(v + " = " + v + " + 1");
-    }
+    ServerColumns.onUpdate(def, ctx, set, binds);
 
     StringBuilder where = new StringBuilder(def.id().column()).append(" = ?");
     List<Bind> whereBinds = new ArrayList<>(List.of(new Bind(FieldType.LONG, id)));
@@ -251,16 +229,6 @@ public final class WriteBuilder {
     String sql = "UPDATE " + def.table() + " SET " + String.join(", ", set) + " WHERE " + where;
     return new SQLWrite<>(def, sql, binds, values, existsSql, existsBinds, beforeSql,
         beforeSql == null ? List.of() : existsBinds);
-  }
-
-  private static void addAudit(String atColumn, String byColumn, WriteContext ctx, List<String> columns,
-      List<Bind> binds) {
-    if (atColumn != null) {
-      columns.add(atColumn);
-      binds.add(new Bind(FieldType.INSTANT, ctx.now()));
-      columns.add(byColumn);
-      binds.add(new Bind(FieldType.LONG, ctx.userId()));
-    }
   }
 
   private static void requireVersion(EntityDefinition<?> def, Long expectedVersion) {
