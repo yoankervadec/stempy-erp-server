@@ -9,6 +9,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.gl.AccountRepository;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
 
 /**
@@ -46,7 +47,7 @@ public class CreateAccountOperation implements Operation<CreateAccountOperation.
       }
     }
     v.throwIfInvalid();
-    long id = repository.insert(uow, in.companyId(), f, in.userId(), in.now());
+    long id = repository.insert(uow, new WriteContext(in.companyId(), in.userId(), in.now()), f);
     audit.record(uow, new AuditEntry(Account.DEF.name(), id, in.companyId(), AuditEntry.CREATED, in.userId(),
         in.requestId(), in.now(), AccountFields.changes(null, f)));
     return id;

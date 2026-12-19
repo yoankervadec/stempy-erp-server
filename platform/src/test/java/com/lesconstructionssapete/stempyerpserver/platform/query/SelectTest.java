@@ -49,6 +49,23 @@ class SelectTest {
   }
 
   @Test
+  void anOffsetPagesAfterTheLimit() {
+    Statement s = Select.from(TestWidget.DEF).orderByDesc(TestWidget.ID).offset(20).statement(42L, List.of(), 10);
+
+    assertEquals("SELECT 1 FROM widget WHERE company_id = ? ORDER BY id DESC LIMIT ? OFFSET ?", s.sql());
+    assertEquals(List.of(42L, 10L, 20L), values(s));
+    assertThrows(IllegalStateException.class,
+        () -> Select.from(TestWidget.DEF).offset(5).statement(42L, List.of(), null));
+  }
+
+  @Test
+  void forShareTakesASharedLock() {
+    Statement s = Select.from(TestWidget.DEF).forShare().statement(42L, List.of(), null);
+
+    assertEquals("SELECT 1 FROM widget WHERE company_id = ? FOR SHARE", s.sql());
+  }
+
+  @Test
   void notEqualsIsNullSafe() {
     Statement s = Select.from(TestWidget.DEF).where(TestWidget.NAME.ne("a")).statement(42L, List.of(), 1);
 

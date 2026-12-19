@@ -44,16 +44,30 @@ public final class Update<E> {
 
   private final EntityDefinition<E> def;
   private final boolean softDelete;
+  private final boolean touch;
   private final Map<Field<E, ?>, Assignment<E, ?>> assignments = new LinkedHashMap<>();
   private final List<Condition<E>> where = new ArrayList<>();
 
-  private Update(EntityDefinition<E> def, boolean softDelete) {
+  private Update(EntityDefinition<E> def, boolean softDelete, boolean touch) {
     this.def = Objects.requireNonNull(def, "def");
     this.softDelete = softDelete;
+    this.touch = touch;
   }
 
   public static <E> Update<E> of(EntityDefinition<E> def) {
-    return new Update<>(def, false);
+    return new Update<>(def, false, false);
+  }
+
+  /**
+   * Moves only the version and updated_* on, for a change kept in other
+   * tables that is still a change to this row (a document's lines, an
+   * account's dimension rules). Fields may be set too.
+   */
+  public static <E> Update<E> touch(EntityDefinition<E> def) {
+    if (def.versionField() == null && def.updatedAtColumn() == null) {
+      throw new IllegalStateException(def.name() + " has no version or updated_at to move on");
+    }
+    return new Update<>(def, false, true);
   }
 
   /**
@@ -64,7 +78,7 @@ public final class Update<E> {
     if (def.softDeleteColumn() == null) {
       throw new IllegalStateException(def.name() + " has no soft delete");
     }
-    return new Update<>(def, true);
+    return new Update<>(def, true, false);
   }
 
   /**
@@ -111,7 +125,7 @@ public final class Update<E> {
       BiConsumer<Update<E>, ? super T> fill) {
     List<Statement> rows = new ArrayList<>(items.size());
     for (T item : items) {
-      Update<E> row = new Update<>(def, softDelete);
+      Update<E> row = new Update<>(def, softDelete, touch);
       row.assignments.putAll(assignments);
       row.where.addAll(where);
       fill.accept(row, item);
@@ -124,7 +138,7 @@ public final class Update<E> {
     if (where.isEmpty()) {
       throw new IllegalStateException("UPDATE " + def.table() + " needs a condition");
     }
-    if (assignments.isEmpty() && !softDelete) {
+    if (assignments.isEmpty() && !softDelete && !touch) {
       throw new IllegalStateException("UPDATE " + def.table() + " sets nothing");
     }
     List<String> sets = new ArrayList<>();

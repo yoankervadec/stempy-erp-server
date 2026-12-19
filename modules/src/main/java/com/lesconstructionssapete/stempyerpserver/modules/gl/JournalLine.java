@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.gl;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
@@ -32,6 +33,11 @@ public final class JournalLine {
       l -> l.description, (l, v) -> l.description = v).readOnly();
   public static final Field<JournalLine, Long> DIMENSION_SET_ID = DEF.integer("dimensionSetId", "dimension_set_id",
       l -> l.dimensionSetId, (l, v) -> l.dimensionSetId = v).readOnly();
+  /** The entry's poster and time (JournalRepository.insertLines); not shown to clients. */
+  public static final Field<JournalLine, Instant> CREATED_AT = DEF.instant("createdAt", "created_at",
+      l -> l.createdAt, (l, v) -> l.createdAt = v).internal();
+  public static final Field<JournalLine, Long> CREATED_BY = DEF.integer("createdBy", "created_by", l -> l.createdBy,
+      (l, v) -> l.createdBy = v).internal();
 
   public static final Relation<JournalLine, JournalEntry> ENTRY_REL = DEF.manyToOne("entry",
       () -> JournalEntry.DEF, "entry_id");
@@ -54,4 +60,6 @@ public final class JournalLine {
   private BigDecimal credit;
   private String description;
   private Long dimensionSetId;
+  private Instant createdAt;
+  private Long createdBy;
 }

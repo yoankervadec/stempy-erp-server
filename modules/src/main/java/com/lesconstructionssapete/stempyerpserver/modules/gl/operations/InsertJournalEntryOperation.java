@@ -14,6 +14,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.gl.StoredEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
 
 /**
@@ -39,13 +40,10 @@ public class InsertJournalEntryOperation implements Operation<InsertJournalEntry
 
   @Override
   public Long execute(UnitOfWork uow, Input in) {
-    long id = repository.insertEntry(uow, in.companyId(), in.entryNo(), in.postingDate(), in.periodId(),
-        in.description(), in.sourceType(), in.sourceId(), in.sourceNo(), in.reversalOfId(), in.currency(),
-        in.total(), in.now(), in.userId());
-    int lineNo = 0;
-    for (PostingLine line : in.lines()) {
-      repository.insertLine(uow, id, ++lineNo, in.companyId(), in.postingDate(), line, in.userId(), in.now());
-    }
+    WriteContext ctx = new WriteContext(in.companyId(), in.userId(), in.now());
+    long id = repository.insertEntry(uow, ctx, in.entryNo(), in.postingDate(), in.periodId(), in.description(),
+        in.sourceType(), in.sourceId(), in.sourceNo(), in.reversalOfId(), in.currency(), in.total());
+    repository.insertLines(uow, ctx, id, in.postingDate(), in.lines());
     Map<String, FieldChange> changes = new LinkedHashMap<>();
     changes.put("entryNo", new FieldChange(null, in.entryNo()));
     changes.put("postingDate", new FieldChange(null, in.postingDate().toString()));

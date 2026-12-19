@@ -62,7 +62,8 @@ public class AccountService implements RecordRules {
     if (!(row.get("id") instanceof Number id)) {
       return Set.of();
     }
-    DescribeAccountLocksOperation.Locks locks = describeLocks.execute(uow, id.longValue());
+    DescribeAccountLocksOperation.Locks locks = describeLocks.execute(uow,
+        new DescribeAccountLocksOperation.Input(rc.companyId(), id.longValue()));
     Set<String> out = new TreeSet<>();
     if (locks.hasPostings()) {
       out.add(Account.ACCOUNT_TYPE.name());

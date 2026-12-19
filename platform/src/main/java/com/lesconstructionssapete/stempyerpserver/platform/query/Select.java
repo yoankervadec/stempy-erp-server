@@ -41,7 +41,8 @@ public final class Select<E> {
   private final List<Condition<E>> where = new ArrayList<>();
   private final List<String> order = new ArrayList<>();
   private Integer limit;
-  private boolean forUpdate;
+  private long offset;
+  private String lock = "";
   private boolean includeDeleted;
 
   private Select(EntityDefinition<E> def) {
@@ -76,9 +77,27 @@ public final class Select<E> {
     return this;
   }
 
+  /** Skips the first rows (paging): give an order, and a limit. */
+  public Select<E> offset(long offset) {
+    if (offset < 0) {
+      throw new IllegalArgumentException("offset must be at least 0, not " + offset);
+    }
+    this.offset = offset;
+    return this;
+  }
+
   /** Locks the rows read until the transaction ends (FOR UPDATE). */
   public Select<E> forUpdate() {
-    this.forUpdate = true;
+    this.lock = " FOR UPDATE";
+    return this;
+  }
+
+  /**
+   * Takes a shared lock on the rows read until the transaction ends (FOR
+   * SHARE): others may read them, none may change them.
+   */
+  public Select<E> forShare() {
+    this.lock = " FOR SHARE";
     return this;
   }
 
@@ -149,10 +168,14 @@ public final class Select<E> {
     if (rowLimit != null) {
       sql.append(" LIMIT ?");
       binds.add(new Bind(FieldType.LONG, (long) rowLimit));
+      if (offset > 0) {
+        sql.append(" OFFSET ?");
+        binds.add(new Bind(FieldType.LONG, offset));
+      }
+    } else if (offset > 0) {
+      throw new IllegalStateException("an offset needs a limit");
     }
-    if (forUpdate) {
-      sql.append(" FOR UPDATE");
-    }
+    sql.append(lock);
     return new Statement(sql.toString(), binds);
   }
 }

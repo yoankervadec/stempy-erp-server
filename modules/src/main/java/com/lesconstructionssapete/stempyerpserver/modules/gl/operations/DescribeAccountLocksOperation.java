@@ -6,10 +6,14 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /**
  * What an account's history freezes (docs/ARCHITECTURE.md §22.2): postings
- * fix its type and heading flag, sub-accounts keep it a heading. Input: the
- * account id.
+ * fix its type and heading flag, sub-accounts keep it a heading, within the
+ * account's company.
  */
-public class DescribeAccountLocksOperation implements Operation<Long, DescribeAccountLocksOperation.Locks> {
+public class DescribeAccountLocksOperation implements Operation<DescribeAccountLocksOperation.Input,
+    DescribeAccountLocksOperation.Locks> {
+
+  public record Input(long companyId, long accountId) {
+  }
 
   public record Locks(boolean hasPostings, boolean hasChildren) {
   }
@@ -21,7 +25,8 @@ public class DescribeAccountLocksOperation implements Operation<Long, DescribeAc
   }
 
   @Override
-  public Locks execute(UnitOfWork uow, Long accountId) {
-    return new Locks(repository.hasPostings(uow, accountId), repository.hasChildren(uow, accountId));
+  public Locks execute(UnitOfWork uow, Input in) {
+    return new Locks(repository.hasPostings(uow, in.companyId(), in.accountId()),
+        repository.hasChildren(uow, in.companyId(), in.accountId()));
   }
 }

@@ -15,6 +15,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.gl.StoredAccount;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
@@ -77,7 +78,7 @@ public class ReplaceDimensionRulesOperation implements Operation<ReplaceDimensio
     dimensions.deleteRules(uow, account.companyId(), account.id());
     byId.forEach((dimensionId, rule) -> dimensions.insertRule(uow, account.companyId(), account.id(), dimensionId, rule,
         in.userId(), in.now()));
-    accounts.touch(uow, account.companyId(), account.id(), in.userId(), in.now());
+    accounts.touch(uow, new WriteContext(account.companyId(), in.userId(), in.now()), account.id());
     audit.record(uow, new AuditEntry(Account.DEF.name(), account.id(), account.companyId(), AuditEntry.UPDATED,
         in.userId(), in.requestId(), in.now(), Map.of("dimensionRules", new FieldChange(before, after))));
     return null;
