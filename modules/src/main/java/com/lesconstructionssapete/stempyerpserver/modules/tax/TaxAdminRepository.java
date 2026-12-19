@@ -4,6 +4,7 @@ import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
 
 /**
  * What the tax admin rules ask the database (docs/ARCHITECTURE.md §19.6),
@@ -23,15 +24,12 @@ public class TaxAdminRepository {
 
   /** Whether a live rule names the group. */
   public boolean groupInUse(UnitOfWork uow, long companyId, long groupId) {
-    return Jdbc.queryFirst(uow, """
-        SELECT 1 FROM tax_rules WHERE company_id = ? AND tax_group_id = ? AND deleted_at IS NULL LIMIT 1""",
-        rs -> true, companyId, groupId).isPresent();
+    return Select.from(TaxRule.DEF).where(TaxRule.TAX_GROUP_ID.eq(groupId)).exists(uow, companyId);
   }
 
   /** The jurisdiction's parent; empty for a top one (or an unknown id). */
   public Optional<Long> jurisdictionParent(UnitOfWork uow, long companyId, long jurisdictionId) {
-    return Jdbc.queryFirst(uow, """
-        SELECT parent_id FROM tax_jurisdictions WHERE company_id = ? AND id = ? AND parent_id IS NOT NULL""",
-        rs -> rs.getLong(1), companyId, jurisdictionId);
+    return Select.from(TaxJurisdiction.DEF).where(TaxJurisdiction.DEF.id().eq(jurisdictionId))
+        .first(uow, companyId, TaxJurisdiction.PARENT_ID);
   }
 }
