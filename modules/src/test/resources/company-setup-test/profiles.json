@@ -1,6 +1,8 @@
-// Test profiles for CompanySetupMySqlTest: a profile with a bad row, and one with number series.
+// Test profiles for CompanySetupMySqlTest: a profile with a bad row, one with number series, one with
+// permission patterns.
 {
   "base": {"description": {"fr": "Base", "en": "Base"}},
   "broken": {"description": "A good row, then a bad one"},
-  "series": {"description": "A web store's invoice series"}
+  "series": {"description": "A web store's invoice series"},
+  "patterns": {"description": "A role given by permission patterns"}
 }

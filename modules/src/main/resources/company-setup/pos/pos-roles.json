@@ -1,10 +1,19 @@
-// Two POS roles to start from (docs/ARCHITECTURE.md §37.2). A cashier sells; a supervisor has every POS
-// permission, those of future releases included. Permissions are declared by the steps that use them.
+// POS roles to start from (docs/ARCHITECTURE.md §37.2). A cashier sells; a senior cashier also runs the
+// drawer and handles the everyday exceptions; a supervisor has every POS permission, those of future
+// releases included. Permissions may be patterns (§34.7).
 [
   {
     "code": "CASHIER",
     "name": { "fr": "Caissier", "en": "Cashier" },
     "permissions": ["pos.sale.make"]
+  },
+  {
+    "code": "SENIOR_CASHIER",
+    "name": { "fr": "Caissier principal", "en": "Senior cashier" },
+    "permissions": [
+      "pos.sale.make", "pos.session.*", "pos.cash.drop", "pos.cash.noSale", "pos.report.read",
+      "pos.receipt.reprint", "pos.transaction.void", "pos.return.make"
+    ]
   },
   {
     "code": "SUPERVISOR",

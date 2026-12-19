@@ -1,0 +1,9 @@
+// A role whose list has a pattern, an exclusion, a pattern matching nothing, a name no module declares
+// and a POS permission: what can't be given is left out with a warning.
+[
+  {
+    "code": "GL_READER",
+    "name": "General ledger reader",
+    "permissions": ["gl.*.read", "!gl.report.read", "nope.*.read", "gl.nope.read", "pos.sale.make"]
+  }
+]

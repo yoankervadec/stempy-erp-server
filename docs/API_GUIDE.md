@@ -1118,7 +1118,7 @@ Changes made through these routes apply on the user's next request. Changes made
 
 Install administration (docs/ARCHITECTURE.md §34): requests in the **SYSTEM company** (`X-Company-Id: 1`) only. Anywhere else these routes answer `403 SYSTEM_COMPANY_REQUIRED`, whatever your roles hold there. In the SYSTEM company you need `system.company.create` (create) or `system.company.setUp` (add profiles); either lists the profiles.
 
-A company starts from **setup profiles**: data shipped with the server that fills it. `base` is always applied (the `ADMINISTRATOR` role with every permission, units of measure, the base currency); today the others are `ca-tax` (Canadian sales taxes), `ca-accounts` (a small chart of accounts with the sales and inventory posting setup) and `pos` (the POS accounts, setup, tender types and the CASHIER and SUPERVISOR POS roles; it requires `ca-accounts`, applied first).
+A company starts from **setup profiles**: data shipped with the server that fills it. `base` is always applied (the `ADMINISTRATOR` role with every permission, units of measure, the base currency); today the others are `ca-tax` (Canadian sales taxes), `ca-accounts` (a small chart of accounts with the sales and inventory posting setup) `pos` (the POS accounts, setup, tender types and the CASHIER, SENIOR_CASHIER and SUPERVISOR POS roles; it requires `ca-accounts`, applied first) and `standard-roles` (ten back-office roles for any kind of business: CONTROLLER, ACCOUNTANT, AR_CLERK, SALES_REP, SALES_MANAGER, PRODUCT_MANAGER, INVENTORY_MANAGER, INVENTORY_CLERK, STORE_MANAGER, AUDITOR). A role a profile created is an ordinary role: change it with `/access/roles` like any other.
 
 ```http
 GET  /system/setup-profiles

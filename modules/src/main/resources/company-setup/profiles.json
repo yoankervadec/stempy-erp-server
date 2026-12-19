@@ -26,9 +26,16 @@
   },
   "pos": {
     "description": {
-      "fr": "Le point de vente : ses comptes (fonds de caisse, coffre, écarts de caisse, arrondi, dépôts), les modes de paiement courants et les rôles PDV CASHIER et SUPERVISOR",
-      "en": "The point of sale: its accounts (till, safe, cash over and short, rounding, deposits), the common tenders and the CASHIER and SUPERVISOR POS roles"
+      "fr": "Le point de vente : ses comptes (fonds de caisse, coffre, écarts de caisse, arrondi, dépôts), les modes de paiement courants et les rôles PDV CASHIER, SENIOR_CASHIER et SUPERVISOR",
+      "en": "The point of sale: its accounts (till, safe, cash over and short, rounding, deposits), the common tenders and the CASHIER, SENIOR_CASHIER and SUPERVISOR POS roles"
     },
     "requires": ["ca-accounts"]
+  },
+  "standard-roles": {
+    "description": {
+      "fr": "Des rôles courants, pour tout genre d'entreprise : contrôleur, comptable, commis aux comptes clients, représentant, directeur des ventes, gestionnaire de produits, gestionnaire des stocks, commis d'inventaire, directeur de magasin, vérificateur",
+      "en": "Common roles, for any kind of business: controller, accountant, accounts receivable clerk, sales representative, sales manager, product manager, inventory manager, inventory clerk, store manager, auditor"
+    },
+    "requires": []
   }
 }

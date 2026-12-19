@@ -85,6 +85,11 @@ class CompanySetupMySqlTest {
     return uow.executeReadOnly(u -> Jdbc.queryFirst(u, sql, rs -> rs.getString(1), params).orElseThrow());
   }
 
+  private static List<String> texts(String sql, Object... params) {
+    UnitOfWorkFactory uow = stack.uowFactory();
+    return uow.executeReadOnly(u -> Jdbc.queryList(u, sql, rs -> rs.getString(1), params));
+  }
+
   private static Map<String, String> fieldErrors(ValidationFailedException e) {
     Map<String, String> out = new HashMap<>();
     e.fieldErrors().forEach(f -> out.put(f.field(), f.code()));
@@ -129,6 +134,36 @@ class CompanySetupMySqlTest {
         + " AND all_permissions", id));
     assertEquals(1, count("SELECT COUNT(*) FROM pos_role_permissions p JOIN pos_roles r ON r.id = p.pos_role_id"
         + " WHERE r.company_id = ? AND r.code = 'CASHIER' AND p.permission = 'pos.sale.make'", id));
+  }
+
+  @Test
+  void theStandardRolesAreGivenTheirPermissionsExpanded() {
+    CompanySetupApi.Result r = setup.create(company("ROLESCO"), List.of("standard-roles"), SystemActor.USER_ID);
+    long id = r.companyId();
+
+    assertEquals(List.of(), r.warnings());
+    assertEquals(11, count("SELECT COUNT(*) FROM roles WHERE company_id = ?", id)); // ADMINISTRATOR and ten
+    assertEquals(0, count("SELECT COUNT(*) FROM role_permissions WHERE company_id = ? AND permission LIKE '%*%'", id));
+    String accountant = "SELECT COUNT(*) FROM role_permissions p JOIN roles r ON r.id = p.role_id"
+        + " WHERE r.company_id = ? AND r.code = 'ACCOUNTANT' AND p.permission = ?";
+    assertEquals(1, count(accountant, id, "gl.journal.post"));
+    assertEquals(0, count(accountant, id, "gl.period.reopen"));
+    assertEquals(0, count("SELECT COUNT(*) FROM role_permissions p JOIN roles r ON r.id = p.role_id"
+        + " WHERE r.company_id = ? AND r.code = 'AUDITOR' AND p.permission NOT LIKE '%.read'", id));
+  }
+
+  @Test
+  void aPatternOrNameThatCantBeGivenIsLeftOutWithAWarning() {
+    CompanySetupApi.Result r = onTestProfiles().create(company("PATTERNS"), List.of("patterns"),
+        SystemActor.USER_ID);
+    long id = r.companyId();
+
+    assertEquals(List.of("role GL_READER: no module declares permission gl.nope.read",
+        "role GL_READER: pos.sale.make is a POS permission, left out",
+        "role GL_READER: nope.*.read matches no permission"), r.warnings());
+    assertEquals(List.of("gl.account.read", "gl.dimension.read", "gl.journal.read", "gl.period.read"),
+        texts("SELECT p.permission FROM role_permissions p JOIN roles r ON r.id = p.role_id"
+            + " WHERE r.company_id = ? AND r.code = 'GL_READER' ORDER BY p.permission", id));
   }
 
   @Test
