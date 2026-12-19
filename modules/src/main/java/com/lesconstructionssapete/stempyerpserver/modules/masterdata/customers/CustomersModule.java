@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.operations.FindCustomerOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.operations.LockCustomerOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.operations.TakeCustomerNumberOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
@@ -63,7 +64,8 @@ public class CustomersModule implements ERPModule {
   @Override
   public void registerServices(ServiceRegistry serviceRegistry) {
     serviceRegistry.register(CustomersApi.class,
-        new CustomersApiService(new FindCustomerOperation(repository), usage));
+        new CustomersApiService(new FindCustomerOperation(repository), usage,
+            new LockCustomerOperation(repository)));
   }
 
   @Override
@@ -78,7 +80,7 @@ public class CustomersModule implements ERPModule {
         .section("contact", 2, Customer.EMAIL, Customer.PHONE, Customer.LANGUAGE)
         .section("address", 2, Customer.ADDRESS_LINE1, Customer.ADDRESS_LINE2, Customer.CITY,
             Customer.PROVINCE_CODE, Customer.POSTAL_CODE, Customer.COUNTRY_CODE)
-        .section("billing", 2, Customer.CURRENCY_ID, Customer.CREDIT_LIMIT)
+        .section("billing", 2, Customer.CURRENCY_ID, Customer.CREDIT_LIMIT, Customer.PAYMENT_DAYS)
         .section("notes", 1, Customer.NOTES)
         .promoted(Customer.NAME, Customer.PHONE));
   }

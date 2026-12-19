@@ -1,7 +1,9 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.List;
+import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordLedgerEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordRegisterEntryOperation;
@@ -12,21 +14,29 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  * SalesApi: the sales register's writes (docs/ARCHITECTURE.md §28.12), a sale
  * or a credit note created and posted in one call (SalesPostingService),
  * returns priced (§28.7), and payments and refunds in the customer ledger
- * (§33.6), for the POS.
+ * (§33.6), and the credit check of a sale on account (§33.15 step 7), for
+ * the POS.
  */
 public class SalesApiService implements SalesApi {
 
   private final RecordRegisterEntryOperation recordEntry;
   private final SalesPostingService posting;
   private final RecordLedgerEntryOperation recordLedgerEntry;
+  private final CustomerCreditService credit;
   private final Clock clock;
 
   public SalesApiService(RecordRegisterEntryOperation recordEntry, SalesPostingService posting,
-      RecordLedgerEntryOperation recordLedgerEntry, Clock clock) {
+      RecordLedgerEntryOperation recordLedgerEntry, CustomerCreditService credit, Clock clock) {
     this.recordEntry = recordEntry;
     this.posting = posting;
     this.recordLedgerEntry = recordLedgerEntry;
+    this.credit = credit;
     this.clock = clock;
+  }
+
+  @Override
+  public Optional<CreditStanding> creditCheck(UnitOfWork uow, long companyId, long customerId, BigDecimal amount) {
+    return credit.check(uow, companyId, customerId, amount);
   }
 
   @Override
@@ -61,7 +71,7 @@ public class SalesApiService implements SalesApi {
       throw new IllegalArgumentException("A refund's amount is above zero: " + refund.amount());
     }
     return recordLedgerEntry.execute(uow, new CustomerLedgerRepository.NewEntry(rc.companyId(),
-        refund.customerId(), refund.date(), LedgerEntryType.REFUND, refund.amount(), null, refund.sourceType(),
+        refund.customerId(), refund.date(), null, LedgerEntryType.REFUND, refund.amount(), null, refund.sourceType(),
         refund.sourceId(), refund.sourceNo(), null, refund.appliedToEntryId(), clock.instant(), rc.userId()));
   }
 
@@ -71,7 +81,7 @@ public class SalesApiService implements SalesApi {
       throw new IllegalArgumentException("A payment's amount is above zero: " + payment.amount());
     }
     return recordLedgerEntry.execute(uow, new CustomerLedgerRepository.NewEntry(rc.companyId(),
-        payment.customerId(), payment.date(), LedgerEntryType.PAYMENT, payment.amount().negate(), null,
+        payment.customerId(), payment.date(), null, LedgerEntryType.PAYMENT, payment.amount().negate(), null,
         payment.sourceType(), payment.sourceId(), payment.sourceNo(), null, payment.appliedToEntryId(),
         clock.instant(), rc.userId()));
   }

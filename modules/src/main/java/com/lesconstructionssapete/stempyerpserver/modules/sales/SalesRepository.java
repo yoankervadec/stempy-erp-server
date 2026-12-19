@@ -182,6 +182,11 @@ public class SalesRepository {
     return Select.from(SalesSetup.DEF).first(uow, companyId, SalesSetup.DEFAULT_LOCATION_ID);
   }
 
+  /** The net days of the company's live sales setup, if it has one (§33.15 step 7). */
+  public Optional<Long> defaultPaymentDays(UnitOfWork uow, long companyId) {
+    return Select.from(SalesSetup.DEF).first(uow, companyId, SalesSetup.DEFAULT_PAYMENT_DAYS);
+  }
+
   /**
    * A line of a posted invoice as a credit note sees it.
    *

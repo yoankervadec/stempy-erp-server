@@ -90,10 +90,18 @@ public class Customer extends StandardEntity {
       "language", "language", Customer::language, Customer::setLanguage)
       .pattern(LANGUAGE_PATTERN);
 
-  /** In the company's base currency; null: no limit. */
+  /**
+   * In the company's base currency; null: the customer doesn't buy on
+   * account (§33.15 step 7). 0 is an account with no credit.
+   */
   public static final Field<Customer, BigDecimal> CREDIT_LIMIT = DEF.amount(
       "creditLimit", "credit_limit", Customer::creditLimit, Customer::setCreditLimit)
       .min("0");
+
+  /** Payment terms in net days; null: the company's default (the sales setup's). */
+  public static final Field<Customer, Long> PAYMENT_DAYS = DEF.integer(
+      "paymentDays", "payment_days", Customer::paymentDays, Customer::setPaymentDays)
+      .min("0").max("365");
 
   public static final Field<Customer, String> NOTES = DEF.string(
       "notes", "notes", Customer::notes, Customer::setNotes)
@@ -132,6 +140,7 @@ public class Customer extends StandardEntity {
   private Long currencyId;
   private String language;
   private BigDecimal creditLimit;
+  private Long paymentDays;
   private String notes;
   private boolean enabled = true;
 
@@ -245,6 +254,14 @@ public class Customer extends StandardEntity {
 
   public void setCreditLimit(BigDecimal creditLimit) {
     this.creditLimit = creditLimit;
+  }
+
+  public Long paymentDays() {
+    return paymentDays;
+  }
+
+  public void setPaymentDays(Long paymentDays) {
+    this.paymentDays = paymentDays;
   }
 
   public String notes() {

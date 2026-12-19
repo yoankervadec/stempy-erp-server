@@ -30,6 +30,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Pri
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.CreditedLine;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.PostingInvoice;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindDefaultLocationOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindDefaultPaymentDaysOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCreditOriginalsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCreditedLinesOperation;
@@ -100,7 +101,6 @@ import com.lesconstructionssapete.stempyerpserver.shared.UnitConversion;
 public class SalesInvoiceService implements DocumentRules {
 
   static final String LINES = SalesInvoice.LINES_REL.name();
-  static final int DEFAULT_DAYS_DUE = 30;
 
   private static final Map<TaxKind, String> KIND_FIELDS = new EnumMap<>(TaxKind.class);
 
@@ -120,13 +120,14 @@ public class SalesInvoiceService implements DocumentRules {
   private final StaffApi staff;
   private final InventoryApi inventory;
   private final FindDefaultLocationOperation findDefaultLocation;
+  private final FindDefaultPaymentDaysOperation findDefaultPaymentDays;
   private final LoadCreditedLinesOperation loadCreditedLines;
   private final LoadCreditOriginalsOperation loadOriginals;
 
   public SalesInvoiceService(CustomersApi customers, ItemsApi items, PricingApi pricing, TaxApi taxes,
       CompanyApi company, FindInvoiceOperation findInvoice, StaffApi staff, InventoryApi inventory,
-      FindDefaultLocationOperation findDefaultLocation, LoadCreditedLinesOperation loadCreditedLines,
-      LoadCreditOriginalsOperation loadOriginals) {
+      FindDefaultLocationOperation findDefaultLocation, FindDefaultPaymentDaysOperation findDefaultPaymentDays,
+      LoadCreditedLinesOperation loadCreditedLines, LoadCreditOriginalsOperation loadOriginals) {
     this.customers = customers;
     this.items = items;
     this.pricing = pricing;
@@ -136,6 +137,7 @@ public class SalesInvoiceService implements DocumentRules {
     this.staff = staff;
     this.inventory = inventory;
     this.findDefaultLocation = findDefaultLocation;
+    this.findDefaultPaymentDays = findDefaultPaymentDays;
     this.loadCreditedLines = loadCreditedLines;
     this.loadOriginals = loadOriginals;
   }
@@ -203,6 +205,7 @@ public class SalesInvoiceService implements DocumentRules {
     fillCreditedLines(draft, creditedLines);
     Optional<CustomerInfo> customer = customer(uow, rc, draft);
     fillHeader(draft, customer);
+    fillDueDate(uow, rc, draft, customer);
     if (draft.id().isEmpty() && draft.get(SalesInvoice.SALES_STAFF_ID.name()) == null) {
       // a new invoice goes to whoever creates it, when they are sales staff (§33.11)
       staff.ownEmployee(uow, rc.companyId(), rc.userId())
@@ -497,8 +500,7 @@ public class SalesInvoiceService implements DocumentRules {
   }
 
   /**
-   * The customer's currency and place of supply, and the due date, where the
-   * draft has none.
+   * The customer's currency and place of supply, where the draft has none.
    */
   private static void fillHeader(Draft draft, Optional<CustomerInfo> customer) {
     customer.ifPresent(c -> {
@@ -510,10 +512,22 @@ public class SalesInvoiceService implements DocumentRules {
         draft.set(SalesInvoice.PLACE_OF_SUPPLY.name(), "CA-" + c.provinceCode());
       }
     });
-    if (draft.get(SalesInvoice.DUE_DATE.name()) == null
-        && draft.get(SalesInvoice.INVOICE_DATE.name()) instanceof LocalDate date) {
-      draft.set(SalesInvoice.DUE_DATE.name(), date.plusDays(DEFAULT_DAYS_DUE));
+  }
+
+  /**
+   * The due date where the draft has none: the invoice date plus the
+   * customer's payment days, else the sales setup's, else 30 (§33.15 step 7).
+   */
+  private void fillDueDate(UnitOfWork uow, RequestContext rc, Draft draft, Optional<CustomerInfo> customer) {
+    if (draft.get(SalesInvoice.DUE_DATE.name()) != null
+        || !(draft.get(SalesInvoice.INVOICE_DATE.name()) instanceof LocalDate date)) {
+      return;
     }
+    Long days = customer.map(CustomerInfo::paymentDays).orElse(null);
+    if (days == null) {
+      days = findDefaultPaymentDays.execute(uow, rc.companyId()).orElse((long) SalesSetup.DEFAULT_DAYS);
+    }
+    draft.set(SalesInvoice.DUE_DATE.name(), date.plusDays(days));
   }
 
   /**
