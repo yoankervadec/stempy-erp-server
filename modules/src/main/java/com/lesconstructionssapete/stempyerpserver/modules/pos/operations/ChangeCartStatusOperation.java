@@ -13,6 +13,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
+import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
 /**
  * A cart's status change (docs/ARCHITECTURE.md §33.4), on a cart the caller
@@ -59,7 +60,7 @@ public class ChangeCartStatusOperation implements Operation<ChangeCartStatusOper
         return null; // part of the creation, audited as CREATED
       }
       case SUSPEND -> {
-        carts.suspend(uow, in.companyId(), c.id(), in.at(), in.employeeId(), in.note(), in.userId());
+        carts.suspend(uow, ctx(in), c.id(), in.employeeId(), in.note());
         action = "SUSPENDED";
         status(changes, c.status(), TransactionStatus.SUSPENDED);
         changes.put(PosTransaction.SUSPENDED_BY_EMPLOYEE_ID.name(), new FieldChange(
@@ -69,7 +70,7 @@ public class ChangeCartStatusOperation implements Operation<ChangeCartStatusOper
         }
       }
       case RESUME -> {
-        carts.resume(uow, in.companyId(), c.id(), in.registerId(), in.sessionId(), in.at(), in.userId());
+        carts.resume(uow, ctx(in), c.id(), in.registerId(), in.sessionId());
         action = "RESUMED";
         status(changes, c.status(), TransactionStatus.OPEN);
         if (c.registerId() != in.registerId()) {
@@ -78,8 +79,7 @@ public class ChangeCartStatusOperation implements Operation<ChangeCartStatusOper
         changes.put(PosTransaction.SESSION_ID.name(), new FieldChange(str(c.sessionId()), str(in.sessionId())));
       }
       case VOID -> {
-        carts.voidCart(uow, in.companyId(), c.id(), in.at(), in.employeeId(), in.reasonCode(), in.note(),
-            in.approvedBy(), in.userId());
+        carts.voidCart(uow, ctx(in), c.id(), in.employeeId(), in.reasonCode(), in.note(), in.approvedBy());
         action = "VOIDED";
         status(changes, c.status(), TransactionStatus.VOIDED);
         changes.put(PosTransaction.VOIDED_BY_EMPLOYEE_ID.name(), new FieldChange(null, str(in.employeeId())));
@@ -107,5 +107,9 @@ public class ChangeCartStatusOperation implements Operation<ChangeCartStatusOper
 
   private static String str(Long value) {
     return value == null ? null : value.toString();
+  }
+
+  private static WriteContext ctx(Input in) {
+    return new WriteContext(in.companyId(), in.userId(), in.at());
   }
 }

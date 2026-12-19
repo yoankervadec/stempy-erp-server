@@ -156,6 +156,9 @@ public final class PosTransaction extends StandardEntity {
   /** The rounded cash due less the exact one (§33.1): below zero when rounded down. */
   public static final Field<PosTransaction, BigDecimal> CASH_ROUNDING = DEF.amount("cashRounding",
       "cash_rounding", t -> t.cashRounding, (t, v) -> t.cashRounding = v).readOnly();
+  /** 1 while the register's OPEN cart, NULL otherwise (the unique key); kept by PosCartRepository. */
+  public static final Field<PosTransaction, Long> OPEN_KEY = DEF.integer("openKey", "open_key",
+      t -> t.openKey, (t, v) -> t.openKey = v).internal();
 
   public static final Relation<PosTransaction, PosStore> STORE_REL = DEF.manyToOne("store", () -> PosStore.DEF,
       "store_id");
@@ -260,4 +263,5 @@ public final class PosTransaction extends StandardEntity {
   private BigDecimal paidAmount;
   private BigDecimal changeGiven;
   private BigDecimal cashRounding;
+  private Long openKey;
 }

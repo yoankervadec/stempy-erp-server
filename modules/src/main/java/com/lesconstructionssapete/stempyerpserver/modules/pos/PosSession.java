@@ -69,6 +69,9 @@ public final class PosSession extends StandardEntity {
       s -> s.closingFloat, (s, v) -> s.closingFloat = v).readOnly();
   public static final Field<PosSession, Long> CLOSING_JOURNAL_ENTRY_ID = DEF.integer("closingJournalEntryId",
       "closing_journal_entry_id", s -> s.closingJournalEntryId, (s, v) -> s.closingJournalEntryId = v).readOnly();
+  /** 1 while the register's OPEN session, NULL once CLOSED (the unique key); kept by PosSessionRepository. */
+  public static final Field<PosSession, Long> OPEN_KEY = DEF.integer("openKey", "open_key",
+      s -> s.openKey, (s, v) -> s.openKey = v).internal();
 
   public static final Relation<PosSession, PosRegister> REGISTER_REL = DEF.manyToOne("register",
       () -> PosRegister.DEF, "register_id");
@@ -109,4 +112,5 @@ public final class PosSession extends StandardEntity {
   private BigDecimal cashOverShort;
   private BigDecimal closingFloat;
   private Long closingJournalEntryId;
+  private Long openKey;
 }
