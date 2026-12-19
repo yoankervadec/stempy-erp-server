@@ -29,7 +29,7 @@ final class CorsFilter {
   static final String ALLOW_HEADERS = "Authorization, Content-Type, X-Company-Id, X-Device-Key, Idempotency-Key,"
       + " Accept-Language, If-None-Match, X-Request-Id";
   static final String EXPOSE_HEADERS = "ETag, Location, X-Request-Id, Idempotent-Replayed, Content-Disposition, "
-      + EntityEndpoints.SKIPPED_HEADER;
+      + EntityEndpoints.SKIPPED_HEADER + ", " + EntityEndpoints.NEXT_OFFSET_HEADER;
   /** Seconds a browser may reuse a preflight answer. */
   static final String MAX_AGE = "600";
 

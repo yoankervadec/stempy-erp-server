@@ -1018,6 +1018,156 @@ salesInvoice.factbox.customerBalance:
 postedSalesInvoice.factbox.customerBalance:
   en: Customer balance
   fr: Solde du client
+report.salesCustomerStatement:
+  en: Customer statement
+  fr: Relevé de compte
+report.salesCustomerStatement.param.customerId:
+  en: Customer
+  fr: Client
+report.salesCustomerStatement.param.from:
+  en: From
+  fr: Du
+report.salesCustomerStatement.param.to:
+  en: To
+  fr: Au
+report.salesCustomerStatement.figure.opening:
+  en: Opening balance
+  fr: "Solde d'ouverture"
+report.salesCustomerStatement.figure.closing:
+  en: Closing balance
+  fr: Solde de clôture
+report.salesCustomerStatement.figure.ageing.current:
+  en: Not yet due
+  fr: Non échu
+report.salesCustomerStatement.figure.ageing.days1To30:
+  en: 1 to 30 days
+  fr: 1 à 30 jours
+report.salesCustomerStatement.figure.ageing.days31To60:
+  en: 31 to 60 days
+  fr: 31 à 60 jours
+report.salesCustomerStatement.figure.ageing.days61To90:
+  en: 61 to 90 days
+  fr: 61 à 90 jours
+report.salesCustomerStatement.figure.ageing.over90:
+  en: Over 90 days
+  fr: Plus de 90 jours
+report.salesCustomerStatement.column.entryDate:
+  en: Date
+  fr: Date
+report.salesCustomerStatement.column.description:
+  en: Document
+  fr: Document
+report.salesCustomerStatement.column.dueDate:
+  en: Due date
+  fr: Échéance
+report.salesCustomerStatement.column.charge:
+  en: Charges
+  fr: Débits
+report.salesCustomerStatement.column.credit:
+  en: Credits
+  fr: Crédits
+report.salesCustomerStatement.column.balance:
+  en: Balance
+  fr: Solde
+report.salesCustomerStatement.print.title:
+  en: Statement of account
+  fr: Relevé de compte
+report.salesCustomerStatement.print.many:
+  en: Statements of account
+  fr: Relevés de compte
+report.salesCustomerStatement.print.period:
+  en: Period
+  fr: Période
+report.salesCustomerStatement.print.currency:
+  en: Currency
+  fr: Devise
+report.salesCustomerStatement.print.billTo:
+  en: Customer
+  fr: Client
+report.salesCustomerStatement.print.date:
+  en: Date
+  fr: Date
+report.salesCustomerStatement.print.document:
+  en: Document
+  fr: Document
+report.salesCustomerStatement.print.dueDate:
+  en: Due date
+  fr: Échéance
+report.salesCustomerStatement.print.charge:
+  en: Charges
+  fr: Débits
+report.salesCustomerStatement.print.credit:
+  en: Credits
+  fr: Crédits
+report.salesCustomerStatement.print.balance:
+  en: Balance
+  fr: Solde
+report.salesCustomerStatement.print.opening:
+  en: Opening balance
+  fr: "Solde d'ouverture"
+report.salesCustomerStatement.print.closing:
+  en: Closing balance
+  fr: Solde de clôture
+report.salesCustomerStatement.print.ageing:
+  en: Ageing at the end of the period
+  fr: Âge des comptes à la fin de la période
+report.salesCustomerStatement.print.current:
+  en: Not yet due
+  fr: Non échu
+report.salesCustomerStatement.print.days1To30:
+  en: 1 to 30 days
+  fr: 1 à 30 jours
+report.salesCustomerStatement.print.days31To60:
+  en: 31 to 60 days
+  fr: 31 à 60 jours
+report.salesCustomerStatement.print.days61To90:
+  en: 61 to 90 days
+  fr: 61 à 90 jours
+report.salesCustomerStatement.print.over90:
+  en: Over 90 days
+  fr: Plus de 90 jours
+report.salesCustomerStatement.print.total:
+  en: Total
+  fr: Total
+report.salesCustomerStatement.print.amountDue:
+  en: Amount due
+  fr: Montant dû
+report.salesCustomerStatement.print.noLines:
+  en: No activity in the period
+  fr: Aucune activité pendant la période
+report.salesAgeing:
+  en: Receivables ageing
+  fr: Âge des comptes clients
+report.salesAgeing.param.asOf:
+  en: As of
+  fr: En date du
+report.salesAgeing.param.customerId:
+  en: Customer
+  fr: Client
+report.salesAgeing.column.customerNo:
+  en: Customer no.
+  fr: No de client
+report.salesAgeing.column.customerName:
+  en: Customer
+  fr: Client
+report.salesAgeing.column.buckets.current:
+  en: Not yet due
+  fr: Non échu
+report.salesAgeing.column.buckets.days1To30:
+  en: 1 to 30 days
+  fr: 1 à 30 jours
+report.salesAgeing.column.buckets.days31To60:
+  en: 31 to 60 days
+  fr: 31 à 60 jours
+report.salesAgeing.column.buckets.days61To90:
+  en: 61 to 90 days
+  fr: 61 à 90 jours
+report.salesAgeing.column.buckets.over90:
+  en: Over 90 days
+  fr: Plus de 90 jours
+report.salesAgeing.column.buckets.total:
+  en: Balance
+  fr: Solde
 
 error.NO_CREDIT_ACCOUNT:
   fr: "Le client {customerNo} n'a pas de limite de crédit : il n'achète pas à compte"

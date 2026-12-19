@@ -112,7 +112,7 @@ public class SalesInvoicePrintService implements DocumentPrint {
   }
 
   /** The address, contacts and tax numbers under the company's name. */
-  private static List<String> companyLines(CompanyHeaders.Header company, Context c) {
+  static List<String> companyLines(CompanyHeaders.Header company, Context c) {
     List<String> out = new ArrayList<>();
     if (company == null) {
       return out;
@@ -165,7 +165,7 @@ public class SalesInvoicePrintService implements DocumentPrint {
   }
 
   /** The lines of an address, the country by its name in the page's language when it isn't Canada. */
-  private static List<String> address(String name, String line1, String line2, String city, String province,
+  static List<String> address(String name, String line1, String line2, String city, String province,
       String postal, String country, Locale locale) {
     List<String> out = new ArrayList<>();
     for (String s : new String[] { name, line1, line2 }) {

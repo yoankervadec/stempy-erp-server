@@ -30,7 +30,7 @@ public final class ReportParams {
     this.values = values;
   }
 
-  static ReportParams from(Context ctx, Report report) {
+  public static ReportParams from(Context ctx, Report report) {
     Map<String, String> raw = new LinkedHashMap<>();
     for (ActionParam p : report.params()) {
       raw.put(p.name(), ctx.queryParam(p.name()));

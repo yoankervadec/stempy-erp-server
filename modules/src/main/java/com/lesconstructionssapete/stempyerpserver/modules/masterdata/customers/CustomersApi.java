@@ -1,6 +1,8 @@
 package com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers;
 
 import java.math.BigDecimal;
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -15,6 +17,9 @@ public interface CustomersApi {
 
   /** A live customer of the company; empty if there is none with this id. */
   Optional<CustomerInfo> customer(UnitOfWork uow, long companyId, long customerId);
+
+  /** The live customers of the company among {@code customerIds}, by id; those not found are left out. */
+  Map<Long, CustomerInfo> customers(UnitOfWork uow, long companyId, Collection<Long> customerIds);
 
   /**
    * The same, the customer's row locked until the caller's transaction ends:

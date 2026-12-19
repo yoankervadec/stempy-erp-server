@@ -102,7 +102,7 @@ public final class BulkActions {
    * (order kept), at most {@code max} (422 TOO_MANY_IDS, params.max). Shared
    * with bulk print.
    */
-  static List<Long> ids(JsonNode body, int max) {
+  public static List<Long> ids(JsonNode body, int max) {
     JsonNode ids = body.get("ids");
     if (ids == null || !ids.isArray() || ids.isEmpty()) {
       throw ValidationFailedException.field("ids", "REQUIRED", "at least one id is needed");
@@ -122,7 +122,7 @@ public final class BulkActions {
   }
 
   /** The body as a JSON object; 400 INVALID_BODY otherwise. */
-  static JsonNode object(Context ctx, String expected) {
+  public static JsonNode object(Context ctx, String expected) {
     JsonNode body = JsonBodies.read(ctx, JsonNode.class);
     if (!body.isObject()) {
       throw new BadRequestException("INVALID_BODY", "Expected " + expected);

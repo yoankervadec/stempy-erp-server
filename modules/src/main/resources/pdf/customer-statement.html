@@ -1,0 +1,71 @@
+<style>
+.parties { display: flex; justify-content: space-between; gap: 24px; margin: 4px 0 14px; }
+.party h2, .ageing h2 { font-size: 8pt; text-transform: uppercase; letter-spacing: 0.5px; color: #666; margin: 0 0 3px; }
+.party div { line-height: 1.35; }
+.lines td.desc { width: 34%; }
+.lines tr.balance td { font-weight: 700; }
+.ageing { margin-top: 18px; break-inside: avoid; }
+.ageing table { width: 100%; border-collapse: collapse; }
+.ageing th, .ageing td { text-align: right; }
+.ageing tr.due td { font-weight: 700; font-size: 11pt; border-top: 1.5px solid #333; padding-top: 4px; }
+</style>
+
+<div class="parties">
+  <div class="party">
+    <h2>{{billToLabel}}</h2>
+    {{#billTo}}<div>{{.}}</div>{{/billTo}}
+  </div>
+</div>
+
+<table class="lines">
+  <thead>
+    <tr>
+      <th>{{labels.date}}</th>
+      <th>{{labels.document}}</th>
+      <th>{{labels.dueDate}}</th>
+      <th class="num">{{labels.charge}}</th>
+      <th class="num">{{labels.credit}}</th>
+      <th class="num">{{labels.balance}}</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr class="balance"><td>{{openingDate}}</td><td colspan="4">{{labels.opening}}</td><td class="num">{{opening}}</td></tr>
+    {{#lines}}
+    <tr>
+      <td>{{date}}</td>
+      <td class="desc">{{description}}</td>
+      <td>{{dueDate}}</td>
+      <td class="num">{{charge}}</td>
+      <td class="num">{{credit}}</td>
+      <td class="num">{{balance}}</td>
+    </tr>
+    {{/lines}}
+    {{^lines}}<tr><td colspan="6" class="muted">{{labels.noLines}}</td></tr>{{/lines}}
+    <tr class="balance"><td>{{closingDate}}</td><td colspan="4">{{labels.closing}}</td><td class="num">{{closing}}</td></tr>
+  </tbody>
+</table>
+
+<div class="ageing">
+  <h2>{{labels.ageing}}</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>{{labels.current}}</th>
+        <th>{{labels.days1To30}}</th>
+        <th>{{labels.days31To60}}</th>
+        <th>{{labels.days61To90}}</th>
+        <th>{{labels.over90}}</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>{{ageing.current}}</td>
+        <td>{{ageing.days1To30}}</td>
+        <td>{{ageing.days31To60}}</td>
+        <td>{{ageing.days61To90}}</td>
+        <td>{{ageing.over90}}</td>
+      </tr>
+      <tr class="due"><td colspan="4">{{labels.amountDue}}</td><td>{{ageing.total}}</td></tr>
+    </tbody>
+  </table>
+</div>

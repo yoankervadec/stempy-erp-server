@@ -1296,7 +1296,7 @@ Both need `sales.invoice.read` and answer in the company's base currency (`curre
 
 ### The customer ledger
 
-`/sales/customer-ledger` (resource `customerLedgerEntry`, permission `sales.customerLedger.read`): what each customer owes, one entry per document, read-only (`QUERY`, `/export`, `/count`, `GET {id}`) but for the record actions `apply` and `unapply` (below). No statements yet (§33.15 step 7b2).
+`/sales/customer-ledger` (resource `customerLedgerEntry`, permission `sales.customerLedger.read`): what each customer owes, one entry per document, read-only (`QUERY`, `/export`, `/count`, `GET {id}`) but for the record actions `apply` and `unapply` (below). Statements and the ageing: below, after Payments.
 
 - `customerId`, `entryDate`, `dueDate` (an invoice's due date; any other entry's own date), `entryType` (`INVOICE`, `CREDIT_NOTE`, `PAYMENT`, `REFUND`, `PAYMENT_REVERSAL`), `amount` (base currency, signed: an invoice, a refund and a reversal positive, a credit note and a payment negative), `openAmount` (what is still open of it), `sourceType` and `sourceId` (`SALES_INVOICE` and the posted invoice's id, `POS_TRANSACTION` and the cart's, or `SALES_PAYMENT` and the payment's), `sourceNo`, `customerOrderId` (none yet), `appliedToEntryId` (what it was applied to when it was written; the applications below say what holds now).
 - A credit note is applied to its invoice's entry: both open amounts go down by what it credits. A POS payment is applied to its invoice: nothing stays open.
@@ -1332,6 +1332,42 @@ Both need `sales.invoice.read` and answer in the company's base currency (`curre
 `POST /sales/payments/{id}/reverse` (permission `sales.payment.reverse`, record action `reverse` while `POSTED`, confirmed, parameters `reversalDate` (the work date by default) and `reason`), body optional: `{"version": 0, "reversalDate": "2026-12-05", "reason": "NSF"}`. Undoes the payment's applications (what it paid is owed again), posts the mirror of its GL entry on that date (linked as its reversal), writes a `PAYMENT_REVERSAL` entry of the amount applied to the payment's (both settled), and marks it `REVERSED`. Answers the payment. `422 reversalDate: BEFORE_PAYMENT`, `409 PAYMENT_ALREADY_REVERSED`, `409 VERSION_CONFLICT` (with `current`), `409 PERIOD_CLOSED`.
 
 **Payment methods**: `/sales/payment-methods` (resource `paymentMethod`, permissions `sales.paymentMethod.read`, `.create`, `.update`, `.delete`): `code` (unique, `[A-Z][A-Z0-9_-]`, max 20), `name`, `glAccountId` (required: what a payment by it debits; an account that takes postings, else `HEADING_ACCOUNT` / `ACCOUNT_DISABLED`), `sortOrder`, `isEnabled`. The `ca-accounts` profile adds `CHEQUE` and `TRANSFER`, both to the bank (1010). The till's tenders are the POS's own (§13j).
+
+### Statements and the ageing (since 7b2)
+
+Both read the customer ledger (permission `sales.customerLedger.read`), in the base currency. Two reports (§23.11 of ARCHITECTURE: `/meta`, the generic page, `/export?format=csv|xlsx|pdf`), and the statement as a PDF for the customer.
+
+**A customer's statement**: `GET /sales/reports/customer-statement?customerId=4&from=2026-11-01&to=2026-11-30` (report `salesCustomerStatement`). `to` left out: the work date; `from` left out: the first of `to`'s month. `404` for no live customer; `422 to: BEFORE_FROM`.
+
+```json
+{"customerId": 4, "customerNo": "CA000004", "customerName": "Bois Nord", "language": "fr",
+ "from": "2026-11-01", "to": "2026-11-30", "currency": "CAD", "opening": "229.95", "closing": "294.93",
+ "lines": [
+   {"entryId": 31, "entryDate": "2026-11-20", "entryType": "INVOICE", "sourceNo": "INV-000031",
+    "description": "Facture INV-000031", "dueDate": "2026-12-20", "charge": "114.98", "credit": null, "balance": "344.93"},
+   {"entryId": 33, "entryDate": "2026-11-25", "entryType": "PAYMENT", "sourceNo": "PAY-000007",
+    "description": "Paiement PAY-000007", "dueDate": null, "charge": null, "credit": "50.00", "balance": "294.93"}],
+ "totals": {"charges": "114.98", "credits": "50.00"},
+ "ageing": {"current": "114.98", "days1To30": "179.95", "days31To60": "0", "days61To90": "0", "over90": "0", "total": "294.93"}}
+```
+
+- `opening`: what the customer owed before `from` (their entries dated before it). `lines`: every ledger entry dated in the period, by date then id, each with the balance after it; `charge` what adds to the balance, `credit` what takes away (above zero); `dueDate` on invoices only. A reversed payment and its `PAYMENT_REVERSAL` are both lines (the reversal's `sourceNo` is the payment's). What settled what (applications) isn't a line: it doesn't change a balance. `description` is in your language. `closing` is the last balance; `ageing` is what was open at the end of `to` (below), and adds up to `closing`.
+- `language`: the customer's own, else the company's: what their PDF prints in.
+- A line opens its ledger entry (the row's drill-down), which opens its document.
+
+**The ageing**: `GET /sales/reports/ageing?asOf=2026-11-30&customerId=` (report `salesAgeing`; `asOf` left out: the work date; `customerId` optional). One row per customer with something open at the end of `asOf`, by customer number: `{customerId, customerNo, customerName, buckets: {current, days1To30, days31To60, days61To90, over90, total}}`, and `totals` (the same six, every row added up), `asOf`, `currency`.
+
+- **By due date**: an amount due on `asOf` or later is `current` (not yet due); then days past due. A credit left open (a payment not applied) ages by its own date, so the buckets always add up to the balance.
+- **As of the day, rebuilt**: what was open then, from the entries dated up to `asOf` and the applications in force that day (from their `applicationDate`, until undone). An application made or undone later doesn't change a past ageing; a payment reversed later but dated earlier counts as reversed from its `reversalDate`. Its `total` is the customer's balance that day, so the ageing at a month's end ties to the receivables account that day, and keeps its figures.
+- A row opens the customer's statement with `to` = `asOf` (from the first of that month).
+
+**The statement as a PDF** (in the customer's language: theirs, else the company's; `?language=fr|en` or `"language"` to override; inline unless `?download=true`):
+
+- `GET /sales/reports/customer-statement/pdf?customerId=4&from=2026-11-01&to=2026-11-30`: the company's header, the customer's name and address, the period, the opening balance, the lines, the closing balance and the ageing with the amount due. File name `Relevé de compte CA000004 2026-11-30.pdf` (`Statement of account ...` in English). `404` for no live customer, `422 language: INVALID_VALUE`.
+- `POST /sales/reports/customer-statement/pdf/bulk` `{"ids"?: [4, 9], "from"?: "2026-11-01", "to"?: "2026-11-30", "offset"?: 0, "language"?: "en"}`: several statements in one PDF, each rendered on its own (its language, its own page numbers), in order. File name `Relevés de compte 2026-12-19.pdf` (one statement keeps its own).
+  - With `ids` (at most 30, `422 ids: TOO_MANY_IDS`): those customers; an id that is no live customer is left out and named in `X-Skipped-Ids` (`999:NOT_FOUND`).
+  - **Without `ids`: every customer whose balance at the end of `to` isn't zero** (a credit balance included), by customer number, 30 from `offset` (default 0). When more follow, the answer has `X-Next-Offset: 30`: send the same body with that `offset`, until the header is absent.
+  - `404 NOTHING_TO_PRINT` when nothing is left to print; `422` on `from` / `to` (`INVALID_VALUE`, `BEFORE_FROM`), `offset`, `language`; `503 PDF_UNAVAILABLE` fails it whole.
 
 ### Printing
 
