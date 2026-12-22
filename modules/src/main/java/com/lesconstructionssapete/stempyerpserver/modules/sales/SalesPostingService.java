@@ -217,7 +217,7 @@ public class SalesPostingService {
         rc.companyId(), sale.customerId(), sale.currencyId(), sale.date(), sale.placeOfSupply(), sale.locationId(),
         sale.customerReference(), sale.salesStaffId(), sale.discountPercent(), sale.discountAmount(),
         sale.discountReasonCode(), sale.lineDiscountTotal(), sale.orderDiscountTotal(), sale.subtotal(),
-        sale.taxTotal(), sale.total(), now, rc.userId()), lines));
+        sale.taxTotal(), sale.total(), sale.dueDate(), now, rc.userId()), lines));
     return posted(post(uow, rc, id, null, false));
   }
 

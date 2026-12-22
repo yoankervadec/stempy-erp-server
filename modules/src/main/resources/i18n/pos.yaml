@@ -29,6 +29,9 @@ enum.TenderKind.GIFT_CARD:
 enum.TenderKind.STORE_CREDIT:
   en: Store credit
   fr: Crédit en magasin
+enum.TenderKind.ON_ACCOUNT:
+  en: On account
+  fr: Au compte
 
 posSetup:
   en: POS setup
@@ -169,6 +172,8 @@ error.CHANGE_ONLY_CASH:
   fr: Seul le comptant rend la monnaie
 error.CASH_HAS_NO_ACCOUNT:
   fr: "Le comptant est porté au compte du fonds de la caisse : laissez ce champ vide"
+error.NO_ACCOUNT_FOR_KIND:
+  fr: "Un mode de paiement au compte ne passe aucune écriture : laissez ce champ vide"
 error.ACCOUNT_REQUIRED:
   fr: "Ce mode de paiement est porté à son propre compte : indiquez-le"
 error.SITE_WITHOUT_DEFAULT_LOCATION:
@@ -524,6 +529,15 @@ posTransaction.field.changeGiven:
 posTransaction.field.cashRounding:
   en: Cash rounding
   fr: Arrondi d'espèces
+posTransaction.field.onAccountAmount:
+  en: On account
+  fr: Porté au compte
+posTransaction.field.accountDueDate:
+  en: Account due date
+  fr: Échéance au compte
+posTransaction.field.accountBalance:
+  en: Account balance after
+  fr: Solde du compte après
 posTransaction.field.payments:
   en: Payments
   fr: Paiements
@@ -705,6 +719,13 @@ error.PAYMENT_NOT_APPROVED:
 error.TENDER_NOT_SUPPORTED:
   fr: Le mode de paiement {code} n'est pas encore accepté
 
+# ---- sales on account at the till (§33.15 step 7c1) ----
+
+error.CUSTOMER_REQUIRED:
+  fr: "Une vente au compte se fait à un client : choisissez-le d'abord"
+error.CREDIT_LIMIT_EXCEEDED:
+  fr: "{amount} au compte porte le solde du client {customerNo} ({balance}) au-delà de sa limite de crédit de {limit} : une approbation est nécessaire"
+
 # ---- receipts and the electronic journal (§33.15 step 4e) ----
 
 enum.ReceiptKind.RECEIPT:
@@ -812,6 +833,18 @@ receipt.card:
 receipt.cheque:
   en: "No. {number}"
   fr: "No {number}"
+receipt.purchaseOrder:
+  en: "PO {number}"
+  fr: "Bon de commande {number}"
+receipt.accountDue:
+  en: Due on account
+  fr: Échéance au compte
+receipt.accountBalance:
+  en: Account balance
+  fr: Solde du compte
+receipt.signature:
+  en: "Signature:"
+  fr: "Signature :"
 receipt.tax.GST:
   en: GST
   fr: TPS

@@ -399,8 +399,8 @@ public class SalesRepository {
   public record SaleDraft(long companyId, long customerId, long currencyId, LocalDate date, String placeOfSupply,
       Long locationId, String customerReference, Long salesStaffId, BigDecimal discountPercent,
       BigDecimal discountAmount, String discountReasonCode, BigDecimal lineDiscountTotal,
-      BigDecimal orderDiscountTotal, BigDecimal subtotal, BigDecimal taxTotal, BigDecimal total, Instant at,
-      long userId) {
+      BigDecimal orderDiscountTotal, BigDecimal subtotal, BigDecimal taxTotal, BigDecimal total, LocalDate dueDate,
+      Instant at, long userId) {
   }
 
   public record SaleDraftLine(long lineNo, long productId, String description, BigDecimal quantity,
@@ -424,7 +424,7 @@ public class SalesRepository {
         .set(SalesInvoice.CREDITED_INVOICE_ID, null)
         .set(SalesInvoice.CURRENCY_ID, d.currencyId())
         .set(SalesInvoice.INVOICE_DATE, d.date())
-        .set(SalesInvoice.DUE_DATE, d.date())
+        .set(SalesInvoice.DUE_DATE, d.dueDate() != null ? d.dueDate() : d.date())
         .set(SalesInvoice.PLACE_OF_SUPPLY, d.placeOfSupply())
         .set(SalesInvoice.LOCATION_ID, d.locationId())
         .set(SalesInvoice.CUSTOMER_REFERENCE, d.customerReference())

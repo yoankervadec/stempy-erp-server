@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -37,6 +38,11 @@ public class SalesApiService implements SalesApi {
   @Override
   public Optional<CreditStanding> creditCheck(UnitOfWork uow, long companyId, long customerId, BigDecimal amount) {
     return credit.check(uow, companyId, customerId, amount);
+  }
+
+  @Override
+  public LocalDate dueDate(UnitOfWork uow, long companyId, long customerId, LocalDate date) {
+    return date.plusDays(credit.paymentDays(uow, companyId, customerId));
   }
 
   @Override

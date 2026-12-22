@@ -1,5 +1,6 @@
 // The common tenders (docs/ARCHITECTURE.md §33.5). Cash posts to the register's till; each card brand is a
-// tender type of its own, so the processor's statement matches per brand. Flags left out follow the kind.
+// tender type of its own, so the processor's statement matches per brand. Flags left out follow the kind. On
+// account has no account: the sale's invoice stays open on the customer ledger (§33.15 step 7c1).
 [
   {
     "code": "CASH",
@@ -34,5 +35,11 @@
     "kind": "CHEQUE",
     "glAccountId": "1040",
     "sortOrder": 50
+  },
+  {
+    "code": "ACCOUNT",
+    "name": { "fr": "Au compte", "en": "On account" },
+    "kind": "ON_ACCOUNT",
+    "sortOrder": 60
   }
 ]

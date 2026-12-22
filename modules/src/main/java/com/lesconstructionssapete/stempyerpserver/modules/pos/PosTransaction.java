@@ -156,6 +156,15 @@ public final class PosTransaction extends StandardEntity {
   /** The rounded cash due less the exact one (§33.1): below zero when rounded down. */
   public static final Field<PosTransaction, BigDecimal> CASH_ROUNDING = DEF.amount("cashRounding",
       "cash_rounding", t -> t.cashRounding, (t, v) -> t.cashRounding = v).readOnly();
+  /** What its ON_ACCOUNT tenders charged to the customer's account (§33.15 step 7c1); null for none. */
+  public static final Field<PosTransaction, BigDecimal> ON_ACCOUNT_AMOUNT = DEF.amount("onAccountAmount",
+      "on_account_amount", t -> t.onAccountAmount, (t, v) -> t.onAccountAmount = v).readOnly();
+  /** A sale on account: its invoice's due date. */
+  public static final Field<PosTransaction, LocalDate> ACCOUNT_DUE_DATE = DEF.date("accountDueDate",
+      "account_due_date", t -> t.accountDueDate, (t, v) -> t.accountDueDate = v).readOnly();
+  /** A sale on account: the customer's balance just after it, as its receipt prints it. */
+  public static final Field<PosTransaction, BigDecimal> ACCOUNT_BALANCE = DEF.amount("accountBalance",
+      "account_balance", t -> t.accountBalance, (t, v) -> t.accountBalance = v).readOnly();
   /** 1 while the register's OPEN cart, NULL otherwise (the unique key); kept by PosCartRepository. */
   public static final Field<PosTransaction, Long> OPEN_KEY = DEF.integer("openKey", "open_key",
       t -> t.openKey, (t, v) -> t.openKey = v).internal();
@@ -206,7 +215,8 @@ public final class PosTransaction extends StandardEntity {
       f.money(CURRENCY_ID).rounded();
       f.defaultValue(BigDecimal.ZERO); // computed on every save; zero until the first lines
     }
-    for (Field<PosTransaction, BigDecimal> f : List.of(DISCOUNT_AMOUNT, PAID_AMOUNT, CHANGE_GIVEN, CASH_ROUNDING)) {
+    for (Field<PosTransaction, BigDecimal> f : List.of(DISCOUNT_AMOUNT, PAID_AMOUNT, CHANGE_GIVEN, CASH_ROUNDING,
+        ON_ACCOUNT_AMOUNT, ACCOUNT_BALANCE)) {
       f.money(CURRENCY_ID).rounded();
     }
     INVOICE_ID.references(() -> PostedSalesInvoice.DEF);
@@ -263,5 +273,8 @@ public final class PosTransaction extends StandardEntity {
   private BigDecimal paidAmount;
   private BigDecimal changeGiven;
   private BigDecimal cashRounding;
+  private BigDecimal onAccountAmount;
+  private LocalDate accountDueDate;
+  private BigDecimal accountBalance;
   private Long openKey;
 }

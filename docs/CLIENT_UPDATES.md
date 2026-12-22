@@ -6,7 +6,38 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-22 (latest): receipt printing, the server writes the bytes
+## 2026-12-22 (latest): sales on account at the till (step 7c1)
+
+POS step 7c1. Full contract in API_GUIDE §13s (and §13j, §13m, §13n); design in ARCHITECTURE §33.15 step 7c1.
+
+- **A new tender kind, `ON_ACCOUNT`**: a payment button like the others (the `pos` profile adds `ACCOUNT`, "Au
+  compte"; an existing company adds one in the tender types, with no account). Show it only when the cart has a
+  customer other than the store's walk-in; the server refuses it otherwise (`422 tenderTypeId: CUSTOMER_REQUIRED`).
+  Choose the customer before taking any payment: a cart with payments can't change.
+- **Paying on account**: `POST /pos/carts/{id}/payments {tenderTypeId, amount, reference}` as any non-cash tender,
+  `amount` at most the `balance` (default it to the balance). `reference` is the customer's purchase order:
+  an optional "PO no." field. No `bank` or `cardLast4`.
+- **The credit check and its approval**: the payment can be refused with
+  - `422 tenderTypeId: NO_CREDIT_ACCOUNT` (`params.customerNo`): the customer has no credit limit;
+  - `422 amount: CREDIT_LIMIT_EXCEEDED` (`params.customerNo, limit, balance, amount, available`): it would take
+    them over their limit. Show the figures ("available: 20.00").
+  Both open the usual approval dialog (staff ID and PIN, §13o): send the same payment again with `approval`; the
+  approver needs `pos.account.overLimit` (supervisors have it). A cashier who holds it is never asked.
+- **Completing** can now answer `409 NO_CREDIT_ACCOUNT` or `CREDIT_LIMIT_EXCEEDED` (same params) when the
+  balance moved since the payment (another till, the back office) and no approval was given: tell the cashier
+  to void the on-account payment and take it again with an approval.
+- **The completed cart** carries `onAccountAmount`, `accountDueDate` and `accountBalance` (the customer's balance
+  just after); `paidAmount` is now the money only. A short "Charged to account: 35.99, due 2027-01-06, balance
+  81.98" line on the completion screen helps.
+- **The receipt** needs nothing new from the app: the server's bytes already print the due date, the balance and
+  a line for the customer's signature (`receipt.account` in the model: `{amount, dueDate, balance}`; null
+  otherwise). The store may print two copies, one for the customer to sign and keep at the counter: the second is
+  a COPY, which needs `pos.receipt.reprint` or an approval as today.
+- **Not yet** (7c2): returning or post-voiding a sale on account. Refunding on `ON_ACCOUNT` is `422 tenderTypeId:
+  TENDER_NOT_SUPPORTED`, and a post-void of a receipt paid on account can't be refunded in full: hide the
+  post-void button for a receipt with an `ON_ACCOUNT` tender until then.
+
+## 2026-12-22: receipt printing, the server writes the bytes
 
 The first printer is here: an Epson TM-T88V on USB to the Mac. Full contract in API_GUIDE §13n and §13h; design in
 ARCHITECTURE §33.14. **This replaces the printing plan of 2026-12-16 below**: the app no longer turns

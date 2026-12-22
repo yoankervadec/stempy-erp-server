@@ -32,13 +32,15 @@ public class PosCheckoutRepository {
   /** A payment of a cart, with its tender type. */
   public record StoredPayment(long id, int paymentNo, long tenderTypeId, String tenderCode, String tenderName,
       TenderKind kind, Long glAccountId, BigDecimal amount, String reference, String bank, String cardLast4,
-      PaymentStatus status, long employeeId, Instant createdAt, Instant voidedAt, Long voidedByEmployeeId) {
+      PaymentStatus status, long employeeId, Instant createdAt, Instant voidedAt, Long voidedByEmployeeId,
+      Long approvedByEmployeeId) {
   }
 
   /**
    * A new payment; below zero, a refund.
    *
-   * @param approvedByEmployeeId who approved a refund on another tender (pos.refund.otherTender); null: none
+   * @param approvedByEmployeeId who approved a refund on another tender (pos.refund.otherTender), or a charge
+   *                             to an account beyond its limit (pos.account.overLimit); null: none
    */
   public record NewPayment(long companyId, long transactionId, long tenderTypeId, BigDecimal amount,
       String reference, String bank, String cardLast4, long employeeId, Long approvedByEmployeeId, Instant at,
@@ -61,10 +63,16 @@ public class PosCheckoutRepository {
       BigDecimal taxAmount, Long salesStaffId, LocalDate priceDate, String priceDateReasonCode) {
   }
 
-  /** What completing writes on the cart. */
+  /**
+   * What completing writes on the cart.
+   *
+   * @param onAccount what went on the customer's account, null for nothing; with it, the invoice's due date and
+   *                  the customer's balance just after (§33.15 step 7c1)
+   */
   public record Completion(long companyId, long id, String receiptNo, LocalDate businessDate, Instant at,
       long employeeId, long invoicedCustomerId, Long invoiceId, Long journalEntryId, long registerEntryId,
-      BigDecimal paidAmount, BigDecimal changeGiven, BigDecimal cashRounding, long userId) {
+      BigDecimal paidAmount, BigDecimal changeGiven, BigDecimal cashRounding, BigDecimal onAccount,
+      LocalDate accountDueDate, BigDecimal accountBalance, long userId) {
   }
 
   /**
@@ -94,7 +102,8 @@ public class PosCheckoutRepository {
   public List<StoredPayment> payments(UnitOfWork uow, long companyId, long transactionId) {
     return Jdbc.queryList(uow, """
         SELECT p.id, p.payment_no, p.tender_type_id, t.code, t.name, t.kind, t.gl_account_id, p.amount, p.reference,
-               p.bank, p.card_last4, p.status, p.employee_id, p.created_at, p.voided_at, p.voided_by_employee_id
+               p.bank, p.card_last4, p.status, p.employee_id, p.created_at, p.voided_at, p.voided_by_employee_id,
+               p.approved_by_employee_id
         FROM pos_payments p JOIN tender_types t ON t.company_id = p.company_id AND t.id = p.tender_type_id
         WHERE p.company_id = ? AND p.transaction_id = ? ORDER BY p.payment_no""",
         PosCheckoutRepository::payment, companyId, transactionId);
@@ -173,6 +182,9 @@ public class PosCheckoutRepository {
         .set(PosTransaction.PAID_AMOUNT, c.paidAmount())
         .set(PosTransaction.CHANGE_GIVEN, c.changeGiven())
         .set(PosTransaction.CASH_ROUNDING, c.cashRounding())
+        .set(PosTransaction.ON_ACCOUNT_AMOUNT, c.onAccount())
+        .set(PosTransaction.ACCOUNT_DUE_DATE, c.accountDueDate())
+        .set(PosTransaction.ACCOUNT_BALANCE, c.accountBalance())
         .where(PosTransaction.DEF.id().eq(c.id()))
         .where(PosTransaction.STATUS.eq(TransactionStatus.OPEN))
         .run(uow, new WriteContext(c.companyId(), c.userId(), c.at()));
@@ -228,6 +240,6 @@ public class PosCheckoutRepository {
         rs.getObject("gl_account_id", Long.class), rs.getBigDecimal("amount"), rs.getString("reference"),
         rs.getString("bank"), rs.getString("card_last4"), PaymentStatus.valueOf(rs.getString("status")),
         rs.getLong("employee_id"), Timestamps.read(rs, "created_at"), Timestamps.read(rs, "voided_at"),
-        rs.getObject("voided_by_employee_id", Long.class));
+        rs.getObject("voided_by_employee_id", Long.class), rs.getObject("approved_by_employee_id", Long.class));
   }
 }

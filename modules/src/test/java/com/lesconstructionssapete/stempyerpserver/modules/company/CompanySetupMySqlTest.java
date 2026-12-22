@@ -129,7 +129,7 @@ class CompanySetupMySqlTest {
     assertEquals(List.of(), r.warnings());
     assertEquals(19, count("SELECT COUNT(*) FROM gl_accounts WHERE company_id = ?", id));
     assertEquals(1, count("SELECT COUNT(*) FROM pos_setup WHERE company_id = ?", id));
-    assertEquals(5, count("SELECT COUNT(*) FROM tender_types WHERE company_id = ?", id));
+    assertEquals(6, count("SELECT COUNT(*) FROM tender_types WHERE company_id = ?", id));
     assertEquals(1, count("SELECT COUNT(*) FROM pos_roles WHERE company_id = ? AND code = 'SUPERVISOR'"
         + " AND all_permissions", id));
     assertEquals(1, count("SELECT COUNT(*) FROM pos_role_permissions p JOIN pos_roles r ON r.id = p.pos_role_id"
