@@ -376,7 +376,9 @@ public class PosCartService {
    * PATCH; 422 lines[i].code UNKNOWN_CODE, lines[i].productId NOT_FOUND; 403
    * PERMISSION_DENIED (pos.return.make, pos.return.late,
    * pos.return.noReceipt) without an approval; 422 approval:
-   * INVALID_APPROVAL.
+   * INVALID_APPROVAL. A cart without a customer takes the customer of the
+   * first receipt brought back (not the walk-in), as a post-void does, so a
+   * refund may go back to their account (§33.15 step 7c2).
    */
   public Map<String, Object> returns(RequestContext rc, String deviceKey, long id, JsonNode body) {
     CartForms.Returns form = CartForms.returns(body);
@@ -437,7 +439,15 @@ public class PosCartService {
               .toPlainString());
           lines.add(l);
         }
-        List<FieldError> w = documents.update(uow, rc, document, id, body(cart.version(), lines));
+        Map<String, Object> patch = body(cart.version(), lines);
+        if (cart.customerId() == null) {
+          List<Long> receiptLines = asks.stream().map(ReturnAsk::lineId).filter(Objects::nonNull).toList();
+          loadOriginals.execute(uow, new LoadReturnOriginalsOperation.Input(rc.companyId(), receiptLines)).values()
+              .stream().map(OriginalLine::invoicedCustomerId)
+              .filter(c -> c != null && c != till.register().walkInCustomerId()).findFirst()
+              .ifPresent(c -> patch.put(PosTransaction.CUSTOMER_ID.name(), c));
+        }
+        List<FieldError> w = documents.update(uow, rc, document, id, patch);
         checkApprovals(uow, rc, till, id, linesBefore, before, form.approval());
         return w;
       } finally {

@@ -153,13 +153,17 @@ public final class ReceiptLayout {
         w.sides(labels.get("rounding"), w.money(r.cashRounding()), false);
       }
       w.rule();
-      if (r.account() != null) { // a sale on account: what is owed now, and the customer's signature
-        w.sides(labels.get("accountDue"), r.account().dueDate().toString(), false);
+      if (r.account() != null) { // on account: what is owed now; a charge's due date and the customer's signature
+        if (r.account().dueDate() != null) {
+          w.sides(labels.get("accountDue"), r.account().dueDate().toString(), false);
+        }
         w.sides(labels.get("accountBalance"), w.money(r.account().balance()), true);
-        w.add("", false, false);
-        w.add("", false, false);
-        String signature = labels.get("signature");
-        w.add(signature + " " + "_".repeat(Math.max(1, columns - signature.length() - 1)), false, false);
+        if (r.account().amount().signum() > 0) {
+          w.add("", false, false);
+          w.add("", false, false);
+          String signature = labels.get("signature");
+          w.add(signature + " " + "_".repeat(Math.max(1, columns - signature.length() - 1)), false, false);
+        }
         w.rule();
       }
     }

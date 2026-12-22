@@ -66,6 +66,7 @@ class MigrationChecksumsTest {
     APPLIED.put("V28__customer_payments.sql", "68ac59ecfe3698d73ea307dd1499ed5d7ac07297b76a77397307a47ab64bc86e");
     APPLIED.put("V29__receipt_printer_queue.sql", "9ef316aae537418d7da0bca4931ce8d633169854a292bba566fa00164da17039");
     APPLIED.put("V30__pos_on_account.sql", "9dba0bd45a849da03fecedf8998bc8b6d160f49f1baa517918c5fc7d9420f26d");
+    APPLIED.put("V31__pos_cheque_limit.sql", "060831b3016954e60580b58224de00a9b44682fc5a08071cf8a2a7a061cfdd4b");
   }
 
   @Test

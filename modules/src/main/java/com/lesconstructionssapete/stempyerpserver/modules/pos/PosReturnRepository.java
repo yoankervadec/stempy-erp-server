@@ -36,7 +36,7 @@ public class PosReturnRepository {
    */
   public record OriginalLine(long id, long transactionId, long lineNo, LineKind lineKind, long productId,
       Long postedLineId, TransactionStatus status, String receiptNo, LocalDate businessDate, long storeId,
-      Long invoiceId, BigDecimal unitQuantity, BigDecimal stockQuantity) {
+      Long invoiceId, BigDecimal unitQuantity, BigDecimal stockQuantity, Long invoicedCustomerId) {
   }
 
   /**
@@ -94,7 +94,7 @@ public class PosReturnRepository {
 
   private static final String ORIGINAL_COLUMNS = """
       l.id, l.transaction_id, l.line_no, l.line_kind, l.product_id, l.posted_line_id, t.status, t.receipt_no,
-      t.business_date, t.store_id, t.invoice_id, l.unit_quantity, l.stock_quantity""";
+      t.business_date, t.store_id, t.invoice_id, l.unit_quantity, l.stock_quantity, t.invoiced_customer_id""";
 
   /** Lines of the company's transactions, by id: an unknown or deleted line is left out. */
   public Map<Long, OriginalLine> originals(UnitOfWork uow, long companyId, Collection<Long> ids) {
@@ -343,7 +343,8 @@ public class PosReturnRepository {
         LineKind.valueOf(rs.getString("line_kind")), rs.getLong("product_id"),
         rs.getObject("posted_line_id", Long.class), TransactionStatus.valueOf(rs.getString("status")),
         rs.getString("receipt_no"), rs.getObject("business_date", LocalDate.class), rs.getLong("store_id"),
-        rs.getObject("invoice_id", Long.class), rs.getBigDecimal("unit_quantity"), rs.getBigDecimal("stock_quantity"));
+        rs.getObject("invoice_id", Long.class), rs.getBigDecimal("unit_quantity"), rs.getBigDecimal("stock_quantity"),
+        rs.getObject("invoiced_customer_id", Long.class));
   }
 
   private static ReceiptRow receipt(ResultSet rs) throws SQLException {

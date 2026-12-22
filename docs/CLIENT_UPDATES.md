@@ -6,7 +6,27 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-22 (latest): sales on account at the till (step 7c1)
+## 2026-12-22 (latest): returns to the account, cheque limits (step 7c2)
+
+POS step 7c2, on top of 7c1 below. Full contract in API_GUIDE §13s, §13m and §13j; design in ARCHITECTURE §33.15
+step 7c2.
+
+- **Refunds on account**: on a return, post-void or price adjustment of a sale paid on account, show the
+  `ON_ACCOUNT` button on the refund screen too: `POST /pos/carts/{id}/payments {tenderTypeId, amount}` as any refund.
+  A return cart now takes the receipt's customer by itself, so the button can show as soon as a receipt line is
+  brought back.
+- **The account first**: a refund on another tender while the receipt's account still holds something is
+  `422 tenderTypeId: ACCOUNT_FIRST` (`params.left`: what the account still holds). Suggest the on-account amount
+  first (the smaller of `left` and what is due), then the money tenders. A supervisor's approval (§13o) lets money
+  go first.
+- **The post-void of a sale on account** now completes: hide nothing any more (undo 7c1's advice below).
+- **Cheque limits**: a new store field `chequeLimit` in the back office (generic form, nothing to code). At the
+  till a cheque above it is `422 amount: CHEQUE_LIMIT_EXCEEDED` (`params.limit`): open the approval dialog and send
+  the payment again with `approval` (`pos.cheque.overLimit`).
+- The cart's `onAccountAmount` is below zero when given back; the receipt prints the account's new balance, with no
+  due date or signature line (nothing for the app to do).
+
+## 2026-12-22: sales on account at the till (step 7c1)
 
 POS step 7c1. Full contract in API_GUIDE §13s (and §13j, §13m, §13n); design in ARCHITECTURE §33.15 step 7c1.
 
@@ -33,9 +53,7 @@ POS step 7c1. Full contract in API_GUIDE §13s (and §13j, §13m, §13n); design
   a line for the customer's signature (`receipt.account` in the model: `{amount, dueDate, balance}`; null
   otherwise). The store may print two copies, one for the customer to sign and keep at the counter: the second is
   a COPY, which needs `pos.receipt.reprint` or an approval as today.
-- **Not yet** (7c2): returning or post-voiding a sale on account. Refunding on `ON_ACCOUNT` is `422 tenderTypeId:
-  TENDER_NOT_SUPPORTED`, and a post-void of a receipt paid on account can't be refunded in full: hide the
-  post-void button for a receipt with an `ON_ACCOUNT` tender until then.
+- ~~Not yet (7c2): returning or post-voiding a sale on account.~~ Done in 7c2, above.
 
 ## 2026-12-22: receipt printing, the server writes the bytes
 

@@ -157,6 +157,20 @@ class ReceiptLayoutTest {
   }
 
   @Test
+  void givenBackToTheAccountPrintsTheBalanceOnly() {
+    Receipt r = sale(ReceiptKind.RECEIPT, false);
+    Receipt back = new Receipt(r.receiptNo(), r.kind(), false, r.language(), r.currencyCode(), r.company(),
+        r.store(), r.registerCode(), r.sessionNo(), r.businessDate(), r.completedAt(), r.cashier(), null,
+        new Receipt.Party("CA000001", "Construction Roy"), r.lines(), null, null, r.subtotal(), r.taxes(), r.total(),
+        List.of(new Receipt.Tender("ACCOUNT", "Au compte", TenderKind.ON_ACCOUNT, new BigDecimal("-25.87"), null)),
+        r.total(), BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2), null, null, null, r.barcode(), null,
+        new Receipt.Account(new BigDecimal("-25.87"), null, new BigDecimal("974.13")));
+    String plain = ReceiptLayout.of(back, LABELS, 32).plain();
+    assertTrue(plain.contains("accountBalance            974,13"), plain);
+    assertFalse(plain.contains("accountDue") || plain.contains("signature"), plain);
+  }
+
+  @Test
   void discountsPrintUnderTheirLineAndBeforeTheSubtotal() {
     Receipt r = sale(ReceiptKind.RECEIPT, false);
     // the plank 10 % off (2.00), the cut 0.50 off as an amount, then 5 % off the sale (1.00)

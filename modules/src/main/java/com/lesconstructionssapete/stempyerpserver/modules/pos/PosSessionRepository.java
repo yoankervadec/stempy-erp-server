@@ -24,7 +24,7 @@ public class PosSessionRepository {
   /** A live register and its live store. */
   public record TillRegister(long id, String code, String name, boolean isEnabled, boolean hasCashDrawer,
       Long cashAccountId, long storeId, String storeCode, String storeName, long storeSiteId,
-      boolean storeIsEnabled, long walkInCustomerId, Long storeDimensionValueId) {
+      boolean storeIsEnabled, long walkInCustomerId, Long storeDimensionValueId, BigDecimal chequeLimit) {
   }
 
   public record StoredSession(long id, long version, long registerId, int sessionNo, SessionStatus status,
@@ -59,7 +59,7 @@ public class PosSessionRepository {
     return Jdbc.queryFirst(uow, """
         SELECT r.id, r.code, r.name, r.is_enabled, r.has_cash_drawer, r.cash_account_id, r.store_id,
                s.code AS store_code, s.name AS store_name, s.site_id, s.is_enabled AS store_is_enabled,
-               s.walk_in_customer_id, s.gl_dimension_value_id
+               s.walk_in_customer_id, s.gl_dimension_value_id, s.cheque_limit
         FROM pos_registers r JOIN pos_stores s ON s.company_id = r.company_id AND s.id = r.store_id
         WHERE r.company_id = ? AND r.workstation_id = ? AND r.deleted_at IS NULL AND s.deleted_at IS NULL"""
         + (lock ? " FOR UPDATE" : ""),
@@ -71,7 +71,7 @@ public class PosSessionRepository {
     return Jdbc.queryFirst(uow, """
         SELECT r.id, r.code, r.name, r.is_enabled, r.has_cash_drawer, r.cash_account_id, r.store_id,
                s.code AS store_code, s.name AS store_name, s.site_id, s.is_enabled AS store_is_enabled,
-               s.walk_in_customer_id, s.gl_dimension_value_id
+               s.walk_in_customer_id, s.gl_dimension_value_id, s.cheque_limit
         FROM pos_registers r JOIN pos_stores s ON s.company_id = r.company_id AND s.id = r.store_id
         WHERE r.company_id = ? AND r.id = ?""",
         PosSessionRepository::register, companyId, registerId);
@@ -232,7 +232,7 @@ public class PosSessionRepository {
         rs.getBoolean("is_enabled"), rs.getBoolean("has_cash_drawer"), rs.getObject("cash_account_id", Long.class),
         rs.getLong("store_id"), rs.getString("store_code"), rs.getString("store_name"), rs.getLong("site_id"),
         rs.getBoolean("store_is_enabled"), rs.getLong("walk_in_customer_id"),
-        rs.getObject("gl_dimension_value_id", Long.class));
+        rs.getObject("gl_dimension_value_id", Long.class), rs.getBigDecimal("cheque_limit"));
   }
 
   private static StoredSession session(PosSession s) {

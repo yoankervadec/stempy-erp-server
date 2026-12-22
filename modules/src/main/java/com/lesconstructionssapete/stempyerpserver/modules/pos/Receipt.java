@@ -44,9 +44,10 @@ public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String l
   }
 
   /**
-   * A sale on account (§33.15 step 7c1), as it stood at completion: what went
-   * on the customer's account, when it is due, and their balance just after.
-   * The paper adds a line for the customer's signature.
+   * On account (§33.15 step 7c1), as it stood at completion: what went on the
+   * customer's account (below zero when given back to it, step 7c2), when a
+   * charge is due (null for what was given back), and their balance just
+   * after. The paper adds a line for the customer's signature to a charge.
    */
   public record Account(BigDecimal amount, LocalDate dueDate, BigDecimal balance) {
   }
