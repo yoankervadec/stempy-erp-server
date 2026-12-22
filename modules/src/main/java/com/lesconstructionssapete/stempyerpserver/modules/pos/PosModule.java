@@ -188,6 +188,7 @@ public class PosModule implements ERPModule {
             "Refund on a tender the original receipts weren't paid with, or beyond what they kept on it")
         .declare(PosCheckoutService.ACCOUNT_OVER_LIMIT,
             "Charge a sale to the account of a customer without one, or beyond their credit limit")
+        .declare(PosCheckoutService.CHEQUE_OVER_LIMIT, "Take a cheque above the store's cheque limit")
         .declare(PosReceiptService.REPRINT, "Reprint a receipt at the till, marked COPY")
         .declareEntity(TRANSACTION, "POS transactions (carts) and their lines, in the back office", Action.READ);
   }

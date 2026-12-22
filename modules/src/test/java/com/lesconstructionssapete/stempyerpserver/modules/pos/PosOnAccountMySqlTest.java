@@ -37,7 +37,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.DeviceKeys;
  * customer's terms; the tenders' entry, the customer ledger, the register
  * entry and the receipt (due date, balance, signature); the refusals (no
  * customer, no account, over the limit) and the approval that lifts them;
- * the check again at completion; the tender type's setup rule.
+ * the check again at completion; the tender type's setup rule. Step 7c2:
+ * a return of a sale on account given back to the account first, a
+ * post-void of one, and the store's cheque limit.
  */
 class PosOnAccountMySqlTest {
 
@@ -50,13 +52,14 @@ class PosOnAccountMySqlTest {
   private static final long SITE = 10, YARD = 1;
   private static final String CARTS = PosCartController.CARTS_PATH;
   private static final String DRAWER = PosDrawerController.DRAWER_PATH;
+  private static final String RECEIPTS = PosReturnController.RECEIPTS_PATH;
   private static final String BALANCE = "/sales/reports/customer-balance?customerId=";
 
   private static MySqlTestStack stack;
   private static String admin;
   private static long store, walkIn, supervisor, cashierRole, cad;
   private static long till, receivables;
-  private static long cash, account;
+  private static long cash, account, cheque;
   private static int codes;
 
   @BeforeAll
@@ -73,6 +76,9 @@ class PosOnAccountMySqlTest {
     receivables = stack.idOf("gl_accounts", "account_no", ACME, "1200");
     cash = stack.idOf("tender_types", ACME, "CASH");
     account = stack.idOf("tender_types", ACME, "ACCOUNT");
+    cheque = stack.idOf("tender_types", ACME, "CHEQUE");
+    ok(201, send("POST", "/pricing/reason-codes", "{\"code\": \"MISTAKE\", \"name\": \"Mistake\", \"kind\": \"VOID\"}",
+        admin));
     supervisor = stack.idOf("pos_roles", ACME, "SUPERVISOR");
     cashierRole = stack.idOf("pos_roles", ACME, "CASHIER");
     cad = stack.idOf("currencies", ACME, "CAD");
@@ -254,6 +260,125 @@ class PosOnAccountMySqlTest {
   }
 
   @Test
+  void aReturnGoesBackToTheAccountFirst() throws Exception {
+    long builder = customer("Builder", ", \"creditLimit\": \"500\"");
+    Till t = openTill(cashierRole);
+    Till boss = signIn(t, supervisor);
+    Till desk = signIn(t, returnsRole());
+    // 4 planks, 45.99: 10.00 in cash, 35.99 on account
+    long sale = cart(t, builder, "4");
+    long lineId = id(ok(200, pos("GET", CARTS + "/" + sale, t, null)).get("cart").get("lines").get(0));
+    ok(200, pos("POST", CARTS + "/" + sale + "/payments", t, pay(cash, "10.00")));
+    ok(200, pos("POST", CARTS + "/" + sale + "/payments", t, onAccount("35.99", null)));
+    long invoiceId = ok(200, pos("POST", CARTS + "/" + sale + "/complete", t, "{}")).get("cart").get("invoiceId")
+        .asLong();
+
+    // two planks back: 23.00, all of it to the account while the account holds it
+    long ret = id(ok(201, pos("POST", CARTS, desk, "{}")).get("cart"));
+    JsonNode cart = ok(200, pos("POST", CARTS + "/" + ret + "/returns", desk,
+        "{\"lines\": [{\"lineId\": %d, \"quantity\": 2}]}".formatted(lineId))).get("cart");
+    String back = new BigDecimal(cart.get("total").asText()).negate().setScale(2).toPlainString();
+    assertEquals(builder, cart.get("customerId").asLong(), "the receipt's customer");
+    HttpResponse<String> cashFirst = pos("POST", CARTS + "/" + ret + "/payments", desk, pay(cash, "5.00"));
+    assertEquals(List.of("tenderTypeId:ACCOUNT_FIRST"), errors(cashFirst));
+    assertEquals("35.99", money(MySqlTestStack.json(cashFirst).get("errors").get(0).get("params").get("left")),
+        "what the receipt's account still holds");
+    // with a supervisor's approval cash may go first (recorded), here taken back again
+    JsonNode approved = ok(200, pos("POST", CARTS + "/" + ret + "/payments", desk,
+        withApproval(pay(cash, "5.00"), boss.employeeNo()))).get("checkout");
+    long cashBack = approved.get("payments").get(0).get("id").asLong();
+    assertEquals(boss.employeeId(), ((Number) row("SELECT approved_by_employee_id FROM pos_payments WHERE id = ?",
+        cashBack)).longValue());
+    ok(200, pos("POST", CARTS + "/" + ret + "/payments/" + cashBack + "/void", desk, null));
+    JsonNode checkout = ok(200, pos("POST", CARTS + "/" + ret + "/payments", desk, onAccount(back, null)))
+        .get("checkout");
+    assertTrue(checkout.get("settled").asBoolean(), checkout.toString());
+    JsonNode done = ok(200, pos("POST", CARTS + "/" + ret + "/complete", desk, "{}")).get("cart");
+    assertEquals("-" + back, money(done.get("onAccountAmount")));
+    assertTrue(done.get("accountDueDate").isNull());
+    String owed = new BigDecimal("35.99").subtract(new BigDecimal(back)).toPlainString();
+    assertEquals(owed, money(done.get("accountBalance")));
+    assertTrue(done.get("journalEntryId").isNull(), "no money moved: no tenders' entry");
+    // the credit note settled the invoice for that much; no refund in the ledger
+    assertEquals(List.of("INVOICE:45.99:" + owed, "PAYMENT:-10.00:0.00", "CREDIT_NOTE:-" + back + ":0.00"),
+        ledger(builder));
+    assertEquals(owed, money(ok(200, send("GET", BALANCE + builder, null, admin)).get("balance")));
+    JsonNode printed = ok(200, pos("POST", CARTS + "/" + ret + "/receipts", desk, "{\"language\": \"en\"}"));
+    String plain = printed.get("layout").get("plain").asText();
+    assertTrue(plain.contains("Account balance") && !plain.contains("Signature") && !plain.contains("Due on"),
+        plain);
+
+    // the other two planks: the account holds what is left of it (12.99), then the cash may go back
+    long again = id(ok(201, pos("POST", CARTS, desk, "{}")).get("cart"));
+    cart = ok(200, pos("POST", CARTS + "/" + again + "/returns", desk,
+        "{\"lines\": [{\"lineId\": %d, \"quantity\": 2}]}".formatted(lineId))).get("cart");
+    String rest = new BigDecimal(cart.get("total").asText()).negate().setScale(2).toPlainString();
+    ok(200, pos("POST", CARTS + "/" + again + "/payments", desk, onAccount(owed, null)));
+    String inCash = new BigDecimal(rest).subtract(new BigDecimal(owed)).toPlainString();
+    assertEquals("10.00", inCash, "what was paid in cash comes back in cash");
+    ok(200, pos("POST", CARTS + "/" + again + "/payments", desk, pay(cash, inCash)));
+    done = ok(200, pos("POST", CARTS + "/" + again + "/complete", desk, "{}")).get("cart");
+    assertEquals("0.00", money(done.get("accountBalance")));
+    assertEquals("0.00", money(ok(200, send("GET", BALANCE + builder, null, admin)).get("balance")));
+    assertEquals("CANCELLED", ok(200, send("GET", SalesModule.POSTED_INVOICES_PATH + "/" + invoiceId, null,
+        admin)).get("status").asText(), "credited in full");
+    assertEntry(done.get("journalEntryId").asLong(), Map.of(receivables, "10.00"), Map.of(till, "10.00"));
+  }
+
+  @Test
+  void aPostVoidOfASaleOnAccountGivesItBackToTheAccount() throws Exception {
+    long firm = customer("Firm", ", \"creditLimit\": \"500\"");
+    Till sup = openTill(supervisor);
+    long sale = cart(sup, firm, "2");
+    ok(200, pos("POST", CARTS + "/" + sale + "/payments", sup, onAccount("23.00", "PO-9")));
+    JsonNode sold = ok(200, pos("POST", CARTS + "/" + sale + "/complete", sup, "{}")).get("cart");
+    assertEquals("23.00", money(ok(200, send("GET", BALANCE + firm, null, admin)).get("balance")));
+
+    long pv = id(ok(201, pos("POST", RECEIPTS + "/" + sale + "/post-void", sup,
+        "{\"reasonCode\": \"MISTAKE\"}")).get("cart"));
+    assertEquals(List.of("amount:REFUND_EXCEEDS_DUE"), errors(pos("POST", CARTS + "/" + pv + "/payments", sup,
+        onAccount("23.05", null))));
+    ok(200, pos("POST", CARTS + "/" + pv + "/payments", sup, onAccount("23.00", null)));
+    JsonNode done = ok(200, pos("POST", CARTS + "/" + pv + "/complete", sup, "{}")).get("cart");
+    assertEquals("0.00", money(done.get("accountBalance")));
+    assertEquals("0.00", money(ok(200, send("GET", BALANCE + firm, null, admin)).get("balance")));
+    assertEquals("CANCELLED", ok(200, send("GET", SalesModule.POSTED_INVOICES_PATH + "/"
+        + sold.get("invoiceId").asLong(), null, admin)).get("status").asText());
+  }
+
+  @Test
+  void aChequeAboveTheStoresLimitNeedsAnApproval() throws Exception {
+    JsonNode s = ok(200, send("GET", PosModule.STORES_PATH + "/" + store, null, admin));
+    ok(200, send("PATCH", PosModule.STORES_PATH + "/" + store, "{\"version\": %d, \"chequeLimit\": \"40\"}"
+        .formatted(s.get("version").asLong()), admin));
+    try {
+      Till t = openTill(cashierRole);
+      Till boss = signIn(t, supervisor);
+      t = signIn(t, cashierRole);
+      long id = cart(t, null, "4"); // 45.99
+      String big = "{\"tenderTypeId\": %d, \"amount\": \"45.99\", \"reference\": \"101\", \"bank\": \"BNC\"}"
+          .formatted(cheque);
+      HttpResponse<String> refused = pos("POST", CARTS + "/" + id + "/payments", t, big);
+      assertEquals(List.of("amount:CHEQUE_LIMIT_EXCEEDED"), errors(refused));
+      assertEquals("40.00", money(MySqlTestStack.json(refused).get("errors").get(0).get("params").get("limit")));
+      // within the limit: no approval
+      JsonNode within = ok(200, pos("POST", CARTS + "/" + id + "/payments", t,
+          "{\"tenderTypeId\": %d, \"amount\": \"40.00\", \"reference\": \"102\", \"bank\": \"BNC\"}"
+              .formatted(cheque))).get("checkout");
+      ok(200, pos("POST", CARTS + "/" + id + "/payments/" + within.get("payments").get(0).get("id").asLong()
+          + "/void", t, null));
+      ok(200, pos("POST", CARTS + "/" + id + "/payments", t, withApproval(big, boss.employeeNo())));
+      assertEquals(boss.employeeId(), ((Number) row("SELECT approved_by_employee_id FROM pos_payments "
+          + "WHERE transaction_id = ? AND status = 'APPROVED'", id)).longValue());
+      ok(200, pos("POST", CARTS + "/" + id + "/complete", t, "{}"));
+    } finally {
+      JsonNode now = ok(200, send("GET", PosModule.STORES_PATH + "/" + store, null, admin));
+      ok(200, send("PATCH", PosModule.STORES_PATH + "/" + store, "{\"version\": %d, \"chequeLimit\": null}"
+          .formatted(now.get("version").asLong()), admin));
+    }
+  }
+
+  @Test
   void anOnAccountTenderTypePostsNothing() throws Exception {
     assertEquals(List.of("glAccountId:NO_ACCOUNT_FOR_KIND"), errors(send("POST", PosModule.TENDER_TYPES_PATH, """
         {"code": "ACCT2", "name": "Account", "kind": "ON_ACCOUNT", "glAccountId": %d}""".formatted(receivables),
@@ -268,6 +393,18 @@ class PosOnAccountMySqlTest {
 
   private record Till(long workstationId, String key, long registerId, String token, long employeeId,
       String employeeNo) {
+  }
+
+  private static long returnsRoleId;
+
+  /** A POS role that sells and takes returns, nothing more. */
+  private static synchronized long returnsRole() throws Exception {
+    if (returnsRoleId == 0) {
+      returnsRoleId = id(ok(201, send("POST", StaffModule.POS_ROLES_PATH, """
+          {"code": "RETURNS", "name": "Returns desk", "permissions": ["pos.sale.make", "pos.return.make"]}""",
+          admin)));
+    }
+    return returnsRoleId;
   }
 
   private static long customer(String name, String more) throws Exception {

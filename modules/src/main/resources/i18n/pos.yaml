@@ -122,6 +122,9 @@ posStore.field.priceAdjustmentDays:
 posStore.field.noReceiptPriceDays:
   en: Days for the lowest price without a receipt
   fr: Jours pour le plus bas prix sans reçu
+posStore.field.chequeLimit:
+  en: Cheque limit
+  fr: Limite par chèque
 posStore.field.minimumDepositPercent:
   en: Minimum deposit
   fr: Dépôt minimum
@@ -723,6 +726,10 @@ error.TENDER_NOT_SUPPORTED:
 
 error.CUSTOMER_REQUIRED:
   fr: "Une vente au compte se fait à un client : choisissez-le d'abord"
+error.ACCOUNT_FIRST:
+  fr: "{left} retourne d'abord au compte du client"
+error.CHEQUE_LIMIT_EXCEEDED:
+  fr: "Dépasse la limite par chèque du magasin de {limit} : une approbation est nécessaire"
 error.CREDIT_LIMIT_EXCEEDED:
   fr: "{amount} au compte porte le solde du client {customerNo} ({balance}) au-delà de sa limite de crédit de {limit} : une approbation est nécessaire"
 

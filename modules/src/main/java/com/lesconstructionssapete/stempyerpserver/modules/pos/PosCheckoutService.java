@@ -104,6 +104,8 @@ public class PosCheckoutService {
   public static final String REFUND_OTHER_TENDER = "pos.refund.otherTender";
   /** A charge to the account of a customer who has none, or beyond their credit limit (§33.15 step 7c1). */
   public static final String ACCOUNT_OVER_LIMIT = "pos.account.overLimit";
+  /** A cheque above its store's cheque limit (§33.5, §33.15 step 7c2). */
+  public static final String CHEQUE_OVER_LIMIT = "pos.cheque.overLimit";
 
   private static final Pattern LAST4 = Pattern.compile("[0-9]{4}");
 
@@ -184,15 +186,21 @@ public class PosCheckoutService {
    *
    * <p>
    * On account (§33.15 step 7c1): the cart's own customer, never the
-   * walk-in (422 tenderTypeId CUSTOMER_REQUIRED); {@code reference}, the
-   * customer's purchase order, optional; not on a refund yet
-   * (TENDER_NOT_SUPPORTED, step 7c2). The customer is locked and their
+   * walk-in (422 tenderTypeId CUSTOMER_REQUIRED), for a refund too (step
+   * 7c2: given back to the account); {@code reference}, the customer's
+   * purchase order, optional. On a sale, the customer is locked and their
    * balance, with what this cart already put on account and this amount,
    * checked against their credit limit: a customer without one is 422
    * tenderTypeId NO_CREDIT_ACCOUNT (param customerNo), one over it amount
    * CREDIT_LIMIT_EXCEEDED (params customerNo, limit, balance, amount,
    * available), unless the cashier holds pos.account.overLimit or the
    * payment is sent again with an approval (recorded on the payment).
+   *
+   * <p>
+   * A cheque above its store's cheque limit (§33.15 step 7c2) is 422 amount
+   * CHEQUE_LIMIT_EXCEEDED (param limit) unless the cashier holds
+   * pos.cheque.overLimit or the payment is sent again with an approval
+   * (recorded on the payment).
    */
   public Answer pay(RequestContext rc, String deviceKey, long id, JsonNode body, String idempotencyHeader) {
     CheckoutForms.Pay form = CheckoutForms.pay(body);
@@ -231,12 +239,9 @@ public class PosCheckoutService {
     Validation v = Validation.check();
     boolean cash = tender.kind() == TenderKind.CASH;
     boolean onAccount = tender.kind() == TenderKind.ON_ACCOUNT;
-    if (onAccount && refund) {
-      v.add("tenderTypeId", "TENDER_NOT_SUPPORTED", "tender type " + tender.code() + " (" + tender.kind()
-          + ") doesn't refund yet", Validation.params("code", tender.code(), "kind", tender.kind().name()));
-    } else if (onAccount && (cart.customerId() == null
+    if (onAccount && (cart.customerId() == null
         || cart.customerId() == till.register().walkInCustomerId())) {
-      v.add("tenderTypeId", "CUSTOMER_REQUIRED", "a sale on account is to a customer: choose them first");
+      v.add("tenderTypeId", "CUSTOMER_REQUIRED", "on account is a customer's: choose them first");
     } else if (refund) {
       BigDecimal due = (cash ? state.cashDue() : state.balance()).negate();
       if (!tender.mayRefund()) {
@@ -258,7 +263,8 @@ public class PosCheckoutService {
     v.throwIfInvalid();
     Long approvedBy = refund ? refundApprover(uow, rc, till, cart, tender, form, payments)
         : onAccount ? accountApprover(uow, rc, till, cart.customerId(), onAccount(payments).add(form.amount()),
-            form.approval()) : null;
+            form.approval())
+        : tender.kind() == TenderKind.CHEQUE ? chequeApprover(uow, rc, till, form) : null;
     long paymentId = recordPayment.execute(uow, new RecordPaymentOperation.Input(
         new PosCheckoutRepository.NewPayment(rc.companyId(), id, tender.id(),
             refund ? form.amount().negate() : form.amount(), form.reference(), form.bank(), form.cardLast4(),
@@ -298,6 +304,26 @@ public class PosCheckoutService {
       v.throwIfInvalid();
     }
     return approvals.approver(uow, till, rc.companyId(), approval, ACCOUNT_OVER_LIMIT).id();
+  }
+
+  /**
+   * Who approved a cheque above the store's cheque limit: null within it (or
+   * no limit), or when the cashier holds pos.cheque.overLimit; else the
+   * approver, or 422 amount CHEQUE_LIMIT_EXCEEDED (param limit) without an
+   * approval.
+   */
+  private Long chequeApprover(UnitOfWork uow, RequestContext rc, Till till, CheckoutForms.Pay form) {
+    BigDecimal limit = till.register().chequeLimit();
+    if (limit == null || form.amount().compareTo(limit) <= 0 || rc.hasPermission(CHEQUE_OVER_LIMIT)) {
+      return null;
+    }
+    if (form.approval() == null) {
+      Validation v = Validation.check();
+      v.add("amount", "CHEQUE_LIMIT_EXCEEDED", "is above the store's cheque limit of "
+          + money(limit).toPlainString() + ": an approval is needed", Validation.params("limit", money(limit)));
+      v.throwIfInvalid();
+    }
+    return approvals.approver(uow, till, rc.companyId(), form.approval(), CHEQUE_OVER_LIMIT).id();
   }
 
   /** The customer's credit with {@code amount} more, the customer locked (SalesApi.creditCheck). */
@@ -349,6 +375,13 @@ public class PosCheckoutService {
    * beyond what their tenders hold by more than that, and by more than they
    * already were (an approval given before stands), needs
    * pos.refund.otherTender or an approval.
+   *
+   * <p>
+   * The account first (§33.15 step 7c2): while the receipts' ON_ACCOUNT
+   * tenders still hold something this cart hasn't given back to them, a
+   * refund on another tender is 422 tenderTypeId ACCOUNT_FIRST (param left)
+   * unless the cashier holds pos.refund.otherTender or sends an approval:
+   * what the customer still owes is reduced before money goes out.
    */
   private Long refundApprover(UnitOfWork uow, RequestContext rc, Till till, StoredCart cart, Tender tender,
       CheckoutForms.Pay form, List<StoredPayment> payments) {
@@ -390,6 +423,27 @@ public class PosCheckoutService {
         .map(OriginalLine::transactionId).distinct().toList();
     Map<Long, BigDecimal> held = receipts.isEmpty() ? Map.of() : loadKept.execute(uow,
         new LoadKeptByTenderOperation.Input(rc.companyId(), receipts));
+    if (tender.kind() != TenderKind.ON_ACCOUNT) {
+      BigDecimal accountLeft = BigDecimal.ZERO;
+      for (Map.Entry<Long, BigDecimal> e : held.entrySet()) {
+        boolean account = findTender.execute(uow, new FindTenderOperation.Input(rc.companyId(), e.getKey()))
+            .map(t -> t.kind() == TenderKind.ON_ACCOUNT).orElse(false);
+        if (account) {
+          accountLeft = accountLeft.add(e.getValue().subtract(refunded.getOrDefault(e.getKey(), BigDecimal.ZERO))
+              .max(BigDecimal.ZERO));
+        }
+      }
+      if (accountLeft.signum() > 0 && !rc.hasPermission(REFUND_OTHER_TENDER)) {
+        if (form.approval() == null) {
+          Validation v = Validation.check();
+          v.add("tenderTypeId", "ACCOUNT_FIRST", money(accountLeft).toPlainString() + " goes back to the "
+              + "customer's account first", Validation.params("left", money(accountLeft)));
+          v.throwIfInvalid();
+        }
+        // the same approval covers any other tender
+        return approvals.approver(uow, till, rc.companyId(), form.approval(), REFUND_OTHER_TENDER).id();
+      }
+    }
     BigDecimal before = beyond(refunded, held);
     refunded.merge(tender.id(), form.amount(), BigDecimal::add);
     BigDecimal after = beyond(refunded, held);
@@ -514,6 +568,15 @@ public class PosCheckoutService {
    * tenders' entry credits receivables only with what was paid. The cart
    * keeps what went on account, the due date and the customer's balance
    * after, for its receipt.
+   *
+   * <p>
+   * Given back to the account (a refund on ON_ACCOUNT, step 7c2): no check;
+   * each credit note, as it posts, is applied to its invoice's open amount
+   * (SalesApi.postCredit), and no refund is written in the customer ledger
+   * for what went back to the account (the credit notes in order), so it
+   * reduces what the customer owes, or stays open as a credit when the
+   * invoice was paid. The cart keeps the amount (below zero) and the balance
+   * after; no due date.
    */
   public Answer complete(RequestContext rc, String deviceKey, long id, JsonNode body, String idempotencyHeader) {
     CheckoutForms.Complete form = CheckoutForms.complete(body);
@@ -555,6 +618,8 @@ public class PosCheckoutService {
       BigDecimal balanceAfter = null;
       if (onAccount.signum() > 0) {
         balanceAfter = checkAccount(uow, rc, cartCustomer, onAccount, approved).add(onAccount);
+      } else if (onAccount.signum() < 0) { // given back to the account: no check, the balance only
+        balanceAfter = creditStanding(uow, rc, cartCustomer, BigDecimal.ZERO).balance().add(onAccount);
       }
 
       // the receipt, then the invoice for the sales and the credit notes for the returns under it
@@ -601,9 +666,10 @@ public class PosCheckoutService {
       // the tenders' entry, each document settled in the customer ledger, the register entry
       Map<Long, BigDecimal> receivables = new LinkedHashMap<>();
       documents.forEach(d -> receivables.merge(d.receivablesAccountId(), d.amounts().total(), BigDecimal::add));
-      if (invoice != null && onAccount.signum() > 0) {
-        receivables.merge(invoice.receivablesAccountId(), onAccount.negate(), BigDecimal::add); // stays open
+      if (onAccount.signum() != 0) { // what stays on the account moves no money
+        receivables.merge(documents.get(0).receivablesAccountId(), onAccount.negate(), BigDecimal::add);
       }
+      BigDecimal toAccount = onAccount.signum() < 0 ? onAccount.negate() : BigDecimal.ZERO; // what credits keep
       JournalEntryRef entry = postTenders(uow, rc, register, CheckoutJournal.tenders(date, id, receiptNo,
           names(invoice, credits), kept, state.cashRounding(), accounts.roundingAccountId(), receivables));
       List<SalesApi.RegisterLink> links = new ArrayList<>();
@@ -612,7 +678,14 @@ public class PosCheckoutService {
           total = BigDecimal.ZERO;
       for (PostedSale d : documents) {
         boolean credit = d != invoice;
-        BigDecimal settled = credit ? d.amounts().total().abs() : d.amounts().total().subtract(onAccount);
+        BigDecimal settled;
+        if (credit) { // given back to the account: the credit note stays applied, no refund for that part
+          BigDecimal backToAccount = toAccount.min(d.amounts().total().abs());
+          toAccount = toAccount.subtract(backToAccount);
+          settled = d.amounts().total().abs().subtract(backToAccount);
+        } else {
+          settled = d.amounts().total().subtract(onAccount.max(BigDecimal.ZERO));
+        }
         links.add(new SalesApi.RegisterLink(credit ? RegisterLinkKind.CREDIT_NOTE : RegisterLinkKind.INVOICE,
             d.invoiceId(), d.invoiceNo()));
         links.add(new SalesApi.RegisterLink(RegisterLinkKind.GL_ENTRY, d.journalEntryId(), d.journalEntryNo()));
@@ -648,7 +721,7 @@ public class PosCheckoutService {
           rc.companyId(), id, receiptNo, date, now, tills.employee(rc), customerId,
           invoice == null ? null : invoice.invoiceId(), entry == null ? null : entry.id(), registerEntry,
           state.kept().subtract(onAccount), state.change(), state.cashRounding(),
-          onAccount.signum() > 0 ? onAccount : null, dueDate, balanceAfter, rc.userId()), rc.requestId()));
+          onAccount.signum() != 0 ? onAccount : null, dueDate, balanceAfter, rc.userId()), rc.requestId()));
       if (key != null) {
         idempotency.complete(uow, key, receiptNo);
       }
