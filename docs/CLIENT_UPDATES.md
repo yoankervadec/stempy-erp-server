@@ -25,13 +25,21 @@ ARCHITECTURE §33.14. **This replaces the printing plan of 2026-12-16 below**: t
   The ruler on the paper must fit on one line; if it wraps, the workstation's `receiptPrinterWidth` is wrong.
 - **Workstation fields**: `receiptPrinterQueue` (new, the queue's name on that Mac, never with an address) and the
   width `MM_80_512` (80 mm, 42 columns: the TM-T88V). Both come through `/meta` like the others.
-- **Setting up the Mac, once** (for the setup notes, not the app): a raw queue, no driver.
+- **Setting up the Mac, once** (for the setup notes, not the app): a print queue whose driver is never used.
+  macOS 26 refuses to create a raw queue (`lpadmin -m raw`: "Raw queues are no longer supported on
+  macOS"), so the queue takes any driver that ships with macOS; the app sends its jobs with `-o raw`, which
+  skips the driver and hands the bytes to the printer as they are.
   ```
   lpinfo -v | grep -i epson            # the printer's URI, e.g. usb://EPSON/TM-T88V?serial=...
-  sudo lpadmin -p EPSON_TM_T88V -E -v 'usb://EPSON/TM-T88V?serial=...' -m raw
+  sudo lpadmin -p EPSON_TM_T88V -E -v 'usb://EPSON/TM-T88V?serial=...' -m drv:///sample.drv/epson9.ppd
+  printf '\x1b@Hello\n\n\n\n\x1dV\x41\x00' | lp -d EPSON_TM_T88V -o raw    # prints "Hello" and cuts
   ```
-  CUPS warns that raw queues are deprecated; they still work on macOS. Then set the workstation's
+  If `lpinfo -v` lists no Epson, the printer is not talking on its USB port. On a TM-T88V, from the
+  self-test's mode menu (hold FEED while switching it on, then hold FEED 1 s): mode 10 "Interface
+  Selection" to the built-in USB (or auto), and mode 11 "USB Interface Settings" to printer class (in
+  vendor class the Mac sees the device but CUPS does not list it). Then set the workstation's
   `receiptPrinterQueue` to `EPSON_TM_T88V` and its width to `MM_80_512`, and print the test page.
+  Tested 2026-12-22: macOS 26.7, TM-T88V on USB with the UB-U04 interface board.
 
 ## 2026-12-19: customer statements and the ageing (step 7b2)
 
