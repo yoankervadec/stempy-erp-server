@@ -21,7 +21,7 @@ Update this block with every merge. Each line points at its design.
 Everything marked done below is merged into `main`, which is pushed up to POS step 4d (2026-12-15).
 
 - **The POS** (§33.15) has its core and its returns: setup, drawer sessions, the cart, pay and complete, receipts, approvals at the till (steps 4a to 4f), then returns with and without a receipt, exchanges, post-voids, price adjustments and past prices (steps 5a to 5c, V22 to V24). §33.15 keeps what each step decided, and what they taught us for the next ones. Step 6, units with conversions (§33.17), is done (6a to 6c, V25 and V26). **Now:** sales on account (step 7, decided with the user 2026-12-19 and split into 7a to 7d): 7a, balances and credit limits in the back office, is done (V27); 7b1, payments, applications and reversals in the back office, is done (V28); 7b2, statements and the ageing report, is done (no migration); next 7c, on account at the till.
-- **The desktop client** picks up the sign-in and the POS screens from `docs/CLIENT_UPDATES.md`, newest first; ESC/POS printing waits for the printer (§33.15, still open).
+- **The desktop client** picks up the sign-in and the POS screens from `docs/CLIENT_UPDATES.md`, newest first. Receipt printing (2026-12-22, §33.14): the server writes the whole ESC/POS job; the desktop hands it to the Mac's raw print queue (a USB Epson TM-T88V), the next client change.
 - **Sales documents** were redesigned with the user on 2026-12-14, before any of it was built: a POS sale is cash and carry (posted at once) or a **customer order**, which holds one sales order per source location and, for a pickup elsewhere, transfer orders to the pickup store (§33.8, steps 9 and 10). Every posting, back office included, writes a sales register entry (§28.12, built at 3b).
 - **Staff and PIN sign-in** (2026-12-12): users are app accounts for the back office; employees with a PIN and a POS role sign in at the till (§36.6, §37). What it left for later is §37.7.
 - **The foundation work** (2026-12-09 to 2026-12-11) rebuilt the schema and the framework under it before the POS; its decisions live in §35, §16, §9 and §34.
@@ -100,6 +100,7 @@ Everything marked done below is merged into `main`, which is pushed up to POS st
 | Posted sales invoices and the sales register (V18) | done 2026-12-15 | §28.12, §33.15 step 3b |
 | POS 4d: payments, complete, the customer ledger (V19) | done 2026-12-15 | §33.6, §33.15 step 4d |
 | POS 4e: receipts (model and layout), reprints, the electronic journal (V20); ESC/POS printing on the desktop | done 2026-12-16 (server) | §33.14, §33.15 step 4e |
+| Receipt printing: the server writes the ESC/POS job; printers on the computer (a print queue), 512-dot 80 mm paper, the test page (V29) | done 2026-12-22 | §33.14, §36.2 |
 | POS 4f: approvals at the till, limits per POS role, discounts and price overrides on the cart (V21) | done 2026-12-16 | §32.7, §33.15 step 4f |
 | POS 5a: returns with a receipt, refunds, the credited-line rule (V22) | done 2026-12-17 | §33.10, §28.7, §33.15 step 5a |
 | POS 5b: exchanges, post-voids, returns without a receipt (V23) | done 2026-12-17 | §33.10, §33.15 step 5b |
@@ -385,6 +386,7 @@ The baseline (2026-12-09) replaced the history V1 to V36 with one file per area,
 | V19 | customer_ledger_entries (backfilled from the posted invoices and credit notes), pos_payments, the completion columns of pos_transactions, `unit_quantity` and `stock_quantity` on the invoice lines | §33.6, §33.15 step 4d |
 | V20 | pos_receipt_prints | §33.14, §33.15 step 4e |
 | V21 | the POS role's limits; discounts, price overrides and approvers on pos_transactions and their lines; approvers on pos_cash_movements and pos_receipt_prints | §32.7, §33.15 step 4f |
+| V29 | receipt_printer_queue on workstations | §33.14, §36.2 |
 
 All migrations live in `platform`, including tables owned by business modules: one linear Flyway history. Revisit only if modules ever need to ship independently. A legacy MySQL dump can sit beside them as `old_schema.tmp.sql` (git-ignored via `*.tmp.*`).
 
@@ -3841,6 +3843,12 @@ The invoice posts its own entry (as today). The POS posts one entry per complete
 - **Gift receipt**: the same without prices. **Reprint**: marked "COPY". **Email** through the outbox, later.
 - The **electronic journal**: every completed and voided transaction, with its sales register entry (§28.12), searchable per store, register, session and cashier (`pos.report.read`).
 - Built 2026-12-16 (V20, §33.15 step 4e): the server also lays the receipt out in the printer's columns, so the client only adds the printer's commands; every print is recorded, and a reprint needs `pos.receipt.reprint`.
+- **The server writes the printer's bytes** (2026-12-22, V29, with the user when the first printer came, an Epson TM-T88V on USB to a Mac): the print answer carries `escpos`, the whole job in base64, and `printer`, where it goes (the workstation's queue or address). The client is a pipe: it hands the bytes to the print queue or the TCP socket and knows no ESC/POS. Why: a new printer model, a layout change or the drawer's rule ships with the server; the Mac app needs no USB code, no driver and no native module (a raw CUPS queue, `lp -o raw`).
+  - `EscPos` (shared, pure) writes Epson's command set: reset, code page 16 (Windows-1252, which holds French), bold and double size switched only when they change, CODE128 centred with its text below and 2 or 3 dots a module as the paper allows, the drawer's pulse (ESC p, pin 2), the partial cut. A control character in text (a product's name, a footer) prints as a space, so no text can send a command. `ReceiptEscPos` (pos) turns a `ReceiptLayout` into a job; 12 dots a column gives the paper's dots for the barcode.
+  - **The drawer opens** on an original receipt with a cash tender (a sale or a refund) when the workstation's `cashDrawer` is `RECEIPT_PRINTER`, its pulse first, so it opens while the paper prints. A copy or a gift receipt never opens it. A replayed print (Idempotency-Key) answers the same bytes: the client that retries never printed the first.
+  - **Paper width**: `MM_80_512` (42 columns) beside `MM_80` (48): 80 mm paper is 576 dots on most printers but 512 on Epson's TM-T88 line, whose standard font then holds 42 characters. 48 columns there wraps every full line.
+  - **The test page** (`POST /devices/workstations/current/test-print`, `WorkstationTestPage`): a ruler as wide as the columns, the accents, bold, large, a barcode, the drawer's kick when one is wired, in the caller's language; nothing recorded.
+  - Not yet: the printer's status (paper out, cover open; `lp` only says the job was queued), the company's logo as a raster image (the width enum knows the dots it will need).
 
 ### 33.15 Implementation order
 
@@ -4188,7 +4196,7 @@ The company's computers, back office and registers alike, and the store accounts
 
 ### 36.2 Fields
 
-`code` (20, unique in the company), `description`, `isEnabled`; peripherals, each optional: `receiptPrinterAddress` (`host` or `host:port`, ESC/POS over TCP), `receiptPrinterWidth` (`MM_58`, `MM_80`), `cashDrawer` (`NONE`, `RECEIPT_PRINTER`: needs the printer's address), `customerDisplay`, `paymentTerminalAddress`, `paymentTerminalId` (strings until a processor is picked), `labelPrinterAddress`. Addresses take no scheme; a port must be 1 to 65535 (`WorkstationService.validateWrite`). `siteId`, the store it stands in: §36.6.
+`code` (20, unique in the company), `description`, `isEnabled`; peripherals, each optional: the receipt printer, `receiptPrinterAddress` (`host` or `host:port`, ESC/POS over TCP) or `receiptPrinterQueue` (a raw print queue on the computer itself, a USB printer; never both: `NOT_APPLICABLE`, V29), `receiptPrinterWidth` (`MM_58` 32 columns, `MM_80` 48, `MM_80_512` 42, §33.14), `cashDrawer` (`NONE`, `RECEIPT_PRINTER`: needs a receipt printer), `customerDisplay`, `paymentTerminalAddress`, `paymentTerminalId` (strings until a processor is picked), `labelPrinterAddress`. Addresses take no scheme; a port must be 1 to 65535 (`WorkstationService.validateWrite`). `siteId`, the store it stands in: §36.6.
 
 Read only, filled by the server: `paired`, `pairedAt`, `pairedHost`, `pairedPlatform` (`mac` / `win`), `clientVersion` (at pairing), `lastSeenAt` (when the key was last checked, at most every 5 minutes: `FindWorkstationByKeyOperation.TOUCH_INTERVAL`).
 

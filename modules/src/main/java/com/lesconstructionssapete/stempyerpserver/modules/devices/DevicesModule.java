@@ -13,6 +13,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
+import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
@@ -73,7 +74,8 @@ public class DevicesModule implements ERPModule {
         serviceRegistry.get(PermissionChecker.class), clock, new PairWorkstationOperation(repository, audit),
         new UnpairWorkstationOperation(repository, audit), new FindWorkstationByKeyOperation(repository),
         new FindStoreAccountOperation(new StoreAccountRepository()), new FindWorkstationOperation(repository),
-        serviceRegistry.get(InventoryApi.class), serviceRegistry.get(UsersApi.class));
+        serviceRegistry.get(InventoryApi.class), serviceRegistry.get(UsersApi.class),
+        serviceRegistry.get(Messages.class));
     serviceRegistry.register(DevicesApi.class, service);
     serviceRegistry.register(WorkstationKeys.class, service);
   }

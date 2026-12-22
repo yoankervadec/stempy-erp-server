@@ -64,6 +64,7 @@ class MigrationChecksumsTest {
     APPLIED.put("V26__journal_and_price_units.sql", "cfdf90960a1032a97a04d2dc50741def6e343320189c13cc9d0d645ca8adad85");
     APPLIED.put("V27__receivables_balances.sql", "18269109c00507ad62975ef83d35940599f61cff72aedec8892ea04e4ac68b44");
     APPLIED.put("V28__customer_payments.sql", "68ac59ecfe3698d73ea307dd1499ed5d7ac07297b76a77397307a47ab64bc86e");
+    APPLIED.put("V29__receipt_printer_queue.sql", "9ef316aae537418d7da0bca4931ce8d633169854a292bba566fa00164da17039");
   }
 
   @Test

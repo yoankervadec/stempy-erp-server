@@ -24,7 +24,7 @@ public class WorkstationRepository {
   /** A live row found by its key. */
   /** @param siteId null: no store set */
   public record KeyMatch(long id, String code, Long siteId, boolean isEnabled, Instant lastSeenAt,
-      boolean cashDrawerWired, Integer receiptColumns) {
+      boolean cashDrawerWired, Integer receiptColumns, DevicesApi.ReceiptPrinter receiptPrinter) {
   }
 
   /** What pairing writes. */
@@ -85,13 +85,16 @@ public class WorkstationRepository {
   /** The company's live row holding this key hash. */
   public Optional<KeyMatch> findByKey(UnitOfWork uow, long companyId, byte[] keyHash) {
     return Jdbc.queryFirst(uow, """
-        SELECT id, code, site_id, is_enabled, last_seen_at, cash_drawer, receipt_printer_width
+        SELECT id, code, site_id, is_enabled, last_seen_at, cash_drawer, receipt_printer_width,
+          receipt_printer_queue, receipt_printer_address
         FROM workstations
         WHERE device_key_hash = ? AND company_id = ? AND deleted_at IS NULL""",
         rs -> new KeyMatch(rs.getLong("id"), rs.getString("code"), rs.getObject("site_id", Long.class),
             rs.getBoolean("is_enabled"), Timestamps.read(rs, "last_seen_at"),
             !CashDrawer.NONE.name().equals(rs.getString("cash_drawer")),
-            ReceiptPrinterWidth.columnsOf(rs.getString("receipt_printer_width"))),
+            ReceiptPrinterWidth.columnsOf(rs.getString("receipt_printer_width")),
+            DevicesApi.ReceiptPrinter.of(rs.getString("receipt_printer_queue"),
+                rs.getString("receipt_printer_address"))),
         keyHash, companyId);
   }
 
@@ -102,7 +105,9 @@ public class WorkstationRepository {
             Boolean.TRUE.equals(Workstation.IS_ENABLED.get(w)), Workstation.LAST_SEEN_AT.get(w),
             Workstation.CASH_DRAWER.get(w) != CashDrawer.NONE,
             ReceiptPrinterWidth.columnsOf(Workstation.RECEIPT_PRINTER_WIDTH.get(w) == null ? null
-                : Workstation.RECEIPT_PRINTER_WIDTH.get(w).name())));
+                : Workstation.RECEIPT_PRINTER_WIDTH.get(w).name()),
+            DevicesApi.ReceiptPrinter.of(Workstation.RECEIPT_PRINTER_QUEUE.get(w),
+                Workstation.RECEIPT_PRINTER_ADDRESS.get(w))));
   }
 
   /** last_seen_at only: not a change of the record (no version, no audit). */

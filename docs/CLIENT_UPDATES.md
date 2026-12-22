@@ -6,7 +6,34 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-19 (latest): customer statements and the ageing (step 7b2)
+## 2026-12-22 (latest): receipt printing, the server writes the bytes
+
+The first printer is here: an Epson TM-T88V on USB to the Mac. Full contract in API_GUIDE §13n and §13h; design in
+ARCHITECTURE §33.14. **This replaces the printing plan of 2026-12-16 below**: the app no longer turns
+`layout.elements` into ESC/POS, encodes accents or decides on the drawer. It is a pipe.
+
+- **The print answer** (`POST /pos/carts/{id}/receipts`) now carries `escpos` (the whole job, base64) and
+  `printer` (`{queue, address}`, one of them set, or null). Decode `escpos` and send the bytes as they are:
+  - `printer.queue`: in the main process, `spawn('lp', ['-d', queue, '-o', 'raw'])` and write the bytes to its stdin
+    (never through a shell: the queue name is data). Exit code 0 means queued; anything else, show `stderr` and
+    offer to retry with the same `Idempotency-Key` (the same print, no copy).
+  - `printer.address`: open a TCP socket to `host:port`, write the bytes, close it.
+  - `null`: no printer on this workstation, show `layout.plain` in a monospace preview as today.
+  - The drawer opens from the bytes when the server says so; the app does nothing for it.
+- **A "Test printer" button** on the workstation's own screen (or in the app's settings once paired):
+  `POST /devices/workstations/current/test-print` answers `{printer, columns, plain, escpos}`, sent the same way.
+  The ruler on the paper must fit on one line; if it wraps, the workstation's `receiptPrinterWidth` is wrong.
+- **Workstation fields**: `receiptPrinterQueue` (new, the queue's name on that Mac, never with an address) and the
+  width `MM_80_512` (80 mm, 42 columns: the TM-T88V). Both come through `/meta` like the others.
+- **Setting up the Mac, once** (for the setup notes, not the app): a raw queue, no driver.
+  ```
+  lpinfo -v | grep -i epson            # the printer's URI, e.g. usb://EPSON/TM-T88V?serial=...
+  sudo lpadmin -p EPSON_TM_T88V -E -v 'usb://EPSON/TM-T88V?serial=...' -m raw
+  ```
+  CUPS warns that raw queues are deprecated; they still work on macOS. Then set the workstation's
+  `receiptPrinterQueue` to `EPSON_TM_T88V` and its width to `MM_80_512`, and print the test page.
+
+## 2026-12-19: customer statements and the ageing (step 7b2)
 
 POS step 7b2. Full contract in API_GUIDE §13 ("Statements and the ageing"); design in ARCHITECTURE §33.15 step 7.
 Both need `sales.customerLedger.read` (no new permission).
@@ -243,7 +270,7 @@ printing itself is the client's Phase 4 work, waiting for the real printer:
 - **After `complete`**, ask for the original: `POST /pos/carts/{id}/receipts` with an `Idempotency-Key`. Until the
   printer is here, show `layout.plain` in a monospace preview (it is what the paper will show, in the printer's
   columns).
-- **Printing, once the printer is here**: send `layout.elements` in order as ESC/POS over TCP to
+- **Printing, once the printer is here** (replaced on 2026-12-22: the server now sends the bytes, see above): send `layout.elements` in order as ESC/POS over TCP to
   `receiptPrinterAddress`: `text` lines as they are (bold when `bold`, double width and height when `large`), the
   `barcode` element as CODE128, then cut and, for cash, kick the drawer. The server already aligned every line to the
   printer's width (`receiptPrinterWidth`); only encode the accents for the printer's code page.

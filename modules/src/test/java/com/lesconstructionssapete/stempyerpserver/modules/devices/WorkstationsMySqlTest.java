@@ -105,6 +105,44 @@ class WorkstationsMySqlTest {
         + " \"receiptPrinterAddress\": \"printer-1.local:9100\", \"receiptPrinterWidth\": \"MM_80\","
         + " \"customerDisplay\": true}", admin));
     assertEquals("MM_80", w.get("receiptPrinterWidth").asText());
+
+    // a printer on the computer itself: its queue there, never with an address
+    assertEquals(List.of("receiptPrinterQueue:NOT_APPLICABLE"), errors(send("POST", PATH, "{\"code\": \"" + code()
+        + "\", \"receiptPrinterQueue\": \"EPSON_TM_T88V\", \"receiptPrinterAddress\": \"printer-1.local\"}",
+        admin)));
+    assertEquals(List.of("receiptPrinterQueue:INVALID_FORMAT"), errors(send("POST", PATH, "{\"code\": \"" + code()
+        + "\", \"receiptPrinterQueue\": \"EPSON TM-T88V; rm -rf\"}", admin)));
+    JsonNode usb = ok(201, send("POST", PATH, "{\"code\": \"" + code() + "\", \"cashDrawer\": \"RECEIPT_PRINTER\","
+        + " \"receiptPrinterQueue\": \"EPSON_TM_T88V\", \"receiptPrinterWidth\": \"MM_80_512\"}", admin));
+    assertEquals("EPSON_TM_T88V", usb.get("receiptPrinterQueue").asText());
+    assertEquals("MM_80_512", usb.get("receiptPrinterWidth").asText());
+  }
+
+  @Test
+  void theTestPageGoesToThisComputersPrinter() throws Exception {
+    JsonNode w = create();
+    String key = ok(200, pair(w, UUID.randomUUID().toString(), admin)).get("deviceKey").asText();
+    refused(404, "DEVICE_NOT_PAIRED", testPrint(null, clerk));
+
+    // nothing set: a preview in 48 columns, nowhere to send it
+    JsonNode page = ok(200, testPrint(key, clerk)); // no devices permission needed: its own computer
+    assertTrue(page.get("printer").isNull());
+    assertEquals(48, page.get("columns").asInt());
+    assertTrue(page.get("plain").asText().contains("\n" + "1234567890".repeat(4) + "12345678\n"));
+
+    ok(200, send("PATCH", PATH + "/" + id(w), """
+        {"version": 1, "receiptPrinterQueue": "EPSON_TM_T88V", "receiptPrinterWidth": "MM_80_512"}""", admin));
+    page = ok(200, testPrint(key, clerk));
+    assertEquals("EPSON_TM_T88V", page.get("printer").get("queue").asText());
+    assertTrue(page.get("printer").get("address").isNull());
+    assertEquals(42, page.get("columns").asInt());
+    String plain = page.get("plain").asText();
+    assertTrue(plain.contains("\nPoste : " + w.get("code").asText() + "\n"), plain); // the company's language
+    assertTrue(plain.contains("\nImprimante : file EPSON_TM_T88V\n"), plain);
+    assertTrue(plain.contains("\n" + "1234567890".repeat(4) + "12\n"), plain);
+    byte[] job = java.util.Base64.getDecoder().decode(page.get("escpos").asText());
+    assertEquals(0x1B, job[0]);
+    assertEquals('@', job[1]);
   }
 
   // ---- pairing ----
@@ -245,6 +283,11 @@ class WorkstationsMySqlTest {
       b.header(DeviceKeys.HEADER, key);
     }
     return HTTP.send(b.build(), HttpResponse.BodyHandlers.ofString());
+  }
+
+  private static HttpResponse<String> testPrint(String key, String token) throws Exception {
+    return stack.send("POST", PATH + "/current/test-print", null, token, ACME,
+        key == null ? java.util.Map.of() : java.util.Map.of(DeviceKeys.HEADER, key));
   }
 
   private static HttpResponse<String> send(String method, String path, String body, String token)

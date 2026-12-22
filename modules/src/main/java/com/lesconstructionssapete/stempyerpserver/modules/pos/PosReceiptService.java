@@ -51,7 +51,8 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * <li><b>Print</b> at the till: a completed transaction of the till's store,
  * recorded (pos_receipt_prints) so the first receipt of a kind is the
  * original and every later one a copy, marked "COPY"; a copy needs
- * pos.receipt.reprint. Answers the receipt and its layout for the printer.</li>
+ * pos.receipt.reprint. Answers the receipt, its layout, and the printer's
+ * bytes with where to send them (§33.14).</li>
  * <li><b>Preview</b> in the back office: the same receipt, always marked
  * "COPY", recorded nowhere.</li>
  * <li><b>The journal</b> at the till: the store's completed and voided
@@ -147,7 +148,7 @@ public class PosReceiptService {
           StoredPrint print = findPrint.execute(uow, new FindReceiptPrintOperation.Input(rc.companyId(),
               Long.parseLong(stored.get()))).orElseThrow();
           LoadReceiptOperation.Output loaded = completed(uow, rc, till, id, false);
-          return new Answer(answer(uow, rc, loaded, view(print), columns), true);
+          return new Answer(answer(uow, rc, loaded, view(print), till, columns), true);
         }
       }
       LoadReceiptOperation.Output loaded = completed(uow, rc, till, id, true);
@@ -166,7 +167,7 @@ public class PosReceiptService {
       }
       PrintView print = new PrintView(printId, printNo, form.kind(), copy, language.code(), till.register().id(),
           employee, approvedBy, now);
-      return new Answer(answer(uow, rc, loaded, print, columns), false);
+      return new Answer(answer(uow, rc, loaded, print, till, columns), false);
     });
   }
 
@@ -283,14 +284,26 @@ public class PosReceiptService {
     return new ResourceNotFoundException("NOT_FOUND", "Transaction " + id + " not found");
   }
 
+  /**
+   * The print answer: {print, receipt, layout, printer, escpos}. printer is
+   * where the till's bytes go (the workstation's queue or address), null
+   * without one; escpos the whole job, base64. The job kicks the cash drawer
+   * on an original receipt with a cash tender, when a drawer is wired to the
+   * printer: a copy or a gift receipt never opens it.
+   */
   private Map<String, Object> answer(UnitOfWork uow, RequestContext rc, LoadReceiptOperation.Output loaded,
-      PrintView print, int columns) {
+      PrintView print, Till till, int columns) {
     Language language = Language.fromCode(print.language()).orElse(Language.DEFAULT);
     Receipt receipt = receipt(uow, rc, loaded, print.kind(), print.copy(), language);
+    ReceiptLayout.Layout layout = ReceiptLayout.of(receipt, labels(language), columns);
+    boolean kick = till.workstation().cashDrawerWired() && print.kind() == ReceiptKind.RECEIPT && !print.copy()
+        && receipt.tenders().stream().anyMatch(t -> t.kind() == TenderKind.CASH);
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("print", print);
     out.put("receipt", receipt);
-    out.put("layout", ReceiptLayout.of(receipt, labels(language), columns));
+    out.put("layout", layout);
+    out.put("printer", till.workstation().receiptPrinter());
+    out.put("escpos", ReceiptEscPos.of(layout, kick));
     return out;
   }
 

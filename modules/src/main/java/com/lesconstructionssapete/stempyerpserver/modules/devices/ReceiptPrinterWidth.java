@@ -1,9 +1,15 @@
 package com.lesconstructionssapete.stempyerpserver.modules.devices;
 
-/** The paper a receipt printer takes (docs/ARCHITECTURE.md §36.2). */
+/**
+ * The paper a receipt printer takes and the dots its head prints across
+ * (docs/ARCHITECTURE.md §36.2): the columns follow, 12 dots a character in
+ * the standard font. 80 mm paper comes in two: 576 dots on most printers,
+ * 512 on Epson's TM-T88 line (TM-T88V).
+ */
 public enum ReceiptPrinterWidth {
   MM_58(32),
-  MM_80(48);
+  MM_80(48),
+  MM_80_512(42);
 
   private final int columns;
 

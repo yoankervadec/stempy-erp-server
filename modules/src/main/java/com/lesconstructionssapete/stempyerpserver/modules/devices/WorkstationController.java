@@ -21,6 +21,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  * <pre>
  * QUERY  {path}, GET {path}/new, GET / PATCH / DELETE {path}/{id}, POST {path}, history   generic, devices.workstation.*
  * GET    {path}/current           the row this computer's X-Device-Key is paired to, or 404 DEVICE_NOT_PAIRED
+ * POST   {path}/current/test-print  the receipt printer's test page -&gt; {printer, columns, plain, escpos}
  * POST   {path}/{id}/pair         {version, installId, host, platform, clientVersion} -&gt; {deviceKey, workstation}
  *                                 devices.workstation.pair; run on the computer being paired
  * POST   {path}/{id}/unpair       drops the key, from any computer  -&gt; the row      devices.workstation.pair
@@ -54,6 +55,10 @@ public class WorkstationController {
       long id = service.current(rc, DeviceKeys.fromRequest(ctx).orElse(null));
       ctx.json(row(rc, id));
     });
+    routes.post(PATH + "/current/test-print", ctx -> {
+      RequestContext rc = RequestContexts.require(ctx);
+      ctx.json(service.testPrint(rc, DeviceKeys.fromRequest(ctx).orElse(null)));
+    });
 
     entities.register(routes, PATH, Workstation.DEF, WorkstationService.PERMISSION);
     entities.rules(Workstation.DEF, service);
@@ -61,7 +66,8 @@ public class WorkstationController {
     entities.action(Workstation.DEF, UNPAIR);
     entities.layout(Workstation.DEF, RecordLayout.of(Workstation.DEF)
         .section("general", 2, Workstation.CODE, Workstation.DESCRIPTION, Workstation.SITE_ID, Workstation.IS_ENABLED)
-        .section("peripherals", 2, Workstation.RECEIPT_PRINTER_ADDRESS, Workstation.RECEIPT_PRINTER_WIDTH,
+        .section("peripherals", 2, Workstation.RECEIPT_PRINTER_QUEUE, Workstation.RECEIPT_PRINTER_ADDRESS,
+            Workstation.RECEIPT_PRINTER_WIDTH,
             Workstation.CASH_DRAWER, Workstation.CUSTOMER_DISPLAY, Workstation.PAYMENT_TERMINAL_ADDRESS,
             Workstation.PAYMENT_TERMINAL_ID, Workstation.LABEL_PRINTER_ADDRESS)
         .section("pairing", 2, Workstation.PAIRED, Workstation.PAIRED_HOST, Workstation.PAIRED_PLATFORM,
