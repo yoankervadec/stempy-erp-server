@@ -38,10 +38,32 @@ public interface DevicesApi {
    * A workstation found by its key or id; siteId null: no store set.
    * cashDrawerWired: a cash drawer is set up on it (cashDrawer isn't NONE).
    * receiptColumns: the characters a receipt line holds on its printer (32
-   * on 58 mm paper, 48 on 80 mm); null without a receipt printer width.
+   * on 58 mm paper, 48 or 42 on 80 mm); null without a receipt printer width.
+   * receiptPrinter: where its receipt printer is; null without one.
    */
   record PairedWorkstation(long id, long companyId, String code, Long siteId, boolean isEnabled,
-      boolean cashDrawerWired, Integer receiptColumns) {
+      boolean cashDrawerWired, Integer receiptColumns, ReceiptPrinter receiptPrinter) {
+  }
+
+  /**
+   * A receipt printer, one of the two set: queue, the name of a raw print
+   * queue on the computer itself; address, host:port on the network (port
+   * 9100 when the row names none).
+   */
+  record ReceiptPrinter(String queue, String address) {
+
+    static final int DEFAULT_PORT = 9100;
+
+    /** null when neither is set; the queue when both are (the rules refuse that). */
+    static ReceiptPrinter of(String queue, String address) {
+      if (queue != null) {
+        return new ReceiptPrinter(queue, null);
+      }
+      if (address != null) {
+        return new ReceiptPrinter(null, address.contains(":") ? address : address + ":" + DEFAULT_PORT);
+      }
+      return null;
+    }
   }
 
   /** A store account: the store (a STORE site) its user belongs to. */

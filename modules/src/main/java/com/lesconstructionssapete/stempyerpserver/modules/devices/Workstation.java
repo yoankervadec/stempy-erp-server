@@ -24,6 +24,8 @@ public final class Workstation extends StandardEntity {
 
   /** host or host:port: a name or IPv4 address, no scheme. */
   static final String ADDRESS_PATTERN = "[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?";
+  /** A print queue's name as macOS (CUPS) makes them: no space, slash, "#" or quote. */
+  static final String QUEUE_PATTERN = "[A-Za-z0-9_][A-Za-z0-9_.@+-]*";
 
   public static final Field<Workstation, String> CODE = DEF.string("code", "code", w -> w.code,
       (w, v) -> w.code = v).required().unique().maxLength(20).pattern("\\S(.*\\S)?");
@@ -37,6 +39,10 @@ public final class Workstation extends StandardEntity {
   public static final Field<Workstation, String> RECEIPT_PRINTER_ADDRESS = DEF.string("receiptPrinterAddress",
       "receipt_printer_address", w -> w.receiptPrinterAddress, (w, v) -> w.receiptPrinterAddress = v)
       .maxLength(255).pattern(ADDRESS_PATTERN);
+  /** A printer on the computer itself: the name of its raw print queue there. Never with the address. */
+  public static final Field<Workstation, String> RECEIPT_PRINTER_QUEUE = DEF.string("receiptPrinterQueue",
+      "receipt_printer_queue", w -> w.receiptPrinterQueue, (w, v) -> w.receiptPrinterQueue = v)
+      .maxLength(127).pattern(QUEUE_PATTERN);
   public static final Field<Workstation, ReceiptPrinterWidth> RECEIPT_PRINTER_WIDTH = DEF.enumeration(
       "receiptPrinterWidth", "receipt_printer_width", ReceiptPrinterWidth.class, w -> w.receiptPrinterWidth,
       (w, v) -> w.receiptPrinterWidth = v);
@@ -87,6 +93,7 @@ public final class Workstation extends StandardEntity {
   private String description;
   private Long siteId;
   private String receiptPrinterAddress;
+  private String receiptPrinterQueue;
   private ReceiptPrinterWidth receiptPrinterWidth;
   private CashDrawer cashDrawer;
   private Boolean customerDisplay;

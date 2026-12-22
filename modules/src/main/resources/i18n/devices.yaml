@@ -9,8 +9,11 @@ enum.ReceiptPrinterWidth.MM_58:
   en: 58 mm
   fr: 58 mm
 enum.ReceiptPrinterWidth.MM_80:
-  en: 80 mm
-  fr: 80 mm
+  en: 80 mm, 48 columns (576 dots)
+  fr: 80 mm, 48 colonnes (576 points)
+enum.ReceiptPrinterWidth.MM_80_512:
+  en: 80 mm, 42 columns (512 dots, Epson TM-T88)
+  fr: 80 mm, 42 colonnes (512 points, Epson TM-T88)
 enum.CashDrawer.NONE:
   en: None
   fr: Aucun
@@ -39,6 +42,9 @@ workstation.section.pairing:
 workstation.field.receiptPrinterAddress:
   en: Receipt printer address
   fr: Adresse de l'imprimante de reçus
+workstation.field.receiptPrinterQueue:
+  en: Receipt printer queue (on this computer)
+  fr: File d'impression des reçus (sur ce poste)
 workstation.field.receiptPrinterWidth:
   en: Receipt paper width
   fr: Largeur du papier des reçus
@@ -122,3 +128,41 @@ error.NOT_PAIRED:
   fr: Ce poste n'est pas jumelé
 error.INVALID_PORT:
   fr: a un port hors de 1 à 65535
+
+# The receipt printer's test page (POST /devices/workstations/current/test-print), printed in the printer's columns.
+testPrint.title:
+  en: TEST
+  fr: TEST
+testPrint.workstation:
+  en: "Workstation: {code}"
+  fr: "Poste : {code}"
+testPrint.queue:
+  en: "Printer: queue {queue}"
+  fr: "Imprimante : file {queue}"
+testPrint.address:
+  en: "Printer: {address}"
+  fr: "Imprimante : {address}"
+testPrint.noPrinter:
+  en: "Printer: none set (preview only)"
+  fr: "Imprimante : aucune (aperçu seulement)"
+testPrint.width:
+  en: "Paper: {columns} columns, {dots} dots"
+  fr: "Papier : {columns} colonnes, {dots} points"
+testPrint.noWidth:
+  en: "Paper: width not set ({columns} columns)"
+  fr: "Papier : largeur non définie ({columns} colonnes)"
+testPrint.ruler:
+  en: "The ruler below must fit on one line:"
+  fr: "La règle ci-dessous doit tenir sur une ligne :"
+testPrint.bold:
+  en: Bold
+  fr: Gras
+testPrint.large:
+  en: Large
+  fr: Grand
+testPrint.drawer:
+  en: "Cash drawer: it should open now."
+  fr: "Tiroir-caisse : il devrait s'ouvrir."
+testPrint.noDrawer:
+  en: "Cash drawer: none."
+  fr: "Tiroir-caisse : aucun."

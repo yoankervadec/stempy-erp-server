@@ -178,6 +178,9 @@ class PosReceiptMySqlTest {
     assertTrue(plain.contains("\nMonnaie                     5,60\n"), plain);
     assertTrue(plain.contains("*" + receiptNo + "*"), plain);
     assertFalse(plain.contains("C O P I E"), plain);
+    // the printer's bytes: a cash sale on a drawer wired to the printer opens it; no printer set yet
+    assertTrue(first.get("printer").isNull());
+    assertTrue(kicks(first), "the original of a cash sale opens the drawer");
 
     // a retry answers the same print
     HttpResponse<String> retried = pos("POST", receipts, clerk, null, key);
@@ -191,6 +194,7 @@ class PosReceiptMySqlTest {
     assertEquals(2, copy.get("print").get("printNo").asInt());
     assertTrue(copy.get("print").get("copy").asBoolean());
     assertTrue(copy.get("layout").get("plain").asText().startsWith("          C O P I E\n"));
+    assertFalse(kicks(copy), "a copy never opens the drawer");
 
     // a gift receipt is an original of its own, without prices
     JsonNode gift = ok(200, pos("POST", receipts, clerk, "{\"gift\": true}"));
@@ -198,6 +202,7 @@ class PosReceiptMySqlTest {
     assertEquals("GIFT", gift.get("print").get("kind").asText());
     assertFalse(gift.get("print").get("copy").asBoolean());
     assertTrue(gift.get("receipt").get("total").isNull());
+    assertFalse(kicks(gift), "nor does a gift receipt");
     assertTrue(gift.get("receipt").get("tenders").isEmpty());
     assertTrue(gift.get("receipt").get("lines").get(0).get("amount").isNull());
     String giftPlain = gift.get("layout").get("plain").asText();
@@ -237,6 +242,11 @@ class PosReceiptMySqlTest {
     ok(200, send("GET", PosModule.TRANSACTIONS_PATH + "/" + id + "/history", null, admin)).get("data")
         .forEach(h -> actions.add(h.get("action").asText()));
     assertEquals(4, actions.stream().filter("RECEIPT_PRINTED"::equals).count(), actions.toString());
+    // the printer on this computer: the answer says where the bytes go
+    sql("UPDATE workstations SET receipt_printer_queue = 'EPSON_TM_T88V' WHERE id = ?", boss.workstationId());
+    JsonNode queued = ok(200, pos("POST", receipts, boss, null));
+    assertEquals("EPSON_TM_T88V", queued.get("printer").get("queue").asText());
+    assertTrue(queued.get("printer").get("address").isNull());
   }
 
   // ---- the journal ----
@@ -352,6 +362,13 @@ class PosReceiptMySqlTest {
         {"employeeNo": "%s", "pin": "%s"}""".formatted(employeeNo, PIN), account, ACME,
         Map.of(DeviceKeys.HEADER, t.key()))).get("token").asText();
     return new Till(t.workstationId(), t.key(), t.registerId(), token, employeeNo, employee);
+  }
+
+  /** Whether the print's ESC/POS job opens the cash drawer (ESC p 0 25 250). */
+  private static boolean kicks(JsonNode answer) {
+    byte[] job = java.util.Base64.getDecoder().decode(answer.get("escpos").asText());
+    assertEquals(0x1B, job[0], "the job starts with a reset");
+    return new String(job, java.nio.charset.StandardCharsets.ISO_8859_1).contains("\u001Bp\u0000\u0019\u00FA");
   }
 
   private static List<String> taxes(JsonNode receipt) {

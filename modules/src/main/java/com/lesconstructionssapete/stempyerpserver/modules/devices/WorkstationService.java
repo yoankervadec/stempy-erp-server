@@ -24,6 +24,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
+import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SessionTokens;
 import com.lesconstructionssapete.stempyerpserver.platform.security.WorkstationKeys;
@@ -69,11 +70,12 @@ public class WorkstationService implements RecordRules, DevicesApi, WorkstationK
   private final FindWorkstationOperation findWorkstation;
   private final InventoryApi inventory;
   private final UsersApi users;
+  private final Messages messages;
 
   public WorkstationService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, Clock clock,
       PairWorkstationOperation pair, UnpairWorkstationOperation unpair, FindWorkstationByKeyOperation findByKey,
       FindStoreAccountOperation findStoreAccount, FindWorkstationOperation findWorkstation, InventoryApi inventory,
-      UsersApi users) {
+      UsersApi users, Messages messages) {
     this.uowFactory = uowFactory;
     this.permissions = permissions;
     this.clock = clock;
@@ -84,6 +86,7 @@ public class WorkstationService implements RecordRules, DevicesApi, WorkstationK
     this.findWorkstation = findWorkstation;
     this.inventory = inventory;
     this.users = users;
+    this.messages = messages;
   }
 
   /**
@@ -163,20 +166,36 @@ public class WorkstationService implements RecordRules, DevicesApi, WorkstationK
             "This computer is not paired to a workstation of this company"));
   }
 
+  /**
+   * POST {path}/current/test-print: the receipt printer's test page for this
+   * computer, in the caller's language, and where to send it. 404
+   * DEVICE_NOT_PAIRED as GET current. No permission: it is the caller's own
+   * computer, and nothing is recorded.
+   */
+  public WorkstationTestPage.Page testPrint(RequestContext rc, String deviceKey) {
+    Instant now = clock.instant();
+    KeyMatch w = uowFactory.execute(uow -> findByKey.execute(uow, new FindWorkstationByKeyOperation.Input(
+        rc.companyId(), deviceKey, now)))
+        .orElseThrow(() -> new ResourceNotFoundException("DEVICE_NOT_PAIRED",
+            "This computer is not paired to a workstation of this company"));
+    return WorkstationTestPage.of(w.code(), w.receiptColumns(), w.receiptPrinter(), w.cashDrawerWired(),
+        (key, params) -> messages.text(rc.language(), "testPrint." + key, params).orElse(key));
+  }
+
   // ---- DevicesApi ----
 
   @Override
   public Optional<PairedWorkstation> workstation(UnitOfWork uow, long companyId, String deviceKey) {
     return findByKey.execute(uow, new FindWorkstationByKeyOperation.Input(companyId, deviceKey, clock.instant()))
         .map(w -> new PairedWorkstation(w.id(), companyId, w.code(), w.siteId(), w.isEnabled(),
-            w.cashDrawerWired(), w.receiptColumns()));
+            w.cashDrawerWired(), w.receiptColumns(), w.receiptPrinter()));
   }
 
   @Override
   public Optional<PairedWorkstation> workstationById(UnitOfWork uow, long companyId, long id) {
     return findWorkstation.execute(uow, new FindWorkstationOperation.Input(companyId, id))
         .map(w -> new PairedWorkstation(w.id(), companyId, w.code(), w.siteId(), w.isEnabled(),
-            w.cashDrawerWired(), w.receiptColumns()));
+            w.cashDrawerWired(), w.receiptColumns(), w.receiptPrinter()));
   }
 
   @Override
@@ -198,8 +217,10 @@ public class WorkstationService implements RecordRules, DevicesApi, WorkstationK
   // ---- RecordRules ----
 
   /**
-   * Its site is a store (NOT_A_STORE); a drawer kicked through the receipt
-   * printer needs one; each address's port is 1 to 65535.
+   * Its site is a store (NOT_A_STORE); the receipt printer is on the network
+   * (an address) or on the computer (a queue), not both (NOT_APPLICABLE on the
+   * queue); a drawer kicked through the receipt printer needs one (REQUIRED
+   * on the address); each address's port is 1 to 65535.
    */
   @Override
   public void validateWrite(UnitOfWork uow, RequestContext rc, Map<String, Object> record, Validation v) {
@@ -207,10 +228,16 @@ public class WorkstationService implements RecordRules, DevicesApi, WorkstationK
       StoreSites.requireStore(v, Workstation.SITE_ID.name(), inventory.sites(uow, rc.companyId(), Set.of(site))
           .get(site));
     }
+    boolean onNetwork = record.get(Workstation.RECEIPT_PRINTER_ADDRESS.name()) != null;
+    boolean onComputer = record.get(Workstation.RECEIPT_PRINTER_QUEUE.name()) != null;
+    if (onNetwork && onComputer) {
+      v.add(Workstation.RECEIPT_PRINTER_QUEUE.name(), "NOT_APPLICABLE",
+          "the receipt printer has an address: it is on the network, not on this computer");
+    }
     if (CashDrawer.RECEIPT_PRINTER.name().equals(String.valueOf(record.get(Workstation.CASH_DRAWER.name())))
-        && record.get(Workstation.RECEIPT_PRINTER_ADDRESS.name()) == null) {
+        && !onNetwork && !onComputer) {
       v.add(Workstation.RECEIPT_PRINTER_ADDRESS.name(), "REQUIRED",
-          "is required: the cash drawer opens through the receipt printer");
+          "is required, or the receipt printer's queue: the cash drawer opens through the receipt printer");
     }
     for (var f : new String[] { Workstation.RECEIPT_PRINTER_ADDRESS.name(),
         Workstation.PAYMENT_TERMINAL_ADDRESS.name(), Workstation.LABEL_PRINTER_ADDRESS.name() }) {

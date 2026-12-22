@@ -49,6 +49,8 @@ class RoutePermissionsMySqlTest {
       Map.entry("GET /meta", "shows only what the caller's permissions reach"),
       Map.entry("GET /home", "shows only what the caller's permissions reach"),
       Map.entry("GET /devices/workstations/current", "the caller's own computer, found by its device key"),
+      Map.entry("POST /devices/workstations/current/test-print",
+          "the caller's own computer's test page, found by its device key; nothing recorded"),
       Map.entry("POST /pos/sign-in", "any account: the route checks the store account, the device and the PIN"),
       Map.entry("POST /pos/sign-out", "the caller's own POS sessions"),
       Map.entry("GET /pos/session", "the caller's own POS session"));
