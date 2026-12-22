@@ -132,6 +132,31 @@ class ReceiptLayoutTest {
   }
 
   @Test
+  void aSaleOnAccountPrintsItsDueDateBalanceAndALineToSign() {
+    Receipt r = sale(ReceiptKind.RECEIPT, false);
+    Receipt onAccount = new Receipt(r.receiptNo(), r.kind(), false, r.language(), r.currencyCode(), r.company(),
+        r.store(), r.registerCode(), r.sessionNo(), r.businessDate(), r.completedAt(), r.cashier(), null,
+        new Receipt.Party("CA000001", "Construction Roy"), r.lines(), null, null, r.subtotal(), r.taxes(), r.total(),
+        List.of(new Receipt.Tender("ACCOUNT", "Au compte", TenderKind.ON_ACCOUNT, new BigDecimal("25.87"),
+            "Bon de commande 4410")), r.total(), BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2), null,
+        null, null, r.barcode(), null, new Receipt.Account(new BigDecimal("25.87"), LocalDate.of(2027, 1, 15),
+            new BigDecimal("1025.87")));
+    String plain = ReceiptLayout.of(onAccount, LABELS, 32).plain();
+    assertTrue(plain.contains("""
+        Au compte                  25,87
+          Bon de commande 4410
+        --------------------------------
+        accountDue            2027-01-15
+        accountBalance           1025,87
+
+
+        signature ______________________
+        --------------------------------
+        """), plain);
+    assertFalse(plain.contains("Monnaie"), "no cash: no change line");
+  }
+
+  @Test
   void discountsPrintUnderTheirLineAndBeforeTheSubtotal() {
     Receipt r = sale(ReceiptKind.RECEIPT, false);
     // the plank 10 % off (2.00), the cut 0.50 off as an amount, then 5 % off the sale (1.00)

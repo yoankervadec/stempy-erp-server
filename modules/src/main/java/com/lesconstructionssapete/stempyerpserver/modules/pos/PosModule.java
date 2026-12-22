@@ -186,6 +186,8 @@ public class PosModule implements ERPModule {
             "Credit the drop in price of a line sold, within the store's price adjustment days")
         .declare(PosCheckoutService.REFUND_OTHER_TENDER,
             "Refund on a tender the original receipts weren't paid with, or beyond what they kept on it")
+        .declare(PosCheckoutService.ACCOUNT_OVER_LIMIT,
+            "Charge a sale to the account of a customer without one, or beyond their credit limit")
         .declare(PosReceiptService.REPRINT, "Reprint a receipt at the till, marked COPY")
         .declareEntity(TRANSACTION, "POS transactions (carts) and their lines, in the back office", Action.READ);
   }
@@ -349,7 +351,7 @@ public class PosModule implements ERPModule {
         new LoadCompletionOperation(checkoutRepository), new LoadSessionAccountsOperation(sessionRepository),
         new CompleteCartOperation(checkoutRepository, audit), approvals,
         new LoadReturnOriginalsOperation(returnRepository), new LoadKeptByTenderOperation(returnRepository),
-        new SetPostedLinesOperation(returnRepository));
+        new SetPostedLinesOperation(returnRepository), serviceRegistry.get(CustomersApi.class));
     PosCatalogService catalog = new PosCatalogService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
         serviceRegistry.get(ItemsApi.class), clock);
     new PosCartController(carts, checkout, catalog, serviceRegistry.get(PermissionChecker.class)).register(routes);

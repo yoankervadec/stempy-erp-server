@@ -115,6 +115,13 @@ public interface SalesApi {
       BigDecimal amount);
 
   /**
+   * When an invoice of {@code date} to the customer is due (§33.15 step 7):
+   * the date plus the customer's payment days, else the sales setup's
+   * default, else 30, as a back-office draft's is filled.
+   */
+  LocalDate dueDate(UnitOfWork uow, long companyId, long customerId, LocalDate date);
+
+  /**
    * What returning units of posted invoice lines comes to (§28.7, §33.10),
    * as a credit note of them would credit it if it posted now: per ask, in
    * order, each from what the asks before it left of its line. A quantity of
@@ -163,14 +170,26 @@ public interface SalesApi {
    * @param discountPercent   the document's discount as given, or null
    * @param discountAmount    likewise
    * @param subtotal          after every discount
+   * @param dueDate           null: the sale's date (paid at once); a sale on account's from the customer's
+   *                          terms (dueDate below, §33.15 step 7c1)
    */
   record Sale(LocalDate date, long customerId, long currencyId, String placeOfSupply, Long locationId,
       String customerReference, Long salesStaffId, BigDecimal discountPercent, BigDecimal discountAmount,
       String discountReasonCode, BigDecimal lineDiscountTotal, BigDecimal orderDiscountTotal, BigDecimal subtotal,
-      BigDecimal taxTotal, BigDecimal total, List<SaleLine> lines) {
+      BigDecimal taxTotal, BigDecimal total, List<SaleLine> lines, LocalDate dueDate) {
 
     public Sale {
       lines = List.copyOf(lines);
+    }
+
+    /** Due on its date. */
+    public Sale(LocalDate date, long customerId, long currencyId, String placeOfSupply, Long locationId,
+        String customerReference, Long salesStaffId, BigDecimal discountPercent, BigDecimal discountAmount,
+        String discountReasonCode, BigDecimal lineDiscountTotal, BigDecimal orderDiscountTotal, BigDecimal subtotal,
+        BigDecimal taxTotal, BigDecimal total, List<SaleLine> lines) {
+      this(date, customerId, currencyId, placeOfSupply, locationId, customerReference, salesStaffId,
+          discountPercent, discountAmount, discountReasonCode, lineDiscountTotal, orderDiscountTotal, subtotal,
+          taxTotal, total, lines, null);
     }
   }
 

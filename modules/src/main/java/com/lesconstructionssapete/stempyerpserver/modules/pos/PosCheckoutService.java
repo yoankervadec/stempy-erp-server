@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi.JournalEntryRef;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.StoredCart;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCheckoutRepository.CompletingCart;
@@ -101,6 +102,8 @@ public class PosCheckoutService {
 
   /** A refund on a tender the original receipts weren't paid with, or beyond what they kept on it. */
   public static final String REFUND_OTHER_TENDER = "pos.refund.otherTender";
+  /** A charge to the account of a customer who has none, or beyond their credit limit (§33.15 step 7c1). */
+  public static final String ACCOUNT_OVER_LIMIT = "pos.account.overLimit";
 
   private static final Pattern LAST4 = Pattern.compile("[0-9]{4}");
 
@@ -123,6 +126,7 @@ public class PosCheckoutService {
   private final LoadReturnOriginalsOperation loadOriginals;
   private final LoadKeptByTenderOperation loadKept;
   private final SetPostedLinesOperation setPostedLines;
+  private final CustomersApi customers;
 
   public PosCheckoutService(UnitOfWorkFactory uowFactory, TillService tills, PosCartService carts, SalesApi sales,
       GeneralLedgerApi generalLedger, DocumentNumbers numbers, Idempotency idempotency, Clock clock,
@@ -130,7 +134,7 @@ public class PosCheckoutService {
       VoidPaymentOperation voidPayment, LoadCompletionOperation loadCompletion,
       LoadSessionAccountsOperation loadAccounts, CompleteCartOperation completeCart, TillApprovals approvals,
       LoadReturnOriginalsOperation loadOriginals, LoadKeptByTenderOperation loadKept,
-      SetPostedLinesOperation setPostedLines) {
+      SetPostedLinesOperation setPostedLines, CustomersApi customers) {
     this.uowFactory = uowFactory;
     this.tills = tills;
     this.carts = carts;
@@ -150,6 +154,7 @@ public class PosCheckoutService {
     this.loadOriginals = loadOriginals;
     this.loadKept = loadKept;
     this.setPostedLines = setPostedLines;
+    this.customers = customers;
   }
 
   /** An answer, and whether it replays an earlier request (Idempotent-Replayed). */
@@ -176,6 +181,18 @@ public class PosCheckoutService {
    * REFUND_EXCEEDS_DUE (param due: no change is given on a refund);
    * refundTender: 403 PERMISSION_DENIED (pos.refund.otherTender) without an
    * approval, approval INVALID_APPROVAL.
+   *
+   * <p>
+   * On account (§33.15 step 7c1): the cart's own customer, never the
+   * walk-in (422 tenderTypeId CUSTOMER_REQUIRED); {@code reference}, the
+   * customer's purchase order, optional; not on a refund yet
+   * (TENDER_NOT_SUPPORTED, step 7c2). The customer is locked and their
+   * balance, with what this cart already put on account and this amount,
+   * checked against their credit limit: a customer without one is 422
+   * tenderTypeId NO_CREDIT_ACCOUNT (param customerNo), one over it amount
+   * CREDIT_LIMIT_EXCEEDED (params customerNo, limit, balance, amount,
+   * available), unless the cashier holds pos.account.overLimit or the
+   * payment is sent again with an approval (recorded on the payment).
    */
   public Answer pay(RequestContext rc, String deviceKey, long id, JsonNode body, String idempotencyHeader) {
     CheckoutForms.Pay form = CheckoutForms.pay(body);
@@ -213,7 +230,14 @@ public class PosCheckoutService {
     boolean refund = cart.total().signum() < 0;
     Validation v = Validation.check();
     boolean cash = tender.kind() == TenderKind.CASH;
-    if (refund) {
+    boolean onAccount = tender.kind() == TenderKind.ON_ACCOUNT;
+    if (onAccount && refund) {
+      v.add("tenderTypeId", "TENDER_NOT_SUPPORTED", "tender type " + tender.code() + " (" + tender.kind()
+          + ") doesn't refund yet", Validation.params("code", tender.code(), "kind", tender.kind().name()));
+    } else if (onAccount && (cart.customerId() == null
+        || cart.customerId() == till.register().walkInCustomerId())) {
+      v.add("tenderTypeId", "CUSTOMER_REQUIRED", "a sale on account is to a customer: choose them first");
+    } else if (refund) {
       BigDecimal due = (cash ? state.cashDue() : state.balance()).negate();
       if (!tender.mayRefund()) {
         v.add("tenderTypeId", "TENDER_NOT_REFUNDABLE", "tender type " + tender.code() + " doesn't refund",
@@ -232,7 +256,9 @@ public class PosCheckoutService {
           + " left to pay: only cash gives change", Validation.params("balance", state.balance()));
     }
     v.throwIfInvalid();
-    Long approvedBy = refund ? refundApprover(uow, rc, till, cart, tender, form, payments) : null;
+    Long approvedBy = refund ? refundApprover(uow, rc, till, cart, tender, form, payments)
+        : onAccount ? accountApprover(uow, rc, till, cart.customerId(), onAccount(payments).add(form.amount()),
+            form.approval()) : null;
     long paymentId = recordPayment.execute(uow, new RecordPaymentOperation.Input(
         new PosCheckoutRepository.NewPayment(rc.companyId(), id, tender.id(),
             refund ? form.amount().negate() : form.amount(), form.reference(), form.bank(), form.cardLast4(),
@@ -241,6 +267,67 @@ public class PosCheckoutService {
       idempotency.complete(uow, key, String.valueOf(paymentId));
     }
     return false;
+  }
+
+  /**
+   * Who approved charging {@code amount} in all to the customer's account at
+   * this cart (§33.15 step 7c1): null when their credit allows it or the
+   * cashier holds pos.account.overLimit; else the approver, or the reason as
+   * a 422 (no approval sent): tenderTypeId NO_CREDIT_ACCOUNT, amount
+   * CREDIT_LIMIT_EXCEEDED. The customer stays locked until the request ends.
+   */
+  private Long accountApprover(UnitOfWork uow, RequestContext rc, Till till, long customerId, BigDecimal amount,
+      TillApprovals.Approval approval) {
+    SalesApi.CreditStanding standing = creditStanding(uow, rc, customerId, amount);
+    if (standing.ok() || rc.hasPermission(ACCOUNT_OVER_LIMIT)) {
+      return null;
+    }
+    if (approval == null) {
+      Validation v = Validation.check();
+      String customerNo = customerNo(uow, rc, customerId);
+      if (standing.outcome() == SalesApi.CreditOutcome.NO_ACCOUNT) {
+        v.add("tenderTypeId", "NO_CREDIT_ACCOUNT", "customer " + customerNo + " has no credit limit: they don't "
+            + "buy on account", Validation.params("customerNo", customerNo));
+      } else {
+        v.add("amount", "CREDIT_LIMIT_EXCEEDED", money(amount).toPlainString() + " on account takes customer "
+            + customerNo + "'s balance of " + money(standing.balance()).toPlainString()
+            + " over their credit limit of " + money(standing.limit()).toPlainString(),
+            Validation.params("customerNo", customerNo, "limit", money(standing.limit()), "balance",
+                money(standing.balance()), "amount", money(amount), "available", money(standing.available())));
+      }
+      v.throwIfInvalid();
+    }
+    return approvals.approver(uow, till, rc.companyId(), approval, ACCOUNT_OVER_LIMIT).id();
+  }
+
+  /** The customer's credit with {@code amount} more, the customer locked (SalesApi.creditCheck). */
+  private SalesApi.CreditStanding creditStanding(UnitOfWork uow, RequestContext rc, long customerId,
+      BigDecimal amount) {
+    return sales.creditCheck(uow, rc.companyId(), customerId, amount).orElseThrow(() -> {
+      Validation v = Validation.check();
+      v.add("tenderTypeId", "CUSTOMER_REQUIRED", "the cart's customer is gone: choose a customer");
+      return new ValidationFailedException("The cart's customer can't buy on account", v.errors());
+    });
+  }
+
+  private String customerNo(UnitOfWork uow, RequestContext rc, long customerId) {
+    return customers.customer(uow, rc.companyId(), customerId).map(CustomersApi.CustomerInfo::customerNo)
+        .orElse(String.valueOf(customerId));
+  }
+
+  /** What a cart's approved ON_ACCOUNT payments charge to the account. */
+  private static BigDecimal onAccount(List<StoredPayment> payments) {
+    BigDecimal out = BigDecimal.ZERO;
+    for (StoredPayment p : payments) {
+      if (p.status() == PaymentStatus.APPROVED && p.kind() == TenderKind.ON_ACCOUNT) {
+        out = out.add(p.amount());
+      }
+    }
+    return out;
+  }
+
+  private static BigDecimal money(BigDecimal amount) {
+    return amount == null ? null : amount.setScale(2, java.math.RoundingMode.HALF_UP);
   }
 
   /**
@@ -359,6 +446,10 @@ public class PosCheckoutService {
           }
           notApplicable(v, "bank", form.bank());
         }
+        case ON_ACCOUNT -> {
+          notApplicable(v, "bank", form.bank());
+          notApplicable(v, "cardLast4", form.cardLast4());
+        }
         case GIFT_CARD, STORE_CREDIT -> v.add("tenderTypeId", "TENDER_NOT_SUPPORTED", "tender type "
             + tender.code() + " (" + tender.kind() + ") isn't taken yet", Validation.params("code", tender.code(),
                 "kind", tender.kind().name()));
@@ -411,6 +502,18 @@ public class PosCheckoutService {
    * (SALES_SETUP_INCOMPLETE, INVENTORY_SETUP_INCOMPLETE, INSUFFICIENT_STOCK,
    * PERIOD_CLOSED, 422 on the lines...). With an Idempotency-Key, a retry
    * after a timeout answers the completed cart, posting nothing twice.
+   *
+   * <p>
+   * A sale on account (§33.15 step 7c1) is checked again, the customer
+   * locked: unless one of its ON_ACCOUNT payments was approved or the
+   * cashier holds pos.account.overLimit, a balance that moved since is 409
+   * NO_CREDIT_ACCOUNT or CREDIT_LIMIT_EXCEEDED (void the payment and take it
+   * again, with an approval). The invoice is due on the customer's terms,
+   * its payment in the customer ledger is what was paid other than on
+   * account (none when all was), so the invoice stays open for the rest; the
+   * tenders' entry credits receivables only with what was paid. The cart
+   * keeps what went on account, the due date and the customer's balance
+   * after, for its receipt.
    */
   public Answer complete(RequestContext rc, String deviceKey, long id, JsonNode body, String idempotencyHeader) {
     CheckoutForms.Complete form = CheckoutForms.complete(body);
@@ -446,6 +549,13 @@ public class PosCheckoutService {
       SessionAccounts accounts = loadAccounts.execute(uow, new LoadSessionAccountsOperation.Input(
           rc.companyId()));
       Map<Long, BigDecimal> kept = kept(register, approved, state, accounts);
+      Long chosenCustomer = cart.customerId();
+      long cartCustomer = chosenCustomer != null ? chosenCustomer : register.walkInCustomerId();
+      BigDecimal onAccount = onAccount(approved);
+      BigDecimal balanceAfter = null;
+      if (onAccount.signum() > 0) {
+        balanceAfter = checkAccount(uow, rc, cartCustomer, onAccount, approved).add(onAccount);
+      }
 
       // the receipt, then the invoice for the sales and the credit notes for the returns under it
       LocalDate date = session.businessDate();
@@ -457,12 +567,11 @@ public class PosCheckoutService {
           && l.returnOfLineId() == null).toList();
       String receiptNo = numbers.next(uow, NumberRequest.of(rc.companyId(), RECEIPT_TYPE)
           .param(RECEIPT_REGISTER, String.valueOf(register.id())));
-      Long chosenCustomer = cart.customerId();
-      long cartCustomer = chosenCustomer != null ? chosenCustomer : register.walkInCustomerId();
+      LocalDate dueDate = onAccount.signum() > 0 ? sales.dueDate(uow, rc.companyId(), cartCustomer, date) : null;
       Map<Long, Long> postedLines = new LinkedHashMap<>();
       PostedSale invoice = null;
       if (!sold.isEmpty()) {
-        invoice = sales.postSale(uow, rc, sale(cart, sold, cartCustomer, date, receiptNo));
+        invoice = sales.postSale(uow, rc, sale(cart, sold, cartCustomer, date, receiptNo, dueDate));
         mapPosted(sold, invoice, postedLines);
       }
       List<PostedSale> credits = new ArrayList<>();
@@ -492,6 +601,9 @@ public class PosCheckoutService {
       // the tenders' entry, each document settled in the customer ledger, the register entry
       Map<Long, BigDecimal> receivables = new LinkedHashMap<>();
       documents.forEach(d -> receivables.merge(d.receivablesAccountId(), d.amounts().total(), BigDecimal::add));
+      if (invoice != null && onAccount.signum() > 0) {
+        receivables.merge(invoice.receivablesAccountId(), onAccount.negate(), BigDecimal::add); // stays open
+      }
       JournalEntryRef entry = postTenders(uow, rc, register, CheckoutJournal.tenders(date, id, receiptNo,
           names(invoice, credits), kept, state.cashRounding(), accounts.roundingAccountId(), receivables));
       List<SalesApi.RegisterLink> links = new ArrayList<>();
@@ -500,15 +612,19 @@ public class PosCheckoutService {
           total = BigDecimal.ZERO;
       for (PostedSale d : documents) {
         boolean credit = d != invoice;
-        SalesApi.LedgerPayment money = new SalesApi.LedgerPayment(d.customerId(), date,
-            RegisterSourceType.POS_TRANSACTION, id, receiptNo, d.amounts().total().abs(), d.ledgerEntryId());
-        long moneyEntry = credit ? sales.recordRefund(uow, rc, money) : sales.recordPayment(uow, rc, money);
+        BigDecimal settled = credit ? d.amounts().total().abs() : d.amounts().total().subtract(onAccount);
         links.add(new SalesApi.RegisterLink(credit ? RegisterLinkKind.CREDIT_NOTE : RegisterLinkKind.INVOICE,
             d.invoiceId(), d.invoiceNo()));
         links.add(new SalesApi.RegisterLink(RegisterLinkKind.GL_ENTRY, d.journalEntryId(), d.journalEntryNo()));
         ledgerLinks.add(new SalesApi.RegisterLink(RegisterLinkKind.CUSTOMER_LEDGER_ENTRY, d.ledgerEntryId(),
             d.invoiceNo()));
-        ledgerLinks.add(new SalesApi.RegisterLink(RegisterLinkKind.CUSTOMER_LEDGER_ENTRY, moneyEntry, receiptNo));
+        if (settled.signum() > 0) { // all on account: no payment, the invoice stays open in full
+          SalesApi.LedgerPayment money = new SalesApi.LedgerPayment(d.customerId(), date,
+              RegisterSourceType.POS_TRANSACTION, id, receiptNo, settled, d.ledgerEntryId());
+          long moneyEntry = credit ? sales.recordRefund(uow, rc, money) : sales.recordPayment(uow, rc, money);
+          ledgerLinks.add(new SalesApi.RegisterLink(RegisterLinkKind.CUSTOMER_LEDGER_ENTRY, moneyEntry,
+              receiptNo));
+        }
         SalesApi.RegisterAmounts a = d.amounts();
         gross = gross.add(a.gross());
         discount = discount.add(a.discount());
@@ -523,14 +639,16 @@ public class PosCheckoutService {
       long registerEntry = sales.register(uow, rc, new SalesApi.RegisterEntry(date,
           RegisterSourceType.POS_TRANSACTION, id, receiptNo, customerId, null, null, register.storeSiteId(),
           rc.userId(), new SalesApi.RegisterAmounts(gross, discount, net, tax, total, BigDecimal.ZERO,
-              BigDecimal.ZERO, state.kept(), state.change(), state.cashRounding(), BigDecimal.ZERO), links));
+              BigDecimal.ZERO, state.kept().subtract(onAccount), state.change(), state.cashRounding(),
+              onAccount), links));
 
       setPostedLines.execute(uow, new SetPostedLinesOperation.Input(rc.companyId(), postedLines));
       Instant now = clock.instant();
       completeCart.execute(uow, new CompleteCartOperation.Input(new PosCheckoutRepository.Completion(
           rc.companyId(), id, receiptNo, date, now, tills.employee(rc), customerId,
           invoice == null ? null : invoice.invoiceId(), entry == null ? null : entry.id(), registerEntry,
-          state.kept(), state.change(), state.cashRounding(), rc.userId()), rc.requestId()));
+          state.kept().subtract(onAccount), state.change(), state.cashRounding(),
+          onAccount.signum() > 0 ? onAccount : null, dueDate, balanceAfter, rc.userId()), rc.requestId()));
       if (key != null) {
         idempotency.complete(uow, key, receiptNo);
       }
@@ -550,6 +668,9 @@ public class PosCheckoutService {
     Map<Long, BigDecimal> kept = new LinkedHashMap<>();
     Set<String> missing = new LinkedHashSet<>();
     for (StoredPayment p : approved) {
+      if (p.kind() == TenderKind.ON_ACCOUNT) {
+        continue; // no money: the invoice's receivable stays open
+      }
       boolean cash = p.kind() == TenderKind.CASH;
       Long account = cash ? register.cashAccountId() : p.glAccountId();
       if (account == null) {
@@ -570,6 +691,38 @@ public class PosCheckoutService {
               + String.join(", ", missing)).param("missing", List.copyOf(missing));
     }
     return kept;
+  }
+
+  /**
+   * A sale on account checked again at completion (§33.15 step 7c1), the
+   * customer locked until the transaction ends: their balance before it.
+   * 409 NO_CREDIT_ACCOUNT (param customerNo) or CREDIT_LIMIT_EXCEEDED
+   * (params customerNo, limit, balance, amount, available) when it no longer
+   * passes, unless one of the ON_ACCOUNT payments was approved or the
+   * cashier holds pos.account.overLimit.
+   */
+  private BigDecimal checkAccount(UnitOfWork uow, RequestContext rc, long customerId, BigDecimal onAccount,
+      List<StoredPayment> approved) {
+    SalesApi.CreditStanding standing = sales.creditCheck(uow, rc.companyId(), customerId, onAccount)
+        .orElseThrow(() -> new ConflictException("CUSTOMER_REQUIRED",
+            "The cart's customer is gone: void the payment on account"));
+    boolean approvedBefore = approved.stream().anyMatch(p -> p.kind() == TenderKind.ON_ACCOUNT
+        && p.approvedByEmployeeId() != null);
+    if (standing.ok() || approvedBefore || rc.hasPermission(ACCOUNT_OVER_LIMIT)) {
+      return standing.balance();
+    }
+    String customerNo = customerNo(uow, rc, customerId);
+    if (standing.outcome() == SalesApi.CreditOutcome.NO_ACCOUNT) {
+      throw (ConflictException) new ConflictException("NO_CREDIT_ACCOUNT", "Customer " + customerNo
+          + " has no credit limit: void the payment on account, or take it again with an approval")
+          .param("customerNo", customerNo);
+    }
+    throw (ConflictException) new ConflictException("CREDIT_LIMIT_EXCEEDED", money(onAccount).toPlainString()
+        + " on account takes customer " + customerNo + "'s balance of " + money(standing.balance()).toPlainString()
+        + " over their credit limit of " + money(standing.limit()).toPlainString()
+        + ": void the payment on account, or take it again with an approval").param("customerNo", customerNo)
+        .param("limit", money(standing.limit())).param("balance", money(standing.balance()))
+        .param("amount", money(onAccount)).param("available", money(standing.available()));
   }
 
   /**
@@ -629,7 +782,7 @@ public class PosCheckoutService {
    * lines' alone.
    */
   private static SalesApi.Sale sale(CompletingCart cart, List<CompletingLine> lines, long customerId,
-      LocalDate date, String receiptNo) {
+      LocalDate date, String receiptNo, LocalDate dueDate) {
     List<SalesApi.SaleLine> out = new ArrayList<>();
     BigDecimal subtotal = BigDecimal.ZERO, taxTotal = BigDecimal.ZERO;
     for (CompletingLine l : lines) {
@@ -643,7 +796,8 @@ public class PosCheckoutService {
     }
     return new SalesApi.Sale(date, customerId, cart.currencyId(), cart.placeOfSupply(), cart.locationId(),
         receiptNo, cart.salesStaffId(), cart.discountPercent(), cart.discountAmount(), cart.discountReasonCode(),
-        cart.lineDiscountTotal(), cart.orderDiscountTotal(), subtotal, taxTotal, subtotal.add(taxTotal), out);
+        cart.lineDiscountTotal(), cart.orderDiscountTotal(), subtotal, taxTotal, subtotal.add(taxTotal), out,
+        dueDate);
   }
 
   /**

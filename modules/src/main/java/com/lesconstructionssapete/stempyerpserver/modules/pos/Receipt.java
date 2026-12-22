@@ -20,6 +20,7 @@ import java.util.List;
  * @param discount    what the sale's own discount took off (§32.5), null for none
  * @param discountPercent the sale's discount as a percentage, null when given as an amount
  * @param subtotal    after every discount
+ * @param account     a sale on account's; null otherwise, and on a gift receipt
  */
 public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String language, String currencyCode,
     Company company, Store store, String registerCode, String sessionNo, LocalDate businessDate,
@@ -27,7 +28,28 @@ public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String l
     BigDecimal discountPercent, BigDecimal discount, BigDecimal subtotal,
     List<Tax> taxes, BigDecimal total, List<Tender> tenders, BigDecimal paid, BigDecimal change,
     BigDecimal cashRounding, String header, String footer, String returnPolicy, Barcode barcode,
-    String postVoidOf) {
+    String postVoidOf, Account account) {
+
+  /** Without a sale on account. */
+  public Receipt(String receiptNo, ReceiptKind kind, boolean copy, String language, String currencyCode,
+      Company company, Store store, String registerCode, String sessionNo, LocalDate businessDate,
+      String completedAt, Person cashier, Person salesStaff, Party customer, List<Line> lines,
+      BigDecimal discountPercent, BigDecimal discount, BigDecimal subtotal,
+      List<Tax> taxes, BigDecimal total, List<Tender> tenders, BigDecimal paid, BigDecimal change,
+      BigDecimal cashRounding, String header, String footer, String returnPolicy, Barcode barcode,
+      String postVoidOf) {
+    this(receiptNo, kind, copy, language, currencyCode, company, store, registerCode, sessionNo, businessDate,
+        completedAt, cashier, salesStaff, customer, lines, discountPercent, discount, subtotal, taxes, total,
+        tenders, paid, change, cashRounding, header, footer, returnPolicy, barcode, postVoidOf, null);
+  }
+
+  /**
+   * A sale on account (§33.15 step 7c1), as it stood at completion: what went
+   * on the customer's account, when it is due, and their balance just after.
+   * The paper adds a line for the customer's signature.
+   */
+  public record Account(BigDecimal amount, LocalDate dueDate, BigDecimal balance) {
+  }
 
   /** The company as its print settings name it (§29); null fields are left out. */
   public record Company(String name, List<String> addressLines, String phone, String gstNumber,

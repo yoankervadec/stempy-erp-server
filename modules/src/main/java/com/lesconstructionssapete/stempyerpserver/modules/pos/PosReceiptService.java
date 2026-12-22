@@ -341,6 +341,8 @@ public class PosReceiptService {
         String detail = switch (p.kind()) {
           case CARD -> p.cardLast4() == null ? null : labels.get("card", Map.of("last4", p.cardLast4()));
           case CHEQUE -> p.reference() == null ? null : labels.get("cheque", Map.of("number", p.reference()));
+          case ON_ACCOUNT -> p.reference() == null ? null
+              : labels.get("purchaseOrder", Map.of("number", p.reference()));
           default -> null;
         };
         tenders.add(new Receipt.Tender(p.tenderCode(), p.tenderName(), p.kind(), DrawerViews.money(p.amount()),
@@ -366,7 +368,9 @@ public class PosReceiptService {
         gift ? null : money(s.subtotal()), taxes, gift ? null : money(s.total()), tenders,
         gift ? null : money(s.paidAmount()), gift ? null : money(s.changeGiven()),
         gift ? null : money(s.cashRounding()), header, footer, returnPolicy,
-        new Receipt.Barcode("CODE128", s.receiptNo()), s.postVoidOf());
+        new Receipt.Barcode("CODE128", s.receiptNo()), s.postVoidOf(),
+        gift || s.onAccountAmount() == null ? null : new Receipt.Account(money(s.onAccountAmount()),
+            s.accountDueDate(), money(s.accountBalance())));
   }
 
   private static void tax(List<Receipt.Tax> taxes, ReceiptLayout.Labels labels, String code, String number,

@@ -101,7 +101,7 @@ class PosSetupMySqlTest {
         profile.add(t);
       }
     });
-    assertEquals(List.of("CASH", "DEBIT", "VISA", "MC", "CHEQUE"),
+    assertEquals(List.of("CASH", "DEBIT", "VISA", "MC", "CHEQUE", "ACCOUNT"),
         profile.stream().map(t -> t.get("code").asText()).toList(), "by sort order");
     JsonNode cash = profile.get(0);
     assertTrue(cash.get("glAccountId").isNull());
@@ -111,6 +111,10 @@ class PosSetupMySqlTest {
     assertEquals(card, debit.get("glAccountId").asLong());
     assertTrue(debit.get("isCounted").asBoolean());
     assertFalse(debit.get("opensDrawer").asBoolean() || debit.get("givesChange").asBoolean());
+    JsonNode onAccount = profile.get(5); // step 7c1: no account, nothing to count, no drawer
+    assertTrue(onAccount.get("glAccountId").isNull());
+    assertFalse(onAccount.get("isCounted").asBoolean() || onAccount.get("opensDrawer").asBoolean()
+        || onAccount.get("givesChange").asBoolean());
     JsonNode cheque = profile.get(4);
     assertTrue(cheque.get("opensDrawer").asBoolean());
     assertFalse(cheque.get("givesChange").asBoolean());

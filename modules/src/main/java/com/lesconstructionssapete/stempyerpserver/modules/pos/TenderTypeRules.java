@@ -15,12 +15,14 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  * <ul>
  * <li>flags left out on create follow the kind: cash is counted, opens the
  * drawer and gives change; a cheque is counted and opens the drawer; a card
- * is counted; gift cards and store credit are neither; every kind may be
- * refunded on;</li>
+ * is counted; gift cards, store credit and on account are neither; every
+ * kind may be refunded on;</li>
  * <li>only cash gives change (givesChange: CHANGE_ONLY_CASH);</li>
  * <li>cash has no account of its own, it posts to the register's till
- * (glAccountId: CASH_HAS_NO_ACCOUNT); every other kind needs one
- * (glAccountId: ACCOUNT_REQUIRED) that takes postings (PosAccounts);</li>
+ * (glAccountId: CASH_HAS_NO_ACCOUNT); on account posts nothing, the
+ * invoice's receivable staying open (glAccountId: NO_ACCOUNT_FOR_KIND, step
+ * 7c1); every other kind needs one (glAccountId: ACCOUNT_REQUIRED) that
+ * takes postings (PosAccounts);</li>
  * <li>a flag can't be cleared (REQUIRED).</li>
  * </ul>
  */
@@ -68,6 +70,11 @@ class TenderTypeRules implements RecordRules {
     if (kind == TenderKind.CASH) {
       if (record.get(account) != null) {
         v.add(account, "CASH_HAS_NO_ACCOUNT", "cash posts to the register's till account: leave it empty");
+      }
+    } else if (kind == TenderKind.ON_ACCOUNT) {
+      if (record.get(account) != null) {
+        v.add(account, "NO_ACCOUNT_FOR_KIND", "a " + kind + " tender type posts nothing: leave it empty",
+            Validation.params("kind", kind.name()));
       }
     } else if (record.get(account) == null) {
       v.add(account, "ACCOUNT_REQUIRED", "a " + kind + " tender type posts to its own account: name it",

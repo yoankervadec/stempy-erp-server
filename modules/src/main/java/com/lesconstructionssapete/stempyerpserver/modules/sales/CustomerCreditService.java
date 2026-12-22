@@ -75,6 +75,13 @@ public class CustomerCreditService {
     });
   }
 
+  /** The customer's payment days, else the company's default (§33.15 step 7a). */
+  long paymentDays(UnitOfWork uow, long companyId, long customerId) {
+    Long days = customers.customer(uow, companyId, customerId).map(CustomerInfo::paymentDays).orElse(null);
+    return days != null ? days
+        : findDefaultPaymentDays.execute(uow, companyId).orElse((long) SalesSetup.DEFAULT_DAYS);
+  }
+
   /** GET /sales/reports/customer-balance?customerId (sales.customerLedger.read). 404 for no live customer. */
   public CustomerBalance balance(RequestContext rc, long customerId) {
     permissions.require(rc, READ);
@@ -84,8 +91,7 @@ public class CustomerCreditService {
           .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "customer not found"));
       Balance b = loadBalance.execute(uow, new LoadCustomerBalanceOperation.Input(companyId, customerId,
           rc.today(), false));
-      long days = c.paymentDays() != null ? c.paymentDays()
-          : findDefaultPaymentDays.execute(uow, companyId).orElse((long) SalesSetup.DEFAULT_DAYS);
+      long days = paymentDays(uow, companyId, customerId);
       return new CustomerBalance(customerId, company.baseCurrency(uow, companyId).getCurrencyCode(), b.balance(),
           c.creditLimit(), c.creditLimit() == null ? null : c.creditLimit().subtract(b.balance()), b.overdue(),
           b.oldestDueDate(), b.openEntries(), days);
