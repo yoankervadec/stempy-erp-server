@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -18,8 +19,9 @@ import com.lesconstructionssapete.stempyerpserver.shared.UnitConversion;
 /**
  * The carts (pos_transactions and their lines; docs/ARCHITECTURE.md §33.4)
  * beyond what the document routes write: which one is open on a register,
- * the status changes (suspend, resume, void), the store's suspended ones,
- * and the store a cart is calculated for.
+ * the status changes (suspend, resume, void, saving a quote), the store's
+ * suspended ones, the company's quotes, and the store a cart is calculated
+ * for.
  */
 public class PosCartRepository {
 
@@ -28,11 +30,13 @@ public class PosCartRepository {
    *
    * @param postVoidOfId a post-void's: the receipt it undoes (§33.10); null otherwise
    * @param accountPayment a payment on account's amount (§33.15 step 7d); null otherwise
+   * @param isQuote the quote toggle (§33.15 step 9c)
+   * @param quoteNo its quote's number, once saved as a quote; null otherwise
    */
   public record StoredCart(long id, long version, long storeId, long registerId, long sessionId,
       TransactionStatus status, long openedByEmployeeId, Long customerId, long currencyId, String note,
       BigDecimal total, Instant suspendedAt, Long suspendedByEmployeeId, int lines, Long postVoidOfId,
-      BigDecimal accountPayment) {
+      BigDecimal accountPayment, boolean isQuote, String quoteNo) {
 
     /** A payment on account: a cart without lines that is still something to pay. */
     public boolean isAccountPayment() {
@@ -46,8 +50,23 @@ public class PosCartRepository {
       Long suspendedByEmployeeId, long openedByEmployeeId) {
   }
 
-  /** A live line, as a scan merging into it needs it. */
-  /** @param pastPrice a SALE line at a past price (§33.10): a scan doesn't add to it */
+  /** A saved quote in the company's list (§33.15 step 9c). */
+  public record QuoteRow(long id, String quoteNo, long storeId, String storeCode, Long customerId,
+      String customerNo, String customerName, String note, BigDecimal total, int lines, LocalDate quotedOn,
+      Instant quotedAt, Long quotedByEmployeeId) {
+  }
+
+  /** What the quotes are searched by; null: any. */
+  public record QuoteQuery(long companyId, String quoteNo, Long customerId, LocalDate from, LocalDate to,
+      int limit) {
+  }
+
+  /**
+   * A live line, as a scan merging into it needs it.
+   *
+   * @param pastPrice a SALE line at a past price (§33.10), or at a quoted
+   *                  one (step 9c): a scan doesn't add to it
+   */
   public record CartLine(long id, LineKind kind, long productId, long unitOfMeasureId, BigDecimal quantity,
       BigDecimal unitQuantity, BigDecimal stockQuantity, Long salesStaffId, boolean pastPrice) {
   }
@@ -59,7 +78,7 @@ public class PosCartRepository {
   private static final String CART_COLUMNS = """
       t.id, t.version, t.store_id, t.register_id, t.session_id, t.status, t.opened_by_employee_id, t.customer_id,
       t.currency_id, t.note, t.total, t.suspended_at, t.suspended_by_employee_id, t.post_void_of_id,
-      t.account_payment, (SELECT COUNT(*) FROM pos_transaction_lines l
+      t.account_payment, t.is_quote, t.quote_no, (SELECT COUNT(*) FROM pos_transaction_lines l
        WHERE l.company_id = t.company_id AND l.transaction_id = t.id AND l.deleted_at IS NULL) AS line_count""";
 
   /** The register's OPEN cart; lock: FOR UPDATE. */
@@ -94,19 +113,94 @@ public class PosCartRepository {
         .run(uow, ctx);
   }
 
-  /** SUSPENDED to OPEN on a register and its session. */
-  public void resume(UnitOfWork uow, WriteContext ctx, long id, long registerId, long sessionId) {
-    Update.of(PosTransaction.DEF)
+  /**
+   * SUSPENDED or QUOTE to OPEN on a register and its session. A quote
+   * reopened at another store (§33.15 step 9c) moves to it: its location and
+   * place of supply are cleared, for the next calculation to take the new
+   * store's.
+   */
+  public void resume(UnitOfWork uow, WriteContext ctx, long id, long registerId, long sessionId, long storeId,
+      boolean storeChanged) {
+    Update<PosTransaction> update = Update.of(PosTransaction.DEF)
         .set(PosTransaction.STATUS, TransactionStatus.OPEN)
         .set(PosTransaction.OPEN_KEY, 1L)
         .set(PosTransaction.REGISTER_ID, registerId)
-        .set(PosTransaction.SESSION_ID, sessionId)
-        .where(PosTransaction.DEF.id().eq(id))
-        .where(PosTransaction.STATUS.eq(TransactionStatus.SUSPENDED))
+        .set(PosTransaction.SESSION_ID, sessionId);
+    if (storeChanged) {
+      update = update.set(PosTransaction.STORE_ID, storeId)
+          .set(PosTransaction.LOCATION_ID, null)
+          .set(PosTransaction.PLACE_OF_SUPPLY, null);
+    }
+    update.where(PosTransaction.DEF.id().eq(id))
+        .where(PosTransaction.STATUS.in(List.of(TransactionStatus.SUSPENDED, TransactionStatus.QUOTE)))
         .run(uow, ctx);
   }
 
-  /** OPEN or SUSPENDED to VOIDED, for good. */
+  /**
+   * OPEN to QUOTE (§33.15 step 9c): no longer the register's open cart; its
+   * number (kept when it has one), when, by whom and its business date. Its
+   * SALE lines not quoted yet are quoted on that date: their price stays.
+   */
+  public void saveQuote(UnitOfWork uow, WriteContext ctx, long id, long employeeId, String quoteNo,
+      LocalDate quotedOn, String note) {
+    Update.of(PosTransaction.DEF)
+        .set(PosTransaction.STATUS, TransactionStatus.QUOTE)
+        .set(PosTransaction.OPEN_KEY, null)
+        .set(PosTransaction.QUOTE_NO, quoteNo)
+        .set(PosTransaction.QUOTED_AT, ctx.now())
+        .set(PosTransaction.QUOTED_BY_EMPLOYEE_ID, employeeId)
+        .set(PosTransaction.QUOTED_ON, quotedOn)
+        .set(PosTransaction.NOTE, note)
+        .where(PosTransaction.DEF.id().eq(id))
+        .where(PosTransaction.STATUS.eq(TransactionStatus.OPEN))
+        .run(uow, ctx);
+    Jdbc.update(uow, """
+        UPDATE pos_transaction_lines SET quoted_on = ?
+        WHERE company_id = ? AND transaction_id = ? AND line_kind = 'SALE' AND quoted_on IS NULL
+          AND deleted_at IS NULL""", quotedOn, ctx.companyId(), id);
+  }
+
+  /** The company's saved quotes (status QUOTE), newest first; one more than the limit says there are more. */
+  public List<QuoteRow> quotes(UnitOfWork uow, QuoteQuery q) {
+    StringBuilder sql = new StringBuilder("""
+        SELECT t.id, t.quote_no, t.store_id, s.code AS store_code, t.customer_id, c.customer_no,
+               c.name AS customer_name, t.note, t.total, t.quoted_on, t.quoted_at, t.quoted_by_employee_id,
+               (SELECT COUNT(*) FROM pos_transaction_lines l
+                WHERE l.company_id = t.company_id AND l.transaction_id = t.id AND l.deleted_at IS NULL) AS line_count
+        FROM pos_transactions t
+        JOIN pos_stores s ON s.company_id = t.company_id AND s.id = t.store_id
+        LEFT JOIN customers c ON c.company_id = t.company_id AND c.id = t.customer_id
+        WHERE t.company_id = ? AND t.status = 'QUOTE' AND t.deleted_at IS NULL""");
+    List<Object> params = new java.util.ArrayList<>();
+    params.add(q.companyId());
+    if (q.quoteNo() != null) {
+      sql.append(" AND t.quote_no = ?");
+      params.add(q.quoteNo());
+    }
+    if (q.customerId() != null) {
+      sql.append(" AND t.customer_id = ?");
+      params.add(q.customerId());
+    }
+    if (q.from() != null) {
+      sql.append(" AND t.quoted_on >= ?");
+      params.add(q.from());
+    }
+    if (q.to() != null) {
+      sql.append(" AND t.quoted_on <= ?");
+      params.add(q.to());
+    }
+    sql.append(" ORDER BY t.quoted_at DESC, t.id DESC LIMIT ?");
+    params.add(q.limit() + 1);
+    return Jdbc.queryList(uow, sql.toString(),
+        rs -> new QuoteRow(rs.getLong("id"), rs.getString("quote_no"), rs.getLong("store_id"),
+            rs.getString("store_code"), rs.getObject("customer_id", Long.class), rs.getString("customer_no"),
+            rs.getString("customer_name"), rs.getString("note"), rs.getBigDecimal("total"),
+            rs.getInt("line_count"), rs.getObject("quoted_on", LocalDate.class), Timestamps.read(rs, "quoted_at"),
+            rs.getObject("quoted_by_employee_id", Long.class)),
+        params.toArray());
+  }
+
+  /** OPEN, SUSPENDED or QUOTE to VOIDED, for good. */
   /** @param approvedBy who approved the void when the cashier may not void; null otherwise */
   public void voidCart(UnitOfWork uow, WriteContext ctx, long id, long employeeId, String reasonCode,
       String note, Long approvedBy) {
@@ -119,7 +213,8 @@ public class PosCartRepository {
         .set(PosTransaction.VOID_NOTE, note)
         .set(PosTransaction.VOID_APPROVED_BY_EMPLOYEE_ID, approvedBy)
         .where(PosTransaction.DEF.id().eq(id))
-        .where(PosTransaction.STATUS.in(List.of(TransactionStatus.OPEN, TransactionStatus.SUSPENDED)))
+        .where(PosTransaction.STATUS.in(List.of(TransactionStatus.OPEN, TransactionStatus.SUSPENDED,
+            TransactionStatus.QUOTE)))
         .run(uow, ctx);
   }
 
@@ -199,7 +294,8 @@ public class PosCartRepository {
         .map(l -> new CartLine(l.id(), PosTransactionLine.LINE_KIND.get(l), PosTransactionLine.PRODUCT_ID.get(l),
             PosTransactionLine.UNIT_OF_MEASURE_ID.get(l), PosTransactionLine.QUANTITY.get(l),
             PosTransactionLine.UNIT_QUANTITY.get(l), PosTransactionLine.STOCK_QUANTITY.get(l),
-            PosTransactionLine.SALES_STAFF_ID.get(l), PosTransactionLine.PRICE_DATE.get(l) != null))
+            PosTransactionLine.SALES_STAFF_ID.get(l), PosTransactionLine.PRICE_DATE.get(l) != null
+                || PosTransactionLine.QUOTED_ON.get(l) != null))
         .toList();
   }
 
@@ -222,6 +318,7 @@ public class PosCartRepository {
         rs.getString("note"),
         rs.getBigDecimal("total"), Timestamps.read(rs, "suspended_at"),
         rs.getObject("suspended_by_employee_id", Long.class), rs.getInt("line_count"),
-        rs.getObject("post_void_of_id", Long.class), rs.getBigDecimal("account_payment"));
+        rs.getObject("post_void_of_id", Long.class), rs.getBigDecimal("account_payment"),
+        rs.getBoolean("is_quote"), rs.getString("quote_no"));
   }
 }

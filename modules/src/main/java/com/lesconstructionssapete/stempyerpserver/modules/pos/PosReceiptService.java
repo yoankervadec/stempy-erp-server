@@ -49,6 +49,8 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  *
  * <ul>
  * <li><b>Print</b> at the till: a completed transaction of the till's store,
+ * or a saved quote of any store (§33.15 step 9c: kind QUOTE, never a copy,
+ * since a quote may change between prints),
  * recorded (pos_receipt_prints) so the first receipt of a kind is the
  * original and every later one a copy, marked "COPY"; a copy needs
  * pos.receipt.reprint. Answers the receipt, its layout, and the printer's
@@ -147,25 +149,26 @@ public class PosReceiptService {
         if (stored.isPresent()) {
           StoredPrint print = findPrint.execute(uow, new FindReceiptPrintOperation.Input(rc.companyId(),
               Long.parseLong(stored.get()))).orElseThrow();
-          LoadReceiptOperation.Output loaded = completed(uow, rc, till, id, false);
+          LoadReceiptOperation.Output loaded = printable(uow, rc, till, id, false, form.kind());
           return new Answer(answer(uow, rc, loaded, view(print), till, columns), true);
         }
       }
-      LoadReceiptOperation.Output loaded = completed(uow, rc, till, id, true);
-      boolean copy = loaded.prints().stream().anyMatch(p -> p.kind() == form.kind());
+      LoadReceiptOperation.Output loaded = printable(uow, rc, till, id, true, form.kind());
+      ReceiptKind kind = loaded.source().status() == TransactionStatus.QUOTE ? ReceiptKind.QUOTE : form.kind();
+      boolean copy = kind != ReceiptKind.QUOTE && loaded.prints().stream().anyMatch(p -> p.kind() == kind);
       Long approvedBy = copy ? approvals.requireOrApprove(uow, rc, till, REPRINT, form.approval()) : null;
       Language language = language(form, loaded.source());
       int printNo = loaded.prints().size() + 1;
       long employee = tills.employee(rc);
       Instant now = clock.instant();
       long printId = recordPrint.execute(uow, new RecordReceiptPrintOperation.Input(new NewPrint(rc.companyId(),
-          id, printNo, form.kind(), copy, language.code(), till.register().id(), employee, approvedBy, now,
+          id, printNo, kind, copy, language.code(), till.register().id(), employee, approvedBy, now,
           rc.userId()),
           rc.requestId()));
       if (key != null) {
         idempotency.complete(uow, key, String.valueOf(printId));
       }
-      PrintView print = new PrintView(printId, printNo, form.kind(), copy, language.code(), till.register().id(),
+      PrintView print = new PrintView(printId, printNo, kind, copy, language.code(), till.register().id(),
           employee, approvedBy, now);
       return new Answer(answer(uow, rc, loaded, print, till, columns), false);
     });
@@ -175,17 +178,18 @@ public class PosReceiptService {
 
   /**
    * GET /pos/transactions/{id}/receipt?gift=&language=&columns=: any store's
-   * completed transaction, marked "COPY", recorded nowhere. 404 NOT_FOUND,
-   * 409 NOT_COMPLETED.
+   * completed transaction, marked "COPY", or a saved quote (its printout, no
+   * copy), recorded nowhere. 404 NOT_FOUND, 409 NOT_COMPLETED.
    */
   public Map<String, Object> preview(RequestContext rc, long id, Function<String, String> query) {
     ReceiptForms.Print form = ReceiptForms.preview(query);
     return uowFactory.executeReadOnly(uow -> {
       LoadReceiptOperation.Output loaded = loadReceipt.execute(uow, new LoadReceiptOperation.Input(
           rc.companyId(), id, false)).orElseThrow(() -> notFound(id));
-      requireCompleted(loaded.source());
+      requirePrintable(loaded.source(), form.kind());
       Language language = language(form, loaded.source());
-      Receipt receipt = receipt(uow, rc, loaded, form.kind(), true, language);
+      boolean quote = loaded.source().status() == TransactionStatus.QUOTE;
+      Receipt receipt = receipt(uow, rc, loaded, quote ? ReceiptKind.QUOTE : form.kind(), !quote, language);
       Integer chosenColumns = form.columns();
       int columns = chosenColumns != null ? chosenColumns : ReceiptLayout.DEFAULT_COLUMNS;
       Map<String, Object> out = new LinkedHashMap<>();
@@ -263,18 +267,23 @@ public class PosReceiptService {
 
   // ---- building ----
 
-  /** The transaction, completed and of the till's store: 404 NOT_FOUND, 409 NOT_COMPLETED. */
-  private LoadReceiptOperation.Output completed(UnitOfWork uow, RequestContext rc, Till till, long id,
-      boolean lock) {
+  /**
+   * The transaction, completed and of the till's store, or a saved quote of
+   * any store: 404 NOT_FOUND, 409 NOT_COMPLETED (a quote has no gift receipt).
+   */
+  private LoadReceiptOperation.Output printable(UnitOfWork uow, RequestContext rc, Till till, long id,
+      boolean lock, ReceiptKind kind) {
     LoadReceiptOperation.Output loaded = loadReceipt.execute(uow, new LoadReceiptOperation.Input(rc.companyId(),
-        id, lock)).filter(l -> l.source().storeId() == till.register().storeId())
+        id, lock)).filter(l -> l.source().storeId() == till.register().storeId()
+            || l.source().status() == TransactionStatus.QUOTE)
         .orElseThrow(() -> notFound(id));
-    requireCompleted(loaded.source());
+    requirePrintable(loaded.source(), kind);
     return loaded;
   }
 
-  private static void requireCompleted(ReceiptSource s) {
-    if (s.status() != TransactionStatus.COMPLETED) {
+  private static void requirePrintable(ReceiptSource s, ReceiptKind kind) {
+    if (s.status() != TransactionStatus.COMPLETED && (s.status() != TransactionStatus.QUOTE
+        || kind == ReceiptKind.GIFT)) {
       throw (ConflictException) new ConflictException("NOT_COMPLETED", "Transaction " + s.id() + " is "
           + s.status() + ": only a completed one has a receipt").param("status", s.status().name());
     }
@@ -311,10 +320,12 @@ public class PosReceiptService {
       boolean copy, Language language) {
     ReceiptSource s = loaded.source();
     boolean gift = kind == ReceiptKind.GIFT;
+    boolean quote = kind == ReceiptKind.QUOTE;
     ReceiptLayout.Labels labels = labels(language);
+    Long cashier = quote ? s.quotedByEmployeeId() : s.completedByEmployeeId();
     Set<Long> ids = new HashSet<>();
-    if (s.completedByEmployeeId() != null) {
-      ids.add(s.completedByEmployeeId());
+    if (cashier != null) {
+      ids.add(cashier);
     }
     if (s.salesStaffId() != null) {
       ids.add(s.salesStaffId());
@@ -334,7 +345,8 @@ public class PosReceiptService {
       tax(taxes, labels, "HST", gst, s.hstAmount());
       tax(taxes, labels, "QST", qst, s.qstAmount());
       tax(taxes, labels, "PST", null, s.pstAmount());
-      for (StoredPayment p : loadPayments.execute(uow, new LoadPaymentsOperation.Input(rc.companyId(), s.id()))) {
+      for (StoredPayment p : quote ? List.<StoredPayment>of()
+          : loadPayments.execute(uow, new LoadPaymentsOperation.Input(rc.companyId(), s.id()))) {
         if (p.status() != PaymentStatus.APPROVED) {
           continue;
         }
@@ -350,31 +362,36 @@ public class PosReceiptService {
       }
     }
     Long sold = s.salesStaffId();
-    Receipt.Person salesStaff = sold == null || Objects.equals(sold, s.completedByEmployeeId()) ? null
+    Receipt.Person salesStaff = sold == null || Objects.equals(sold, cashier) ? null
         : person(employees.get(sold));
-    Receipt.Party customer = s.invoicedCustomerId() == null || s.invoicedCustomerId() == s.walkInCustomerId()
+    Long customerId = quote ? s.customerId() : s.invoicedCustomerId();
+    Receipt.Party customer = customerId == null || customerId == s.walkInCustomerId()
         ? null : new Receipt.Party(s.customerNo(), s.customerName());
     boolean fr = language == Language.FR;
     String header = firstText(fr ? s.headerFr() : s.headerEn(), fr ? s.headerEn() : s.headerFr());
     String footer = firstText(fr ? s.footerFr() : s.footerEn(), fr ? s.footerEn() : s.footerFr());
-    String returnPolicy = s.returnDays() > 0 ? labels.get("returnPolicy", Map.of("days", s.returnDays())) : null;
-    return new Receipt(s.receiptNo(), kind, copy, language.code(), s.currencyCode(), company,
+    String returnPolicy = !quote && s.returnDays() > 0
+        ? labels.get("returnPolicy", Map.of("days", s.returnDays())) : null;
+    String number = quote ? s.quoteNo() : s.receiptNo();
+    Instant at = quote ? s.quotedAt() : s.completedAt();
+    return new Receipt(number, kind, copy, language.code(), s.currencyCode(), company,
         new Receipt.Store(s.storeCode(), s.storeName(), s.storeAddress()), s.registerCode(),
-        s.registerCode() + "-" + s.sessionNo(), s.businessDate(),
-        s.completedAt() == null ? null : LOCAL_TIME.format(s.completedAt().atZone(rc.companyZone())),
-        person(employees.get(s.completedByEmployeeId())), salesStaff, customer, lines,
+        s.registerCode() + "-" + s.sessionNo(), quote ? s.quotedOn() : s.businessDate(),
+        at == null ? null : LOCAL_TIME.format(at.atZone(rc.companyZone())),
+        person(employees.get(cashier)), salesStaff, customer, lines,
         gift || s.orderDiscountTotal().signum() == 0 ? null : percent(s.discountPercent()),
         gift || s.orderDiscountTotal().signum() == 0 ? null : money(s.orderDiscountTotal()),
         gift ? null : money(s.subtotal()), taxes, gift ? null : money(s.total()), tenders,
-        gift ? null : money(s.paidAmount()), gift ? null : money(s.changeGiven()),
-        gift ? null : money(s.cashRounding()), header, footer, returnPolicy,
-        new Receipt.Barcode("CODE128", s.receiptNo()), s.postVoidOf(),
-        gift || s.onAccountAmount() == null && s.accountPayment() == null ? null
+        gift || quote ? null : money(s.paidAmount()), gift || quote ? null : money(s.changeGiven()),
+        gift || quote ? null : money(s.cashRounding()), header, footer, returnPolicy,
+        new Receipt.Barcode("CODE128", number), s.postVoidOf(),
+        gift || quote || s.onAccountAmount() == null && s.accountPayment() == null ? null
             : new Receipt.Account(s.onAccountAmount() == null ? null : money(s.onAccountAmount()),
                 s.accountDueDate(), money(s.accountBalance()),
                 s.accountPayment() == null ? null : money(s.accountPayment())),
         gift || s.taxExemptionName() == null ? null
-            : new Receipt.TaxExemption(s.taxExemptionName(), s.taxExemptionNumber(), s.taxExemptionHolder()));
+            : new Receipt.TaxExemption(s.taxExemptionName(), s.taxExemptionNumber(), s.taxExemptionHolder()),
+        quote ? null : s.quoteNo());
   }
 
   private static void tax(List<Receipt.Tax> taxes, ReceiptLayout.Labels labels, String code, String number,

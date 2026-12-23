@@ -97,6 +97,14 @@ import com.lesconstructionssapete.stempyerpserver.shared.UnitConversion;
  * reason without a date.
  *
  * <p>
+ * A quoted line (§33.15 step 9c, quotedOn): a SALE line of a cart saved as a
+ * quote keeps its list price as saved then, on every later save, the
+ * quote's conversion into a sale included, whatever today's or the past
+ * date's price; a new unit or another price date prices it again, and it is
+ * no longer quoted. A cart that has lost its location and place of supply (a
+ * quote resumed at another store) takes its store's again.
+ *
+ * <p>
  * validate: a quantity above zero; a product newly put on a line enabled
  * (PRODUCT_DISABLED) and priced in the cart's currency (NOT_PRICED); a unit
  * newly chosen one of the product's (NOT_A_PRODUCT_UNIT), sellable
@@ -106,7 +114,10 @@ import com.lesconstructionssapete.stempyerpserver.shared.UnitConversion;
  * SALES_STAFF_DISABLED); discounts and overrides well formed, each with an
  * enabled reason code of its kind (CartDiscounts). Limits are not checked
  * here: PosCartService checks them after the save, against the cashier's
- * POS role, and records an approval (CartLimits).
+ * POS role, and records an approval (CartLimits). A quote (isQuote) needs a
+ * customer other than the store's walk-in (customerId:
+ * QUOTE_CUSTOMER_REQUIRED) and holds sale lines only (lines[i].lineKind,
+ * accountPayment: NOT_IN_A_QUOTE).
  *
  * <p>
  * Only an OPEN cart changes: anything else is locked.
@@ -207,11 +218,15 @@ public class CartCalculationService implements DocumentRules {
     if (draft.get(PosTransaction.CURRENCY_ID.name()) == null) {
       company.baseCurrencyId(uow, rc.companyId()).ifPresent(id -> draft.set(PosTransaction.CURRENCY_ID.name(), id));
     }
-    if (draft.id().isEmpty()) {
+    boolean moved = draft.id().isPresent() && draft.get(PosTransaction.LOCATION_ID.name()) == null
+        && draft.get(PosTransaction.PLACE_OF_SUPPLY.name()) == null; // a quote resumed at another store
+    if (draft.id().isEmpty() || moved) {
       site.ifPresent(s -> {
         draft.set(PosTransaction.PLACE_OF_SUPPLY.name(), s.placeOfSupply());
         draft.set(PosTransaction.LOCATION_ID.name(), s.defaultLocationId());
       });
+    }
+    if (draft.id().isEmpty()) {
       if (draft.get(PosTransaction.SALES_STAFF_ID.name()) == null) {
         draft.set(PosTransaction.SALES_STAFF_ID.name(), draft.get(PosTransaction.OPENED_BY_EMPLOYEE_ID.name()));
       }
@@ -236,7 +251,7 @@ public class CartCalculationService implements DocumentRules {
       } else if (p != null && !CartReturns.isCredit(draft, i)) {
         LocalDate on = pastPriceDate(draft, i, rc.today());
         fillLine(draft, i, p, units.get(p.id()), on == null ? prices.get(p.id())
-            : past.getOrDefault(on, Map.of()).get(p.id()), currencyId);
+            : past.getOrDefault(on, Map.of()).get(p.id()), currencyId, quoted(draft, i));
       }
     }
     if (currency.isEmpty()) {
@@ -375,7 +390,7 @@ public class CartCalculationService implements DocumentRules {
    * product priced in another currency gets no price (validate refuses it).
    */
   private static void fillLine(Draft draft, int i, ProductInfo p, ProductUnits units, Price dated,
-      Long currencyId) {
+      Long currencyId, boolean quoted) {
     draft.set(LINES, i, PosTransactionLine.DESCRIPTION.name(), p.name());
     UnitConversion conversion = fillUnit(draft, i, p, units);
     draft.set(LINES, i, PosTransactionLine.TAX_CATEGORY_CODE.name(), p.taxCategoryCode());
@@ -383,10 +398,16 @@ public class CartCalculationService implements DocumentRules {
       draft.set(LINES, i, PosTransactionLine.LINE_KIND.name(), LineKind.SALE);
     }
     boolean priced = currencyId != null && currencyId == p.currencyId() && conversion != null;
-    BigDecimal price = !priced ? null : dated != null ? dated.unitPrice() : p.unitAmount();
+    BigDecimal price;
+    BigDecimal inLineUnit;
+    if (quoted) { // the quote's price, as saved (step 9c)
+      price = (BigDecimal) draft.stored(LINES, i, PosTransactionLine.PRICE_UNIT_PRICE.name());
+      inLineUnit = (BigDecimal) draft.stored(LINES, i, PosTransactionLine.LIST_PRICE.name());
+    } else {
+      price = !priced ? null : dated != null ? dated.unitPrice() : p.unitAmount();
+      inLineUnit = price == null || conversion == null ? null : conversion.priceFrom(price, priceUnit(units));
+    }
     draft.set(LINES, i, PosTransactionLine.PRICE_UNIT_PRICE.name(), price);
-    BigDecimal inLineUnit = price == null || conversion == null ? null
-        : conversion.priceFrom(price, priceUnit(units));
     draft.set(LINES, i, PosTransactionLine.LIST_PRICE.name(), inLineUnit);
     BigDecimal given = draft.decimal(LINES, i, PosTransactionLine.UNIT_PRICE.name());
     Object storedPrice = draft.stored(LINES, i, PosTransactionLine.UNIT_PRICE.name());
@@ -455,6 +476,30 @@ public class CartCalculationService implements DocumentRules {
     draft.set(LINES, i, PosTransactionLine.STOCK_QUANTITY.name(), conversion == null ? null
         : conversion.stockQuantity());
     return conversion;
+  }
+
+  /**
+   * A SALE line keeping its quoted price (step 9c): quoted, saved with a list
+   * price, in the same unit and at the same price date as when saved. A
+   * quoted line changing either is no longer quoted: it is priced again.
+   */
+  private static boolean quoted(Draft draft, int i) {
+    String field = PosTransactionLine.QUOTED_ON.name();
+    if (draft.get(LINES, i, field) == null) {
+      return false;
+    }
+    boolean same = !unitChanged(draft, i)
+        && draft.stored(LINES, i, PosTransactionLine.LIST_PRICE.name()) instanceof BigDecimal
+        && Objects.equals(date(draft.get(LINES, i, PosTransactionLine.PRICE_DATE.name())),
+            date(draft.stored(LINES, i, PosTransactionLine.PRICE_DATE.name())));
+    if (!same) {
+      draft.set(LINES, i, field, (Object) null);
+    }
+    return same;
+  }
+
+  private static LocalDate date(Object value) {
+    return value instanceof LocalDate d ? d : value instanceof String s && !s.isBlank() ? LocalDate.parse(s) : null;
   }
 
   /** A line saved in another unit than the one it now names. */
@@ -658,6 +703,37 @@ public class CartCalculationService implements DocumentRules {
     checkSalesStaff(uow, rc, draft, v);
     checkAccountPayment(uow, rc, draft, v);
     checkTaxExemption(uow, rc, draft, v);
+    checkQuote(uow, rc, draft, v);
+  }
+
+  /**
+   * A quote (§33.15 step 9c): a customer's, other than the store's walk-in
+   * (customerId: QUOTE_CUSTOMER_REQUIRED), of sale lines only (a return or a
+   * price adjustment, lines[i].lineKind; a payment on account,
+   * accountPayment: NOT_IN_A_QUOTE).
+   */
+  private void checkQuote(UnitOfWork uow, RequestContext rc, Draft draft, Validation v) {
+    if (!Boolean.TRUE.equals(draft.get(PosTransaction.IS_QUOTE.name()))) {
+      return;
+    }
+    Object customer = draft.get(PosTransaction.CUSTOMER_ID.name());
+    Long walkIn = draft.get(PosTransaction.STORE_ID.name()) instanceof Long storeId
+        ? findStore.execute(uow, new FindCartStoreOperation.Input(rc.companyId(), storeId))
+            .map(PosCartRepository.CartStore::walkInCustomerId).orElse(null)
+        : null;
+    if (!(customer instanceof Long id) || id.equals(walkIn)) {
+      v.add(PosTransaction.CUSTOMER_ID.name(), "QUOTE_CUSTOMER_REQUIRED", "a quote is a customer's: choose them "
+          + "first");
+    }
+    if (draft.decimal(PosTransaction.ACCOUNT_PAYMENT.name()) != null) {
+      v.add(PosTransaction.ACCOUNT_PAYMENT.name(), "NOT_IN_A_QUOTE", "a quote holds sale lines only");
+    }
+    for (int i = 0; i < draft.size(LINES); i++) {
+      if (CartReturns.isCredit(draft, i)) {
+        v.add(LINES + "[" + i + "]." + PosTransactionLine.LINE_KIND.name(), "NOT_IN_A_QUOTE",
+            "a quote holds sale lines only");
+      }
+    }
   }
 
   /**

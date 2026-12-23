@@ -149,6 +149,40 @@ final class ReceiptForms {
   }
 
   /**
+   * GET /pos/carts/quotes?quoteNo=&customerId=&from=&to=&limit=: the
+   * company's saved quotes (§33.15 step 9c); each filter optional, the dates
+   * the quotes' (quotedOn).
+   */
+  static PosCartRepository.QuoteQuery quotes(long companyId, Function<String, String> query) {
+    Validation v = Validation.check();
+    String quoteNo = blankToNull(query.apply("quoteNo"));
+    if (quoteNo != null) {
+      quoteNo = quoteNo.strip();
+      v.maxLength("quoteNo", quoteNo, 50);
+    }
+    Long customer = id(v, "customerId", query.apply("customerId"));
+    LocalDate from = date(v, "from", query.apply("from"));
+    LocalDate to = date(v, "to", query.apply("to"));
+    if (from != null && to != null && to.isBefore(from)) {
+      v.add("to", "BEFORE_FROM", "must not be before from");
+    }
+    int limit = DEFAULT_LIMIT;
+    String l = blankToNull(query.apply("limit"));
+    if (l != null) {
+      try {
+        limit = Integer.parseInt(l);
+        if (limit < 1 || limit > MAX_LIMIT) {
+          v.add("limit", "INVALID_VALUE", "must be from 1 to " + MAX_LIMIT, Validation.params("max", MAX_LIMIT));
+        }
+      } catch (NumberFormatException e) {
+        v.add("limit", "INVALID_VALUE", "must be a whole number");
+      }
+    }
+    v.throwIfInvalid();
+    return new PosCartRepository.QuoteQuery(companyId, quoteNo, customer, from, to, limit);
+  }
+
+  /**
    * GET /pos/receipts?receiptNo=&customerId=&date=&total=&limit=: what a
    * return looks for (§33.10); each filter optional.
    */

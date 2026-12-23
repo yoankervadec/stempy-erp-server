@@ -42,6 +42,24 @@ public final class PosTransaction extends StandardEntity {
       t -> t.sessionId, (t, v) -> t.sessionId = v).required().immutable();
   public static final Field<PosTransaction, TransactionStatus> STATUS = DEF.enumeration("status", "status",
       TransactionStatus.class, t -> t.status, (t, v) -> t.status = v).readOnly();
+  /**
+   * A quote (§33.8, §33.15 step 9c): the toggle. A quote needs a customer
+   * (not the walk-in), holds sale lines only, is saved and printed instead of
+   * paid. Switched off, the cart is a sale again, at the quoted prices.
+   */
+  public static final Field<PosTransaction, Boolean> IS_QUOTE = DEF.bool("isQuote", "is_quote",
+      t -> t.isQuote, (t, v) -> t.isQuote = v);
+  /** Its quote's number, given when it is first saved as a quote; kept once switched back to a sale. */
+  public static final Field<PosTransaction, String> QUOTE_NO = DEF.string("quoteNo", "quote_no",
+      t -> t.quoteNo, (t, v) -> t.quoteNo = v).readOnly().maxLength(50);
+  /** The last time it was saved as a quote. */
+  public static final Field<PosTransaction, Instant> QUOTED_AT = DEF.instant("quotedAt", "quoted_at",
+      t -> t.quotedAt, (t, v) -> t.quotedAt = v).readOnly();
+  public static final Field<PosTransaction, Long> QUOTED_BY_EMPLOYEE_ID = DEF.integer("quotedByEmployeeId",
+      "quoted_by_employee_id", t -> t.quotedByEmployeeId, (t, v) -> t.quotedByEmployeeId = v).readOnly();
+  /** That save's session's business date: the quote's date. */
+  public static final Field<PosTransaction, LocalDate> QUOTED_ON = DEF.date("quotedOn", "quoted_on",
+      t -> t.quotedOn, (t, v) -> t.quotedOn = v).readOnly();
   /** Its receipt's number, given when it completes: gapless per register (pos.receipt). */
   public static final Field<PosTransaction, String> RECEIPT_NO = DEF.string("receiptNo", "receipt_no",
       t -> t.receiptNo, (t, v) -> t.receiptNo = v).readOnly().maxLength(50);
@@ -207,6 +225,8 @@ public final class PosTransaction extends StandardEntity {
       () -> Location.DEF, "location_id");
   public static final Relation<PosTransaction, Employee> SUSPENDED_BY_REL = DEF.manyToOne("suspendedByEmployee",
       () -> Employee.DEF, "suspended_by_employee_id");
+  public static final Relation<PosTransaction, Employee> QUOTED_BY_REL = DEF.manyToOne("quotedByEmployee",
+      () -> Employee.DEF, "quoted_by_employee_id");
   public static final Relation<PosTransaction, Employee> VOIDED_BY_REL = DEF.manyToOne("voidedByEmployee",
       () -> Employee.DEF, "voided_by_employee_id");
   public static final Relation<PosTransaction, Employee> DISCOUNT_APPROVED_BY_REL = DEF.manyToOne(
@@ -243,6 +263,7 @@ public final class PosTransaction extends StandardEntity {
     JOURNAL_ENTRY_ID.references(() -> JournalEntry.DEF);
     REGISTER_ENTRY_ID.references(() -> SalesRegisterEntry.DEF);
     STATUS.defaultValue(TransactionStatus.OPEN);
+    IS_QUOTE.defaultValue(Boolean.FALSE);
     DEF.titleField(RECEIPT_NO)
         .listColumns(STORE_ID, REGISTER_ID, STATUS, RECEIPT_NO, CUSTOMER_ID, OPENED_BY_EMPLOYEE_ID, TOTAL)
         .defaultSort(SortKey.desc(DEF.id()));
@@ -252,6 +273,11 @@ public final class PosTransaction extends StandardEntity {
   private Long registerId;
   private Long sessionId;
   private TransactionStatus status;
+  private Boolean isQuote;
+  private String quoteNo;
+  private Instant quotedAt;
+  private Long quotedByEmployeeId;
+  private LocalDate quotedOn;
   private Long openedByEmployeeId;
   private Long customerId;
   private Long salesStaffId;

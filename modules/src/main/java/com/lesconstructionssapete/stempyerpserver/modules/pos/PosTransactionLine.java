@@ -92,6 +92,14 @@ public final class PosTransactionLine extends StandardEntity {
       "priceDateApprovedByEmployeeId", "price_date_approved_by_employee_id", l -> l.priceDateApprovedByEmployeeId,
       (l, v) -> l.priceDateApprovedByEmployeeId = v).readOnly();
   /**
+   * A quoted sale line's (§33.15 step 9c): the date its quote was saved. Its
+   * list price is then the one saved, on every later save, its sale
+   * included, while its unit and its price date stay; null: priced on every
+   * save.
+   */
+  public static final Field<PosTransactionLine, LocalDate> QUOTED_ON = DEF.date("quotedOn", "quoted_on",
+      l -> l.quotedOn, (l, v) -> l.quotedOn = v).readOnly();
+  /**
    * The price charged before the discount: the list price, or an override,
    * kept while the line has a price override reason (§32.5, step 4f).
    */
@@ -181,6 +189,7 @@ public final class PosTransactionLine extends StandardEntity {
   private LocalDate priceDate;
   private String priceDateReasonCode;
   private Long priceDateApprovedByEmployeeId;
+  private LocalDate quotedOn;
   private BigDecimal unitPrice;
   private String priceOverrideReasonCode;
   private BigDecimal discountPercent;

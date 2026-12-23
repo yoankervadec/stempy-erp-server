@@ -7,7 +7,20 @@ keeps it).
 
 ---
 
-## 2026-12-23 (latest): closing a sales order, done orders (step 9b3)
+## 2026-12-23 (latest): quotes at the till (step 9c)
+
+POS step 9c. Full contract in API_GUIDE §13u; design in ARCHITECTURE §33.8 and §33.15 step 9c.
+
+- **A "Quote" toggle on the cart**: `PATCH /pos/carts/{id} {"version", "isQuote": true}`. It needs a customer (not the
+  walk-in) and sale lines only; while it is on, hide or disable Pay and Suspend (`409 CART_IS_QUOTE`).
+- **Save quote** instead of Pay: `POST /pos/carts/{id}/quote {"note"}`, then print with the receipts route (kind
+  `QUOTE`, never a copy). The register is free again.
+- **A "Quotes" list** beside the suspended carts: `GET /pos/carts/quotes` (any store, newest first), searchable by
+  number (scan the quote's barcode), customer and date. Open one with resume; it keeps its prices.
+- **Selling a quote**: switch the toggle off, remove what the customer doesn't take, pay and complete. Show
+  `quoteNo` on the cart, and a line's `quotedOn` as "quoted price".
+
+## 2026-12-23: closing a sales order, done orders (step 9b3)
 
 POS step 9b3. Full contract in API_GUIDE §13 ("Sales orders"); design in ARCHITECTURE §33.15 step 9b3 and §35.9.
 

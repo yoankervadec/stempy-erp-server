@@ -28,7 +28,7 @@ final class CartForms {
   /** What a new cart may say: the rest is the till's. */
   static final Set<String> START_FIELDS = Set.of("customerId", "salesStaffId", "note", "discountPercent",
       "discountAmount", "discountReasonCode", "lines", "accountPayment", "taxExemptionCode", "taxExemptionNumber",
-      "taxExemptionHolder", TillApprovals.FIELD);
+      "taxExemptionHolder", "isQuote", TillApprovals.FIELD);
 
   private static final ObjectMapper JSON = JsonMapperFactory.newObjectMapper();
 
@@ -39,7 +39,7 @@ final class CartForms {
   record Scan(String code, BigDecimal quantity) {
   }
 
-  /** POST /pos/carts/{id}/suspend {note, version}: both optional. */
+  /** POST /pos/carts/{id}/suspend {note, version}: both optional. Saving a quote takes the same. */
   record Suspend(String note, Long version) {
   }
 

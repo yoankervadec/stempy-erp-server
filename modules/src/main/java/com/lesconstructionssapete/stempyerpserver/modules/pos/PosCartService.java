@@ -38,6 +38,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ChangeC
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ChangeCartStatusOperation.Change;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLimitStateOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ListQuotesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ListSuspendedCartsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindReturnDaysOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindPriceAdjustmentDaysOperation;
@@ -65,6 +66,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.Idempotency;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.IdempotencyKey;
+import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentNumbers;
+import com.lesconstructionssapete.stempyerpserver.platform.numbering.NumberRequest;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints.Saved;
@@ -120,6 +123,16 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  * approval; a past price's approver is kept on the line apart from its
  * limits' (priceDateApprovedByEmployeeId). A scan never adds to a line at a
  * past price.
+ *
+ * <p>
+ * Step 9c, quotes (§33.8): isQuote is the cart's toggle. A quote needs a
+ * customer other than the walk-in and holds sale lines only
+ * (CartCalculationService); it is not paid (CART_IS_QUOTE). Saving it
+ * (POST /pos/carts/{id}/quote) gives it its number once (pos.quote, per
+ * store) and the status QUOTE: it waits for any register of the company,
+ * found by GET /pos/carts/quotes, read, resumed (moving to that register's
+ * store) or voided there. Its sale lines keep their price from then on
+ * (quotedOn); switching the toggle off makes it a sale at those prices.
  */
 public class PosCartService {
 
@@ -138,6 +151,10 @@ public class PosCartService {
   /** Crediting the drop in price of a line sold (a price adjustment, §33.10). */
   public static final String PRICE_ADJUST = "pos.price.adjust";
   static final String SCAN_SCOPE = "pos.cart.scans";
+  /** Quotes' numbers (§33.15 step 9c): per store, gaps allowed. */
+  public static final String QUOTE_TYPE = "pos.quote";
+  /** The quote's store's id, the series' only parameter. */
+  public static final String QUOTE_STORE = "STORE";
 
   private static final ObjectMapper JSON = JsonMapperFactory.newObjectMapper();
   private static final TypeReference<List<FieldError>> ERRORS = new TypeReference<>() {
@@ -168,6 +185,8 @@ public class PosCartService {
   private final MarkPostVoidOperation markPostVoid;
   private final LoadPastPriceLinesOperation loadPastPrices;
   private final FindPriceAdjustmentDaysOperation findAdjustmentDays;
+  private final DocumentNumbers numbers;
+  private final ListQuotesOperation listQuotes;
 
   public PosCartService(UnitOfWorkFactory uowFactory, DocumentEndpoints documents, Document document,
       TillService tills, ItemsApi items, PricingApi pricing, StaffApi staff, Idempotency idempotency,
@@ -177,7 +196,8 @@ public class PosCartService {
       SetCartApproversOperation setApprovers, LoadReturnLinesOperation loadReturns,
       LoadReturnOriginalsOperation loadOriginals, FindReturnDaysOperation findReturnDays,
       LockPostVoidOriginalOperation lockOriginal, MarkPostVoidOperation markPostVoid,
-      LoadPastPriceLinesOperation loadPastPrices, FindPriceAdjustmentDaysOperation findAdjustmentDays) {
+      LoadPastPriceLinesOperation loadPastPrices, FindPriceAdjustmentDaysOperation findAdjustmentDays,
+      DocumentNumbers numbers, ListQuotesOperation listQuotes) {
     this.uowFactory = uowFactory;
     this.documents = documents;
     this.document = document;
@@ -203,6 +223,8 @@ public class PosCartService {
     this.markPostVoid = markPostVoid;
     this.loadPastPrices = loadPastPrices;
     this.findAdjustmentDays = findAdjustmentDays;
+    this.numbers = numbers;
+    this.listQuotes = listQuotes;
   }
 
   /** A scan's answer: the cart, its warnings, the scans refused, and whether it replays an earlier request. */
@@ -216,6 +238,11 @@ public class PosCartService {
   }
 
   public record CustomerRef(long id, String customerNo, String name) {
+  }
+
+  /** A saved quote in the company's list (§33.15 step 9c). */
+  public record QuoteView(long id, String quoteNo, DrawerViews.Ref store, CustomerRef customer, String note,
+      BigDecimal total, int lines, LocalDate quotedOn, Instant quotedAt, DrawerViews.EmployeeRef quotedBy) {
   }
 
   // ---- routes ----
@@ -258,9 +285,12 @@ public class PosCartService {
     return answer(rc, id, List.of());
   }
 
-  /** GET /pos/carts/{id}: a cart of the till's store, whatever its status (404 NOT_FOUND). */
+  /**
+   * GET /pos/carts/{id}: a cart of the till's store, whatever its status, or
+   * a saved quote of any store (404 NOT_FOUND).
+   */
   public Map<String, Object> get(RequestContext rc, String deviceKey, long id) {
-    uowFactory.executeReadOnly(uow -> ofStore(uow, rc, tills.till(uow, rc, deviceKey, false), id, false));
+    uowFactory.executeReadOnly(uow -> ofStoreOrQuote(uow, rc, tills.till(uow, rc, deviceKey, false), id, false));
     return answer(rc, id, List.of());
   }
 
@@ -665,6 +695,9 @@ public class PosCartService {
     withCurrent(rc, id, () -> uowFactory.execute(uow -> {
       StoredCart cart = editable(uow, rc, tills.till(uow, rc, deviceKey, false), id); // a post-void waits for none
       checkVersion(cart, form.version());
+      if (cart.isQuote()) {
+        throw new ConflictException("CART_IS_QUOTE", "The cart is a quote: save the quote instead");
+      }
       if (cart.lines() == 0 && !cart.isAccountPayment()) {
         throw new ConflictException("EMPTY_CART", "The cart has no lines: void it instead");
       }
@@ -699,22 +732,25 @@ public class PosCartService {
   }
 
   /**
-   * POST /pos/carts/{id}/resume: a suspended cart of the store becomes the
+   * POST /pos/carts/{id}/resume: a suspended cart of the store, or a saved
+   * quote of any store (§33.15 step 9c: it moves to this one), becomes the
    * till's register's open cart, in its open session (409 NO_OPEN_SESSION,
-   * CART_ALREADY_OPEN, CART_NOT_SUSPENDED), priced again at today's prices.
+   * CART_ALREADY_OPEN, CART_NOT_SUSPENDED), priced again at today's prices,
+   * but for a quote's quoted lines.
    */
   public Map<String, Object> resume(RequestContext rc, String deviceKey, long id) {
     List<FieldError> warnings = uowFactory.execute(uow -> {
       Till till = tills.till(uow, rc, deviceKey, true);
       long sessionId = tills.openSession(uow, rc, till.register(), false).id();
       refuseOpenCart(uow, rc, till);
-      StoredCart cart = ofStore(uow, rc, till, id, true);
-      if (cart.status() != TransactionStatus.SUSPENDED) {
+      StoredCart cart = ofStoreOrQuote(uow, rc, till, id, true);
+      if (cart.status() != TransactionStatus.SUSPENDED && cart.status() != TransactionStatus.QUOTE) {
         throw (ConflictException) new ConflictException("CART_NOT_SUSPENDED", "The cart is " + cart.status()
             + ", not suspended").param("status", cart.status().name());
       }
       changeStatus.execute(uow, new ChangeCartStatusOperation.Input(rc.companyId(), cart, Change.RESUME,
-          till.register().id(), sessionId, null, null, null, null, clock.instant(), rc.userId(), rc.requestId()));
+          till.register().id(), sessionId, null, null, null, null, clock.instant(), rc.userId(), rc.requestId(),
+          till.register().storeId(), null, null));
       // a save with every line as it is: priced again on today's date
       StoredCart resumed = findCart.execute(uow, FindCartOperation.Input.byId(rc.companyId(), id, true))
           .orElseThrow();
@@ -732,7 +768,8 @@ public class PosCartService {
 
   /**
    * POST /pos/carts/{id}/void {reasonCode, note, version}: the register's
-   * open cart, or a suspended one of the store, voided for good. A cart with
+   * open cart, a suspended one of the store, or a saved quote of any store
+   * (§33.15 step 9c), voided for good. A cart with
    * lines needs pos.transaction.void, or an approval by an employee whose
    * POS role gives it (TillApprovals: recorded as voidApprovedByEmployeeId),
    * and an enabled VOID reason code (reasonCode: REQUIRED,
@@ -743,10 +780,10 @@ public class PosCartService {
     CartForms.Void form = CartForms.voidCart(body);
     withCurrent(rc, id, () -> uowFactory.execute(uow -> {
       Till till = tills.till(uow, rc, deviceKey, false);
-      StoredCart cart = ofStore(uow, rc, till, id, true);
+      StoredCart cart = ofStoreOrQuote(uow, rc, till, id, true);
       if (cart.status() == TransactionStatus.OPEN) {
         onThisRegister(till, cart);
-      } else if (cart.status() != TransactionStatus.SUSPENDED) {
+      } else if (cart.status() != TransactionStatus.SUSPENDED && cart.status() != TransactionStatus.QUOTE) {
         throw notOpen(cart);
       }
       checkVersion(cart, form.version());
@@ -774,6 +811,80 @@ public class PosCartService {
       return null;
     }));
     return answer(rc, id, List.of());
+  }
+
+  // ---- quotes (§33.8, §33.15 step 9c) ----
+
+  /**
+   * POST /pos/carts/{id}/quote {note, version}: the register's open cart,
+   * marked as a quote (409 NOT_A_QUOTE otherwise) and with lines (409
+   * EMPTY_CART), saved: its number when it has none yet (pos.quote, its
+   * store's series), the status QUOTE, when, by whom and the session's
+   * business date; its sale lines not quoted yet are quoted on that date. It
+   * leaves the register, which may start another cart. Print it with POST
+   * /pos/carts/{id}/receipts.
+   */
+  public Map<String, Object> saveQuote(RequestContext rc, String deviceKey, long id, JsonNode body) {
+    CartForms.Suspend form = CartForms.suspend(body);
+    withCurrent(rc, id, () -> uowFactory.execute(uow -> {
+      Till till = tills.till(uow, rc, deviceKey, false);
+      StoredCart cart = editable(uow, rc, till, id);
+      checkVersion(cart, form.version());
+      if (!cart.isQuote()) {
+        throw new ConflictException("NOT_A_QUOTE", "The cart isn't marked as a quote: switch it to a quote first");
+      }
+      if (cart.lines() == 0) {
+        throw new ConflictException("EMPTY_CART", "The cart has no lines: void it instead");
+      }
+      LocalDate quotedOn = tills.openSession(uow, rc, till.register(), false).businessDate();
+      String quoteNo = cart.quoteNo() != null ? cart.quoteNo()
+          : numbers.next(uow, NumberRequest.of(rc.companyId(), QUOTE_TYPE)
+              .param(QUOTE_STORE, String.valueOf(cart.storeId())));
+      changeStatus.execute(uow, new ChangeCartStatusOperation.Input(rc.companyId(), cart, Change.QUOTE, null,
+          null, tills.employee(rc), null, form.note() != null ? form.note() : cart.note(), null, clock.instant(),
+          rc.userId(), rc.requestId(), null, quoteNo, quotedOn));
+      return null;
+    }));
+    return answer(rc, id, List.of());
+  }
+
+  /**
+   * GET /pos/carts/quotes?quoteNo=&customerId=&from=&to=&limit=: the
+   * company's saved quotes, every store's, newest first: {data, complete}.
+   */
+  public Map<String, Object> quotes(RequestContext rc, String deviceKey,
+      java.util.function.Function<String, String> query) {
+    PosCartRepository.QuoteQuery q = ReceiptForms.quotes(rc.companyId(), query);
+    return uowFactory.executeReadOnly(uow -> {
+      tills.till(uow, rc, deviceKey, false);
+      List<PosCartRepository.QuoteRow> found = listQuotes.execute(uow, q);
+      boolean complete = found.size() <= q.limit();
+      List<PosCartRepository.QuoteRow> rows = complete ? found : found.subList(0, q.limit());
+      Set<Long> ids = new HashSet<>();
+      rows.forEach(r -> {
+        if (r.quotedByEmployeeId() != null) {
+          ids.add(r.quotedByEmployeeId());
+        }
+      });
+      Map<Long, Employee> employees = ids.isEmpty() ? Map.of() : staff.employees(uow, rc.companyId(), ids);
+      List<QuoteView> data = rows.stream().map(r -> new QuoteView(r.id(), r.quoteNo(),
+          new DrawerViews.Ref(r.storeId(), r.storeCode(), null), r.customerId() == null ? null
+              : new CustomerRef(r.customerId(), r.customerNo(), r.customerName()),
+          r.note(), DrawerViews.money(r.total()), r.lines(), r.quotedOn(), r.quotedAt(),
+          r.quotedByEmployeeId() == null ? null : DrawerViews.employee(employees, r.quotedByEmployeeId())))
+          .toList();
+      Map<String, Object> out = new LinkedHashMap<>();
+      out.put("data", data);
+      out.put("complete", complete);
+      return out;
+    });
+  }
+
+  /** 409 CART_IS_QUOTE: a quote is saved and printed, not paid (§33.15 step 9c). */
+  static void refuseQuote(StoredCart cart) {
+    if (cart.isQuote()) {
+      throw new ConflictException("CART_IS_QUOTE", "The cart is a quote: switch it back to a sale to take payment");
+    }
   }
 
   // ---- scans ----
@@ -1162,6 +1273,13 @@ public class PosCartService {
   }
 
   // ---- checks ----
+
+  /** A cart of the till's store, or a saved quote of any store (§33.15 step 9c); 404 NOT_FOUND otherwise. */
+  private StoredCart ofStoreOrQuote(UnitOfWork uow, RequestContext rc, Till till, long id, boolean lock) {
+    return findCart.execute(uow, FindCartOperation.Input.byId(rc.companyId(), id, lock))
+        .filter(c -> c.storeId() == till.register().storeId() || c.status() == TransactionStatus.QUOTE)
+        .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "Cart " + id + " not found"));
+  }
 
   /** A cart of the till's store (404 NOT_FOUND otherwise: another store's carts aren't this till's). */
   private StoredCart ofStore(UnitOfWork uow, RequestContext rc, Till till, long id, boolean lock) {

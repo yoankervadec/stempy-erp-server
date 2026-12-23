@@ -23,6 +23,7 @@ import io.javalin.http.Context;
  * POST  /pos/carts                 {customerId, salesStaffId, note, lines} -> 201 {cart, warnings}
  * GET   /pos/carts/current         the register's open cart (404 NO_OPEN_CART)
  * GET   /pos/carts/suspended       the store's suspended carts
+ * GET   /pos/carts/quotes          the company's saved quotes: quoteNo, customerId, from, to, limit
  * GET   /pos/carts/{id}            a cart of the store
  * PATCH /pos/carts/{id}            a document change: version, header fields, lines
  * POST  /pos/carts/{id}/scans      {scans: [{code, quantity}]} -> {cart, warnings, rejected};
@@ -32,7 +33,8 @@ import io.javalin.http.Context;
  * POST  /pos/carts/{id}/price-adjustments {lines: [{lineId}], version, approval}: the drop in price of lines of
  *                                  completed receipts credited (pos.price.adjust)
  * POST  /pos/carts/{id}/suspend    {note, version}
- * POST  /pos/carts/{id}/resume
+ * POST  /pos/carts/{id}/quote      {note, version}: the quote saved, numbered (§33.15 step 9c)
+ * POST  /pos/carts/{id}/resume     a suspended cart of the store, or a quote of any store
  * POST  /pos/carts/{id}/void       {reasonCode, note, version}: with lines, pos.transaction.void too
  * POST  /pos/carts/{id}/payments   {tenderTypeId, amount, reference, bank, cardLast4} -> {cart, checkout, warnings};
  *                                  Idempotency-Key optional
@@ -71,6 +73,8 @@ public class PosCartController {
     routes.get(CARTS_PATH + "/current", ctx -> ctx.json(carts.current(require(ctx), deviceKey(ctx))));
     routes.get(CARTS_PATH + "/suspended", ctx -> ctx.json(Map.of("data",
         carts.suspended(require(ctx), deviceKey(ctx)))));
+    routes.get(CARTS_PATH + "/quotes", ctx -> ctx.json(carts.quotes(require(ctx), deviceKey(ctx),
+        ctx::queryParam)));
     routes.get(one, ctx -> {
       RequestContext rc = require(ctx);
       ctx.json(carts.get(rc, deviceKey(ctx), id(ctx)));
@@ -98,6 +102,10 @@ public class PosCartController {
     routes.post(one + "/suspend", ctx -> {
       RequestContext rc = require(ctx);
       ctx.json(carts.suspend(rc, deviceKey(ctx), id(ctx), body(ctx)));
+    });
+    routes.post(one + "/quote", ctx -> {
+      RequestContext rc = require(ctx);
+      ctx.json(carts.saveQuote(rc, deviceKey(ctx), id(ctx), body(ctx)));
     });
     routes.post(one + "/resume", ctx -> {
       RequestContext rc = require(ctx);

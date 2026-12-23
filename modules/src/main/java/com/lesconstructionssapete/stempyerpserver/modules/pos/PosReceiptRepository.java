@@ -24,7 +24,13 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
  */
 public class PosReceiptRepository {
 
-  /** A transaction with what its receipt says about the store, the register, the customer and the company. */
+  /**
+   * A transaction with what its receipt says about the store, the register,
+   * the customer and the company. The customer is its invoiced one, else (a
+   * quote, §33.15 step 9c) its own.
+   *
+   * @param quoteNo a quote's number, or the quote's a sale came from; null otherwise
+   */
   public record ReceiptSource(long id, TransactionStatus status, long storeId, long registerId, String receiptNo,
       LocalDate businessDate, Instant completedAt, Long completedByEmployeeId, Long salesStaffId,
       Long invoicedCustomerId, BigDecimal discountPercent, BigDecimal orderDiscountTotal, BigDecimal subtotal,
@@ -35,7 +41,8 @@ public class PosReceiptRepository {
       String registerCode, int sessionNo, String customerNo, String customerName, String customerLanguage,
       String companyLanguage, String currencyCode, String postVoidOf, BigDecimal onAccountAmount,
       LocalDate accountDueDate, BigDecimal accountBalance, BigDecimal accountPayment, String taxExemptionName,
-      String taxExemptionNumber, String taxExemptionHolder) {
+      String taxExemptionNumber, String taxExemptionHolder, Long customerId, String quoteNo, Instant quotedAt,
+      Long quotedByEmployeeId, LocalDate quotedOn) {
   }
 
   /** A live line of a transaction, with its product's number and its unit's code. */
@@ -96,7 +103,8 @@ public class PosReceiptRepository {
                si.address_line1, si.address_line2, si.city, si.province_code, si.postal_code,
                r.code AS register_code, ss.session_no, c.customer_no, c.name AS customer_name,
                c.language AS customer_language, co.default_language, cur.code AS currency_code,
-               pv.receipt_no AS post_void_of
+               pv.receipt_no AS post_void_of, t.customer_id, t.quote_no, t.quoted_at, t.quoted_by_employee_id,
+               t.quoted_on
         FROM pos_transactions t
         LEFT JOIN pos_transactions pv ON pv.company_id = t.company_id AND pv.id = t.post_void_of_id
         JOIN pos_stores s ON s.company_id = t.company_id AND s.id = t.store_id
@@ -105,7 +113,8 @@ public class PosReceiptRepository {
         JOIN pos_sessions ss ON ss.company_id = t.company_id AND ss.id = t.session_id
         JOIN companies co ON co.id = t.company_id
         JOIN currencies cur ON cur.company_id = t.company_id AND cur.id = t.currency_id
-        LEFT JOIN customers c ON c.company_id = t.company_id AND c.id = t.invoiced_customer_id
+        LEFT JOIN customers c ON c.company_id = t.company_id
+          AND c.id = COALESCE(t.invoiced_customer_id, t.customer_id)
         LEFT JOIN tax_exemption_types x ON x.company_id = t.company_id AND x.code = t.tax_exemption_code
         WHERE t.company_id = ? AND t.id = ? AND t.deleted_at IS NULL""",
         PosReceiptRepository::source, companyId, transactionId);
@@ -282,7 +291,9 @@ public class PosReceiptRepository {
         rs.getString("currency_code"), rs.getString("post_void_of"), rs.getBigDecimal("on_account_amount"),
         rs.getObject("account_due_date", LocalDate.class), rs.getBigDecimal("account_balance"),
         rs.getBigDecimal("account_payment"), rs.getString("tax_exemption_name"),
-        rs.getString("tax_exemption_number"), rs.getString("tax_exemption_holder"));
+        rs.getString("tax_exemption_number"), rs.getString("tax_exemption_holder"),
+        rs.getObject("customer_id", Long.class), rs.getString("quote_no"), Timestamps.read(rs, "quoted_at"),
+        rs.getObject("quoted_by_employee_id", Long.class), rs.getObject("quoted_on", LocalDate.class));
   }
 
   private static StoredPrint print(PosReceiptPrint p) {
