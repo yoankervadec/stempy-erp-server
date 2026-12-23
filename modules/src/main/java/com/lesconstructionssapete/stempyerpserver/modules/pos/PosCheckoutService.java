@@ -197,6 +197,11 @@ public class PosCheckoutService {
    * payment is sent again with an approval (recorded on the payment).
    *
    * <p>
+   * A payment on account (§33.15 step 7d, a cart with accountPayment and no
+   * lines) is paid like a sale, in any tender but ON_ACCOUNT (422
+   * tenderTypeId NOT_ON_ACCOUNT); cash gives change.
+   *
+   * <p>
    * A cheque above its store's cheque limit (§33.15 step 7c2) is 422 amount
    * CHEQUE_LIMIT_EXCEEDED (param limit) unless the cashier holds
    * pos.cheque.overLimit or the payment is sent again with an approval
@@ -226,7 +231,7 @@ public class PosCheckoutService {
     }
     Till till = tills.till(uow, rc, deviceKey, false);
     StoredCart cart = carts.atTheTill(uow, rc, till, id);
-    if (cart.lines() == 0) {
+    if (cart.lines() == 0 && !cart.isAccountPayment()) {
       throw new ConflictException("EMPTY_CART", "The cart has no lines: nothing to pay for");
     }
     Tender tender = checkTender(uow, rc, till.register(), form);
@@ -239,7 +244,9 @@ public class PosCheckoutService {
     Validation v = Validation.check();
     boolean cash = tender.kind() == TenderKind.CASH;
     boolean onAccount = tender.kind() == TenderKind.ON_ACCOUNT;
-    if (onAccount && (cart.customerId() == null
+    if (onAccount && cart.isAccountPayment()) {
+      v.add("tenderTypeId", "NOT_ON_ACCOUNT", "a payment on account is paid in money, not on account");
+    } else if (onAccount && (cart.customerId() == null
         || cart.customerId() == till.register().walkInCustomerId())) {
       v.add("tenderTypeId", "CUSTOMER_REQUIRED", "on account is a customer's: choose them first");
     } else if (refund) {
@@ -577,6 +584,10 @@ public class PosCheckoutService {
    * reduces what the customer owes, or stays open as a credit when the
    * invoice was paid. The cart keeps the amount (below zero) and the balance
    * after; no due date.
+   *
+   * <p>
+   * A payment on account (§33.15 step 7d) completes without an invoice: see
+   * completeAccountPayment.
    */
   public Answer complete(RequestContext rc, String deviceKey, long id, JsonNode body, String idempotencyHeader) {
     CheckoutForms.Complete form = CheckoutForms.complete(body);
@@ -594,6 +605,13 @@ public class PosCheckoutService {
       StoredCart stored = carts.atTheTill(uow, rc, till, id);
       if (form.version() != null && form.version() != stored.version()) {
         throw new ConflictException("VERSION_CONFLICT", "The cart changed since it was read");
+      }
+      if (stored.isAccountPayment()) {
+        String receiptNo = completeAccountPayment(uow, rc, register, session, stored);
+        if (key != null) {
+          idempotency.complete(uow, key, receiptNo);
+        }
+        return false;
       }
       if (stored.lines() == 0) {
         throw new ConflictException("EMPTY_CART", "The cart has no lines: void it instead");
@@ -728,6 +746,66 @@ public class PosCheckoutService {
       return false;
     });
     return new Answer(carts.answer(rc, id, List.of()), replayed);
+  }
+
+  /**
+   * A payment on account completed (§33.15 step 7d): its receipt numbered, a
+   * PAYMENT in the customer ledger applied to their oldest open entries
+   * (SalesApi.payOnAccount; what is left stays open as a credit), the
+   * tenders' entry against receivables, and a register entry with no sale
+   * (paid the money kept, onAccount the payment below zero). The customer
+   * is locked; the cart keeps their balance after, for its receipt. 409
+   * BALANCE_DUE, CUSTOMER_REQUIRED (no customer, or the walk-in), and the
+   * setups' POS_SETUP_INCOMPLETE and SALES_SETUP_INCOMPLETE. Returns the
+   * receipt number.
+   */
+  private String completeAccountPayment(UnitOfWork uow, RequestContext rc, TillRegister register,
+      StoredSession session, StoredCart cart) {
+    long id = cart.id();
+    List<StoredPayment> approved = payments(uow, rc, id).stream()
+        .filter(p -> p.status() == PaymentStatus.APPROVED).toList();
+    Tendering.State state = Tendering.of(cart.total(), CheckoutViews.approved(approved));
+    if (!state.settled()) {
+      throw (ConflictException) new ConflictException("BALANCE_DUE", "The cart isn't paid: "
+          + state.balance().toPlainString() + " is left").param("balance", state.balance())
+          .param("cashDue", state.cashDue());
+    }
+    Long customerId = cart.customerId();
+    if (customerId == null || customerId == register.walkInCustomerId()) {
+      throw new ConflictException("CUSTOMER_REQUIRED", "A payment on account is a customer's: choose them");
+    }
+    SessionAccounts accounts = loadAccounts.execute(uow, new LoadSessionAccountsOperation.Input(rc.companyId()));
+    Map<Long, BigDecimal> kept = kept(register, approved, state, accounts);
+    BigDecimal amount = cart.accountPayment();
+    // the customer locked, their balance before it
+    BigDecimal before = sales.creditCheck(uow, rc.companyId(), customerId, BigDecimal.ZERO)
+        .orElseThrow(() -> new ConflictException("CUSTOMER_REQUIRED",
+            "The cart's customer is gone: void the payments and the cart"))
+        .balance();
+
+    LocalDate date = session.businessDate();
+    String receiptNo = numbers.next(uow, NumberRequest.of(rc.companyId(), RECEIPT_TYPE)
+        .param(RECEIPT_REGISTER, String.valueOf(register.id())));
+    SalesApi.AccountPayment paid = sales.payOnAccount(uow, rc, new SalesApi.LedgerPayment(customerId, date,
+        RegisterSourceType.POS_TRANSACTION, id, receiptNo, amount, null));
+    JournalEntryRef entry = postTenders(uow, rc, register, CheckoutJournal.tenders(date, id, receiptNo,
+        "the account of customer " + customerNo(uow, rc, customerId), kept, state.cashRounding(),
+        accounts.roundingAccountId(), Map.of(paid.receivablesAccountId(), amount)));
+    List<SalesApi.RegisterLink> links = new ArrayList<>();
+    if (entry != null) {
+      links.add(new SalesApi.RegisterLink(RegisterLinkKind.GL_ENTRY, entry.id(), entry.entryNo()));
+    }
+    links.add(new SalesApi.RegisterLink(RegisterLinkKind.CUSTOMER_LEDGER_ENTRY, paid.ledgerEntryId(), receiptNo));
+    BigDecimal zero = BigDecimal.ZERO;
+    long registerEntry = sales.register(uow, rc, new SalesApi.RegisterEntry(date,
+        RegisterSourceType.POS_TRANSACTION, id, receiptNo, customerId, null, null, register.storeSiteId(),
+        rc.userId(), new SalesApi.RegisterAmounts(zero, zero, zero, zero, zero, zero, zero, state.kept(),
+            state.change(), state.cashRounding(), amount.negate()), links));
+    completeCart.execute(uow, new CompleteCartOperation.Input(new PosCheckoutRepository.Completion(
+        rc.companyId(), id, receiptNo, date, clock.instant(), tills.employee(rc), customerId, null,
+        entry == null ? null : entry.id(), registerEntry, state.kept(), state.change(), state.cashRounding(),
+        null, null, before.subtract(amount), rc.userId()), rc.requestId()));
+    return receiptNo;
   }
 
   /**

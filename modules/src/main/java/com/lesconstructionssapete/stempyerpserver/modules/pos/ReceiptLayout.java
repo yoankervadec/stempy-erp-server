@@ -102,6 +102,10 @@ public final class ReceiptLayout {
     w.rule();
 
     // what
+    boolean payment = !gift && r.account() != null && r.account().payment() != null;
+    if (payment) { // a payment on account: no lines
+      w.sides(labels.get("accountPayment"), w.money(r.account().payment()), false);
+    }
     for (Receipt.Line l : r.lines()) {
       w.sides(l.description(), gift ? "" : w.money(l.amount()), false);
       // one of the stock unit goes without saying; one bundle doesn't
@@ -134,7 +138,9 @@ public final class ReceiptLayout {
         w.sides(discountLabel(labels.get("cartDiscount"), r.discountPercent(), w), "-" + w.money(r.discount()),
             false);
       }
-      w.sides(labels.get("subtotal"), w.money(r.subtotal()), false);
+      if (!payment) {
+        w.sides(labels.get("subtotal"), w.money(r.subtotal()), false);
+      }
       for (Receipt.Tax t : r.taxes()) {
         String name = t.registrationNo() == null ? t.label() : t.label() + " " + t.registrationNo();
         w.sides(name, w.money(t.amount()), false);
@@ -158,7 +164,7 @@ public final class ReceiptLayout {
           w.sides(labels.get("accountDue"), r.account().dueDate().toString(), false);
         }
         w.sides(labels.get("accountBalance"), w.money(r.account().balance()), true);
-        if (r.account().amount().signum() > 0) {
+        if (r.account().amount() != null && r.account().amount().signum() > 0) {
           w.add("", false, false);
           w.add("", false, false);
           String signature = labels.get("signature");

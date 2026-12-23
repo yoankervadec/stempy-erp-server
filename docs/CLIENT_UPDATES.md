@@ -6,7 +6,28 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-22 (latest): returns to the account, cheque limits (step 7c2)
+## 2026-12-22 (latest): payments on account at the till (step 7d)
+
+POS step 7d, on top of 7c2 below. Full contract in API_GUIDE §13s (and §13l, §13k, §13n); design in ARCHITECTURE
+§33.15 step 7d.
+
+- **A "Payment on account" action** at the till: choose the customer, enter the amount, then
+  `POST /pos/carts {customerId, accountPayment}`. The cart comes back with no lines and `total` = the amount; take
+  the payment as for a sale (`POST /pos/carts/{id}/payments`, then `/complete`). Show the customer's balance first
+  if you like (`GET /sales/reports/customer-balance?customerId=`); paying more than the balance is allowed.
+- **Refusals** to show on their fields: `customerId: CUSTOMER_REQUIRED` (none, or the walk-in),
+  `accountPayment: MUST_BE_POSITIVE`, `accountPayment: ACCOUNT_PAYMENT_ALONE` (a scan or a line on such a cart: hide
+  the scan field while `accountPayment` is set), `tenderTypeId: NOT_ON_ACCOUNT` (hide the `ON_ACCOUNT` button on
+  such a cart).
+- **The receipt** prints "Payment on account", the tenders, the change and the account's new balance; it goes
+  through the same print route (nothing new). `receipt.account.payment` is the amount.
+- **No post-void** of a payment receipt (`409 ACCOUNT_PAYMENT_RECEIPT`): hide the post-void action when the
+  receipt's cart has `accountPayment`.
+- **X and Z reports**: `sales.accountPayments {transactions, total}` and `sales.onAccount {transactions, total}`
+  are new; `sales.transactions` and `sales.total` no longer count payments on account. Print the two new lines
+  under the sales if the report screen lists them.
+
+## 2026-12-22: returns to the account, cheque limits (step 7c2)
 
 POS step 7c2, on top of 7c1 below. Full contract in API_GUIDE §13s, §13m and §13j; design in ARCHITECTURE §33.15
 step 7c2.

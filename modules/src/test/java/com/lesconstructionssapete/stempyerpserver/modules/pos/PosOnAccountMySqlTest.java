@@ -39,7 +39,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.DeviceKeys;
  * customer, no account, over the limit) and the approval that lifts them;
  * the check again at completion; the tender type's setup rule. Step 7c2:
  * a return of a sale on account given back to the account first, a
- * post-void of one, and the store's cheque limit.
+ * post-void of one, and the store's cheque limit. Step 7d: payments on
+ * account at the register, applied to the oldest invoices first, on the X
+ * report and the receipt.
  */
 class PosOnAccountMySqlTest {
 
@@ -376,6 +378,94 @@ class PosOnAccountMySqlTest {
       ok(200, send("PATCH", PosModule.STORES_PATH + "/" + store, "{\"version\": %d, \"chequeLimit\": null}"
           .formatted(now.get("version").asLong()), admin));
     }
+  }
+
+  @Test
+  void aPaymentOnAccountSettlesTheOldestInvoicesFirst() throws Exception {
+    long builder = customer("Payer", ", \"creditLimit\": \"500\"");
+    long cashOnly = customer("No account", "");
+    Till t = openTill(cashierRole);
+    // two sales all on account: 45.99 each
+    for (int i = 0; i < 2; i++) {
+      long sale = cart(t, builder, "4");
+      ok(200, pos("POST", CARTS + "/" + sale + "/payments", t, onAccount("45.99", null)));
+      ok(200, pos("POST", CARTS + "/" + sale + "/complete", t, "{}"));
+    }
+    assertEquals("91.98", money(ok(200, send("GET", BALANCE + builder, null, admin)).get("balance")));
+
+    // the payment is a customer's, above zero, and a cart of its own
+    assertEquals(List.of("customerId:CUSTOMER_REQUIRED"), errors(pos("POST", CARTS, t,
+        "{\"accountPayment\": \"10.00\"}")));
+    assertEquals(List.of("customerId:CUSTOMER_REQUIRED"), errors(pos("POST", CARTS, t,
+        "{\"customerId\": %d, \"accountPayment\": \"10.00\"}".formatted(walkIn))));
+    assertEquals(List.of("accountPayment:MUST_BE_POSITIVE"), errors(pos("POST", CARTS, t,
+        "{\"customerId\": %d, \"accountPayment\": \"0\"}".formatted(builder))));
+    JsonNode started = ok(201, pos("POST", CARTS, t, "{\"customerId\": %d, \"accountPayment\": \"60.00\"}"
+        .formatted(builder))).get("cart");
+    long id = id(started);
+    assertEquals("60.00", money(started.get("total")));
+    assertEquals(List.of("accountPayment:ACCOUNT_PAYMENT_ALONE"), errors(pos("PATCH", CARTS + "/" + id, t, """
+        {"version": %d, "lines": [{"productId": %d, "quantity": "1"}]}""".formatted(started.get("version")
+            .asLong(), stack.idOf("products", "product_no", ACME, "P-1")))));
+    assertEquals(List.of("tenderTypeId:NOT_ON_ACCOUNT"), errors(pos("POST", CARTS + "/" + id + "/payments", t,
+        onAccount("60.00", null))));
+
+    // 100.00 in cash: 40.00 back; the oldest invoice settled, the next one in part
+    ok(200, pos("POST", CARTS + "/" + id + "/payments", t, pay(cash, "100.00")));
+    JsonNode done = ok(200, pos("POST", CARTS + "/" + id + "/complete", t, "{}")).get("cart");
+    assertEquals("60.00", money(done.get("paidAmount")));
+    assertEquals("40.00", money(done.get("changeGiven")));
+    assertEquals("31.98", money(done.get("accountBalance")));
+    assertTrue(done.get("invoiceId").isNull(), "no sale, no invoice");
+    assertEquals(List.of("INVOICE:45.99:0.00", "INVOICE:45.99:31.98", "PAYMENT:-60.00:0.00"), ledger(builder));
+    assertEquals("31.98", money(ok(200, send("GET", BALANCE + builder, null, admin)).get("balance")));
+    assertEntry(done.get("journalEntryId").asLong(), Map.of(till, "60.00"), Map.of(receivables, "60.00"));
+    long registerEntry = done.get("registerEntryId").asLong();
+    assertEquals("0.00", decimal(row("SELECT total FROM sales_register_entries WHERE id = ?", registerEntry)));
+    assertEquals("60.00", decimal(row("SELECT paid_amount FROM sales_register_entries WHERE id = ?",
+        registerEntry)));
+    assertEquals("-60.00", decimal(row("SELECT on_account FROM sales_register_entries WHERE id = ?",
+        registerEntry)));
+
+    // the receipt: the payment, how it was paid, the balance left; nothing to sign
+    String plain = ok(200, pos("POST", CARTS + "/" + id + "/receipts", t, "{\"language\": \"en\"}"))
+        .get("layout").get("plain").asText();
+    for (String expected : List.of("Payment on account", "Account balance", "31.98", "Payer")) {
+      assertTrue(plain.contains(expected), expected + " in\n" + plain);
+    }
+    for (String absent : List.of("Signature", "Subtotal")) {
+      assertFalse(plain.contains(absent), absent + " in\n" + plain);
+    }
+
+    // more than is owed: the rest stays open as a credit; a customer without an account may pay too
+    long more = id(ok(201, pos("POST", CARTS, t, "{\"customerId\": %d, \"accountPayment\": \"50.00\"}"
+        .formatted(builder))).get("cart"));
+    ok(200, pos("POST", CARTS + "/" + more + "/payments", t,
+        "{\"tenderTypeId\": %d, \"amount\": \"50.00\", \"reference\": \"101\", \"bank\": \"BNC\"}"
+            .formatted(cheque)));
+    assertEquals("-18.02", money(ok(200, pos("POST", CARTS + "/" + more + "/complete", t, "{}")).get("cart")
+        .get("accountBalance")));
+    assertEquals(List.of("INVOICE:45.99:0.00", "INVOICE:45.99:0.00", "PAYMENT:-60.00:0.00",
+        "PAYMENT:-50.00:-18.02"), ledger(builder));
+    long deposit = id(ok(201, pos("POST", CARTS, t, "{\"customerId\": %d, \"accountPayment\": \"10.00\"}"
+        .formatted(cashOnly))).get("cart"));
+    ok(200, pos("POST", CARTS + "/" + deposit + "/payments", t, pay(cash, "10.00")));
+    ok(200, pos("POST", CARTS + "/" + deposit + "/complete", t, "{}"));
+    assertEquals(List.of("PAYMENT:-10.00:-10.00"), ledger(cashOnly));
+
+    // the X report (a supervisor's): the sales apart from the payments, what went on account
+    Till sup = signIn(t, supervisor);
+    JsonNode sales = ok(200, pos("GET", DRAWER + "/x-report", sup, null)).get("sales");
+    assertEquals(2, sales.get("transactions").asInt(), sales.toString());
+    assertEquals("91.98", money(sales.get("total")));
+    assertEquals(2, sales.get("onAccount").get("transactions").asInt());
+    assertEquals("91.98", money(sales.get("onAccount").get("total")));
+    assertEquals(3, sales.get("accountPayments").get("transactions").asInt());
+    assertEquals("120.00", money(sales.get("accountPayments").get("total")));
+
+    // a payment isn't post-voided
+    assertCode(409, "ACCOUNT_PAYMENT_RECEIPT", pos("POST", RECEIPTS + "/" + id + "/post-void", sup,
+        "{\"reasonCode\": \"MISTAKE\"}"));
   }
 
   @Test

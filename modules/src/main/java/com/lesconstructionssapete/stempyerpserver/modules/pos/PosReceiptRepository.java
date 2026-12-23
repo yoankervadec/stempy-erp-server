@@ -34,7 +34,7 @@ public class PosReceiptRepository {
       int returnDays, String headerFr, String headerEn, String footerFr, String footerEn, List<String> storeAddress,
       String registerCode, int sessionNo, String customerNo, String customerName, String customerLanguage,
       String companyLanguage, String currencyCode, String postVoidOf, BigDecimal onAccountAmount,
-      LocalDate accountDueDate, BigDecimal accountBalance) {
+      LocalDate accountDueDate, BigDecimal accountBalance, BigDecimal accountPayment) {
   }
 
   /** A live line of a transaction, with its product's number and its unit's code. */
@@ -89,6 +89,7 @@ public class PosReceiptRepository {
                t.order_discount_total, t.subtotal, t.gst_amount,
                t.hst_amount, t.qst_amount, t.pst_amount, t.tax_total, t.total, t.paid_amount, t.change_given,
                t.cash_rounding, t.on_account_amount, t.account_due_date, t.account_balance,
+               t.account_payment,
                s.code AS store_code, s.name AS store_name, s.walk_in_customer_id, s.return_days,
                s.receipt_header_fr, s.receipt_header_en, s.receipt_footer_fr, s.receipt_footer_en,
                si.address_line1, si.address_line2, si.city, si.province_code, si.postal_code,
@@ -277,7 +278,8 @@ public class PosReceiptRepository {
         rs.getString("register_code"), rs.getInt("session_no"), rs.getString("customer_no"),
         rs.getString("customer_name"), rs.getString("customer_language"), rs.getString("default_language"),
         rs.getString("currency_code"), rs.getString("post_void_of"), rs.getBigDecimal("on_account_amount"),
-        rs.getObject("account_due_date", LocalDate.class), rs.getBigDecimal("account_balance"));
+        rs.getObject("account_due_date", LocalDate.class), rs.getBigDecimal("account_balance"),
+        rs.getBigDecimal("account_payment"));
   }
 
   private static StoredPrint print(PosReceiptPrint p) {

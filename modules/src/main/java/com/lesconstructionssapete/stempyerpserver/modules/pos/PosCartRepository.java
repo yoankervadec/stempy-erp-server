@@ -27,10 +27,17 @@ public class PosCartRepository {
    * A cart's header as the till routes need it; lines: its live lines.
    *
    * @param postVoidOfId a post-void's: the receipt it undoes (§33.10); null otherwise
+   * @param accountPayment a payment on account's amount (§33.15 step 7d); null otherwise
    */
   public record StoredCart(long id, long version, long storeId, long registerId, long sessionId,
       TransactionStatus status, long openedByEmployeeId, Long customerId, long currencyId, String note,
-      BigDecimal total, Instant suspendedAt, Long suspendedByEmployeeId, int lines, Long postVoidOfId) {
+      BigDecimal total, Instant suspendedAt, Long suspendedByEmployeeId, int lines, Long postVoidOfId,
+      BigDecimal accountPayment) {
+
+    /** A payment on account: a cart without lines that is still something to pay. */
+    public boolean isAccountPayment() {
+      return accountPayment != null;
+    }
   }
 
   /** A suspended cart in its store's list. */
@@ -46,13 +53,13 @@ public class PosCartRepository {
   }
 
   /** The store a cart is calculated for; noReceiptPriceDays: the lowest price's window (§33.10). */
-  public record CartStore(long id, long siteId, boolean isEnabled, int noReceiptPriceDays) {
+  public record CartStore(long id, long siteId, boolean isEnabled, int noReceiptPriceDays, Long walkInCustomerId) {
   }
 
   private static final String CART_COLUMNS = """
       t.id, t.version, t.store_id, t.register_id, t.session_id, t.status, t.opened_by_employee_id, t.customer_id,
       t.currency_id, t.note, t.total, t.suspended_at, t.suspended_by_employee_id, t.post_void_of_id,
-      (SELECT COUNT(*) FROM pos_transaction_lines l
+      t.account_payment, (SELECT COUNT(*) FROM pos_transaction_lines l
        WHERE l.company_id = t.company_id AND l.transaction_id = t.id AND l.deleted_at IS NULL) AS line_count""";
 
   /** The register's OPEN cart; lock: FOR UPDATE. */
@@ -201,7 +208,7 @@ public class PosCartRepository {
     return Select.from(PosStore.DEF).where(PosStore.DEF.id().eq(storeId)).includeDeleted()
         .first(uow, companyId)
         .map(s -> new CartStore(s.id(), PosStore.SITE_ID.get(s), Boolean.TRUE.equals(PosStore.IS_ENABLED.get(s)),
-            intOrZero(PosStore.NO_RECEIPT_PRICE_DAYS.get(s))));
+            intOrZero(PosStore.NO_RECEIPT_PRICE_DAYS.get(s)), PosStore.WALK_IN_CUSTOMER_ID.get(s)));
   }
 
   private static int intOrZero(Long v) {
@@ -215,6 +222,6 @@ public class PosCartRepository {
         rs.getString("note"),
         rs.getBigDecimal("total"), Timestamps.read(rs, "suspended_at"),
         rs.getObject("suspended_by_employee_id", Long.class), rs.getInt("line_count"),
-        rs.getObject("post_void_of_id", Long.class));
+        rs.getObject("post_void_of_id", Long.class), rs.getBigDecimal("account_payment"));
   }
 }

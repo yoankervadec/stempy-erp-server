@@ -102,6 +102,17 @@ public interface SalesApi {
   long recordRefund(UnitOfWork uow, RequestContext rc, LedgerPayment payment);
 
   /**
+   * A payment on account taken at the till (§33.15 step 7d): a PAYMENT entry
+   * below zero in the customer ledger ({@code payment.appliedToEntryId()}
+   * ignored), applied to the customer's open entries, the oldest due date
+   * first, as a back-office payment without applications is (§33.15 step
+   * 7b1); what is left stays open as a credit on the account. Returns the
+   * entry and the receivables account the caller's GL entry credits. 409
+   * SALES_SETUP_INCOMPLETE (param missing) without a receivables account.
+   */
+  AccountPayment payOnAccount(UnitOfWork uow, RequestContext rc, LedgerPayment payment);
+
+  /**
    * Whether the customer may owe {@code amount} more on account (§33.15 step
    * 7): their credit limit against what is open on their ledger, in the base
    * currency. The customer's row is locked until the caller's transaction
@@ -303,6 +314,14 @@ public interface SalesApi {
    */
   record LedgerPayment(long customerId, LocalDate date, RegisterSourceType sourceType, long sourceId,
       String sourceNo, BigDecimal amount, Long appliedToEntryId) {
+  }
+
+  /**
+   * A payment on account recorded: its ledger entry, the receivables account
+   * it settles, and how much of it was applied to open entries (the rest
+   * stays open as a credit).
+   */
+  record AccountPayment(long ledgerEntryId, long receivablesAccountId, BigDecimal applied) {
   }
 
   /**

@@ -599,6 +599,10 @@ public class PosCartService {
           throw new ConflictException("SESSION_CLOSED", "The session receipt " + original.receiptNo()
               + " was completed in is closed: take it back as a return");
         }
+        if (original.accountPayment()) {
+          throw new ConflictException("ACCOUNT_PAYMENT_RECEIPT", "Receipt " + original.receiptNo()
+              + " took a payment on account: only a sale is post-voided");
+        }
         if (original.hasReturns()) {
           throw new ConflictException("NOT_A_SALE", "Receipt " + original.receiptNo()
               + " brought goods back: only a sale is post-voided");
@@ -661,7 +665,7 @@ public class PosCartService {
     withCurrent(rc, id, () -> uowFactory.execute(uow -> {
       StoredCart cart = editable(uow, rc, tills.till(uow, rc, deviceKey, false), id); // a post-void waits for none
       checkVersion(cart, form.version());
-      if (cart.lines() == 0) {
+      if (cart.lines() == 0 && !cart.isAccountPayment()) {
         throw new ConflictException("EMPTY_CART", "The cart has no lines: void it instead");
       }
       changeStatus.execute(uow, new ChangeCartStatusOperation.Input(rc.companyId(), cart, Change.SUSPEND, null,

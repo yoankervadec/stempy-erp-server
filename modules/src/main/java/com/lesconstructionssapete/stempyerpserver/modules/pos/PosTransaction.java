@@ -165,6 +165,13 @@ public final class PosTransaction extends StandardEntity {
   /** A sale on account: the customer's balance just after it, as its receipt prints it. */
   public static final Field<PosTransaction, BigDecimal> ACCOUNT_BALANCE = DEF.amount("accountBalance",
       "account_balance", t -> t.accountBalance, (t, v) -> t.accountBalance = v).readOnly();
+  /**
+   * A payment on account (§33.15 step 7d): what the customer pays toward
+   * their account. Such a cart has a customer and no lines; its total is
+   * this amount. Null for any other cart.
+   */
+  public static final Field<PosTransaction, BigDecimal> ACCOUNT_PAYMENT = DEF.amount("accountPayment",
+      "account_payment", t -> t.accountPayment, (t, v) -> t.accountPayment = v);
   /** 1 while the register's OPEN cart, NULL otherwise (the unique key); kept by PosCartRepository. */
   public static final Field<PosTransaction, Long> OPEN_KEY = DEF.integer("openKey", "open_key",
       t -> t.openKey, (t, v) -> t.openKey = v).internal();
@@ -216,7 +223,7 @@ public final class PosTransaction extends StandardEntity {
       f.defaultValue(BigDecimal.ZERO); // computed on every save; zero until the first lines
     }
     for (Field<PosTransaction, BigDecimal> f : List.of(DISCOUNT_AMOUNT, PAID_AMOUNT, CHANGE_GIVEN, CASH_ROUNDING,
-        ON_ACCOUNT_AMOUNT, ACCOUNT_BALANCE)) {
+        ON_ACCOUNT_AMOUNT, ACCOUNT_BALANCE, ACCOUNT_PAYMENT)) {
       f.money(CURRENCY_ID).rounded();
     }
     INVOICE_ID.references(() -> PostedSalesInvoice.DEF);
@@ -276,5 +283,6 @@ public final class PosTransaction extends StandardEntity {
   private BigDecimal onAccountAmount;
   private LocalDate accountDueDate;
   private BigDecimal accountBalance;
+  private BigDecimal accountPayment;
   private Long openKey;
 }

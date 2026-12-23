@@ -323,7 +323,9 @@ public class CartCalculationService implements DocumentRules {
     KIND_FIELDS.forEach((kind, field) -> draft.set(field, byKind.getOrDefault(kind, zero)));
     draft.set(PosTransaction.SUBTOTAL.name(), subtotal);
     draft.set(PosTransaction.TAX_TOTAL.name(), taxTotal);
-    draft.set(PosTransaction.TOTAL.name(), subtotal.plus(taxTotal));
+    BigDecimal accountPayment = draft.decimal(PosTransaction.ACCOUNT_PAYMENT.name());
+    draft.set(PosTransaction.TOTAL.name(), accountPayment == null ? subtotal.plus(taxTotal)
+        : subtotal.plus(taxTotal).plus(Money.of(accountPayment, currency.get()))); // a payment on account: no lines
     site.ifPresent(s -> availability(uow, rc, draft, s, products));
   }
 
@@ -612,6 +614,35 @@ public class CartCalculationService implements DocumentRules {
           Validation.params("customerNo", c.customerNo())));
     }
     checkSalesStaff(uow, rc, draft, v);
+    checkAccountPayment(uow, rc, draft, v);
+  }
+
+  /**
+   * A payment on account (§33.15 step 7d): above zero (MUST_BE_POSITIVE), a
+   * cart of its own (ACCOUNT_PAYMENT_ALONE with lines), to a customer other
+   * than the walk-in (customerId: CUSTOMER_REQUIRED).
+   */
+  private void checkAccountPayment(UnitOfWork uow, RequestContext rc, Draft draft, Validation v) {
+    String field = PosTransaction.ACCOUNT_PAYMENT.name();
+    BigDecimal amount = draft.decimal(field);
+    if (amount == null) {
+      return;
+    }
+    if (amount.signum() <= 0) {
+      v.add(field, "MUST_BE_POSITIVE", "must be above zero");
+    }
+    if (draft.size(LINES) > 0) {
+      v.add(field, "ACCOUNT_PAYMENT_ALONE", "a payment on account is a cart of its own, without lines");
+    }
+    Object customer = draft.get(PosTransaction.CUSTOMER_ID.name());
+    Long walkIn = draft.get(PosTransaction.STORE_ID.name()) instanceof Long storeId
+        ? findStore.execute(uow, new FindCartStoreOperation.Input(rc.companyId(), storeId))
+            .map(PosCartRepository.CartStore::walkInCustomerId).orElse(null)
+        : null;
+    if (!(customer instanceof Long id) || id.equals(walkIn)) {
+      v.add(PosTransaction.CUSTOMER_ID.name(), "CUSTOMER_REQUIRED", "a payment on account is a customer's: "
+          + "choose them first");
+    }
   }
 
   /**

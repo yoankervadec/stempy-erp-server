@@ -85,7 +85,8 @@ public class PosCheckoutRepository {
    */
   public record SessionSales(int transactions, BigDecimal total, BigDecimal changeGiven, BigDecimal cashRounding,
       int returns, BigDecimal returnsTotal, int postVoids, BigDecimal postVoidsTotal, int priceAdjustments,
-      BigDecimal priceAdjustmentsTotal) {
+      BigDecimal priceAdjustmentsTotal, int onAccount, BigDecimal onAccountTotal, int accountPayments,
+      BigDecimal accountPaymentsTotal) {
   }
 
   // ---- tenders and payments ----
@@ -213,13 +214,17 @@ public class PosCheckoutRepository {
 
   public SessionSales sessionSales(UnitOfWork uow, long companyId, long sessionId) {
     return Jdbc.queryFirst(uow, """
-        SELECT COUNT(*), COALESCE(SUM(t.total), 0), COALESCE(SUM(t.change_given), 0),
+        SELECT COALESCE(SUM(t.account_payment IS NULL), 0),
+               COALESCE(SUM(CASE WHEN t.account_payment IS NULL THEN t.total END), 0),
+               COALESCE(SUM(t.change_given), 0),
                COALESCE(SUM(t.cash_rounding), 0),
                COALESCE(SUM(t.post_void_of_id IS NULL AND r.returned IS NOT NULL), 0),
                COALESCE(SUM(CASE WHEN t.post_void_of_id IS NULL THEN r.returned END), 0),
                COALESCE(SUM(t.post_void_of_id IS NOT NULL), 0),
                COALESCE(SUM(CASE WHEN t.post_void_of_id IS NOT NULL THEN t.total END), 0),
-               COALESCE(SUM(a.adjusted IS NOT NULL), 0), COALESCE(SUM(a.adjusted), 0)
+               COALESCE(SUM(a.adjusted IS NOT NULL), 0), COALESCE(SUM(a.adjusted), 0),
+               COALESCE(SUM(t.on_account_amount IS NOT NULL), 0), COALESCE(SUM(t.on_account_amount), 0),
+               COALESCE(SUM(t.account_payment IS NOT NULL), 0), COALESCE(SUM(t.account_payment), 0)
         FROM pos_transactions t
         LEFT JOIN (SELECT transaction_id, SUM(line_amount + tax_amount) AS returned FROM pos_transaction_lines
                    WHERE company_id = ? AND line_kind = 'RETURN' AND deleted_at IS NULL
@@ -230,7 +235,7 @@ public class PosCheckoutRepository {
         WHERE t.company_id = ? AND t.session_id = ? AND t.status = 'COMPLETED'""",
         rs -> new SessionSales(rs.getInt(1), rs.getBigDecimal(2), rs.getBigDecimal(3), rs.getBigDecimal(4),
             rs.getInt(5), rs.getBigDecimal(6), rs.getInt(7), rs.getBigDecimal(8), rs.getInt(9),
-            rs.getBigDecimal(10)),
+            rs.getBigDecimal(10), rs.getInt(11), rs.getBigDecimal(12), rs.getInt(13), rs.getBigDecimal(14)),
         companyId, companyId, companyId, sessionId).orElseThrow();
   }
 
