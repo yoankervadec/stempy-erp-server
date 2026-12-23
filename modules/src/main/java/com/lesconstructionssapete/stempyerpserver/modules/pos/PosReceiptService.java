@@ -369,8 +369,10 @@ public class PosReceiptService {
         gift ? null : money(s.paidAmount()), gift ? null : money(s.changeGiven()),
         gift ? null : money(s.cashRounding()), header, footer, returnPolicy,
         new Receipt.Barcode("CODE128", s.receiptNo()), s.postVoidOf(),
-        gift || s.onAccountAmount() == null ? null : new Receipt.Account(money(s.onAccountAmount()),
-            s.accountDueDate(), money(s.accountBalance())));
+        gift || s.onAccountAmount() == null && s.accountPayment() == null ? null
+            : new Receipt.Account(s.onAccountAmount() == null ? null : money(s.onAccountAmount()),
+                s.accountDueDate(), money(s.accountBalance()),
+                s.accountPayment() == null ? null : money(s.accountPayment())));
   }
 
   private static void tax(List<Receipt.Tax> taxes, ReceiptLayout.Labels labels, String code, String number,

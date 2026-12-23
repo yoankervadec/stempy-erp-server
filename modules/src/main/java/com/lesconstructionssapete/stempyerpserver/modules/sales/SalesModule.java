@@ -183,7 +183,7 @@ public class SalesModule implements ERPModule {
         new LoadCreditOriginalsOperation(repository), new LoadCreditedLinesOperation(repository),
         new InsertCreditDraftOperation(repository), new InvoicesOfLinesOperation(repository), credit);
     serviceRegistry.register(SalesApi.class, new SalesApiService(recordEntry, posting, recordLedgerEntry, credit,
-        clock));
+        new LoadPostingSetupOperation(repository), new ApplyLedgerEntryOperation(ledgerRepository), clock));
     var hasInvoices = new CheckCustomerInvoicesOperation(repository);
     serviceRegistry.get(CustomersApi.class).addUsageCheck((uow, companyId, customerId) ->
         hasInvoices.execute(uow, new CheckCustomerInvoicesOperation.Input(companyId, customerId)));

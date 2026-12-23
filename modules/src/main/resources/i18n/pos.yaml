@@ -725,13 +725,28 @@ error.TENDER_NOT_SUPPORTED:
 # ---- sales on account at the till (§33.15 step 7c1) ----
 
 error.CUSTOMER_REQUIRED:
-  fr: "Une vente au compte se fait à un client : choisissez-le d'abord"
+  fr: "Le compte est celui d'un client : choisissez-le d'abord"
 error.ACCOUNT_FIRST:
   fr: "{left} retourne d'abord au compte du client"
 error.CHEQUE_LIMIT_EXCEEDED:
   fr: "Dépasse la limite par chèque du magasin de {limit} : une approbation est nécessaire"
 error.CREDIT_LIMIT_EXCEEDED:
   fr: "{amount} au compte porte le solde du client {customerNo} ({balance}) au-delà de sa limite de crédit de {limit} : une approbation est nécessaire"
+
+# ---- payments on account at the till (§33.15 step 7d) ----
+
+error.ACCOUNT_PAYMENT_ALONE:
+  fr: "Un paiement au compte se fait seul, sans articles"
+error.NOT_ON_ACCOUNT:
+  fr: "Un paiement au compte se fait en argent, pas au compte"
+error.ACCOUNT_PAYMENT_RECEIPT:
+  fr: "Ce reçu est un paiement au compte : seule une vente s'annule après coup"
+posTransaction.field.accountPayment:
+  en: Payment on account
+  fr: Paiement au compte
+receipt.accountPayment:
+  en: Payment on account
+  fr: Paiement au compte
 
 # ---- receipts and the electronic journal (§33.15 step 4e) ----
 

@@ -20,7 +20,7 @@ import java.util.List;
  * @param discount    what the sale's own discount took off (§32.5), null for none
  * @param discountPercent the sale's discount as a percentage, null when given as an amount
  * @param subtotal    after every discount
- * @param account     a sale on account's; null otherwise, and on a gift receipt
+ * @param account     a sale on account's, or a payment on account's; null otherwise, and on a gift receipt
  */
 public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String language, String currencyCode,
     Company company, Store store, String registerCode, String sessionNo, LocalDate businessDate,
@@ -45,11 +45,18 @@ public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String l
 
   /**
    * On account (§33.15 step 7c1), as it stood at completion: what went on the
-   * customer's account (below zero when given back to it, step 7c2), when a
-   * charge is due (null for what was given back), and their balance just
-   * after. The paper adds a line for the customer's signature to a charge.
+   * customer's account (below zero when given back to it, step 7c2; null for
+   * a payment), when a charge is due (null for what was given back), their
+   * balance just after, and a payment on account's amount (step 7d; null for
+   * a sale or a return). The paper adds a line for the customer's signature
+   * to a charge.
    */
-  public record Account(BigDecimal amount, LocalDate dueDate, BigDecimal balance) {
+  public record Account(BigDecimal amount, LocalDate dueDate, BigDecimal balance, BigDecimal payment) {
+
+    /** A sale's or a return's: no payment on account. */
+    public Account(BigDecimal amount, LocalDate dueDate, BigDecimal balance) {
+      this(amount, dueDate, balance, null);
+    }
   }
 
   /** The company as its print settings name it (§29); null fields are left out. */

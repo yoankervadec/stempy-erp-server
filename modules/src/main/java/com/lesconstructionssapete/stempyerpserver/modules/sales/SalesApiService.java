@@ -2,13 +2,18 @@ package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
+import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.PostingSetup;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyLedgerEntryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadPostingSetupOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordLedgerEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordRegisterEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 
 /**
@@ -24,15 +29,43 @@ public class SalesApiService implements SalesApi {
   private final SalesPostingService posting;
   private final RecordLedgerEntryOperation recordLedgerEntry;
   private final CustomerCreditService credit;
+  private final LoadPostingSetupOperation loadSetup;
+  private final ApplyLedgerEntryOperation applyEntry;
   private final Clock clock;
 
   public SalesApiService(RecordRegisterEntryOperation recordEntry, SalesPostingService posting,
-      RecordLedgerEntryOperation recordLedgerEntry, CustomerCreditService credit, Clock clock) {
+      RecordLedgerEntryOperation recordLedgerEntry, CustomerCreditService credit,
+      LoadPostingSetupOperation loadSetup, ApplyLedgerEntryOperation applyEntry, Clock clock) {
     this.recordEntry = recordEntry;
     this.posting = posting;
     this.recordLedgerEntry = recordLedgerEntry;
     this.credit = credit;
+    this.loadSetup = loadSetup;
+    this.applyEntry = applyEntry;
     this.clock = clock;
+  }
+
+  @Override
+  public AccountPayment payOnAccount(UnitOfWork uow, RequestContext rc, LedgerPayment payment) {
+    if (payment.amount().signum() <= 0) {
+      throw new IllegalArgumentException("A payment's amount is above zero: " + payment.amount());
+    }
+    long companyId = rc.companyId();
+    Long receivables = loadSetup.execute(uow, companyId).map(PostingSetup::receivablesAccountId).orElse(null);
+    if (receivables == null) {
+      throw (ConflictException) new ConflictException("SALES_SETUP_INCOMPLETE",
+          "The sales setup lacks the accounts this payment posts to: receivablesAccountId")
+          .param("missing", List.of(SalesSetup.RECEIVABLES_ACCOUNT_ID.name()));
+    }
+    Instant now = clock.instant();
+    long entryId = recordLedgerEntry.execute(uow, new CustomerLedgerRepository.NewEntry(companyId,
+        payment.customerId(), payment.date(), null, LedgerEntryType.PAYMENT, payment.amount().negate(), null,
+        payment.sourceType(), payment.sourceId(), payment.sourceNo(), null, null, now, rc.userId()));
+    // no amounts asked: the oldest due date first (the decimals only check asked amounts)
+    BigDecimal applied = applyEntry.execute(uow, new ApplyLedgerEntryOperation.Input(companyId, entryId, null,
+        payment.date(), 2, "applications", now, rc.userId())).stream().map(LedgerApplications.Applied::amount)
+        .reduce(BigDecimal.ZERO, BigDecimal::add);
+    return new AccountPayment(entryId, receivables, applied);
   }
 
   @Override

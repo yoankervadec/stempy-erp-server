@@ -69,7 +69,8 @@ public class PosReturnRepository {
    * @param lines          its live sale lines, in order
    */
   public record PostVoidOriginal(long id, String receiptNo, long storeId, long registerId, long sessionId,
-      Long customerId, boolean hasReturns, boolean returnedBefore, List<ReceiptLine> lines) {
+      Long customerId, boolean hasReturns, boolean returnedBefore, List<ReceiptLine> lines,
+      boolean accountPayment) {
   }
 
   /** What a post-void writes on its cart. */
@@ -295,13 +296,15 @@ public class PosReturnRepository {
    * post-voids of it run one after the other, with what a post-void checks.
    */
   public Optional<PostVoidOriginal> lockForPostVoid(UnitOfWork uow, long companyId, long id) {
-    record Head(long id, String receiptNo, long storeId, long registerId, long sessionId, Long customerId) {
+    record Head(long id, String receiptNo, long storeId, long registerId, long sessionId, Long customerId,
+        boolean accountPayment) {
     }
     Optional<Head> head = Jdbc.queryFirst(uow, """
-        SELECT id, receipt_no, store_id, register_id, session_id, customer_id FROM pos_transactions
+        SELECT id, receipt_no, store_id, register_id, session_id, customer_id, account_payment FROM pos_transactions
         WHERE company_id = ? AND id = ? AND status = 'COMPLETED' AND deleted_at IS NULL FOR UPDATE""",
         rs -> new Head(rs.getLong("id"), rs.getString("receipt_no"), rs.getLong("store_id"),
-            rs.getLong("register_id"), rs.getLong("session_id"), rs.getObject("customer_id", Long.class)),
+            rs.getLong("register_id"), rs.getLong("session_id"), rs.getObject("customer_id", Long.class),
+            rs.getBigDecimal("account_payment") != null),
         companyId, id);
     if (head.isEmpty()) {
       return Optional.empty();
@@ -318,7 +321,7 @@ public class PosReturnRepository {
           AND t.status <> 'VOIDED'
           AND t.deleted_at IS NULL LIMIT 1""", rs -> true, companyId, id).isPresent();
     return Optional.of(new PostVoidOriginal(h.id(), h.receiptNo(), h.storeId(), h.registerId(), h.sessionId(),
-        h.customerId(), hasReturns, returnedBefore, saleLines(uow, companyId, id)));
+        h.customerId(), hasReturns, returnedBefore, saleLines(uow, companyId, id), h.accountPayment()));
   }
 
   /** A cart made a post-void of a receipt. */
