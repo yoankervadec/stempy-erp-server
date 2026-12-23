@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -775,6 +776,17 @@ public final class DocumentEndpoints {
     Map<String, FieldChange> changes = new LinkedHashMap<>();
     Set<String> changedFields = new LinkedHashSet<>();
     long docId;
+
+    // 0. a new document's numbers (RecordRules.assignOnCreate): taken only by a save that passed its checks
+    if (id == null && document.rules() != null) {
+      Map<String, Object> assigned = document.rules().assignOnCreate(uow, rc,
+          Collections.unmodifiableMap(p.draft().header()));
+      assigned.forEach((name, value) -> {
+        if (p.draft().get(name) == null && value != null) {
+          p.draft().set(name, value);
+        }
+      });
+    }
 
     // 1. the header first: its version guards the whole document
     SQLWrite<?> headerWrite = headerWrite(document, id, p.parsed(), p.draft(), p.storedHeader(), wc, rc, errors,

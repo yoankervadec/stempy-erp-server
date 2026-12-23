@@ -29,7 +29,7 @@
     "permissions": [
       "gl.**", "!gl.period.reopen",
       "company.*.read", "company.exchangeRate.**", "masterdata.currency.read", "tax.*.read",
-      "masterdata.customer.read", "sales.invoice.read", "sales.register.read", "sales.customerLedger.read",
+      "masterdata.customer.read", "sales.invoice.read", "sales.salesOrder.read", "sales.register.read", "sales.customerLedger.read",
       "sales.payment.read", "sales.paymentMethod.read", "sales.commission.read", "sales.setup.read",
       "inventory.journal.read", "inventory.setup.read", "masterdata.product.read", "masterdata.product.field.cost.read",
       "posAdmin.setup.read", "posAdmin.session.read", "posAdmin.transaction.read",
@@ -45,7 +45,7 @@
     },
     "permissions": [
       "masterdata.customer.*", "!masterdata.customer.delete",
-      "sales.invoice.*", "!sales.invoice.overCreditLimit", "sales.register.read", "sales.customerLedger.*",
+      "sales.invoice.*", "sales.salesOrder.*", "!sales.invoice.overCreditLimit", "sales.register.read", "sales.customerLedger.*",
       "sales.payment.*", "!sales.payment.reverse", "sales.paymentMethod.read", "tax.exemptionType.read",
       "masterdata.product.read", "pricing.price.read", "inventory.availability.read"
     ]
@@ -54,12 +54,12 @@
     "code": "SALES_REP",
     "name": { "fr": "Représentant", "en": "Sales representative" },
     "description": {
-      "fr": "Ses clients et des brouillons de factures, avec les prix et la disponibilité; ne reporte pas",
-      "en": "Customers and draft invoices, with prices and availability; does not post"
+      "fr": "Ses clients, des commandes de vente et des brouillons de factures, avec les prix et la disponibilité; ne reporte pas",
+      "en": "Customers, sales orders and draft invoices, with prices and availability; does not post"
     },
     "permissions": [
       "masterdata.customer.read", "masterdata.customer.create", "masterdata.customer.update",
-      "sales.invoice.*", "!sales.invoice.post", "sales.customerLedger.read", "tax.exemptionType.read",
+      "sales.invoice.*", "!sales.invoice.post", "sales.salesOrder.*", "sales.customerLedger.read", "tax.exemptionType.read",
       "masterdata.product.read", "masterdata.productBarcode.read", "pricing.price.read",
       "inventory.availability.read"
     ]
@@ -133,7 +133,7 @@
       "!posAdmin.tenderType.create", "!posAdmin.tenderType.update", "!posAdmin.tenderType.delete",
       "inventory.site.read", "inventory.location.read", "inventory.availability.read", "inventory.journal.read",
       "inventory.reservation.read", "masterdata.product.read", "masterdata.customer.read", "pricing.price.read", "pricing.reasonCode.read",
-      "pricing.discountLimit.read", "sales.invoice.read", "sales.register.read", "sales.commission.read",
+      "pricing.discountLimit.read", "sales.invoice.read", "sales.salesOrder.read", "sales.register.read", "sales.commission.read",
       "sales.customerLedger.read"
     ]
   },

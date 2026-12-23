@@ -69,6 +69,8 @@ public interface RecordRules {
    * create's transaction, first; if the create then fails, nothing is written
    * (a number taken from a GAPS_ALLOWED series is lost, which such a series
    * allows). Declare such a field optional, so clients may leave it out.
+   * A document's save (DocumentEndpoints) uses it too, once its checks
+   * passed: {@code record} is then the whole header as it would be saved.
    *
    * @param record the fields the body set, by API field name
    */
