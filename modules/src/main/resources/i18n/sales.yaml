@@ -1624,3 +1624,197 @@ error.NOT_A_LINE_OF_THE_ORDER:
   fr: "Ce n'est pas une ligne de cette commande (ou elle est donnée deux fois)"
 error.LINE_ALREADY_POSTED:
   fr: "La ligne {lineNo} est déjà comptabilisée"
+
+# Done sales orders (§35.9, §33.15 step 9b3)
+postedSalesOrder:
+  en: Posted sales orders
+  fr: Commandes de vente terminées
+postedSalesOrder.one:
+  en: Posted sales order
+  fr: Commande de vente terminée
+postedSalesOrder.field.orderNo:
+  en: Order no.
+  fr: No de commande
+postedSalesOrder.field.orderDate:
+  en: Order date
+  fr: Date de commande
+postedSalesOrder.field.requestedDate:
+  en: Requested date
+  fr: Date demandée
+postedSalesOrder.field.locationId:
+  en: Location
+  fr: Emplacement
+postedSalesOrder.field.orderDiscountTotal:
+  en: Order discount
+  fr: Remise sur la commande
+postedSalesOrder.section.discount:
+  en: Order discount
+  fr: Remise sur la commande
+postedSalesOrder.field.status:
+  en: Status
+  fr: État
+postedSalesOrder.field.customerId:
+  en: Customer
+  fr: Client
+postedSalesOrder.field.currencyId:
+  en: Currency
+  fr: Devise
+postedSalesOrder.field.placeOfSupply:
+  en: Place of supply
+  fr: Lieu de fourniture
+postedSalesOrder.field.taxExemptionCode:
+  en: Tax exemption
+  fr: Exemption de taxe
+postedSalesOrder.field.taxExemptionNumber:
+  en: Certificate number
+  fr: Numéro du certificat
+postedSalesOrder.field.taxExemptionHolder:
+  en: Certificate holder
+  fr: Détenteur du certificat
+postedSalesOrder.field.customerReference:
+  en: Customer reference
+  fr: Référence du client
+postedSalesOrder.field.salesStaffId:
+  en: Sales staff
+  fr: Représentant
+postedSalesOrder.field.notes:
+  en: Notes
+  fr: Notes
+postedSalesOrder.field.discountPercent:
+  en: Discount %
+  fr: Remise %
+postedSalesOrder.field.discountAmount:
+  en: Discount amount
+  fr: Montant de remise
+postedSalesOrder.field.discountReasonCode:
+  en: Discount reason
+  fr: Motif de la remise
+postedSalesOrder.field.subtotal:
+  en: Subtotal
+  fr: Sous-total
+postedSalesOrder.field.lineDiscountTotal:
+  en: Line discounts
+  fr: Remises sur les lignes
+postedSalesOrder.field.gstAmount:
+  en: GST
+  fr: TPS
+postedSalesOrder.field.hstAmount:
+  en: HST
+  fr: TVH
+postedSalesOrder.field.qstAmount:
+  en: QST
+  fr: TVQ
+postedSalesOrder.field.pstAmount:
+  en: PST
+  fr: TVP
+postedSalesOrder.field.taxTotal:
+  en: Taxes
+  fr: Taxes
+postedSalesOrder.field.total:
+  en: Total
+  fr: Total
+postedSalesOrder.section.notes:
+  en: Notes
+  fr: Notes
+postedSalesOrder.section.taxExemption:
+  en: Tax exemption
+  fr: Exemption de taxe
+postedSalesOrder.collection.lines:
+  en: Lines
+  fr: Lignes
+postedSalesOrder.field.completedAt:
+  en: Completed at
+  fr: Terminée le
+postedSalesOrder.field.completedBy:
+  en: Completed by
+  fr: Terminée par
+postedSalesOrder.field.closeReason:
+  en: Close reason
+  fr: Motif de la fermeture
+postedSalesOrder.section.completion:
+  en: Completion
+  fr: Fin de la commande
+postedSalesOrderLine:
+  en: Posted sales order lines
+  fr: Lignes de commande de vente terminée
+postedSalesOrderLine.one:
+  en: Posted sales order line
+  fr: Ligne de commande de vente terminée
+postedSalesOrderLine.field.orderId:
+  en: Order
+  fr: Commande
+postedSalesOrderLine.field.orderDiscountAmount:
+  en: Share of the order discount
+  fr: Part de la remise sur la commande
+postedSalesOrderLine.field.lineNo:
+  en: Line
+  fr: Ligne
+postedSalesOrderLine.field.productId:
+  en: Product
+  fr: Produit
+postedSalesOrderLine.field.description:
+  en: Description
+  fr: Description
+postedSalesOrderLine.field.quantity:
+  en: Quantity
+  fr: Quantité
+postedSalesOrderLine.field.unitOfMeasureId:
+  en: Unit
+  fr: Unité
+postedSalesOrderLine.field.unitQuantity:
+  en: Unit quantity
+  fr: Quantité de l'unité
+postedSalesOrderLine.field.stockQuantity:
+  en: Stock quantity
+  fr: Quantité en stock
+postedSalesOrderLine.field.listPrice:
+  en: List price
+  fr: Prix courant
+postedSalesOrderLine.field.unitPrice:
+  en: Unit price
+  fr: Prix unitaire
+postedSalesOrderLine.field.priceOverrideReasonCode:
+  en: Price change reason
+  fr: Motif du changement de prix
+postedSalesOrderLine.field.discountPercent:
+  en: Discount %
+  fr: Remise %
+postedSalesOrderLine.field.discountAmount:
+  en: Discount
+  fr: Remise
+postedSalesOrderLine.field.discountReasonCode:
+  en: Discount reason
+  fr: Motif de la remise
+postedSalesOrderLine.field.taxCategoryCode:
+  en: Tax category
+  fr: Catégorie de taxe
+postedSalesOrderLine.field.lineAmount:
+  en: Amount
+  fr: Montant
+postedSalesOrderLine.field.taxAmount:
+  en: Taxes
+  fr: Taxes
+postedSalesOrderLine.field.salesStaffId:
+  en: Sales staff
+  fr: Représentant
+postedSalesOrderLine.field.postedInvoiceId:
+  en: Posted on invoice
+  fr: Comptabilisée sur la facture
+postedSalesOrderLine.field.postedInvoiceLineId:
+  en: Invoice line
+  fr: Ligne de facture
+postedSalesOrderLine.field.postedAt:
+  en: Posted at
+  fr: Comptabilisée le
+enum.SalesOrderStatus.POSTED:
+  en: Posted
+  fr: Comptabilisée
+enum.SalesOrderStatus.CLOSED:
+  en: Closed
+  fr: Fermée
+salesOrder.action.close:
+  en: Close
+  fr: Fermer
+salesOrder.action.close.confirm:
+  en: "Close this order? What is not posted no longer goes out, and its reservations are released."
+  fr: "Fermer cette commande ? Ce qui n'est pas comptabilisé ne sortira plus et ses réservations sont libérées."

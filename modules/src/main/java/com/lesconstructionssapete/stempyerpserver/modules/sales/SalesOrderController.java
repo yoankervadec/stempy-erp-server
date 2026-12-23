@@ -18,7 +18,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 /**
  * A sales order's own routes beyond the document's (docs/ARCHITECTURE.md
  * §30.5, §33.8): GET /sales/orders/{id}/reservations, what each inventory
- * line holds; POST /sales/orders/{id}/post, an invoice of whole lines.
+ * line holds; POST /sales/orders/{id}/post, an invoice of whole lines;
+ * POST /sales/orders/{id}/close, done with lines left (§35.9).
  */
 final class SalesOrderController {
 
@@ -26,14 +27,20 @@ final class SalesOrderController {
   static final ResourceAction POST = ResourceAction.onRecord("post").post("/post")
       .permission(SalesOrderService.POST_PERMISSION).confirm()
       .when(SalesOrderService::open);
+  /** Offered on an open order to holders of sales.salesOrder.close. */
+  static final ResourceAction CLOSE = ResourceAction.onRecord("close").post("/close")
+      .permission(SalesOrderService.CLOSE_PERMISSION).confirm()
+      .when(SalesOrderService::open);
 
   private final SalesOrderService orders;
   private final EntityEndpoints entities;
   private final DocumentEndpoints documents;
   private final Document document;
+  private final Document posted;
 
   SalesOrderController(SalesOrderService orders, EntityEndpoints entities, DocumentEndpoints documents,
-      Document document) {
+      Document document, Document posted) {
+    this.posted = posted;
     this.orders = orders;
     this.entities = entities;
     this.documents = documents;
@@ -49,9 +56,9 @@ final class SalesOrderController {
       RequestContext rc = RequestContexts.require(ctx);
       long id = RequestParams.id(ctx, "Sales order");
       JsonNode body = ctx.body().isBlank() ? null : JsonBodies.read(ctx, JsonNode.class);
-      SalesOrderService.Posted posted;
+      SalesOrderService.Posted done;
       try {
-        posted = orders.post(rc, id, body);
+        done = orders.post(rc, id, body);
       } catch (ConflictException e) {
         if (e.current() == null && "VERSION_CONFLICT".equals(e.code())) {
           throw e.withCurrent(documents.read(rc, document, id));
@@ -59,12 +66,29 @@ final class SalesOrderController {
         throw e;
       }
       Map<String, Object> out = new LinkedHashMap<>();
-      out.put("invoiceId", posted.invoiceId());
-      out.put("invoiceNo", posted.invoiceNo());
-      out.put("total", posted.total());
-      out.put("lineIds", posted.lineIds());
-      out.put("order", documents.read(rc, document, id));
+      out.put("invoiceId", done.invoiceId());
+      out.put("invoiceNo", done.invoiceNo());
+      out.put("total", done.total());
+      out.put("lineIds", done.lineIds());
+      out.put("done", done.done());
+      out.put("order", documents.read(rc, done.done() ? posted : document, id));
       ctx.json(out);
+    });
+
+    entities.action(SalesOrder.DEF, CLOSE);
+    routes.post(SalesModule.ORDERS_PATH + "/{id}" + CLOSE.suffix(), ctx -> {
+      RequestContext rc = RequestContexts.require(ctx);
+      long id = RequestParams.id(ctx, "Sales order");
+      JsonNode body = ctx.body().isBlank() ? null : JsonBodies.read(ctx, JsonNode.class);
+      try {
+        orders.close(rc, id, body);
+      } catch (ConflictException e) {
+        if (e.current() == null && "VERSION_CONFLICT".equals(e.code())) {
+          throw e.withCurrent(documents.read(rc, document, id));
+        }
+        throw e;
+      }
+      ctx.json(documents.read(rc, this.posted, id));
     });
   }
 }

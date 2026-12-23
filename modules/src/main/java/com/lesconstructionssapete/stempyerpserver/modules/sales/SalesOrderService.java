@@ -19,6 +19,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.C
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesOrderRepository.OrderForPosting;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesOrderRepository.OrderLine;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CheckOrderPostedOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CompleteOrderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LockOrderForPostingOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.MarkOrderLinesPostedOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.CurrencyResolver;
@@ -79,9 +80,15 @@ public class SalesOrderService extends SalesInvoiceService {
   public static final String DOCUMENT_TYPE = "sales.order";
   static final String READ_PERMISSION = SalesModule.ORDER + ".read";
   static final String POST_PERMISSION = SalesModule.ORDER + ".post";
+  static final String CLOSE_PERMISSION = SalesModule.ORDER + ".close";
+  /** The longest close reason (posted_sales_orders.close_reason). */
+  static final int MAX_REASON = 255;
 
-  /** What a posting made: the invoice of the lines that went out. */
-  public record Posted(long invoiceId, String invoiceNo, BigDecimal total, List<Long> lineIds) {
+  /**
+   * What a posting made: the invoice of the lines that went out; {@code done}
+   * when they were the order's last, so it moved to the posted orders.
+   */
+  public record Posted(long invoiceId, String invoiceNo, BigDecimal total, List<Long> lineIds, boolean done) {
   }
 
   private final UnitOfWorkFactory uowFactory;
@@ -97,6 +104,7 @@ public class SalesOrderService extends SalesInvoiceService {
   private final LockOrderForPostingOperation lockOrder;
   private final MarkOrderLinesPostedOperation markPosted;
   private final CheckOrderPostedOperation checkPosted;
+  private final CompleteOrderOperation complete;
   private final Clock clock;
 
   public SalesOrderService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, CustomersApi customers,
@@ -105,7 +113,8 @@ public class SalesOrderService extends SalesInvoiceService {
       FindDefaultPaymentDaysOperation findDefaultPaymentDays, LoadCreditedLinesOperation loadCreditedLines,
       LoadCreditOriginalsOperation loadOriginals, DocumentNumbers numbers, LoadOrderDemandOperation loadDemand,
       CurrencyResolver currencies, SalesPostingService posting, LockOrderForPostingOperation lockOrder,
-      MarkOrderLinesPostedOperation markPosted, CheckOrderPostedOperation checkPosted, Clock clock) {
+      MarkOrderLinesPostedOperation markPosted, CheckOrderPostedOperation checkPosted,
+      CompleteOrderOperation complete, Clock clock) {
     super(customers, items, pricing, taxes, company, findInvoice, staff, inventory, findDefaultLocation,
         findDefaultPaymentDays, loadCreditedLines, loadOriginals, SalesOrder.ORDER_DATE.name(), false);
     this.uowFactory = uowFactory;
@@ -121,6 +130,7 @@ public class SalesOrderService extends SalesInvoiceService {
     this.lockOrder = lockOrder;
     this.markPosted = markPosted;
     this.checkPosted = checkPosted;
+    this.complete = complete;
     this.clock = clock;
   }
 
@@ -342,9 +352,55 @@ public class SalesOrderService extends SalesInvoiceService {
     }
     markPosted.execute(uow, new MarkOrderLinesPostedOperation.Input(companyId, orderId, outcome.invoiceId(),
         outcome.invoiceNo(), invoiceLines, now, rc.userId(), rc.requestId()));
-    // the posted lines' reservations went with their stock; what is left still wants its own
+    // the last lines: the order is done (§35.9)
+    boolean done = order.lines().stream().allMatch(l -> l.postedInvoiceId() != null || chosen.contains(l.id()));
+    if (done) {
+      complete.execute(uow, new CompleteOrderOperation.Input(companyId, orderId, SalesOrderStatus.POSTED, null, now,
+          rc.userId(), rc.requestId()));
+    }
+    // the posted lines' reservations went with their stock; what is left still wants its own (nothing once done)
     demand(uow, rc, orderId);
-    return new Posted(outcome.invoiceId(), outcome.invoiceNo(), outcome.total(), List.copyOf(invoiceLines.keySet()));
+    return new Posted(outcome.invoiceId(), outcome.invoiceNo(), outcome.total(), List.copyOf(invoiceLines.keySet()),
+        done);
+  }
+
+  // ---- closing (§33.15 step 9b3) ----
+
+  /**
+   * POST /sales/orders/{id}/close: the order is done with lines left (CLOSED,
+   * moved to the posted orders, §35.9), what they reserved released. An
+   * order with no line posted may be closed too, to keep it rather than
+   * delete it. Body, optional: {@code version}, {@code reason} (at most 255
+   * characters).
+   */
+  public void close(RequestContext rc, long orderId, JsonNode body) {
+    permissions.require(rc, CLOSE_PERMISSION); // before the body is read (§16.4)
+    Long version = body != null && body.hasNonNull("version") && body.get("version").canConvertToLong()
+        ? body.get("version").asLong() : null;
+    String reason = body != null && body.hasNonNull("reason") ? body.get("reason").asText().strip() : null;
+    if (reason != null && reason.isEmpty()) {
+      reason = null;
+    }
+    if (reason != null && reason.length() > MAX_REASON) {
+      throw ValidationFailedException.field("reason", "TOO_LONG", "at most " + MAX_REASON + " characters",
+          Validation.params("max", MAX_REASON));
+    }
+    String closeReason = reason;
+    uowFactory.execute(uow -> {
+      long companyId = rc.companyId();
+      OrderForPosting order = lockOrder.execute(uow, new LockOrderForPostingOperation.Input(companyId, orderId))
+          .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "salesOrder not found"));
+      if (!SalesOrderStatus.OPEN.name().equals(order.status())) {
+        throw new ConflictException("ORDER_NOT_OPEN", "Only an open order closes");
+      }
+      if (version != null && version != order.version()) {
+        throw new ConflictException("VERSION_CONFLICT", "salesOrder was changed by someone else; reload and retry");
+      }
+      complete.execute(uow, new CompleteOrderOperation.Input(companyId, orderId, SalesOrderStatus.CLOSED,
+          closeReason, clock.instant(), rc.userId(), rc.requestId()));
+      inventory.release(uow, rc, DOCUMENT_TYPE, orderId);
+      return null;
+    });
   }
 
   /** The invoice's due date: its date plus the customer's payment days, else the sales setup's, else 30. */

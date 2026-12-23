@@ -63,6 +63,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CheckOrderPostedOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CompleteOrderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadOrderDemandOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LockOrderForPostingOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.MarkOrderLinesPostedOperation;
@@ -108,6 +109,7 @@ public class SalesModule implements ERPModule {
   public static final String POSTED_INVOICES_PATH = "/sales/posted-invoices";
   static final String ORDER = "sales.salesOrder";
   public static final String ORDERS_PATH = "/sales/orders";
+  public static final String POSTED_ORDERS_PATH = "/sales/posted-orders";
   static final String REGISTER = "sales.register";
   public static final String REGISTER_PATH = "/sales/register";
   static final String LEDGER = "sales.customerLedger";
@@ -158,6 +160,8 @@ public class SalesModule implements ERPModule {
         "Reverse posted payments (a bounced cheque, a mistake): what they paid is owed again");
     permissions.declare(SalesPaymentService.APPLY_PERMISSION,
         "Apply customer ledger entries to each other (a payment to invoices), and undo applications");
+    permissions.declare(SalesOrderService.CLOSE_PERMISSION,
+        "Close sales orders: what is left of them no longer goes out, and its reservations are released");
     permissions.declare(SalesOrderService.POST_PERMISSION,
         "Post sales orders: an invoice of the lines that go out, in the books, their stock gone");
     permissions.declare(SalesPostingService.POST_PERMISSION,
@@ -209,7 +213,8 @@ public class SalesModule implements ERPModule {
         new LoadOrderDemandOperation(orderRepository), serviceRegistry.get(CurrencyResolver.class), posting,
         new LockOrderForPostingOperation(orderRepository),
         new MarkOrderLinesPostedOperation(orderRepository, serviceRegistry.get(AuditLog.class)),
-        new CheckOrderPostedOperation(orderRepository), clock);
+        new CheckOrderPostedOperation(orderRepository),
+        new CompleteOrderOperation(orderRepository, serviceRegistry.get(AuditLog.class)), clock);
     var hasInvoices = new CheckCustomerInvoicesOperation(repository);
     serviceRegistry.get(CustomersApi.class).addUsageCheck((uow, companyId, customerId) ->
         hasInvoices.execute(uow, new CheckCustomerInvoicesOperation.Input(companyId, customerId)));
@@ -238,7 +243,8 @@ public class SalesModule implements ERPModule {
     entityRegistry.registerAll(SalesSetup.class, SalesCategoryAccount.class, SalesInvoice.class,
         SalesInvoiceLine.class, PostedSalesInvoice.class, PostedSalesInvoiceLine.class, CommissionEntry.class,
         SalesRegisterEntry.class, SalesRegisterLink.class, CustomerLedgerEntry.class, CustomerLedgerApplication.class,
-        PaymentMethod.class, SalesPayment.class, SalesOrder.class, SalesOrderLine.class);
+        PaymentMethod.class, SalesPayment.class, SalesOrder.class, SalesOrderLine.class, PostedSalesOrder.class,
+        PostedSalesOrderLine.class);
   }
 
   /**
@@ -278,7 +284,11 @@ public class SalesModule implements ERPModule {
     // back-office sales orders (§33.8): priced as invoices, reserved when saved
     Document orderDocument = Document.of(SalesOrder.DEF).collection(SalesOrder.LINES_REL).rules(orders);
     documents.register(routes, ORDERS_PATH, orderDocument, ORDER);
-    new SalesOrderController(orders, entities, documents, orderDocument).register(routes);
+    // done orders (§35.9): read only, their history holds the active order's
+    Document postedOrders = Document.of(PostedSalesOrder.DEF).collection(PostedSalesOrder.LINES_REL);
+    entities.historyAlso(PostedSalesOrder.DEF, SalesOrder.DEF);
+    documents.registerReadOnly(routes, POSTED_ORDERS_PATH, postedOrders, ORDER);
+    new SalesOrderController(orders, entities, documents, orderDocument, postedOrders).register(routes);
     // posted invoices and credit notes (§28.12): their own tables, read only but for their record actions; a
     // posted one's history holds its draft's
     Document posted = Document.of(PostedSalesInvoice.DEF).collection(PostedSalesInvoice.LINES_REL);
@@ -416,6 +426,32 @@ public class SalesModule implements ERPModule {
         .summary(SalesOrder.LINE_DISCOUNT_TOTAL, SalesOrder.ORDER_DISCOUNT_TOTAL, SalesOrder.SUBTOTAL,
             SalesOrder.GST_AMOUNT, SalesOrder.HST_AMOUNT, SalesOrder.QST_AMOUNT,
             SalesOrder.PST_AMOUNT, SalesOrder.TAX_TOTAL, SalesOrder.TOTAL));
+    entities.layout(PostedSalesOrder.DEF, RecordLayout.of(PostedSalesOrder.DEF)
+        .section("general", 2, PostedSalesOrder.ORDER_NO, PostedSalesOrder.CUSTOMER_ID, PostedSalesOrder.CUSTOMER_REFERENCE,
+            PostedSalesOrder.ORDER_DATE, PostedSalesOrder.REQUESTED_DATE, PostedSalesOrder.CURRENCY_ID, PostedSalesOrder.PLACE_OF_SUPPLY,
+            PostedSalesOrder.LOCATION_ID, PostedSalesOrder.SALES_STAFF_ID, PostedSalesOrder.STATUS)
+        .section("completion", 2, PostedSalesOrder.COMPLETED_AT, PostedSalesOrder.COMPLETED_BY,
+            PostedSalesOrder.CLOSE_REASON)
+        .section("discount", 2, PostedSalesOrder.DISCOUNT_PERCENT, PostedSalesOrder.DISCOUNT_AMOUNT,
+            PostedSalesOrder.DISCOUNT_REASON_CODE)
+        .section("taxExemption", 2, PostedSalesOrder.TAX_EXEMPTION_CODE, PostedSalesOrder.TAX_EXEMPTION_NUMBER,
+            PostedSalesOrder.TAX_EXEMPTION_HOLDER)
+        .section("notes", 1, PostedSalesOrder.NOTES)
+        .promoted(PostedSalesOrder.ORDER_NO, PostedSalesOrder.CUSTOMER_ID, PostedSalesOrder.ORDER_DATE, PostedSalesOrder.STATUS)
+        .additional(PostedSalesOrder.CUSTOMER_REFERENCE, PostedSalesOrder.REQUESTED_DATE)
+        .collection(PostedSalesOrder.LINES_REL, c -> c
+            .columns(PostedSalesOrderLine.PRODUCT_ID, PostedSalesOrderLine.DESCRIPTION, PostedSalesOrderLine.QUANTITY,
+                PostedSalesOrderLine.UNIT_OF_MEASURE_ID, PostedSalesOrderLine.LIST_PRICE, PostedSalesOrderLine.UNIT_PRICE,
+                PostedSalesOrderLine.PRICE_OVERRIDE_REASON_CODE, PostedSalesOrderLine.DISCOUNT_PERCENT,
+                PostedSalesOrderLine.DISCOUNT_AMOUNT, PostedSalesOrderLine.DISCOUNT_REASON_CODE,
+                PostedSalesOrderLine.ORDER_DISCOUNT_AMOUNT, PostedSalesOrderLine.TAX_CATEGORY_CODE,
+                PostedSalesOrderLine.LINE_AMOUNT, PostedSalesOrderLine.TAX_AMOUNT, PostedSalesOrderLine.SALES_STAFF_ID,
+                PostedSalesOrderLine.POSTED_INVOICE_ID)
+            .footerSum(PostedSalesOrderLine.LINE_AMOUNT, PostedSalesOrderLine.TAX_AMOUNT)
+)
+        .summary(PostedSalesOrder.LINE_DISCOUNT_TOTAL, PostedSalesOrder.ORDER_DISCOUNT_TOTAL, PostedSalesOrder.SUBTOTAL,
+            PostedSalesOrder.GST_AMOUNT, PostedSalesOrder.HST_AMOUNT, PostedSalesOrder.QST_AMOUNT,
+            PostedSalesOrder.PST_AMOUNT, PostedSalesOrder.TAX_TOTAL, PostedSalesOrder.TOTAL));
     entities.layout(PostedSalesInvoice.DEF, RecordLayout.of(PostedSalesInvoice.DEF)
         .section("general", 2, PostedSalesInvoice.INVOICE_NO, PostedSalesInvoice.KIND,
             PostedSalesInvoice.STATUS, PostedSalesInvoice.CUSTOMER_ID, PostedSalesInvoice.CREDITED_INVOICE_ID,

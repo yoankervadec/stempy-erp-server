@@ -7,7 +7,18 @@ keeps it).
 
 ---
 
-## 2026-12-23 (latest): posting a sales order (step 9b2)
+## 2026-12-23 (latest): closing a sales order, done orders (step 9b3)
+
+POS step 9b3. Full contract in API_GUIDE §13 ("Sales orders"); design in ARCHITECTURE §33.15 step 9b3 and §35.9.
+
+- **A `close` record action** on an open order (`sales.salesOrder.close`): `POST /sales/orders/{id}/close` with an
+  optional `{"version", "reason"}`. Ask for a reason in the confirmation if you like; it is optional.
+- **Done orders leave `/sales/orders`** for a new read-only list, `/sales/posted-orders` (status `POSTED` or `CLOSED`,
+  plus `completedAt`, `completedBy`, `closeReason`), as posted invoices do. After a post answered `"done": true`, or a
+  close, open the order from there; its history continues across the move.
+- **"Open sales orders"** is now simply `/sales/orders`.
+
+## 2026-12-23: posting a sales order (step 9b2)
 
 POS step 9b2. Full contract in API_GUIDE §13 ("Sales orders"); design in ARCHITECTURE §33.15 step 9b2.
 
@@ -17,8 +28,8 @@ POS step 9b2. Full contract in API_GUIDE §13 ("Sales orders"); design in ARCHIT
   lines is the client's choice; without one, the action posts everything left.
 - **Order lines show what they posted to**: `postedInvoiceId` (a reference to the posted invoice), `postedInvoiceLineId`,
   `postedAt`.
-- **An order with a posted line is read only** (`_meta.can.update` and `delete` false). Closing what is left comes
-  with 9b3.
+- **An order with a posted line is read only** (`_meta.can.update` and `delete` false); what is left is posted later
+  or closed (9b3).
 
 ## 2026-12-23: back-office sales orders (step 9b1)
 
