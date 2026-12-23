@@ -42,6 +42,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.Invoi
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCreditOriginalsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadCreditedLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordLedgerEntryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyDepositsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadOpenDepositsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordRegisterEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindInvoiceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadInvoiceForPostingOperation;
@@ -126,6 +128,8 @@ public class SalesPostingService {
   private final InsertCreditDraftOperation insertCreditDraft;
   private final InvoicesOfLinesOperation invoicesOfLines;
   private final CustomerCreditService credit;
+  private final ApplyDepositsOperation applyDeposits;
+  private final LoadOpenDepositsOperation openDeposits;
 
   SalesPostingService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, CustomersApi customers,
       ItemsApi items, TaxApi taxes, CompanyApi company, CurrencyResolver currencies, GeneralLedgerApi generalLedger,
@@ -136,7 +140,8 @@ public class SalesPostingService {
       RecordLedgerEntryOperation recordLedgerEntry, FindLedgerEntryOperation findLedgerEntry,
       InsertSaleDraftOperation insertSaleDraft, LoadCreditOriginalsOperation loadOriginals,
       LoadCreditedLinesOperation loadCreditedLines, InsertCreditDraftOperation insertCreditDraft,
-      InvoicesOfLinesOperation invoicesOfLines, CustomerCreditService credit) {
+      InvoicesOfLinesOperation invoicesOfLines, CustomerCreditService credit, ApplyDepositsOperation applyDeposits,
+      LoadOpenDepositsOperation openDeposits) {
     this.uowFactory = uowFactory;
     this.permissions = permissions;
     this.customers = customers;
@@ -165,14 +170,18 @@ public class SalesPostingService {
     this.insertCreditDraft = insertCreditDraft;
     this.invoicesOfLines = invoicesOfLines;
     this.credit = credit;
+    this.applyDeposits = applyDeposits;
+    this.openDeposits = openDeposits;
   }
 
   /**
    * What a posting wrote, for SalesApi.postSale's caller. Amounts of
    * {@code amounts} in the base currency, signed as the sale.
    */
+  /** @param depositApplied what the customer order's deposits settled of it (§33.15 step 9e); zero otherwise */
   record Outcome(long invoiceId, String invoiceNo, BigDecimal total, JournalEntryRef entry, long receivablesAccountId,
-      long ledgerEntryId, Long siteId, SalesApi.RegisterAmounts amounts, long customerId, List<Long> lineIds) {
+      long ledgerEntryId, Long siteId, SalesApi.RegisterAmounts amounts, long customerId, List<Long> lineIds,
+      BigDecimal depositApplied) {
   }
 
   /**
@@ -188,7 +197,9 @@ public class SalesPostingService {
    * Who a posting is for: what it checks and the register entry it writes.
    * POS: its caller (a POS completion) writes the transaction's entry and
    * checks the credit itself; INVOICE: a back-office invoice, its own entry;
-   * an order's: a sales order's lines (§33.8), the entry the order's.
+   * an order's: a sales order's lines (§33.8), the entry the order's; a
+   * pickup's (§33.15 step 9e): a sales order's lines posted by a POS
+   * completion, which writes the entry and checks the credit.
    */
   record Source(RegisterSourceType type, OrderLines order) {
     static final Source POS = new Source(RegisterSourceType.POS_TRANSACTION, null);
@@ -198,6 +209,10 @@ public class SalesPostingService {
       return new Source(RegisterSourceType.SALES_ORDER, order);
     }
 
+    static Source pickup(OrderLines order) {
+      return new Source(RegisterSourceType.POS_TRANSACTION, order);
+    }
+
     boolean ownEntry() {
       return type != RegisterSourceType.POS_TRANSACTION;
     }
@@ -205,9 +220,11 @@ public class SalesPostingService {
 
   /**
    * A sales order an invoice posts lines of: its id and number, and the
-   * order line behind each invoice line, by the invoice line's number.
+   * order line behind each invoice line, by the invoice line's number; the
+   * customer order that made it (§33.8), whose deposits the invoice takes.
    */
-  record OrderLines(long orderId, String orderNo, Map<Long, Long> byLineNo) {
+  record OrderLines(long orderId, String orderNo, Map<Long, Long> byLineNo, Long customerOrderId,
+      String customerOrderNo) {
     OrderLines {
       byLineNo = Map.copyOf(byLineNo);
     }
@@ -220,9 +237,9 @@ public class SalesPostingService {
    * reservation, the register entry the order's (SALES_ORDER).
    */
   Outcome postOrder(UnitOfWork uow, RequestContext rc, SalesRepository.SaleDraft draft,
-      List<SalesRepository.SaleDraftLine> lines, OrderLines order) {
+      List<SalesRepository.SaleDraftLine> lines, OrderLines order, boolean pickup) {
     long id = insertSaleDraft.execute(uow, new InsertSaleDraftOperation.Input(InvoiceKind.INVOICE, draft, lines));
-    return post(uow, rc, id, null, Source.of(order));
+    return post(uow, rc, id, null, pickup ? Source.pickup(order) : Source.of(order));
   }
 
   /**
@@ -269,6 +286,11 @@ public class SalesPostingService {
   private static SalesApi.PostedSale posted(Outcome o) {
     return new SalesApi.PostedSale(o.invoiceId(), o.invoiceNo(), o.total(), o.entry().id(), o.entry().entryNo(),
         o.receivablesAccountId(), o.ledgerEntryId(), o.siteId(), o.amounts(), o.customerId(), o.lineIds());
+  }
+
+  /** SalesApi.PostedSale of an outcome. */
+  static SalesApi.PostedSale sale(Outcome o) {
+    return posted(o);
   }
 
   /**
@@ -592,8 +614,17 @@ public class SalesPostingService {
     BigDecimal rate = credited != null ? credited.exchangeRate()
         : company.exchangeRate(uow, companyId, currency, invoice.invoiceDate());
     Currency base = company.baseCurrency(uow, companyId);
+    Long customerOrderId = source.order() == null ? null : source.order().customerOrderId();
     if (ownEntry && !creditNote) {
-      checkCredit(uow, rc, customer, Money.of(total.amount().multiply(rate), base).rounded());
+      // a customer order's deposits pay it first (§33.15 step 9e): only the rest goes on the account
+      Money owed = Money.of(total.amount().multiply(rate), base).rounded();
+      if (customerOrderId != null) {
+        owed = owed.minus(Money.of(openDeposits.execute(uow, new LoadOpenDepositsOperation.Input(companyId,
+            customerOrderId)), base));
+      }
+      if (owed.amount().signum() > 0) {
+        checkCredit(uow, rc, customer, owed);
+      }
     }
     String documentType = creditNote ? CREDIT_NOTE_TYPE : DOCUMENT_TYPE;
     String invoiceNo = numbers.next(uow, NumberRequest.of(companyId, documentType));
@@ -655,14 +686,23 @@ public class SalesPostingService {
         creditNote ? LedgerEntryType.CREDIT_NOTE : LedgerEntryType.INVOICE,
         journal.receivables().amount().multiply(sign), null, RegisterSourceType.SALES_INVOICE, invoiceId, invoiceNo,
         null, creditedEntry, now, rc.userId()));
+    // a customer order's deposits applied to it, the oldest first (§33.15 step 9e)
+    BigDecimal depositApplied = customerOrderId == null || creditNote ? BigDecimal.ZERO
+        : applyDeposits.execute(uow, new ApplyDepositsOperation.Input(companyId, customerOrderId, ledgerEntryId,
+            journal.receivables().amount(), invoice.invoiceDate(), now, rc.userId()));
     Long siteId = siteOf(uow, companyId, invoice);
     SalesApi.RegisterAmounts amounts = amounts(invoice, creditNote, rate, base, baseSubtotal,
         journal.receivables().amount(), subtotal);
+    if (depositApplied.signum() > 0) {
+      amounts = new SalesApi.RegisterAmounts(amounts.gross(), amounts.discount(), amounts.net(), amounts.tax(),
+          amounts.total(), amounts.depositTaken(), depositApplied, amounts.paid(), amounts.changeGiven(),
+          amounts.cashRounding(), amounts.onAccount().subtract(depositApplied));
+    }
     if (ownEntry) {
       recordRegisterEntry.execute(uow, new RecordRegisterEntryOperation.Input(companyId, new SalesApi.RegisterEntry(
           invoice.invoiceDate(), source.type(), source.order() == null ? invoiceId : source.order().orderId(),
-          source.order() == null ? invoiceNo : source.order().orderNo(), invoice.customerId(), null,
-          null, siteId, rc.userId(), amounts, List.of(
+          source.order() == null ? invoiceNo : source.order().orderNo(), invoice.customerId(), customerOrderId,
+          source.order() == null ? null : source.order().customerOrderNo(), siteId, rc.userId(), amounts, List.of(
               new SalesApi.RegisterLink(creditNote ? RegisterLinkKind.CREDIT_NOTE : RegisterLinkKind.INVOICE,
                   invoiceId, invoiceNo),
               new SalesApi.RegisterLink(RegisterLinkKind.GL_ENTRY, entry.id(), entry.entryNo()),
@@ -673,7 +713,7 @@ public class SalesPostingService {
         invoice.customerId(), invoice.creditedInvoiceId(), invoice.invoiceDate(), invoice.dueDate(),
         currency.getCurrencyCode(), total.amount(), rate, journal.receivables().amount(), entry.id()));
     return new Outcome(invoiceId, invoiceNo, total.amount(), entry, receivables, ledgerEntryId, siteId, amounts,
-        invoice.customerId(), lines.stream().map(PostingLine::id).toList());
+        invoice.customerId(), lines.stream().map(PostingLine::id).toList(), depositApplied);
   }
 
   /**

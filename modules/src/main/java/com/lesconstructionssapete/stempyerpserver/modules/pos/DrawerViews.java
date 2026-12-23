@@ -68,11 +68,20 @@ final class DrawerViews {
    * without the exempted taxes). Step 9d2: the deposits taken on customer
    * orders (at taking or later), which are not sales either; the order carts
    * and the carts paying on an order count in neither transactions nor total,
-   * their change and cash rounding do.
+   * their change and cash rounding do. Step 9e: the pickups of customer
+   * orders, counted in neither transactions nor total either: how many,
+   * what their invoices came to and what the orders' deposits paid of it
+   * (the rest is in the tenders, or on account).
    */
   record Sales(int transactions, BigDecimal total, BigDecimal changeGiven, BigDecimal cashRounding, Count returns,
       Count postVoids, Count priceAdjustments, Count onAccount, Count accountPayments, Count taxExempt,
-      Count deposits) {
+      Count deposits, Pickups pickups) {
+  }
+
+  /** The pickups of a session: how many, their invoices' total, and what deposits paid of it. */
+  record Pickups(int transactions, BigDecimal total, BigDecimal depositApplied) {
+
+    static final Pickups NONE = new Pickups(0, BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2));
   }
 
   /** How many, and their amount. */
@@ -90,7 +99,7 @@ final class DrawerViews {
 
     static final Takings NONE = new Takings(new Sales(0, BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2),
         BigDecimal.ZERO.setScale(2), Count.NONE, Count.NONE, Count.NONE, Count.NONE, Count.NONE,
-        Count.NONE, Count.NONE), Map.of(),
+        Count.NONE, Count.NONE, Pickups.NONE), Map.of(),
         BigDecimal.ZERO.setScale(2));
 
     BigDecimal of(long tenderTypeId) {
@@ -165,7 +174,9 @@ final class DrawerViews {
             money(sales.priceAdjustmentsTotal())), new Count(sales.onAccount(), money(sales.onAccountTotal())),
         new Count(sales.accountPayments(), money(sales.accountPaymentsTotal())),
         new Count(sales.taxExempt(), money(sales.taxExemptTotal())),
-        new Count(sales.deposits(), money(sales.depositsTotal()))), Map.copyOf(amounts),
+        new Count(sales.deposits(), money(sales.depositsTotal())),
+        new Pickups(sales.pickups(), money(sales.pickupsTotal()), money(sales.pickupsDepositApplied()))),
+        Map.copyOf(amounts),
         money(cash.subtract(sales.changeGiven())));
   }
 

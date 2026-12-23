@@ -220,6 +220,14 @@ public class CartCalculationService implements DocumentRules {
 
   @Override
   public void calculate(UnitOfWork uow, RequestContext rc, Draft draft) {
+    if (draft.get(PosTransaction.PICKUP_ORDER_ID.name()) instanceof Long) {
+      // a pickup (§33.15 step 9e): its amounts are its invoices' as the pickup route quoted them; due, the rest
+      BigDecimal pickupTotal = draft.decimal(PosTransaction.PICKUP_TOTAL.name());
+      BigDecimal applied = draft.decimal(PosTransaction.DEPOSIT_APPLIED.name());
+      draft.currency(PosTransaction.TOTAL.name()).ifPresent(c -> draft.set(PosTransaction.TOTAL.name(),
+          Money.of(pickupTotal.subtract(applied == null ? BigDecimal.ZERO : applied), c)));
+      return;
+    }
     Optional<SiteInfo> site = site(uow, rc, draft);
     if (draft.get(PosTransaction.CURRENCY_ID.name()) == null) {
       company.baseCurrencyId(uow, rc.companyId()).ifPresent(id -> draft.set(PosTransaction.CURRENCY_ID.name(), id));
@@ -791,11 +799,41 @@ public class CartCalculationService implements DocumentRules {
     checkQuote(uow, rc, draft, v);
     checkOrder(uow, rc, draft, v);
     checkOrderPayment(uow, rc, draft, v);
+    checkPickup(uow, rc, draft, v);
+  }
+
+  /**
+   * A pickup (§33.15 step 9e), set by POST /pos/carts/{id}/pickup: a cart of
+   * its own (lines, accountPayment, depositOrderId, isOrder, isQuote:
+   * PICKUP_ALONE), its customer the order's (customerId:
+   * ORDER_OTHER_CUSTOMER).
+   */
+  private void checkPickup(UnitOfWork uow, RequestContext rc, Draft draft, Validation v) {
+    if (!(draft.get(PosTransaction.PICKUP_ORDER_ID.name()) instanceof Long orderId)) {
+      return;
+    }
+    if (draft.size(LINES) > 0) {
+      v.add(LINES, "PICKUP_ALONE", "a pickup is a cart of its own: take the order's lines in another cart");
+    }
+    for (String f : List.of(PosTransaction.ACCOUNT_PAYMENT.name(), PosTransaction.DEPOSIT_ORDER_ID.name())) {
+      if (draft.get(f) != null) {
+        v.add(f, "PICKUP_ALONE", "a pickup is a cart of its own");
+      }
+    }
+    for (String f : List.of(PosTransaction.IS_ORDER.name(), PosTransaction.IS_QUOTE.name())) {
+      if (Boolean.TRUE.equals(draft.get(f))) {
+        v.add(f, "PICKUP_ALONE", "a pickup is a cart of its own");
+      }
+    }
+    findOrder.execute(uow, new FindOrderToPayOperation.Input(rc.companyId(), orderId, false))
+        .filter(o -> !Long.valueOf(o.customerId()).equals(draft.get(PosTransaction.CUSTOMER_ID.name())))
+        .ifPresent(o -> v.add(PosTransaction.CUSTOMER_ID.name(), "ORDER_OTHER_CUSTOMER", "customer order "
+            + o.orderNo() + " is another customer's", Validation.params("orderNo", o.orderNo())));
   }
 
   /**
    * A deposit on an existing customer order (§33.15 step 9d2): the order
-   * (depositOrderId: NOT_FOUND) still OPEN (CUSTOMER_ORDER_NOT_OPEN), its customer the
+   * (depositOrderId: NOT_FOUND) still open, or partly fulfilled (CUSTOMER_ORDER_NOT_OPEN), its customer the
    * cart's (customerId: ORDER_OTHER_CUSTOMER); orderPayment above zero
    * (MUST_BE_POSITIVE) and no more than what is left to pay on it
    * (DEPOSIT_EXCEEDS_BALANCE, param balance), each given with the other
@@ -832,7 +870,7 @@ public class CartCalculationService implements DocumentRules {
       v.add(orderField, "NOT_FOUND", "no customer order " + id);
       return;
     }
-    if (order.status() != CustomerOrderStatus.OPEN) {
+    if (!order.open()) {
       v.add(orderField, "CUSTOMER_ORDER_NOT_OPEN", "customer order " + order.orderNo() + " takes no more deposits",
           Validation.params("orderNo", order.orderNo()));
     }

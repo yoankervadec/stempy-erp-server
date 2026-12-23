@@ -1633,6 +1633,8 @@ error.NOT_A_LINE_OF_THE_ORDER:
   fr: "Ce n'est pas une ligne de cette commande (ou elle est donnée deux fois)"
 error.LINE_ALREADY_POSTED:
   fr: "La ligne {lineNo} est déjà comptabilisée"
+error.DEPOSIT_APPLIED:
+  fr: "Un acompte appliqué à une facture ne se désapplique pas"
 
 # Done sales orders (§35.9, §33.15 step 9b3)
 postedSalesOrder:

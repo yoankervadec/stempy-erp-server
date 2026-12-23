@@ -396,7 +396,9 @@ public class PosReceiptService {
             s.requestedDate(), s.fulfillment() == Fulfillment.DELIVERY ? s.deliveryAddress() : List.of(),
             s.orderPayment() != null, s.depositAmount() == null ? null : money(s.depositAmount()),
             s.depositAmount() == null ? null : money(s.depositsToDate()),
-            s.depositAmount() == null ? null : money(s.orderTotal().subtract(s.depositsToDate()))) : null);
+            s.depositAmount() == null ? null : money(s.orderTotal().subtract(s.depositsToDate())),
+            s.pickupTotal() == null ? null : new Receipt.Pickup(money(s.pickupTotal()), money(s.depositApplied()),
+                money(s.pickupTotal().subtract(s.depositApplied())))) : null);
   }
 
   private static void tax(List<Receipt.Tax> taxes, ReceiptLayout.Labels labels, String code, String number,

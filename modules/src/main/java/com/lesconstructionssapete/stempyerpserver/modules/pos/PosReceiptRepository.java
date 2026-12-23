@@ -44,7 +44,7 @@ public class PosReceiptRepository {
       String taxExemptionNumber, String taxExemptionHolder, Long customerId, String quoteNo, Instant quotedAt,
       Long quotedByEmployeeId, LocalDate quotedOn, String customerOrderNo, Fulfillment fulfillment,
       LocalDate requestedDate, List<String> deliveryAddress, BigDecimal orderPayment, BigDecimal depositAmount,
-      BigDecimal orderTotal, BigDecimal depositsToDate) {
+      BigDecimal orderTotal, BigDecimal depositsToDate, BigDecimal pickupTotal, BigDecimal depositApplied) {
   }
 
   /** A live line of a transaction, with its product's number and its unit's code. */
@@ -109,11 +109,13 @@ public class PosReceiptRepository {
                t.quoted_on, cord.order_no AS customer_order_no, cord.fulfillment, cord.requested_date,
                cord.delivery_address_line1, cord.delivery_address_line2, cord.delivery_city,
                cord.delivery_province_code, cord.delivery_postal_code, t.order_payment, t.deposit_amount,
-               cord.total AS order_total,
+               cord.total AS order_total, t.pickup_total, t.deposit_applied,
                (SELECT SUM(d.deposit_amount) FROM pos_transactions d
                 WHERE d.company_id = t.company_id AND d.customer_order_id = t.customer_order_id
                   AND d.status = 'COMPLETED' AND d.deposit_amount IS NOT NULL
-                  AND d.completed_at <= t.completed_at) AS deposits_to_date
+                  AND (d.id = t.id OR (t.id <> cord.transaction_id
+                       AND (d.completed_at < t.completed_at
+                            OR (d.completed_at = t.completed_at AND d.id < t.id))))) AS deposits_to_date
         FROM pos_transactions t
         LEFT JOIN pos_customer_orders cord ON cord.company_id = t.company_id AND cord.id = t.customer_order_id
         LEFT JOIN pos_transactions pv ON pv.company_id = t.company_id AND pv.id = t.post_void_of_id
@@ -131,7 +133,7 @@ public class PosReceiptRepository {
   }
 
   public List<ReceiptLine> lines(UnitOfWork uow, long companyId, long transactionId) {
-    return Jdbc.queryList(uow, """
+    List<ReceiptLine> lines = Jdbc.queryList(uow, """
         SELECT l.line_no, p.product_no, l.description, l.quantity, u.code AS unit_code, l.unit_price,
                l.discount_percent, l.order_discount_amount, l.line_amount, l.tax_amount, l.sales_staff_id,
                ot.receipt_no AS return_of, l.line_kind, l.price_date,
@@ -151,6 +153,25 @@ public class PosReceiptRepository {
             LineKind.RETURN.name().equals(rs.getString("line_kind")),
             LineKind.PRICE_ADJUSTMENT.name().equals(rs.getString("line_kind")),
             rs.getObject("price_date", java.time.LocalDate.class), rs.getBoolean("other_unit")),
+        companyId, transactionId);
+    if (!lines.isEmpty()) {
+      return lines;
+    }
+    // a pickup (§33.15 step 9e): the customer order's lines it took, as the order priced them
+    return Jdbc.queryList(uow, """
+        SELECT l.line_no, p.product_no, l.description, l.quantity, u.code AS unit_code, l.unit_price,
+               l.discount_percent, l.order_discount_amount, l.line_amount, l.tax_amount, l.sales_staff_id,
+               l.unit_of_measure_id <> p.unit_of_measure_id AS other_unit
+        FROM pos_customer_order_lines l
+        JOIN products p ON p.company_id = l.company_id AND p.id = l.product_id
+        JOIN units_of_measure u ON u.company_id = l.company_id AND u.id = l.unit_of_measure_id
+        WHERE l.company_id = ? AND l.pickup_transaction_id = ? AND l.deleted_at IS NULL
+        ORDER BY l.line_no""",
+        rs -> new ReceiptLine(rs.getInt("line_no"), rs.getString("product_no"), rs.getString("description"),
+            rs.getBigDecimal("quantity"), rs.getString("unit_code"), rs.getBigDecimal("unit_price"),
+            rs.getBigDecimal("discount_percent"), rs.getBigDecimal("order_discount_amount"),
+            rs.getBigDecimal("line_amount"), rs.getBigDecimal("tax_amount"),
+            rs.getObject("sales_staff_id", Long.class), null, false, false, null, rs.getBoolean("other_unit")),
         companyId, transactionId);
   }
 
@@ -308,7 +329,7 @@ public class PosReceiptRepository {
         rs.getString("fulfillment") == null ? null : Fulfillment.valueOf(rs.getString("fulfillment")),
         rs.getObject("requested_date", LocalDate.class), deliveryAddress(rs), rs.getBigDecimal("order_payment"),
         rs.getBigDecimal("deposit_amount"), rs.getBigDecimal("order_total"),
-        rs.getBigDecimal("deposits_to_date"));
+        rs.getBigDecimal("deposits_to_date"), rs.getBigDecimal("pickup_total"), rs.getBigDecimal("deposit_applied"));
   }
 
   /** A delivery's address as printed: its lines, the city with its province and postal code; empty for none. */

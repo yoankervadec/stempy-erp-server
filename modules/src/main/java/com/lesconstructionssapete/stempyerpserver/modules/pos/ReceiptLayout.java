@@ -71,7 +71,8 @@ public final class ReceiptLayout {
       w.large(labels.get("quoteTitle"));
     }
     if (r.order() != null) {
-      w.large(labels.get(r.order().payment() ? "depositTitle" : "orderTitle"));
+      w.large(labels.get(r.order().pickup() != null ? "pickupTitle"
+          : r.order().payment() ? "depositTitle" : "orderTitle"));
     }
     if (r.postVoidOf() != null) {
       w.large(labels.get("postVoid"));
@@ -177,6 +178,11 @@ public final class ReceiptLayout {
         if (r.taxExemption().holder() != null) {
           w.left("  " + labels.get("taxExemptionHolder", Map.of("holder", r.taxExemption().holder())));
         }
+      }
+      Receipt.Pickup pickup = r.order() == null ? null : r.order().pickup();
+      if (pickup != null && pickup.depositApplied().signum() != 0) { // §33.15 step 9e: the deposits pay first
+        w.sides(labels.get("pickupInvoiced"), w.money(pickup.invoiced()), false);
+        w.sides(labels.get("depositApplied"), "-" + w.money(pickup.depositApplied()), false);
       }
       w.largeSides(labels.get("total"), w.money(r.total()));
       if (quote) { // its prices hold; its taxes are the sale's

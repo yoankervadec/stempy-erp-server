@@ -35,6 +35,13 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.InsertC
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartOrderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOrderToPayOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.AddDepositOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOrderNoOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.HoldPickupOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadOrderLinesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordFulfilmentOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ReleasePickupLinesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.events.CustomerOrderLinesPosted;
+import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCountedTendersOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPaymentsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReceiptOperation;
@@ -252,6 +259,15 @@ public class PosModule implements ERPModule {
   }
 
   @Override
+  public void registerEventHandlers(EventBus eventBus, ServiceRegistry serviceRegistry) {
+    // a customer order's delivery posted in the back office (§33.15 step 9e)
+    PosDeliveryService deliveries = new PosDeliveryService(new FindOrderToPayOperation(customerOrderRepository),
+        new RecordFulfilmentOperation(customerOrderRepository, serviceRegistry.get(AuditLog.class)),
+        new LoadSessionAccountsOperation(sessionRepository), serviceRegistry.get(GeneralLedgerApi.class), clock);
+    eventBus.subscribe(CustomerOrderLinesPosted.class, deliveries::onPosted);
+  }
+
+  @Override
   public void registerServices(ServiceRegistry serviceRegistry) {
     service = new PosService(serviceRegistry.get(UnitOfWorkFactory.class), serviceRegistry.get(UsersApi.class),
         serviceRegistry.get(DevicesApi.class), serviceRegistry.get(InventoryApi.class),
@@ -367,8 +383,14 @@ public class PosModule implements ERPModule {
         new FindReturnDaysOperation(returnRepository), new LockPostVoidOriginalOperation(returnRepository),
         new MarkPostVoidOperation(returnRepository, serviceRegistry.get(AuditLog.class)),
         new LoadPastPriceLinesOperation(returnRepository), new FindPriceAdjustmentDaysOperation(returnRepository),
-        serviceRegistry.get(DocumentNumbers.class), new ListQuotesOperation(cartRepository));
+        serviceRegistry.get(DocumentNumbers.class), new ListQuotesOperation(cartRepository),
+        new ReleasePickupLinesOperation(customerOrderRepository));
     AuditLog audit = serviceRegistry.get(AuditLog.class);
+    PosPickupService pickups = new PosPickupService(serviceRegistry.get(UnitOfWorkFactory.class), tills, carts,
+        serviceRegistry.get(CustomersApi.class), serviceRegistry.get(InventoryApi.class),
+        serviceRegistry.get(SalesApi.class), new FindOrderToPayOperation(customerOrderRepository),
+        new FindOrderNoOperation(customerOrderRepository), new LoadOrderLinesOperation(customerOrderRepository),
+        new HoldPickupOperation(customerOrderRepository, audit), clock);
     PosCheckoutService checkout = new PosCheckoutService(serviceRegistry.get(UnitOfWorkFactory.class), tills, carts,
         serviceRegistry.get(SalesApi.class), serviceRegistry.get(GeneralLedgerApi.class),
         serviceRegistry.get(DocumentNumbers.class), serviceRegistry.get(Idempotency.class), clock,
@@ -381,10 +403,13 @@ public class PosModule implements ERPModule {
         new LoadCartOrderOperation(customerOrderRepository),
         new InsertCustomerOrderOperation(customerOrderRepository, audit),
         new InsertCustomerOrderLinesOperation(customerOrderRepository),
-        new FindOrderToPayOperation(customerOrderRepository), new AddDepositOperation(customerOrderRepository, audit));
+        new FindOrderToPayOperation(customerOrderRepository), new AddDepositOperation(customerOrderRepository, audit),
+        pickups, new LoadOrderLinesOperation(customerOrderRepository),
+        new RecordFulfilmentOperation(customerOrderRepository, audit));
     PosCatalogService catalog = new PosCatalogService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
         serviceRegistry.get(ItemsApi.class), clock);
-    new PosCartController(carts, checkout, catalog, serviceRegistry.get(PermissionChecker.class)).register(routes);
+    new PosCartController(carts, checkout, catalog, pickups, serviceRegistry.get(PermissionChecker.class))
+        .register(routes);
 
     entities.register(routes, TRANSACTIONS_PATH, PosTransaction.DEF, TRANSACTION, Action.READ);
     entities.rules(PosTransaction.DEF, rules);
@@ -399,7 +424,8 @@ public class PosModule implements ERPModule {
             PosTransaction.DELIVERY_ADDRESS_LINE2, PosTransaction.DELIVERY_CITY, PosTransaction.DELIVERY_PROVINCE_CODE,
             PosTransaction.DELIVERY_POSTAL_CODE, PosTransaction.DELIVERY_COUNTRY_CODE,
             PosTransaction.DEPOSIT_ORDER_ID, PosTransaction.ORDER_PAYMENT, PosTransaction.DEPOSIT_AMOUNT,
-            PosTransaction.DEPOSIT_APPROVED_BY_EMPLOYEE_ID)
+            PosTransaction.DEPOSIT_APPROVED_BY_EMPLOYEE_ID, PosTransaction.PICKUP_ORDER_ID,
+            PosTransaction.PICKUP_TOTAL, PosTransaction.DEPOSIT_APPLIED)
         .section("discount", 2, PosTransaction.DISCOUNT_PERCENT, PosTransaction.DISCOUNT_AMOUNT,
             PosTransaction.DISCOUNT_REASON_CODE, PosTransaction.DISCOUNT_APPROVED_BY_EMPLOYEE_ID)
         .section("totals", 2, PosTransaction.LINE_DISCOUNT_TOTAL, PosTransaction.ORDER_DISCOUNT_TOTAL,
@@ -460,7 +486,7 @@ public class PosModule implements ERPModule {
         .section("totals", 2, PosCustomerOrder.LINE_DISCOUNT_TOTAL, PosCustomerOrder.ORDER_DISCOUNT_TOTAL,
             PosCustomerOrder.SUBTOTAL, PosCustomerOrder.GST_AMOUNT, PosCustomerOrder.HST_AMOUNT,
             PosCustomerOrder.QST_AMOUNT, PosCustomerOrder.PST_AMOUNT, PosCustomerOrder.TAX_TOTAL,
-            PosCustomerOrder.TOTAL, PosCustomerOrder.DEPOSIT_TOTAL));
+            PosCustomerOrder.TOTAL, PosCustomerOrder.DEPOSIT_TOTAL, PosCustomerOrder.DEPOSIT_APPLIED));
     entities.register(routes, CUSTOMER_ORDER_LINES_PATH, PosCustomerOrderLine.DEF, CUSTOMER_ORDER, Action.READ);
   }
 

@@ -7,10 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.math.BigDecimal;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.AfterAll;
@@ -18,13 +21,19 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.DevicesModule;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.WorkstationController;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.ReservationService;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffModule;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
+import com.lesconstructionssapete.stempyerpserver.platform.scheduler.JobContext;
+import com.lesconstructionssapete.stempyerpserver.platform.scheduler.Scheduler;
+import com.lesconstructionssapete.stempyerpserver.platform.scheduler.TriggerType;
 import com.lesconstructionssapete.stempyerpserver.platform.security.DeviceKeys;
+import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 
 /**
  * Customer orders taken at the till (docs/ARCHITECTURE.md §33.8, §33.15 step
@@ -39,7 +48,12 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.DeviceKeys;
  * a later deposit from a cart of its own, up to what is left; the ledger's
  * DEPOSIT entries out of the customer's balance, the deposits account
  * credited, the X report's deposits, the receipts, the post-void refusal.
- * Planks at 10.00, taxed in Quebec.
+ * Step 9e: a pickup of what is ready (fully reserved), the deposits paying
+ * first and the rest paid, then the rest of the order on account; the
+ * refusals (a line not ready, a cart with lines, a line in another cart, a
+ * delivery order); a voided pickup cart releasing its lines; the X report's
+ * pickups; a deposit applied that won't unapply; a delivery posted in the
+ * back office applying the deposits. Planks at 10.00, taxed in Quebec.
  */
 class PosCustomerOrdersMySqlTest {
 
@@ -380,7 +394,233 @@ class PosCustomerOrdersMySqlTest {
     assertEquals("10.00", money(x.get("sales").get("changeGiven")));
   }
 
+
+  @Test
+  void aPickupTakesWhatIsReadyTheDepositsPayingFirst() throws Exception {
+    long customer = customer("Barn builder", ", \"creditLimit\": \"500\", \"paymentDays\": 30");
+    Till t = openTill(supervisor, MILL_SITE, mill, "MILL");
+    // 4 planks from the yard, 3 from the shed (short of stock: not ready); 20.00 down
+    long id = cart(t, customer, "4");
+    JsonNode before = cartOf(t, id);
+    ok(200, pos("PATCH", CARTS + "/" + id, t, """
+        {"version": %d, "isOrder": true,
+         "lines": [{"id": %d}, {"productId": %d, "quantity": "3", "locationId": %d}]}"""
+        .formatted(before.get("version").asLong(), before.get("lines").get(0).get("id").asLong(), plank,
+            MILL_SHED)));
+    ok(200, pos("POST", CARTS + "/" + id + "/payments", t, pay(cash, "20.00")));
+    long orderId = ok(200, pos("POST", CARTS + "/" + id + "/complete", t, "{}")).get("cart").get("customerOrderId")
+        .asLong();
+    String orderNo = ok(200, send("GET", PosModule.CUSTOMER_ORDERS_PATH + "/" + orderId, null, admin))
+        .get("orderNo").asText();
+    runJob();
+
+    // the order as a pickup sees it: the yard's line ready, the shed's not
+    JsonNode view = ok(200, pos("GET", CARTS + "/pickup?orderNo=" + orderNo, t, null));
+    assertEquals(orderId, id(view));
+    assertEquals("20.00", money(view.get("depositsHeld")));
+    assertEquals("60.48", money(view.get("balance"))); // 80.48 less 20.00
+    JsonNode lines = view.get("lines");
+    assertTrue(lines.get(0).get("ready").asBoolean(), view.toString());
+    assertFalse(lines.get(1).get("ready").asBoolean(), view.toString());
+    long yardLine = id(lines.get(0));
+    long shedLine = id(lines.get(1));
+
+    // a pickup is a cart of its own, of what is ready
+    long busy = cart(t, null, "1");
+    assertCode(409, "PICKUP_ALONE", pos("POST", CARTS + "/" + busy + "/pickup", t, "{\"orderId\": %d}"
+        .formatted(orderId)));
+    ok(200, pos("POST", CARTS + "/" + busy + "/void", t, "{\"reasonCode\": \"MISTAKE\"}"));
+    long first = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
+    assertEquals(List.of("lineIds[0]:LINE_NOT_READY"), errors(pos("POST", CARTS + "/" + first + "/pickup", t,
+        "{\"orderId\": %d, \"lineIds\": [%d]}".formatted(orderId, shedLine))));
+    // taken by a cart, a line is no other's until that cart lets go of it
+    ok(200, pos("POST", CARTS + "/" + first + "/pickup", t, "{\"orderId\": %d}".formatted(orderId)));
+    Till t2 = openTill(supervisor, MILL_SITE, mill, "MILL");
+    long pickup = id(ok(201, pos("POST", CARTS, t2, "{}")).get("cart"));
+    assertEquals(List.of("lineIds[0]:LINE_IN_ANOTHER_CART"), errors(pos("POST", CARTS + "/" + pickup + "/pickup",
+        t2, "{\"orderId\": %d, \"lineIds\": [%d]}".formatted(orderId, yardLine))));
+    ok(200, pos("POST", CARTS + "/" + first + "/void", t, "{\"reasonCode\": \"MISTAKE\"}"));
+    t = t2;
+    JsonNode held = ok(200, pos("POST", CARTS + "/" + pickup + "/pickup", t, "{\"orderId\": %d, \"lineIds\": [%d]}"
+        .formatted(orderId, yardLine))).get("cart");
+    assertEquals(customer, held.get("customerId").asLong()); // the order's
+    assertEquals("45.99", money(held.get("pickupTotal"))); // the yard's 40.00 taxed
+    assertEquals("20.00", money(held.get("depositApplied")));
+    assertEquals("25.99", money(held.get("total")));
+
+    ok(200, pos("POST", CARTS + "/" + pickup + "/payments", t, pay(cash, "26.00"))); // cash in nickels: 0.01 of rounding
+    JsonNode done = ok(200, pos("POST", CARTS + "/" + pickup + "/complete", t, "{}")).get("cart");
+    assertEquals("COMPLETED", done.get("status").asText());
+    assertEquals(orderId, done.get("customerOrderId").asLong());
+    assertEntry(done.get("journalEntryId").asLong(), Map.of(till, "26.00", deposits, "20.00"), null);
+    assertEquals("0.01", money(done.get("cashRounding")));
+    JsonNode co = ok(200, send("GET", PosModule.CUSTOMER_ORDERS_PATH + "/" + orderId, null, admin));
+    assertEquals("PARTLY_FULFILLED", co.get("status").asText());
+    assertEquals("20.00", money(co.get("depositApplied")));
+    JsonNode fulfilled = orderLines(orderId).get(0);
+    assertFalse(fulfilled.get("invoiceNo").isNull(), fulfilled.toString());
+    assertEquals(LocalDate.now().toString(), fulfilled.get("fulfilledOn").asText());
+    // the invoice, paid by the deposit and the cash: nothing owed
+    List<String> ledger = ledger(customer);
+    assertTrue(ledger.contains("DEPOSIT:-20.00") && ledger.contains("INVOICE:45.99"), ledger.toString());
+    assertEquals("0.00", money(ok(200, send("GET", "/sales/reports/customer-balance?customerId=" + customer, null,
+        admin)).get("balance")));
+    // a deposit applied stays applied
+    long deposit = ledgerRows(customer).stream().filter(e -> e.get("entryType").asText().equals("DEPOSIT"))
+        .findFirst().map(PosCustomerOrdersMySqlTest::id).orElseThrow();
+    assertCode(409, "DEPOSIT_APPLIED", send("POST", com.lesconstructionssapete.stempyerpserver.modules.sales
+        .SalesModule.LEDGER_PATH + "/" + deposit + "/unapply", null, admin));
+
+    String receipt = ok(200, pos("POST", CARTS + "/" + pickup + "/receipts", t, "{\"language\": \"en\"}"))
+        .get("layout").get("plain").asText();
+    for (String expected : List.of("P I C K U P", "Customer order " + orderNo, "2x6x12", "Invoiced", "45.99",
+        "Deposits applied", "-20.00", "2 5 . 9 9")) {
+      assertTrue(receipt.contains(expected), expected + " in\n" + receipt);
+    }
+    assertCode(409, "ORDER_RECEIPT", pos("POST", PosReturnController.RECEIPTS_PATH + "/" + pickup + "/post-void", t,
+        "{\"reasonCode\": \"MISTAKE\"}"));
+    JsonNode x = ok(200, pos("GET", DRAWER + "/x-report", t, null)).get("sales");
+    assertEquals(1, x.get("pickups").get("transactions").asInt(), x.toString());
+    assertEquals("45.99", money(x.get("pickups").get("total")));
+    assertEquals("20.00", money(x.get("pickups").get("depositApplied")));
+
+    // the shed restocked: the rest, on account
+    long journal = id(ok(201, send("POST", "/inventory/journals", """
+        {"postingDate": "%s", "description": "Restock", "lines": [
+         {"lineType": "OPENING", "productId": %d, "locationId": %d, "quantity": "10", "unitCost": "4.00"}]}"""
+        .formatted(LocalDate.now(), plank, MILL_SHED), admin)));
+    ok(200, send("POST", "/inventory/journals/" + journal + "/post", null, admin));
+    runJob();
+    long rest = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
+    JsonNode restCart = ok(200, pos("POST", CARTS + "/" + rest + "/pickup", t, "{\"orderId\": %d}"
+        .formatted(orderId))).get("cart");
+    assertEquals("34.49", money(restCart.get("total"))); // no deposit left to apply
+    ok(200, pos("POST", CARTS + "/" + rest + "/payments", t, pay(onAccount, "34.49")));
+    JsonNode charged = ok(200, pos("POST", CARTS + "/" + rest + "/complete", t, "{}")).get("cart");
+    assertEquals("34.49", money(charged.get("onAccountAmount")));
+    assertEquals("FULFILLED", ok(200, send("GET", PosModule.CUSTOMER_ORDERS_PATH + "/" + orderId, null, admin))
+        .get("status").asText());
+    assertEquals("34.49", money(ok(200, send("GET", "/sales/reports/customer-balance?customerId=" + customer, null,
+        admin)).get("balance")));
+    assertCode(409, "CUSTOMER_ORDER_NOT_OPEN", pos("POST", CARTS + "/" + id(ok(201, pos("POST", CARTS, t, "{}"))
+        .get("cart")) + "/pickup", t, "{\"orderId\": %d}".formatted(orderId)));
+  }
+
+  @Test
+  void aDeliveryIsPostedInTheBackOfficeItsDepositsApplied() throws Exception {
+    long customer = id(ok(201, send("POST", "/masterdata/customers", """
+        {"name": "Roofer", "currencyId": %d, "addressLine1": "5 Main St", "city": "Laval",
+         "countryCode": "CA", "provinceCode": "QC", "postalCode": "H7N 1A1"}""".formatted(cad), admin)));
+    Till t = openTill(cashierRole, MILL_SITE, mill, "MILL");
+    long id = cart(t, customer, "2");
+    ok(200, pos("PATCH", CARTS + "/" + id, t, "{\"version\": %d, \"isOrder\": true, \"fulfillment\": \"DELIVERY\"}"
+        .formatted(cartOf(t, id).get("version").asLong())));
+    ok(200, pos("POST", CARTS + "/" + id + "/payments", t, pay(cash, "10.00")));
+    long orderId = ok(200, pos("POST", CARTS + "/" + id + "/complete", t, "{}")).get("cart").get("customerOrderId")
+        .asLong();
+    runJob();
+    // not picked up at the till
+    long pickup = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
+    assertCode(409, "NOT_A_PICKUP", pos("POST", CARTS + "/" + pickup + "/pickup", t, "{\"orderId\": %d}"
+        .formatted(orderId)));
+
+    // posted in the back office: its invoice, the deposit applied to it, the order fulfilled
+    long salesOrder = orderLines(orderId).get(0).get("salesOrderId").asLong();
+    ok(200, send("POST", "/sales/orders/" + salesOrder + "/post", null, admin));
+    JsonNode co = ok(200, send("GET", PosModule.CUSTOMER_ORDERS_PATH + "/" + orderId, null, admin));
+    assertEquals("FULFILLED", co.get("status").asText());
+    assertEquals("10.00", money(co.get("depositApplied")));
+    assertFalse(orderLines(orderId).get(0).get("invoiceNo").isNull(), orderLines(orderId).toString());
+    List<String> ledger = ledger(customer);
+    assertTrue(ledger.contains("DEPOSIT:-10.00") && ledger.contains("INVOICE:23.00"), ledger.toString());
+    assertEquals("13.00", money(ok(200, send("GET", "/sales/reports/customer-balance?customerId=" + customer, null,
+        admin)).get("balance")));
+  }
+
   // ---- helpers ----
+
+  /** The reservations job, run once now. */
+  private static void runJob() throws Exception {
+    stack.services().get(Scheduler.class).jobType(ReservationService.ALLOCATE_JOB).orElseThrow().job()
+        .execute(new JobContext() {
+          @Override
+          public long runId() {
+            return 0;
+          }
+
+          @Override
+          public long scheduleId() {
+            return 0;
+          }
+
+          @Override
+          public String scheduleName() {
+            return "test";
+          }
+
+          @Override
+          public String jobKey() {
+            return ReservationService.ALLOCATE_JOB;
+          }
+
+          @Override
+          public TriggerType trigger() {
+            return TriggerType.MANUAL;
+          }
+
+          @Override
+          public int attempt() {
+            return 1;
+          }
+
+          @Override
+          public Instant scheduledFor() {
+            return Instant.now();
+          }
+
+          @Override
+          public OptionalLong companyId() {
+            return OptionalLong.empty();
+          }
+
+          @Override
+          public OptionalLong requestedBy() {
+            return OptionalLong.empty();
+          }
+
+          @Override
+          public RequestContext requestContext() {
+            return new RequestContext("job-test", 1, 0, Set.of());
+          }
+
+          @Override
+          public JsonNode parameters() {
+            return JsonNodeFactory.instance.objectNode();
+          }
+
+          @Override
+          public boolean isCancelled() {
+            return false;
+          }
+
+          @Override
+          public void throwIfCancelled() {
+          }
+
+          @Override
+          public void setResultSummary(String summary) {
+          }
+        });
+  }
+
+  /** A customer's ledger entries in order. */
+  private static List<JsonNode> ledgerRows(long customerId) throws Exception {
+    List<JsonNode> out = new ArrayList<>();
+    ok(200, send("QUERY", com.lesconstructionssapete.stempyerpserver.modules.sales.SalesModule.LEDGER_PATH, """
+        {"where": {"field": "customerId", "op": "equals", "value": %d}, "sort": [{"field": "id"}]}"""
+        .formatted(customerId), admin)).get("data").forEach(out::add);
+    return out;
+  }
 
   /** A customer's ledger entries in order: type and amount. */
   private static List<String> ledger(long customerId) throws Exception {
@@ -410,7 +650,9 @@ class PosCustomerOrdersMySqlTest {
       }
     });
     assertEquals(debits, d, entry.toString());
-    assertEquals(credits, c, entry.toString());
+    if (credits != null) {
+      assertEquals(credits, c, entry.toString());
+    }
   }
 
   private record Till(long workstationId, String key, long registerId, String token, long employeeId,
@@ -429,9 +671,14 @@ class PosCustomerOrdersMySqlTest {
   }
 
   private static long customer(String name) throws Exception {
+    return customer(name, "");
+  }
+
+  /** A customer, with more fields (", \"creditLimit\": ..."). */
+  private static long customer(String name, String more) throws Exception {
     return id(ok(201, send("POST", "/masterdata/customers", """
-        {"name": "%s", "currencyId": %d, "countryCode": "CA", "provinceCode": "QC", "postalCode": "H2X 1Y4"}"""
-        .formatted(name, cad), admin)));
+        {"name": "%s", "currencyId": %d, "countryCode": "CA", "provinceCode": "QC", "postalCode": "H2X 1Y4"%s}"""
+        .formatted(name, cad, more), admin)));
   }
 
   /** A cart of planks, to the customer (null: the walk-in). */

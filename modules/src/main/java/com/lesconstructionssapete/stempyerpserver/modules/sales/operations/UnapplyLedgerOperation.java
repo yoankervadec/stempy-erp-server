@@ -25,7 +25,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
  * of an entry ({@code entryId}). Each gives both its entries back what it
  * settled and stays, marked unapplied. The entries are locked first, in the
  * order of their ids, then the applications, as ApplyLedgerEntryOperation
- * does. A payment's reversal holds its payment for good: ENTRY_REVERSED.
+ * does. A payment's reversal holds its payment for good: ENTRY_REVERSED; a
+ * deposit its customer order's invoice (§33.15 step 9e): DEPOSIT_APPLIED.
  * Returns how many were undone.
  */
 public class UnapplyLedgerOperation implements Operation<UnapplyLedgerOperation.Input, Integer> {
@@ -103,6 +104,10 @@ public class UnapplyLedgerOperation implements Operation<UnapplyLedgerOperation.
         throw new ConflictException("ENTRY_REVERSED",
             "A reversed payment stays applied to its reversal; the payment can't be applied again");
       }
+      if (deposit(entries.get(a.entryId())) || deposit(entries.get(a.appliedToEntryId()))) {
+        throw new ConflictException("DEPOSIT_APPLIED", "A deposit stays applied to its customer order's invoice:"
+            + " its GL entry moved it out of the deposits account");
+      }
     }
     WriteContext ctx = new WriteContext(companyId, in.userId(), in.at());
     Map<Long, BigDecimal> open = new HashMap<>();
@@ -120,6 +125,10 @@ public class UnapplyLedgerOperation implements Operation<UnapplyLedgerOperation.
       }
     });
     return undo.size();
+  }
+
+  private static boolean deposit(LedgerRow e) {
+    return e != null && e.type() == LedgerEntryType.DEPOSIT;
   }
 
   private static boolean reversal(LedgerRow e) {
