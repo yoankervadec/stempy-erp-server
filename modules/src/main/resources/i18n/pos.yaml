@@ -1672,7 +1672,7 @@ receipt.depositTransferred:
 error.CHANGE_ALONE:
   fr: "Une modification de commande se fait dans un panier à elle seule"
 error.NOTHING_TO_CHANGE:
-  fr: "Rien à modifier : aucune ligne à annuler et aucun acompte en trop"
+  fr: "Rien à modifier : aucune ligne annulée ou ajoutée et aucun acompte en trop"
 error.LINE_CANCELLED:
   fr: "Cette ligne est annulée"
 error.ORDER_CHANGED:
@@ -1693,3 +1693,30 @@ posSetup.section.customerOrders:
 posSetup.field.orderChangesAnyStore:
   en: Orders changed at any store
   fr: Commandes modifiées dans tout magasin
+posTransaction.field.changeOpenTotal:
+  en: Open lines left
+  fr: Lignes ouvertes restantes
+posTransaction.field.changeDepositsHeld:
+  en: Deposits held
+  fr: Acomptes détenus
+posTransactionLine.field.replacesOrderLineId:
+  en: Replaces order line
+  fr: Remplace la ligne de commande
+posCustomerOrderLine.field.addedTransactionId:
+  en: Added by cart
+  fr: Ajoutée par le panier
+posCustomerOrderLine.field.replacedByLineId:
+  en: Replaced by line
+  fr: Remplacée par la ligne
+postedCustomerOrderLine.field.addedTransactionId:
+  en: Added by cart
+  fr: Ajoutée par le panier
+postedCustomerOrderLine.field.replacedByLineId:
+  en: Replaced by line
+  fr: Remplacée par la ligne
+error.REPLACEMENT_FIXED:
+  fr: "Une ligne remplacée garde son produit, son unité et sa quantité : annulez-la et ajoutez-en une autre"
+error.NOT_A_LINE_OF_THE_CHANGE:
+  fr: "Cette ligne n'est pas une ligne de la commande remplacée par ce panier"
+error.REASON_REQUIRED:
+  fr: "Les lignes annulées demandent une raison : choisissez la modification de nouveau avec une raison"

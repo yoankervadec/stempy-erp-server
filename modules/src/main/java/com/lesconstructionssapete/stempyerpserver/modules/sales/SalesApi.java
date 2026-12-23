@@ -272,6 +272,16 @@ public interface SalesApi {
    */
   boolean cancelOrderLines(UnitOfWork uow, RequestContext rc, long salesOrderId, List<Long> lineIds, String reason);
 
+  /**
+   * Lines added to a customer order's open sales order with their customer
+   * order lines (§33.15 step 9f2), as the cart priced them, after its last:
+   * taxed on {@code date} at the order's place of supply, its totals
+   * raised, reserved at once. 409 ORDER_NOT_OPEN, PART_OF_A_CUSTOMER_ORDER,
+   * PLACE_OF_SUPPLY_REQUIRED. Returns the lines' ids in the order given.
+   */
+  List<Long> addOrderLines(UnitOfWork uow, RequestContext rc, long salesOrderId, List<OrderLineToPlace> lines,
+      LocalDate date);
+
   record PostedOrderLines(PostedSale sale, BigDecimal depositApplied, boolean orderDone) {
   }
 

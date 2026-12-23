@@ -52,7 +52,8 @@ public class PosCheckoutRepository {
       String placeOfSupply, Long locationId, BigDecimal discountPercent, BigDecimal discountAmount,
       String discountReasonCode, BigDecimal lineDiscountTotal, BigDecimal orderDiscountTotal, BigDecimal subtotal,
       BigDecimal taxTotal, BigDecimal total, String taxExemptionCode, String taxExemptionNumber,
-      String taxExemptionHolder) {
+      String taxExemptionHolder, BigDecimal gstAmount, BigDecimal hstAmount, BigDecimal qstAmount,
+      BigDecimal pstAmount) {
   }
 
   /** A cart's live line as its invoice line takes it. */
@@ -61,7 +62,8 @@ public class PosCheckoutRepository {
       long unitOfMeasureId, BigDecimal unitQuantity, BigDecimal stockQuantity, BigDecimal listPrice,
       BigDecimal unitPrice, String priceOverrideReasonCode, BigDecimal discountPercent, BigDecimal discountAmount,
       String discountReasonCode, BigDecimal orderDiscountAmount, String taxCategoryCode, BigDecimal lineAmount,
-      BigDecimal taxAmount, Long salesStaffId, LocalDate priceDate, String priceDateReasonCode) {
+      BigDecimal taxAmount, Long salesStaffId, LocalDate priceDate, String priceDateReasonCode,
+      Long replacesOrderLineId) {
   }
 
   /**
@@ -167,7 +169,9 @@ public class PosCheckoutRepository {
             PosTransaction.DISCOUNT_REASON_CODE.get(t), PosTransaction.LINE_DISCOUNT_TOTAL.get(t),
             PosTransaction.ORDER_DISCOUNT_TOTAL.get(t), PosTransaction.SUBTOTAL.get(t),
             PosTransaction.TAX_TOTAL.get(t), PosTransaction.TOTAL.get(t), PosTransaction.TAX_EXEMPTION_CODE.get(t),
-            PosTransaction.TAX_EXEMPTION_NUMBER.get(t), PosTransaction.TAX_EXEMPTION_HOLDER.get(t)));
+            PosTransaction.TAX_EXEMPTION_NUMBER.get(t), PosTransaction.TAX_EXEMPTION_HOLDER.get(t),
+            PosTransaction.GST_AMOUNT.get(t), PosTransaction.HST_AMOUNT.get(t), PosTransaction.QST_AMOUNT.get(t),
+            PosTransaction.PST_AMOUNT.get(t)));
   }
 
   public List<CompletingLine> completingLines(UnitOfWork uow, long companyId, long transactionId) {
@@ -186,7 +190,7 @@ public class PosCheckoutRepository {
             PosTransactionLine.ORDER_DISCOUNT_AMOUNT.get(l), PosTransactionLine.TAX_CATEGORY_CODE.get(l),
             PosTransactionLine.LINE_AMOUNT.get(l), PosTransactionLine.TAX_AMOUNT.get(l),
             PosTransactionLine.SALES_STAFF_ID.get(l), PosTransactionLine.PRICE_DATE.get(l),
-            PosTransactionLine.PRICE_DATE_REASON_CODE.get(l)))
+            PosTransactionLine.PRICE_DATE_REASON_CODE.get(l), PosTransactionLine.REPLACES_ORDER_LINE_ID.get(l)))
         .toList();
   }
 

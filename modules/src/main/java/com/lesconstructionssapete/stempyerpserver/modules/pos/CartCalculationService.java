@@ -31,6 +31,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Items
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.CartStore;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartStoreOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOrderToPayOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadLinesToCopyOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCustomerOrderRepository.LineToCopy;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReturnOriginalsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Price;
@@ -150,11 +152,14 @@ public class CartCalculationService implements DocumentRules {
   private final CartDiscounts discounts;
   private final CartReturns returns;
   private final FindOrderToPayOperation findOrder;
+  private final LoadLinesToCopyOperation loadCopies;
 
   public CartCalculationService(ItemsApi items, PricingApi pricing, TaxApi taxes, CustomersApi customers,
       StaffApi staff, InventoryApi inventory, CompanyApi company, SalesApi sales, FindCartStoreOperation findStore,
-      LoadReturnOriginalsOperation loadReturnOriginals, FindOrderToPayOperation findOrder) {
+      LoadReturnOriginalsOperation loadReturnOriginals, FindOrderToPayOperation findOrder,
+      LoadLinesToCopyOperation loadCopies) {
     this.findOrder = findOrder;
+    this.loadCopies = loadCopies;
     this.items = items;
     this.pricing = pricing;
     this.taxes = taxes;
@@ -228,20 +233,17 @@ public class CartCalculationService implements DocumentRules {
           Money.of(pickupTotal.subtract(applied == null ? BigDecimal.ZERO : applied), c)));
       return;
     }
-    if (draft.get(PosTransaction.CHANGE_ORDER_ID.name()) instanceof Long) {
-      // a change (§33.15 step 9f1): nothing sold; due, the deposits it refunds (below zero), if any
-      BigDecimal refund = draft.decimal(PosTransaction.DEPOSIT_REFUND.name());
-      draft.currency(PosTransaction.TOTAL.name()).ifPresent(c -> draft.set(PosTransaction.TOTAL.name(),
-          Money.of(refund == null ? BigDecimal.ZERO : refund.negate(), c)));
-      return;
-    }
-    Optional<SiteInfo> site = site(uow, rc, draft);
+    // a change of a customer order (§33.15 steps 9f1, 9f2): its lines are the order's, at its store's site,
+    // taxed where the order is supplied (the order-change route set the cart's place, exemption and location)
+    Long changeOrderId = draft.get(PosTransaction.CHANGE_ORDER_ID.name()) instanceof Long o ? o : null;
+    boolean change = changeOrderId != null;
+    Optional<SiteInfo> site = change ? orderSite(uow, rc, changeOrderId) : site(uow, rc, draft);
     if (draft.get(PosTransaction.CURRENCY_ID.name()) == null) {
       company.baseCurrencyId(uow, rc.companyId()).ifPresent(id -> draft.set(PosTransaction.CURRENCY_ID.name(), id));
     }
     boolean moved = draft.id().isPresent() && draft.get(PosTransaction.LOCATION_ID.name()) == null
         && draft.get(PosTransaction.PLACE_OF_SUPPLY.name()) == null; // a quote resumed at another store
-    if (draft.id().isEmpty() || moved) {
+    if (!change && (draft.id().isEmpty() || moved)) {
       site.ifPresent(s -> {
         draft.set(PosTransaction.PLACE_OF_SUPPLY.name(), s.placeOfSupply());
         draft.set(PosTransaction.LOCATION_ID.name(), s.defaultLocationId());
@@ -252,7 +254,9 @@ public class CartCalculationService implements DocumentRules {
         draft.set(PosTransaction.SALES_STAFF_ID.name(), draft.get(PosTransaction.OPENED_BY_EMPLOYEE_ID.name()));
       }
     }
-    fillOrder(uow, rc, draft, site);
+    if (!change) {
+      fillOrder(uow, rc, draft, site);
+    }
     if (draft.get(PosTransaction.DEPOSIT_ORDER_ID.name()) instanceof Long orderId
         && draft.get(PosTransaction.CUSTOMER_ID.name()) == null) { // a deposit: the order's customer
       findOrder.execute(uow, new FindOrderToPayOperation.Input(rc.companyId(), orderId, false))
@@ -270,10 +274,15 @@ public class CartCalculationService implements DocumentRules {
     Map<Long, Price> lowest = lowestPrices(uow, rc, draft, products);
     Map<LocalDate, Map<Long, Price>> past = pastPrices(uow, rc, draft, products);
     Long currencyId = draft.get(PosTransaction.CURRENCY_ID.name()) instanceof Long id ? id : null;
+    Map<Long, LineToCopy> copies = change ? copies(uow, rc, draft) : Map.of();
     for (int i = 0; i < draft.size(LINES); i++) {
       draft.set(LINES, i, PosTransactionLine.LINE_NO.name(), (long) i + 1);
       ProductInfo p = product(draft, i, products);
-      if (p != null && CartReturns.isNoReceipt(draft, i)) {
+      LineToCopy copy = draft.get(LINES, i, PosTransactionLine.REPLACES_ORDER_LINE_ID.name()) instanceof Long r
+          ? copies.get(r) : null;
+      if (p != null && copy != null) {
+        fillReplacement(draft, i, copy);
+      } else if (p != null && CartReturns.isNoReceipt(draft, i)) {
         fillNoReceipt(draft, i, p, units.get(p.id()), lowest.get(p.id()), currencyId);
       } else if (p != null && !CartReturns.isCredit(draft, i)) {
         LocalDate on = pastPriceDate(draft, i, rc.today());
@@ -299,10 +308,25 @@ public class CartCalculationService implements DocumentRules {
       lineDiscounts = lineDiscounts.plus(off);
       afterLine.add(gross.minus(off));
     }
-    Money orderDiscount = Discounts.discount(Discounts.positiveTotal(subtotal, afterLine),
+    // a line replacing one of the order's keeps its share of the order's discount as taken (step 9f2)
+    List<Money> spreadable = new ArrayList<>(afterLine);
+    Map<Integer, Money> fixedShares = new HashMap<>();
+    for (int i = 0; i < draft.size(LINES); i++) {
+      LineToCopy copy = draft.get(LINES, i, PosTransactionLine.REPLACES_ORDER_LINE_ID.name()) instanceof Long r
+          ? copies.get(r) : null;
+      if (copy != null && afterLine.get(i) != null) {
+        spreadable.set(i, null);
+        Money share = Money.of(copy.orderDiscountAmount() == null ? BigDecimal.ZERO : copy.orderDiscountAmount(),
+            currency.get());
+        fixedShares.put(i, share);
+      }
+    }
+    Money orderDiscount = Discounts.discount(Discounts.positiveTotal(subtotal, spreadable),
         draft.decimal(PosTransaction.DISCOUNT_PERCENT.name()), draft.decimal(PosTransaction.DISCOUNT_AMOUNT.name()));
-    List<Money> shares = Discounts.spread(orderDiscount, afterLine);
+    List<Money> shares = new ArrayList<>(Discounts.spread(orderDiscount, spreadable));
+    fixedShares.forEach(shares::set);
     draft.set(PosTransaction.LINE_DISCOUNT_TOTAL.name(), lineDiscounts);
+    // the cart's own discount: the shares kept are the order's, approved when it was taken (the limits read this)
     draft.set(PosTransaction.ORDER_DISCOUNT_TOTAL.name(), orderDiscount);
     List<TaxLine> taxLines = new ArrayList<>();
     List<TaxLine> noReceiptLines = new ArrayList<>(); // what they credit, above zero: taxed as their credit note
@@ -374,8 +398,82 @@ public class CartCalculationService implements DocumentRules {
         total = total.plus(Money.of(draft.decimal(f), currency.get()));
       }
     }
+    if (change) {
+      total = changeDue(draft, total);
+    }
     draft.set(PosTransaction.TOTAL.name(), total);
     site.ifPresent(s -> availability(uow, rc, draft, s, products));
+  }
+
+  /**
+   * A change's total (§33.15 steps 9f1, 9f2): the order's open lines it
+   * leaves, plus its own lines, less the order's deposits held, as the
+   * order-change route saw them. Above zero, what is left to pay on the
+   * order: what is paid now is a deposit. Below zero, what the deposits hold
+   * beyond: refunded (depositRefund, the total) or, with a transferOrderId,
+   * transferred (transferAmount, the total zero).
+   */
+  private static Money changeDue(Draft draft, Money lines) {
+    BigDecimal open = draft.decimal(PosTransaction.CHANGE_OPEN_TOTAL.name());
+    BigDecimal held = draft.decimal(PosTransaction.CHANGE_DEPOSITS_HELD.name());
+    Money due = lines.plus(Money.of(open == null ? BigDecimal.ZERO : open, lines.currency()))
+        .minus(Money.of(held == null ? BigDecimal.ZERO : held, lines.currency())).rounded();
+    boolean transfer = draft.get(PosTransaction.TRANSFER_ORDER_ID.name()) instanceof Long;
+    Money excess = due.amount().signum() < 0 ? due.negate() : null;
+    draft.set(PosTransaction.DEPOSIT_REFUND.name(), excess != null && !transfer ? excess : null);
+    draft.set(PosTransaction.TRANSFER_AMOUNT.name(), excess != null && transfer ? excess : null);
+    return excess != null && transfer ? Money.zero(lines.currency()) : due;
+  }
+
+  /** The order lines the change cart's lines replace, by id. */
+  private Map<Long, LineToCopy> copies(UnitOfWork uow, RequestContext rc, Draft draft) {
+    Set<Long> ids = new LinkedHashSet<>();
+    for (int i = 0; i < draft.size(LINES); i++) {
+      if (draft.get(LINES, i, PosTransactionLine.REPLACES_ORDER_LINE_ID.name()) instanceof Long r) {
+        ids.add(r);
+      }
+    }
+    return ids.isEmpty() ? Map.of() : loadCopies.execute(uow, new LoadLinesToCopyOperation.Input(rc.companyId(),
+        ids));
+  }
+
+  /**
+   * A line replacing one of the order's (§33.15 step 9f2): its description,
+   * unit, conversion, tax category and list price the line's as taken; its
+   * price as taken unless the cashier gives another (an override against
+   * that list price, the usual limits and reason), its discounts as given.
+   */
+  private static void fillReplacement(Draft draft, int i, LineToCopy copy) {
+    draft.set(LINES, i, PosTransactionLine.DESCRIPTION.name(), copy.description());
+    draft.set(LINES, i, PosTransactionLine.LINE_KIND.name(), LineKind.SALE);
+    if (draft.get(LINES, i, PosTransactionLine.UNIT_OF_MEASURE_ID.name()) == null) {
+      draft.set(LINES, i, PosTransactionLine.UNIT_OF_MEASURE_ID.name(), copy.unitOfMeasureId());
+    }
+    draft.set(LINES, i, PosTransactionLine.UNIT_QUANTITY.name(), copy.unitQuantity());
+    draft.set(LINES, i, PosTransactionLine.STOCK_QUANTITY.name(), copy.stockQuantity());
+    draft.set(LINES, i, PosTransactionLine.TAX_CATEGORY_CODE.name(), copy.taxCategoryCode());
+    draft.set(LINES, i, PosTransactionLine.PRICE_UNIT_PRICE.name(), copy.listPrice());
+    draft.set(LINES, i, PosTransactionLine.LIST_PRICE.name(), copy.listPrice());
+    BigDecimal given = draft.decimal(LINES, i, PosTransactionLine.UNIT_PRICE.name());
+    BigDecimal price = given != null ? given : copy.unitPrice();
+    draft.set(LINES, i, PosTransactionLine.UNIT_PRICE.name(), price);
+    if (given == null) { // the copy just made: the line's override and discounts as taken
+      draft.set(LINES, i, PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name(), copy.priceOverrideReasonCode());
+      draft.set(LINES, i, PosTransactionLine.DISCOUNT_PERCENT.name(), copy.discountPercent());
+      draft.set(LINES, i, PosTransactionLine.DISCOUNT_AMOUNT.name(), copy.discountPercent() != null ? null
+          : copy.discountAmount());
+      draft.set(LINES, i, PosTransactionLine.DISCOUNT_REASON_CODE.name(), copy.discountReasonCode());
+    }
+    if (copy.listPrice() != null && price != null && price.compareTo(copy.listPrice()) == 0) {
+      draft.set(LINES, i, PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name(), (Object) null);
+    }
+  }
+
+  /** The site of the store that took the order: a change's lines come from there. */
+  private Optional<SiteInfo> orderSite(UnitOfWork uow, RequestContext rc, long orderId) {
+    return findOrder.execute(uow, new FindOrderToPayOperation.Input(rc.companyId(), orderId, false))
+        .flatMap(o -> findStore.execute(uow, new FindCartStoreOperation.Input(rc.companyId(), o.storeId())))
+        .map(s -> inventory.sites(uow, rc.companyId(), List.of(s.siteId())).get(s.siteId()));
   }
 
   /** The header fields only an order takes (§33.15 step 9d1). */
@@ -793,7 +891,8 @@ public class CartCalculationService implements DocumentRules {
     }
     checkUnits(uow, rc, draft, products, v);
     discounts.validate(uow, rc, draft, v);
-    returns.validate(uow, rc, draft, site(uow, rc, draft).orElse(null), v);
+    returns.validate(uow, rc, draft, (draft.get(PosTransaction.CHANGE_ORDER_ID.name()) instanceof Long changed
+        ? orderSite(uow, rc, changed) : site(uow, rc, draft)).orElse(null), v);
     String customerField = PosTransaction.CUSTOMER_ID.name();
     if (draft.get(customerField) instanceof Long id && !id.equals(draft.stored(customerField))) {
       customers.customer(uow, rc.companyId(), id).filter(c -> !c.isEnabled()).ifPresent(c -> v.add(customerField,
@@ -811,17 +910,74 @@ public class CartCalculationService implements DocumentRules {
   }
 
   /**
-   * A change of a customer order (§33.15 step 9f1), set by POST
-   * /pos/carts/{id}/order-change: a cart of its own (lines, accountPayment,
+   * A change of a customer order (§33.15 steps 9f1, 9f2), set by POST
+   * /pos/carts/{id}/order-change: a cart of its own (accountPayment,
    * depositOrderId, isOrder, isQuote: CHANGE_ALONE), its customer the
-   * order's (customerId: ORDER_OTHER_CUSTOMER).
+   * order's (customerId: ORDER_OTHER_CUSTOMER), no discount of its own
+   * (discountPercent, discountAmount: NOT_APPLICABLE). Its lines (step 9f2):
+   * sale lines (lines[i].lineKind: NOT_IN_AN_ORDER) of an order still open
+   * (lines: CUSTOMER_ORDER_NOT_OPEN), sourced at the site of the order's
+   * store (CartReturns). A line replacing one of the order's: a line the
+   * cart holds, once (replacesOrderLineId: NOT_A_LINE_OF_THE_CHANGE), its
+   * product, unit and quantity the line's (REPLACEMENT_FIXED: cancel it and
+   * add another instead). Outside a change, replacesOrderLineId is
+   * NOT_APPLICABLE.
    */
   private void checkChange(UnitOfWork uow, RequestContext rc, Draft draft, Validation v) {
+    String replacesField = PosTransactionLine.REPLACES_ORDER_LINE_ID.name();
     if (!(draft.get(PosTransaction.CHANGE_ORDER_ID.name()) instanceof Long orderId)) {
+      for (int i = 0; i < draft.size(LINES); i++) {
+        if (draft.get(LINES, i, replacesField) != null) {
+          v.add(LINES + "[" + i + "]." + replacesField, "NOT_APPLICABLE", "only a change of an order replaces "
+              + "its lines");
+        }
+      }
       return;
     }
-    if (draft.size(LINES) > 0) {
-      v.add(LINES, "CHANGE_ALONE", "a change of an order is a cart of its own: sell in another cart");
+    for (String f : List.of(PosTransaction.DISCOUNT_PERCENT.name(), PosTransaction.DISCOUNT_AMOUNT.name())) {
+      Object value = draft.get(f);
+      if (value != null && !(value instanceof BigDecimal d && d.signum() == 0)) {
+        v.add(f, "NOT_APPLICABLE", "a change's lines take their own discounts");
+      }
+    }
+    for (int i = 0; i < draft.size(LINES); i++) {
+      if (CartReturns.isCredit(draft, i)) {
+        v.add(LINES + "[" + i + "]." + PosTransactionLine.LINE_KIND.name(), "NOT_IN_AN_ORDER",
+            "an order holds sale lines only");
+      }
+    }
+    Optional<PosCustomerOrderRepository.OrderToPay> order = findOrder.execute(uow,
+        new FindOrderToPayOperation.Input(rc.companyId(), orderId, false));
+    if (draft.size(LINES) > 0 && order.isPresent() && !order.get().open()) {
+      v.add(LINES, "CUSTOMER_ORDER_NOT_OPEN", "customer order " + order.get().orderNo() + " takes no more lines",
+          Validation.params("orderNo", order.get().orderNo()));
+    }
+    Map<Long, LineToCopy> copies = copies(uow, rc, draft);
+    Set<Long> replaced = new java.util.HashSet<>();
+    for (int i = 0; i < draft.size(LINES); i++) {
+      if (!(draft.get(LINES, i, replacesField) instanceof Long r)) {
+        continue;
+      }
+      String at = LINES + "[" + i + "].";
+      LineToCopy copy = copies.get(r);
+      if (copy == null || copy.orderId() != orderId || draft.id().isEmpty()
+          || !draft.id().get().equals(copy.changeTransactionId()) || !replaced.add(r)) {
+        v.add(at + replacesField, "NOT_A_LINE_OF_THE_CHANGE", "is not a line of the order this cart replaces");
+        continue;
+      }
+      if (!Long.valueOf(copy.productId()).equals(draft.get(LINES, i, PosTransactionLine.PRODUCT_ID.name()))) {
+        v.add(at + PosTransactionLine.PRODUCT_ID.name(), "REPLACEMENT_FIXED", "a replacing line keeps its product");
+      }
+      if (!Long.valueOf(copy.unitOfMeasureId()).equals(draft.get(LINES, i,
+          PosTransactionLine.UNIT_OF_MEASURE_ID.name()))) {
+        v.add(at + PosTransactionLine.UNIT_OF_MEASURE_ID.name(), "REPLACEMENT_FIXED",
+            "a replacing line keeps its unit");
+      }
+      BigDecimal quantity = draft.decimal(LINES, i, PosTransactionLine.QUANTITY.name());
+      if (quantity == null || quantity.compareTo(copy.quantity()) != 0) {
+        v.add(at + PosTransactionLine.QUANTITY.name(), "REPLACEMENT_FIXED", "a replacing line keeps its quantity: "
+            + "cancel the line and add another instead");
+      }
     }
     for (String f : List.of(PosTransaction.ACCOUNT_PAYMENT.name(), PosTransaction.DEPOSIT_ORDER_ID.name())) {
       if (draft.get(f) != null) {
@@ -833,8 +989,7 @@ public class CartCalculationService implements DocumentRules {
         v.add(f, "CHANGE_ALONE", "a change of an order is a cart of its own");
       }
     }
-    findOrder.execute(uow, new FindOrderToPayOperation.Input(rc.companyId(), orderId, false))
-        .filter(o -> !Long.valueOf(o.customerId()).equals(draft.get(PosTransaction.CUSTOMER_ID.name())))
+    order.filter(o -> !Long.valueOf(o.customerId()).equals(draft.get(PosTransaction.CUSTOMER_ID.name())))
         .ifPresent(o -> v.add(PosTransaction.CUSTOMER_ID.name(), "ORDER_OTHER_CUSTOMER", "customer order "
             + o.orderNo() + " is another customer's", Validation.params("orderNo", o.orderNo())));
   }

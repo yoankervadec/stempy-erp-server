@@ -244,6 +244,54 @@ public class SalesOrderRepository {
     return ids;
   }
 
+  /** What lines added to an order add to its totals (§33.15 step 9f2). */
+  public record AddedAmounts(BigDecimal subtotal, BigDecimal lineDiscountTotal, BigDecimal orderDiscountTotal,
+      BigDecimal gstAmount, BigDecimal hstAmount, BigDecimal qstAmount, BigDecimal pstAmount, BigDecimal taxTotal,
+      BigDecimal total) {
+  }
+
+  /**
+   * Lines added to an order made by a customer order (§33.15 step 9f2),
+   * after its last, and what they come to added to its totals: their ids in
+   * the order given. The caller holds the order's lock.
+   */
+  public List<Long> insertAdded(UnitOfWork uow, WriteContext ctx, long orderId, List<PlacingLine> lines,
+      AddedAmounts a) {
+    List<Long> ids = Insert.into(SalesOrderLine.DEF)
+        .set(SalesOrderLine.ORDER_ID, orderId)
+        .runAll(uow, ctx, lines, (q, l) -> q
+            .set(SalesOrderLine.LINE_NO, l.lineNo())
+            .set(SalesOrderLine.PRODUCT_ID, l.productId())
+            .set(SalesOrderLine.DESCRIPTION, l.description())
+            .set(SalesOrderLine.QUANTITY, l.quantity())
+            .set(SalesOrderLine.UNIT_OF_MEASURE_ID, l.unitOfMeasureId())
+            .set(SalesOrderLine.UNIT_QUANTITY, l.unitQuantity())
+            .set(SalesOrderLine.STOCK_QUANTITY, l.stockQuantity())
+            .set(SalesOrderLine.LIST_PRICE, l.listPrice())
+            .set(SalesOrderLine.UNIT_PRICE, l.unitPrice())
+            .set(SalesOrderLine.PRICE_OVERRIDE_REASON_CODE, l.priceOverrideReasonCode())
+            .set(SalesOrderLine.DISCOUNT_PERCENT, l.discountPercent())
+            .set(SalesOrderLine.DISCOUNT_AMOUNT, l.discountAmount())
+            .set(SalesOrderLine.DISCOUNT_REASON_CODE, l.discountReasonCode())
+            .set(SalesOrderLine.ORDER_DISCOUNT_AMOUNT, l.orderDiscountAmount())
+            .set(SalesOrderLine.TAX_CATEGORY_CODE, l.taxCategoryCode())
+            .set(SalesOrderLine.LINE_AMOUNT, l.lineAmount())
+            .set(SalesOrderLine.TAX_AMOUNT, l.taxAmount())
+            .set(SalesOrderLine.SALES_STAFF_ID, l.salesStaffId()));
+    int n = Jdbc.update(uow, """
+        UPDATE sales_orders SET subtotal = subtotal + ?, line_discount_total = line_discount_total + ?,
+          order_discount_total = order_discount_total + ?, gst_amount = gst_amount + ?, hst_amount = hst_amount + ?,
+          qst_amount = qst_amount + ?, pst_amount = pst_amount + ?, tax_total = tax_total + ?, total = total + ?,
+          version = version + 1, updated_at = ?, updated_by = ?
+        WHERE company_id = ? AND id = ? AND deleted_at IS NULL""", a.subtotal(), a.lineDiscountTotal(),
+        a.orderDiscountTotal(), a.gstAmount(), a.hstAmount(), a.qstAmount(), a.pstAmount(), a.taxTotal(), a.total(),
+        ctx.now(), ctx.userId(), ctx.companyId(), orderId);
+    if (n != 1) {
+      throw new IllegalStateException("Sales order " + orderId + " is gone");
+    }
+    return ids;
+  }
+
   // ---- done (§33.15 step 9b3, §35.9) ----
 
   private static final String HEADER_COLUMNS = """

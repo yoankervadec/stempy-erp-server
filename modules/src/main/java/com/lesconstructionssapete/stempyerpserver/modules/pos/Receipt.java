@@ -62,13 +62,19 @@ public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String l
   }
 
   /**
-   * A change of a customer order (§33.15 step 9f1): what its cancelled lines
-   * came to (taxes in), and what the order's deposits gave back: refunded
-   * (in the receipt's tenders) or transferred to another order (its number);
-   * null when nothing was.
+   * A change of a customer order (§33.15 steps 9f1, 9f2): what its cancelled
+   * lines came to (taxes in), and what the order's deposits gave back:
+   * refunded (in the receipt's tenders) or transferred to another order (its
+   * number); null when nothing was. cancelledLines: with lines of its own
+   * (added to the order), the order's lines it cancelled; else empty, they
+   * are the receipt's lines.
    */
   public record Change(BigDecimal cancelled, BigDecimal refunded, String transferOrderNo,
-      BigDecimal transferred) {
+      BigDecimal transferred, List<Line> cancelledLines) {
+
+    public Change {
+      cancelledLines = cancelledLines == null ? List.of() : List.copyOf(cancelledLines);
+    }
   }
 
   /**

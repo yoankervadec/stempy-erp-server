@@ -21,6 +21,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.C
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesOrderRepository.OrderForPosting;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesOrderRepository.OrderLine;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CheckOrderPostedOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.AddOrderLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CancelOrderLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CompleteOrderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LockOrderForPostingOperation;
@@ -127,6 +128,7 @@ public class SalesOrderService extends SalesInvoiceService {
   private final CompleteOrderOperation complete;
   private final PlaceOrderOperation placeOrder;
   private final CancelOrderLinesOperation cancelLines;
+  private final AddOrderLinesOperation addLines;
   private final EventBus eventBus;
   private final TaxApi taxes;
   private final Clock clock;
@@ -139,7 +141,8 @@ public class SalesOrderService extends SalesInvoiceService {
       CurrencyResolver currencies, SalesPostingService posting, LockOrderForPostingOperation lockOrder,
       MarkOrderLinesPostedOperation markPosted, CheckOrderPostedOperation checkPosted,
       CompleteOrderOperation complete, PlaceOrderOperation placeOrder, CancelOrderLinesOperation cancelLines,
-      EventBus eventBus, Clock clock) {
+      AddOrderLinesOperation addLines, EventBus eventBus, Clock clock) {
+    this.addLines = addLines;
     super(customers, items, pricing, taxes, company, findInvoice, staff, inventory, findDefaultLocation,
         findDefaultPaymentDays, loadCreditedLines, loadOriginals, SalesOrder.ORDER_DATE.name(), false);
     this.uowFactory = uowFactory;
@@ -338,6 +341,82 @@ public class SalesOrderService extends SalesInvoiceService {
     demand(uow, rc, ids.get(0));
     return new PlacedOrder(ids.get(0), orderNo, List.copyOf(ids.subList(1, ids.size())), subtotal.amount(),
         taxTotal.amount(), subtotal.plus(taxTotal).amount());
+  }
+
+  /**
+   * Lines added to a customer order's open sales order (§33.15 step 9f2),
+   * as its customer order priced them, after its last: taxed on {@code date}
+   * at the order's place of supply (its exemption kept), its totals raised,
+   * audited LINES_ADDED, reserved at once. 409 ORDER_NOT_OPEN,
+   * PART_OF_A_CUSTOMER_ORDER (not a customer order's). Returns the lines'
+   * ids in the order given.
+   */
+  List<Long> addLines(UnitOfWork uow, RequestContext rc, long orderId, List<OrderLineToPlace> in, LocalDate date) {
+    long companyId = rc.companyId();
+    if (in.isEmpty()) {
+      throw new IllegalArgumentException("Lines added are some");
+    }
+    OrderForPosting order = lockOrder.execute(uow, new LockOrderForPostingOperation.Input(companyId, orderId))
+        .orElse(null);
+    if (order == null || !SalesOrderStatus.OPEN.name().equals(order.status())) {
+      throw new ConflictException("ORDER_NOT_OPEN", "Sales order " + orderId + " is not open");
+    }
+    if (order.customerOrderId() == null) {
+      throw new ConflictException("PART_OF_A_CUSTOMER_ORDER", "Only a customer order's sales orders take lines so");
+    }
+    if (order.placeOfSupply() == null) {
+      throw new ConflictException("PLACE_OF_SUPPLY_REQUIRED", "the place of supply is needed to calculate the taxes");
+    }
+    Currency currency = currencies.currency(uow, companyId, order.currencyId())
+        .orElseThrow(() -> new IllegalStateException("Unknown currency " + order.currencyId()));
+    List<TaxLine> taxLines = new ArrayList<>();
+    Money subtotal = Money.zero(currency);
+    Money lineDiscounts = Money.zero(currency);
+    Money orderDiscounts = Money.zero(currency);
+    for (int i = 0; i < in.size(); i++) {
+      OrderLineToPlace l = in.get(i);
+      Money amount = Money.of(l.lineAmount(), currency);
+      Money share = Money.of(nz(l.orderDiscountAmount()), currency);
+      Money gross = Money.of(l.quantity().multiply(l.unitPrice()), currency).rounded();
+      subtotal = subtotal.plus(amount);
+      orderDiscounts = orderDiscounts.plus(share);
+      lineDiscounts = lineDiscounts.plus(gross.minus(amount.plus(share)));
+      if (l.taxCategoryCode() != null) {
+        taxLines.add(new TaxLine(String.valueOf(i), amount, l.taxCategoryCode()));
+      }
+    }
+    Set<TaxKind> exempt = order.taxExemptionCode() != null
+        ? taxes.exemption(uow, companyId, order.taxExemptionCode()).map(TaxApi.Exemption::kinds).orElse(Set.of())
+        : Set.of();
+    Map<TaxKind, Money> byKind = new EnumMap<>(TaxKind.class);
+    Map<Integer, Money> lineTax = new HashMap<>();
+    Money taxTotal = Money.zero(currency);
+    if (!taxLines.isEmpty()) {
+      TaxResult result = taxes.calculate(uow, companyId,
+          new TaxRequest(date, order.placeOfSupply(), currency, taxLines, exempt));
+      taxTotal = result.taxTotal();
+      for (RateTotal rate : result.rates()) {
+        byKind.merge(rate.rate().kind(), rate.tax(), Money::plus);
+      }
+      result.lines().forEach(t -> lineTax.put(Integer.parseInt(t.key()), t.taxTotal()));
+    }
+    Money zero = Money.zero(currency);
+    long last = order.lines().stream().mapToLong(OrderLine::lineNo).max().orElse(0);
+    List<PlacingLine> lines = new ArrayList<>();
+    for (int i = 0; i < in.size(); i++) {
+      OrderLineToPlace l = in.get(i);
+      lines.add(new PlacingLine(last + i + 1, l.productId(), l.description(), l.quantity(), l.unitOfMeasureId(),
+          l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.unitPrice(), l.priceOverrideReasonCode(),
+          l.discountPercent(), l.discountAmount(), l.discountReasonCode(), nz(l.orderDiscountAmount()),
+          l.taxCategoryCode(), l.lineAmount(), lineTax.getOrDefault(i, zero).amount(), l.salesStaffId()));
+    }
+    List<Long> ids = addLines.execute(uow, new AddOrderLinesOperation.Input(companyId, orderId, lines,
+        new SalesOrderRepository.AddedAmounts(subtotal.amount(), lineDiscounts.amount(), orderDiscounts.amount(),
+            byKind.getOrDefault(TaxKind.GST, zero).amount(), byKind.getOrDefault(TaxKind.HST, zero).amount(),
+            byKind.getOrDefault(TaxKind.QST, zero).amount(), byKind.getOrDefault(TaxKind.PST, zero).amount(),
+            taxTotal.amount(), subtotal.plus(taxTotal).amount()), clock.instant(), rc.userId(), rc.requestId()));
+    demand(uow, rc, orderId);
+    return ids;
   }
 
   private static BigDecimal nz(BigDecimal v) {

@@ -289,6 +289,16 @@ public final class PosTransaction extends StandardEntity {
       "transfer_order_id", t -> t.transferOrderId, (t, v) -> t.transferOrderId = v).readOnly();
   public static final Field<PosTransaction, BigDecimal> TRANSFER_AMOUNT = DEF.amount("transferAmount",
       "transfer_amount", t -> t.transferAmount, (t, v) -> t.transferAmount = v).readOnly();
+  /**
+   * A change cart's view of its order when the change was chosen (§33.15
+   * step 9f2): its open lines not held by the cart (taxes in) and its
+   * deposits held. The cart's total is these, less nothing else: open +
+   * the cart's lines - held.
+   */
+  public static final Field<PosTransaction, BigDecimal> CHANGE_OPEN_TOTAL = DEF.amount("changeOpenTotal",
+      "change_open_total", t -> t.changeOpenTotal, (t, v) -> t.changeOpenTotal = v).readOnly();
+  public static final Field<PosTransaction, BigDecimal> CHANGE_DEPOSITS_HELD = DEF.amount("changeDepositsHeld",
+      "change_deposits_held", t -> t.changeDepositsHeld, (t, v) -> t.changeDepositsHeld = v).readOnly();
   /** 1 while the register's OPEN cart, NULL otherwise (the unique key); kept by PosCartRepository. */
   public static final Field<PosTransaction, Long> OPEN_KEY = DEF.integer("openKey", "open_key",
       t -> t.openKey, (t, v) -> t.openKey = v).internal();
@@ -351,7 +361,7 @@ public final class PosTransaction extends StandardEntity {
     }
     for (Field<PosTransaction, BigDecimal> f : List.of(DISCOUNT_AMOUNT, PAID_AMOUNT, CHANGE_GIVEN, CASH_ROUNDING,
         ON_ACCOUNT_AMOUNT, ACCOUNT_BALANCE, ACCOUNT_PAYMENT, ORDER_PAYMENT, DEPOSIT_AMOUNT, PICKUP_TOTAL,
-        DEPOSIT_APPLIED, CANCELLED_TOTAL, DEPOSIT_REFUND, TRANSFER_AMOUNT)) {
+        DEPOSIT_APPLIED, CANCELLED_TOTAL, DEPOSIT_REFUND, TRANSFER_AMOUNT, CHANGE_OPEN_TOTAL, CHANGE_DEPOSITS_HELD)) {
       f.money(CURRENCY_ID).rounded();
     }
     INVOICE_ID.references(() -> PostedSalesInvoice.DEF);
@@ -446,5 +456,7 @@ public final class PosTransaction extends StandardEntity {
   private BigDecimal depositRefund;
   private Long transferOrderId;
   private BigDecimal transferAmount;
+  private BigDecimal changeOpenTotal;
+  private BigDecimal changeDepositsHeld;
   private Long openKey;
 }

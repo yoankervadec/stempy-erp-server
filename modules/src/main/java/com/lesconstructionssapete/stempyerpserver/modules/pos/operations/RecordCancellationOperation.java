@@ -17,8 +17,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
 
 /**
- * A change cart completed on its customer order (§33.15 step 9f1): its lines
- * cancelled on the day for the reason, the order adds what they came to and
+ * A change cart completed on its customer order (§33.15 steps 9f1, 9f2): its
+ * lines cancelled on the day for the reason (those it replaced without one), the order adds what they came to and
  * what its deposits gave back, and takes its status from its lines. Audited
  * on the order: CANCELLED when nothing is left of it, else CHANGED, with the
  * lines, the reason, the amounts and the receipt. The caller holds the
@@ -33,12 +33,13 @@ public class RecordCancellationOperation implements Operation<RecordCancellation
    * @param approvedBy who approved the change, when the cashier couldn't; null otherwise
    */
   public record Input(long companyId, long orderId, CustomerOrderStatus before, List<Long> lineIds,
-      List<Long> lineNos, String reasonCode, BigDecimal cancelled, BigDecimal returned, String transferOrderNo,
+      List<Long> replacedIds, List<Long> lineNos, String reasonCode, BigDecimal cancelled, BigDecimal returned, String transferOrderNo,
       LocalDate date, long transactionId, String receiptNo, Long approvedBy, Instant at, long userId,
       String requestId) {
 
     public Input {
       lineIds = List.copyOf(lineIds);
+      replacedIds = List.copyOf(replacedIds);
       lineNos = List.copyOf(lineNos);
     }
   }
@@ -53,7 +54,10 @@ public class RecordCancellationOperation implements Operation<RecordCancellation
 
   @Override
   public CustomerOrderStatus execute(UnitOfWork uow, Input in) {
-    int n = orders.cancelLines(uow, in.companyId(), in.orderId(), in.lineIds(), in.date(), in.reasonCode(),
+    List<Long> plain = in.lineIds().stream().filter(l -> !in.replacedIds().contains(l)).toList();
+    int n = orders.cancelLines(uow, in.companyId(), in.orderId(), plain, in.date(), in.reasonCode(),
+        in.transactionId(), in.at(), in.userId());
+    n += orders.cancelLines(uow, in.companyId(), in.orderId(), in.replacedIds(), in.date(), null,
         in.transactionId(), in.at(), in.userId());
     if (n != in.lineIds().size()) {
       throw new IllegalStateException("Customer order " + in.orderId() + "'s lines changed under its lock");
@@ -71,7 +75,9 @@ public class RecordCancellationOperation implements Operation<RecordCancellation
     if (!in.lineNos().isEmpty()) {
       changes.put("cancelledLineNos", new FieldChange(null, String.join(",", in.lineNos().stream()
           .map(String::valueOf).toList())));
-      changes.put("reasonCode", new FieldChange(null, in.reasonCode()));
+      if (in.reasonCode() != null) {
+        changes.put("reasonCode", new FieldChange(null, in.reasonCode()));
+      }
       changes.put(PosCustomerOrder.CANCELLED_TOTAL.name(), new FieldChange(null, in.cancelled().toPlainString()));
     }
     if (in.returned().signum() != 0) {

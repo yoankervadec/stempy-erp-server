@@ -177,8 +177,22 @@ public class PosReceiptRepository {
     if (!lines.isEmpty()) {
       return lines;
     }
-    // a pickup (§33.15 step 9e): the customer order's lines it took, as the order priced them; a change
-    // (step 9f1): the lines it cancelled. The order's lines, open or posted.
+    return orderLines(uow, companyId, transactionId);
+  }
+
+  /** Whether the transaction has lines of its own. */
+  public boolean hasOwnLines(UnitOfWork uow, long companyId, long transactionId) {
+    return Jdbc.queryFirst(uow, """
+        SELECT 1 FROM pos_transaction_lines WHERE company_id = ? AND transaction_id = ? AND deleted_at IS NULL
+        LIMIT 1""", rs -> true, companyId, transactionId).isPresent();
+  }
+
+  /**
+   * A pickup's (§33.15 step 9e) customer order lines, those it took, as the
+   * order priced them; a change's (steps 9f1, 9f2), those it cancelled. The
+   * order's lines, open or posted.
+   */
+  public List<ReceiptLine> orderLines(UnitOfWork uow, long companyId, long transactionId) {
     return Jdbc.queryList(uow, """
         SELECT l.line_no, p.product_no, l.description, l.quantity, u.code AS unit_code, l.unit_price,
                l.discount_percent, l.order_discount_amount, l.line_amount, l.tax_amount, l.sales_staff_id,

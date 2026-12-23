@@ -90,6 +90,12 @@ public final class PostedCustomerOrderLine extends StandardEntity {
   public static final Field<PostedCustomerOrderLine, String> CANCEL_REASON_CODE = DEF.string("cancelReasonCode",
       "cancel_reason_code", l -> l.cancelReasonCode, (l, v) -> l.cancelReasonCode = v).readOnly().maxLength(20);
 
+  /** The change cart that added it, and the line that replaced it (§33.15 step 9f2). */
+  public static final Field<PostedCustomerOrderLine, Long> ADDED_TRANSACTION_ID = DEF.integer("addedTransactionId",
+      "added_transaction_id", l -> l.addedTransactionId, (l, v) -> l.addedTransactionId = v).readOnly();
+  public static final Field<PostedCustomerOrderLine, Long> REPLACED_BY_LINE_ID = DEF.integer("replacedByLineId",
+      "replaced_by_line_id", l -> l.replacedByLineId, (l, v) -> l.replacedByLineId = v).readOnly();
+
   public static final Relation<PostedCustomerOrderLine, PostedCustomerOrder> ORDER_REL = DEF.manyToOne("order",
       () -> PostedCustomerOrder.DEF, "order_id");
   public static final Relation<PostedCustomerOrderLine, Product> PRODUCT_REL = DEF.manyToOne("product",
@@ -143,4 +149,6 @@ public final class PostedCustomerOrderLine extends StandardEntity {
   private Long changeTransactionId;
   private java.time.LocalDate cancelledOn;
   private String cancelReasonCode;
+  private Long addedTransactionId;
+  private Long replacedByLineId;
 }
