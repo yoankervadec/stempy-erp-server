@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyRepository.SetupSettings;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.CheckCompanyCodeTakenOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.CreateCompanyOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindCompanyIdByCodeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindCompanySetupOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
@@ -63,11 +64,12 @@ public class CompanySetupService implements CompanySetupApi {
   private final CheckCompanyCodeTakenOperation codeTaken;
   private final CreateCompanyOperation createCompany;
   private final FindCompanySetupOperation findCompany;
+  private final FindCompanyIdByCodeOperation findCompanyId;
 
   public CompanySetupService(UnitOfWorkFactory uowFactory, Clock clock, SetupProfiles profiles,
       CompanySetupSteps steps, ResourceCatalog catalog, PermissionRegistry permissions,
       CheckCompanyCodeTakenOperation codeTaken, CreateCompanyOperation createCompany,
-      FindCompanySetupOperation findCompany) {
+      FindCompanySetupOperation findCompany, FindCompanyIdByCodeOperation findCompanyId) {
     this.uowFactory = Objects.requireNonNull(uowFactory, "uowFactory");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.profiles = Objects.requireNonNull(profiles, "profiles");
@@ -77,6 +79,7 @@ public class CompanySetupService implements CompanySetupApi {
     this.codeTaken = codeTaken;
     this.createCompany = createCompany;
     this.findCompany = findCompany;
+    this.findCompanyId = findCompanyId;
   }
 
   @Override
@@ -98,6 +101,13 @@ public class CompanySetupService implements CompanySetupApi {
       return apply(uow, id, new SetupSettings(c.code(), c.baseCurrencyCode(), c.defaultLanguage(), c.timeZone()),
           applied, userId, requestId);
     });
+  }
+
+  @Override
+  public Result apply(String companyCode, List<String> chosen, long userId) {
+    long companyId = uowFactory.executeReadOnly(uow -> findCompanyId.execute(uow, companyCode))
+        .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "Company " + companyCode + " not found"));
+    return apply(companyId, chosen, userId);
   }
 
   @Override

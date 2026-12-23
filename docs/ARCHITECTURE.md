@@ -4027,7 +4027,7 @@ A module declares what setup may write in the phase `registerSetupSteps(CompanyS
 - Errors: 422, a field per problem; a profile row's are relocated to `<profile>/<resource>[<row>].<field>` (`ca-tax/tax-rates[3].percent`); `UNKNOWN_PROFILE` on `profiles`; `ALREADY_EXISTS` on `code`.
 - The result (`Result`): `companyId`, `profiles` applied (base first), `created` (rows written), `skipped` (rows the company had), `warnings`.
 
-CLI: `create-company code=MYCO description=... baseCurrencyCode=CAD defaultLanguage=fr timeZone=America/Toronto countryCode=CA profiles=ca-tax,ca-accounts` (README); it prints what it skipped.
+CLI: `create-company code=MYCO description=... baseCurrencyCode=CAD defaultLanguage=fr timeZone=America/Toronto countryCode=CA profiles=ca-tax,ca-accounts` (README); it prints what it skipped. `apply-profiles MYCO p1,p2` adds profiles to a company that exists (`CompanySetupApi.apply` by code), as the `/system` route does.
 
 ### 34.4 Tests
 
@@ -4137,7 +4137,7 @@ One set of rules for every table, checked on every build by `SchemaConventionsMy
 
 - A table people edit has `id`, `company_id`, `version`, `created_at/by`, `updated_at/by`, `deleted_at` (and `is_enabled`, `live_key`: §35.5). **Every table**, logs and link tables included, has `created_at` and `created_by NOT NULL` with a foreign key to `users`.
 - Left without `updated_*`, `version` or `deleted_at` on purpose: the posted ledger (`gl_journal_*`, reversed instead), immutable or status-only rows (`gl_fiscal_years`, `gl_periods`, `gl_dimension_set*`, `sales_invoice_line_taxes`), logs and queues (`audit_log`, `outbox`, `scheduled_job_runs`, `idempotency_keys`, `user_sessions`), link tables replaced whole and audited on their parent, one-row-per-parent tables (`company_logos`, `user_preferences`, `number_series_counters`). `companies`, `tax_jurisdictions` and `tax_categories` have no `deleted_at`: they are disabled, never deleted (a company with books; codes other rows name, §19.6). The `tax_*` tables were on this list until V10 (2026-12-11).
-- **The SYSTEM user and the SYSTEM company**, both id 1 and created by user 1, are seeded by V1 (inserted before the foreign key between them is added). `SystemActor.USER_ID` / `COMPANY_ID` name them. Work nobody asked for in person is SYSTEM's: the CLI (`set-password`, `assign-role`, `create-company`), scheduled runs, outbox deliveries. Test seeds (`TestSeed`) start their companies and users at id 2.
+- **The SYSTEM user and the SYSTEM company**, both id 1 and created by user 1, are seeded by V1 (inserted before the foreign key between them is added). `SystemActor.USER_ID` / `COMPANY_ID` name them. Work nobody asked for in person is SYSTEM's: the CLI (`set-password`, `assign-role`, `create-company`, `apply-profiles`), scheduled runs, outbox deliveries. Test seeds (`TestSeed`) start their companies and users at id 2.
 - Who caused an event is part of it (`DomainEvent.userId()`), written as the outbox row's `created_by`.
 - Renamed columns keep their API names: `audit_log.created_by` / `created_at` (who acted, when), `gl_journal_entries.created_at` / `created_by` (`postedAt` / `postedBy` in the API).
 

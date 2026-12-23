@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.CheckCompanyCodeTakenOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.CreateCompanyOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindCompanyIdByCodeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindCompanySetupOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
@@ -274,7 +275,7 @@ class CompanySetupMySqlTest {
         services.get(ResourceCatalog.class), services.get(PermissionRegistry.class),
         new CheckCompanyCodeTakenOperation(repository),
         new CreateCompanyOperation(repository, services.get(AuditLog.class)),
-        new FindCompanySetupOperation(repository));
+        new FindCompanySetupOperation(repository), new FindCompanyIdByCodeOperation(repository));
   }
 
   @Test
@@ -310,8 +311,10 @@ class CompanySetupMySqlTest {
     assertEquals("Each", text("SELECT description FROM units_of_measure WHERE company_id = ? AND code = 'UN'", id));
     long rules = count("SELECT COUNT(*) FROM tax_rules WHERE company_id = ?", id);
 
-    // again: nothing new, every row reported, the rules included (by jurisdiction, category and dates)
-    CompanySetupApi.Result again = setup.apply(id, List.of("ca-tax"), SystemActor.USER_ID);
+    // again, the company named by its code: nothing new, every row reported, the rules included
+    // (by jurisdiction, category and dates)
+    CompanySetupApi.Result again = setup.apply("LATER", List.of("ca-tax"), SystemActor.USER_ID);
+    assertEquals(id, again.companyId());
     assertEquals(0, again.created());
     assertEquals(tax.created() + tax.skipped().size(), again.skipped().size());
     assertEquals(rules, count("SELECT COUNT(*) FROM tax_rules WHERE company_id = ?", id));
@@ -331,6 +334,10 @@ class CompanySetupMySqlTest {
         () -> setup.apply(SystemActor.COMPANY_ID, List.of(), SystemActor.USER_ID));
     assertEquals(Map.of("companyId", "NOT_A_WORKING_COMPANY"), fieldErrors(e));
     assertThrows(ResourceNotFoundException.class, () -> setup.apply(999_999, List.of(), SystemActor.USER_ID));
+    assertThrows(ResourceNotFoundException.class, () -> setup.apply("NOPE", List.of(), SystemActor.USER_ID));
+    assertThrows(ResourceNotFoundException.class,
+        () -> setup.apply(text("SELECT code FROM companies WHERE id = ?", SystemActor.COMPANY_ID), List.of(),
+            SystemActor.USER_ID));
   }
 
   @Test

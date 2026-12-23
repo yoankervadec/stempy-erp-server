@@ -7,6 +7,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.company.operations.Che
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.CreateCompanyOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindBaseCurrencyIdOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindBaseCurrencyOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindCompanyIdByCodeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindCompanySetupOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindCurrencyCodeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.company.operations.FindExchangeRateOperation;
@@ -101,7 +102,7 @@ public class CompanyModule implements ERPModule {
         serviceRegistry.get(CompanySetupSteps.class), serviceRegistry.get(ResourceCatalog.class),
         serviceRegistry.get(PermissionRegistry.class), new CheckCompanyCodeTakenOperation(repository),
         new CreateCompanyOperation(repository, serviceRegistry.get(AuditLog.class)),
-        new FindCompanySetupOperation(repository)));
+        new FindCompanySetupOperation(repository), new FindCompanyIdByCodeOperation(repository)));
   }
 
   @Override

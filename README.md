@@ -150,6 +150,12 @@ The company is filled from setup profiles (docs/ARCHITECTURE.md §34):
 
 Either all of it is created or none, so a failed command can be run again as is. On success it prints `Company MYCO created (id 2) ...`. A bad argument prints the field it concerns and the list of profiles, for example `timeZone: UNKNOWN_TIME_ZONE`.
 
+More profiles can be added later to a company in use; the rows it already has are kept and listed as skipped:
+
+```bash
+./dev cli apply-profiles MYCO store,store-pos
+```
+
 **3. Insert the first user**
 
 There is no command for this yet. Open a mysql shell with `./dev db` and insert it by hand:
