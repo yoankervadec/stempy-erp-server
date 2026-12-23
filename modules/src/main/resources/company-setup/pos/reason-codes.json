@@ -1,0 +1,22 @@
+// Reason codes the till asks for (docs/ARCHITECTURE.md §32.5, §33): voiding a cart or a receipt, discounts and
+// price overrides, a past price, paid outs and no sales. A starting set: rename them, disable them or add the
+// company's own; a code never changes.
+[
+  { "code": "ERROR", "name": { "fr": "Erreur de saisie", "en": "Entry error" }, "kind": "VOID" },
+  { "code": "CUST_CANCEL", "name": { "fr": "Le client a annulé", "en": "Customer cancelled" }, "kind": "VOID" },
+  { "code": "DAMAGED", "name": { "fr": "Article endommagé", "en": "Damaged item" }, "kind": "DISCOUNT" },
+  { "code": "CONTRACTOR", "name": { "fr": "Escompte entrepreneur", "en": "Contractor discount" },
+    "kind": "DISCOUNT" },
+  { "code": "GOODWILL", "name": { "fr": "Geste commercial", "en": "Goodwill" }, "kind": "DISCOUNT" },
+  { "code": "PRICE_MATCH", "name": { "fr": "Prix d'un concurrent", "en": "Competitor's price" },
+    "kind": "PRICE_OVERRIDE" },
+  { "code": "WRONG_LABEL", "name": { "fr": "Étiquette erronée", "en": "Wrong shelf label" },
+    "kind": "PRICE_OVERRIDE" },
+  { "code": "QUOTED", "name": { "fr": "Prix d'une soumission", "en": "Quoted price" }, "kind": "PAST_PRICE" },
+  { "code": "MISSED_PRICE", "name": { "fr": "Ancien prix promis", "en": "Old price promised" },
+    "kind": "PAST_PRICE" },
+  { "code": "DELIVERY", "name": { "fr": "Livraison", "en": "Delivery" }, "kind": "PAID_OUT" },
+  { "code": "SUPPLIES", "name": { "fr": "Fournitures", "en": "Supplies" }, "kind": "PAID_OUT" },
+  { "code": "CHANGE", "name": { "fr": "Faire de la monnaie", "en": "Making change" }, "kind": "NO_SALE" },
+  { "code": "DRAWER_CHECK", "name": { "fr": "Vérification du tiroir", "en": "Drawer check" }, "kind": "NO_SALE" }
+]

@@ -39,6 +39,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.scheduler.Scheduler;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.CompanySetupSteps;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.EntitySetupStep;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints.Action;
@@ -177,6 +179,13 @@ public class PricingModule implements ERPModule {
         .withTimeout(Duration.ofMinutes(10))
         .withScope(JobType.Scope.SYSTEM)
         .withDefaultSchedule(DefaultSchedule.cron("Apply price changes", "*/15 * * * *", "America/Toronto")));
+  }
+
+  /** A profile's reason-codes.json (§34): the till's reasons, by code. */
+  @Override
+  public void registerSetupSteps(CompanySetupSteps steps, ServiceRegistry serviceRegistry) {
+    steps.register(new EntitySetupStep("reason-codes", ReasonCode.DEF, serviceRegistry.get(EntityEndpoints.class),
+        serviceRegistry.get(DocumentEndpoints.class)));
   }
 
   @Override

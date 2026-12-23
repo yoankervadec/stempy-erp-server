@@ -26,8 +26,8 @@
   },
   "pos": {
     "description": {
-      "fr": "Le point de vente : ses comptes (fonds de caisse, coffre, écarts de caisse, arrondi, dépôts), les modes de paiement courants et les rôles PDV CASHIER, SENIOR_CASHIER et SUPERVISOR",
-      "en": "The point of sale: its accounts (till, safe, cash over and short, rounding, deposits), the common tenders and the CASHIER, SENIOR_CASHIER and SUPERVISOR POS roles"
+      "fr": "Le point de vente : ses comptes (fonds de caisse, coffre, écarts de caisse, arrondi, dépôts), les modes de paiement courants, les codes de raison de la caisse et les rôles PDV CASHIER, SENIOR_CASHIER et SUPERVISOR",
+      "en": "The point of sale: its accounts (till, safe, cash over and short, rounding, deposits), the common tenders, the till's reason codes and the CASHIER, SENIOR_CASHIER and SUPERVISOR POS roles"
     },
     "requires": ["ca-accounts"]
   },
@@ -47,8 +47,8 @@
   },
   "store": {
     "description": {
-      "fr": "Un premier magasin, MAIN, avec ses emplacements : entrepôt du magasin (par défaut), plancher de vente, réception, défectueux",
-      "en": "A first store, MAIN, with its locations: store stock (the default), sales floor, receiving, defective"
+      "fr": "Un premier magasin, MAIN, avec ses emplacements : entrepôt du magasin (par défaut), plancher de vente, réception, défectueux. Pour une nouvelle entreprise : celle qui a déjà un magasin en aurait un second",
+      "en": "A first store, MAIN, with its locations: store stock (the default), sales floor, receiving, defective. For a new company: one that already has a store gets a second site"
     },
     "requires": []
   },
