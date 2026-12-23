@@ -339,7 +339,7 @@ final class CartForms {
     if (n == null || n.isNull()) {
       return BigDecimal.ONE;
     }
-    BigDecimal q = null;
+    BigDecimal q;
     try {
       q = n.isNumber() ? n.decimalValue() : n.isTextual() ? new BigDecimal(n.textValue().strip()) : null;
     } catch (NumberFormatException e) {
