@@ -385,7 +385,8 @@ public class CartCalculationService implements DocumentRules {
     boolean priced = currencyId != null && currencyId == p.currencyId() && conversion != null;
     BigDecimal price = !priced ? null : dated != null ? dated.unitPrice() : p.unitAmount();
     draft.set(LINES, i, PosTransactionLine.PRICE_UNIT_PRICE.name(), price);
-    BigDecimal inLineUnit = price == null ? null : conversion.priceFrom(price, priceUnit(units));
+    BigDecimal inLineUnit = price == null || conversion == null ? null
+        : conversion.priceFrom(price, priceUnit(units));
     draft.set(LINES, i, PosTransactionLine.LIST_PRICE.name(), inLineUnit);
     BigDecimal given = draft.decimal(LINES, i, PosTransactionLine.UNIT_PRICE.name());
     Object storedPrice = draft.stored(LINES, i, PosTransactionLine.UNIT_PRICE.name());
@@ -397,7 +398,7 @@ public class CartCalculationService implements DocumentRules {
       // another unit, no price given with it: the new unit's list price
       draft.set(LINES, i, PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name(), (Object) null);
     }
-    if (keep && given.compareTo(inLineUnit) == 0) {
+    if (keep && given != null && inLineUnit != null && given.compareTo(inLineUnit) == 0) {
       // no override after all: the line follows the list price again
       keep = false;
       draft.set(LINES, i, PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.name(), (Object) null);
@@ -419,7 +420,7 @@ public class CartCalculationService implements DocumentRules {
     draft.set(LINES, i, PosTransactionLine.TAX_CATEGORY_CODE.name(), p.taxCategoryCode());
     boolean priced = currencyId != null && currencyId == p.currencyId() && conversion != null;
     BigDecimal price = !priced ? null : lowest != null ? lowest.unitPrice() : p.unitAmount();
-    draft.set(LINES, i, PosTransactionLine.UNIT_PRICE.name(), price == null ? null
+    draft.set(LINES, i, PosTransactionLine.UNIT_PRICE.name(), price == null || conversion == null ? null
         : conversion.priceFrom(price, priceUnit(units)));
   }
 
@@ -746,7 +747,10 @@ public class CartCalculationService implements DocumentRules {
     String quantityField = PosTransactionLine.QUANTITY.name();
     for (int i = 0; i < draft.size(LINES); i++) {
       ProductInfo p = product(draft, i, products);
-      ProductUnits u = p == null ? null : units.get(p.id());
+      if (p == null) {
+        continue;
+      }
+      ProductUnits u = units.get(p.id());
       if (u == null || !(draft.get(LINES, i, unitField) instanceof Long unitId)
           || CartReturns.isAdjustment(draft, i)) {
         continue;
