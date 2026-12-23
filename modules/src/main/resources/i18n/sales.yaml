@@ -1601,3 +1601,26 @@ salesOrderLine.field.taxAmount:
 salesOrderLine.field.salesStaffId:
   en: Sales staff
   fr: Représentant
+salesOrderLine.field.postedInvoiceId:
+  en: Posted on invoice
+  fr: Comptabilisée sur la facture
+salesOrderLine.field.postedInvoiceLineId:
+  en: Invoice line
+  fr: Ligne de facture
+salesOrderLine.field.postedAt:
+  en: Posted at
+  fr: Comptabilisée le
+salesOrder.action.post:
+  en: Post
+  fr: Comptabiliser
+salesOrder.action.post.confirm:
+  en: "Post the lines of this order that are not posted yet? Each makes an invoice line, and the stock goes."
+  fr: "Comptabiliser les lignes de cette commande qui ne le sont pas encore ? Chacune devient une ligne de facture et le stock sort."
+error.ORDER_NOT_OPEN:
+  fr: Seule une commande ouverte se comptabilise
+error.NOTHING_TO_POST:
+  fr: Toutes les lignes de la commande sont déjà comptabilisées
+error.NOT_A_LINE_OF_THE_ORDER:
+  fr: "Ce n'est pas une ligne de cette commande (ou elle est donnée deux fois)"
+error.LINE_ALREADY_POSTED:
+  fr: "La ligne {lineNo} est déjà comptabilisée"

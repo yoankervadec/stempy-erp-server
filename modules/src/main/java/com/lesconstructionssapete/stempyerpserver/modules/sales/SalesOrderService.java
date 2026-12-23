@@ -1,10 +1,32 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Currency;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi.CustomerInfo;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesOrderRepository.OrderForPosting;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesOrderRepository.OrderLine;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CheckOrderPostedOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LockOrderForPostingOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.MarkOrderLinesPostedOperation;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.CurrencyResolver;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
+import com.lesconstructionssapete.stempyerpserver.platform.error.FieldError;
+import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
+import com.lesconstructionssapete.stempyerpserver.shared.Money;
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.DemandRequest;
@@ -56,6 +78,11 @@ public class SalesOrderService extends SalesInvoiceService {
   /** DocumentType key of sales order numbers, and the demand type of their reservations. */
   public static final String DOCUMENT_TYPE = "sales.order";
   static final String READ_PERMISSION = SalesModule.ORDER + ".read";
+  static final String POST_PERMISSION = SalesModule.ORDER + ".post";
+
+  /** What a posting made: the invoice of the lines that went out. */
+  public record Posted(long invoiceId, String invoiceNo, BigDecimal total, List<Long> lineIds) {
+  }
 
   private final UnitOfWorkFactory uowFactory;
   private final PermissionChecker permissions;
@@ -63,12 +90,22 @@ public class SalesOrderService extends SalesInvoiceService {
   private final InventoryApi inventory;
   private final DocumentNumbers numbers;
   private final LoadOrderDemandOperation loadDemand;
+  private final CustomersApi customers;
+  private final CurrencyResolver currencies;
+  private final FindDefaultPaymentDaysOperation findDefaultPaymentDays;
+  private final SalesPostingService posting;
+  private final LockOrderForPostingOperation lockOrder;
+  private final MarkOrderLinesPostedOperation markPosted;
+  private final CheckOrderPostedOperation checkPosted;
+  private final Clock clock;
 
   public SalesOrderService(UnitOfWorkFactory uowFactory, PermissionChecker permissions, CustomersApi customers,
       ItemsApi items, PricingApi pricing, TaxApi taxes, CompanyApi company, FindInvoiceOperation findInvoice,
       StaffApi staff, InventoryApi inventory, FindDefaultLocationOperation findDefaultLocation,
       FindDefaultPaymentDaysOperation findDefaultPaymentDays, LoadCreditedLinesOperation loadCreditedLines,
-      LoadCreditOriginalsOperation loadOriginals, DocumentNumbers numbers, LoadOrderDemandOperation loadDemand) {
+      LoadCreditOriginalsOperation loadOriginals, DocumentNumbers numbers, LoadOrderDemandOperation loadDemand,
+      CurrencyResolver currencies, SalesPostingService posting, LockOrderForPostingOperation lockOrder,
+      MarkOrderLinesPostedOperation markPosted, CheckOrderPostedOperation checkPosted, Clock clock) {
     super(customers, items, pricing, taxes, company, findInvoice, staff, inventory, findDefaultLocation,
         findDefaultPaymentDays, loadCreditedLines, loadOriginals, SalesOrder.ORDER_DATE.name(), false);
     this.uowFactory = uowFactory;
@@ -77,23 +114,42 @@ public class SalesOrderService extends SalesInvoiceService {
     this.inventory = inventory;
     this.numbers = numbers;
     this.loadDemand = loadDemand;
+    this.customers = customers;
+    this.currencies = currencies;
+    this.findDefaultPaymentDays = findDefaultPaymentDays;
+    this.posting = posting;
+    this.lockOrder = lockOrder;
+    this.markPosted = markPosted;
+    this.checkPosted = checkPosted;
+    this.clock = clock;
   }
 
   // ---- record rules ----
 
+  /**
+   * Open and nothing posted yet: an order whose first lines posted no longer
+   * changes (§33.15 step 9b2), as its lines' amounts and their shares of its
+   * discount are what the invoices charged; what is left is posted later
+   * or closed.
+   */
   @Override
   public Set<String> locked(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
-    return open(row) ? Set.of() : Set.of(RecordRules.ALL);
+    return editable(uow, rc, row) ? Set.of() : Set.of(RecordRules.ALL);
   }
 
   @Override
   public boolean canUpdate(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
-    return open(row);
+    return editable(uow, rc, row);
   }
 
   @Override
   public boolean canDelete(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
-    return open(row);
+    return editable(uow, rc, row);
+  }
+
+  private boolean editable(UnitOfWork uow, RequestContext rc, Map<String, Object> row) {
+    return open(row) && !(row.get("id") instanceof Long id
+        && checkPosted.execute(uow, new CheckOrderPostedOperation.Input(rc.companyId(), id)));
   }
 
   /** Its number, once the save passed its checks: the series allows gaps. */
@@ -131,17 +187,22 @@ public class SalesOrderService extends SalesInvoiceService {
       inventory.release(uow, rc, DOCUMENT_TYPE, event.id());
       return;
     }
-    OrderDemand order = loadDemand.execute(uow, new LoadOrderDemandOperation.Input(event.companyId(), event.id()))
+    demand(uow, rc, event.id());
+  }
+
+  /** What the order's lines not posted yet want now; nothing once it is gone. */
+  private void demand(UnitOfWork uow, RequestContext rc, long orderId) {
+    OrderDemand order = loadDemand.execute(uow, new LoadOrderDemandOperation.Input(rc.companyId(), orderId))
         .orElse(null);
     if (order == null) {
-      inventory.release(uow, rc, DOCUMENT_TYPE, event.id());
+      inventory.release(uow, rc, DOCUMENT_TYPE, orderId);
       return;
     }
     Set<Long> productIds = new LinkedHashSet<>();
     order.lines().forEach(l -> productIds.add(l.productId()));
     Map<Long, ProductInfo> products = productIds.isEmpty() ? Map.of()
-        : items.products(uow, event.companyId(), productIds);
-    DemandRequest request = DemandRequest.of(DOCUMENT_TYPE, event.id(), order.orderNo(), order.createdAt());
+        : items.products(uow, rc.companyId(), productIds);
+    DemandRequest request = DemandRequest.of(DOCUMENT_TYPE, orderId, order.orderNo(), order.createdAt());
     for (DemandLine l : order.lines()) {
       ProductInfo p = products.get(l.productId());
       if (p == null || !p.isInventory() || l.quantity().signum() <= 0) {
@@ -166,5 +227,179 @@ public class SalesOrderService extends SalesInvoiceService {
       }
       return inventory.demandLines(uow, rc.companyId(), DOCUMENT_TYPE, orderId);
     });
+  }
+
+  // ---- posting (§33.15 step 9b2) ----
+
+  /**
+   * POST /sales/orders/{id}/post: an invoice of whole lines, posted at once
+   * as a back-office invoice is (§28.5): taxed on its date, its number, the
+   * stock leaving with each line's reservation, cost of goods sold, the GL
+   * entry, commissions, the customer ledger, the credit check, and a
+   * register entry of the order (SALES_ORDER). The lines keep the prices,
+   * discounts and shares of the order's discount the order computed.
+   *
+   * <p>
+   * Body, every field optional: {@code version} (the order's, as last
+   * read), {@code lineIds} (the lines to post; left out: every line not
+   * posted yet), {@code postingDate} (the invoice's date; left out: the work
+   * date). A line posts whole or not at all (decided with the user
+   * 2026-12-23).
+   */
+  public Posted post(RequestContext rc, long orderId, JsonNode body) {
+    permissions.require(rc, POST_PERMISSION); // before the body is read (§16.4)
+    Long version = body != null && body.hasNonNull("version") && body.get("version").canConvertToLong()
+        ? body.get("version").asLong() : null;
+    LocalDate date = postingDate(body, rc);
+    List<Long> asked = lineIds(body);
+    return uowFactory.execute(uow -> post(uow, rc, orderId, version, date, asked));
+  }
+
+  private Posted post(UnitOfWork uow, RequestContext rc, long orderId, Long version, LocalDate date,
+      List<Long> asked) {
+    long companyId = rc.companyId();
+    OrderForPosting order = lockOrder.execute(uow, new LockOrderForPostingOperation.Input(companyId, orderId))
+        .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "salesOrder not found"));
+    if (!SalesOrderStatus.OPEN.name().equals(order.status())) {
+      throw new ConflictException("ORDER_NOT_OPEN", "Only an open order posts");
+    }
+    if (version != null && version != order.version()) {
+      throw new ConflictException("VERSION_CONFLICT", "salesOrder was changed by someone else; reload and retry");
+    }
+    // the lines asked, in the order's line order: whole lines not posted yet
+    Map<Long, Integer> indexOf = new HashMap<>();
+    for (int i = 0; i < order.lines().size(); i++) {
+      indexOf.put(order.lines().get(i).id(), i);
+    }
+    Validation v = Validation.check();
+    Set<Long> chosen = new LinkedHashSet<>();
+    if (asked == null) {
+      order.lines().stream().filter(l -> l.postedInvoiceId() == null).forEach(l -> chosen.add(l.id()));
+    } else {
+      for (int k = 0; k < asked.size(); k++) {
+        Integer i = indexOf.get(asked.get(k));
+        if (i == null || !chosen.add(asked.get(k))) {
+          v.add("lineIds[" + k + "]", "NOT_A_LINE_OF_THE_ORDER", "is not a line of this order (or is given twice)");
+        } else if (order.lines().get(i).postedInvoiceId() != null) {
+          v.add("lineIds[" + k + "]", "LINE_ALREADY_POSTED", "line " + order.lines().get(i).lineNo()
+              + " is already posted", Validation.params("lineNo", order.lines().get(i).lineNo()));
+        }
+      }
+    }
+    v.throwIfInvalid();
+    if (chosen.isEmpty()) {
+      throw new ConflictException("NOTHING_TO_POST", "Every line of the order is posted");
+    }
+    List<OrderLine> lines = order.lines().stream().filter(l -> chosen.contains(l.id())).toList();
+
+    Currency currency = currencies.currency(uow, companyId, order.currencyId())
+        .orElseThrow(() -> new IllegalStateException("Sales order " + orderId + " has no live currency"));
+    List<SalesRepository.SaleDraftLine> draftLines = new ArrayList<>();
+    Map<Long, Long> byLineNo = new LinkedHashMap<>();
+    Money subtotal = Money.zero(currency);
+    Money taxTotal = Money.zero(currency);
+    Money lineDiscounts = Money.zero(currency);
+    Money orderDiscount = Money.zero(currency);
+    for (int k = 0; k < lines.size(); k++) {
+      OrderLine l = lines.get(k);
+      long lineNo = k + 1;
+      byLineNo.put(lineNo, l.id());
+      draftLines.add(new SalesRepository.SaleDraftLine(lineNo, l.productId(), l.description(), l.quantity(),
+          l.unitOfMeasureId(), l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.unitPrice(),
+          l.priceOverrideReasonCode(), l.discountPercent(), l.discountAmount(), l.discountReasonCode(),
+          l.orderDiscountAmount(), l.taxCategoryCode(), l.lineAmount(), l.taxAmount(), l.salesStaffId(), null,
+          null));
+      Money amount = Money.of(l.lineAmount(), currency);
+      Money share = Money.of(l.orderDiscountAmount(), currency);
+      Money gross = Money.of(l.unitPrice(), currency).times(l.quantity()).rounded();
+      subtotal = subtotal.plus(amount);
+      taxTotal = taxTotal.plus(Money.of(l.taxAmount(), currency));
+      orderDiscount = orderDiscount.plus(share);
+      lineDiscounts = lineDiscounts.plus(gross.minus(amount).minus(share));
+    }
+    // the order's discount as these lines carry it: its percentage, or its amount's shares
+    BigDecimal discountAmount = order.discountPercent() == null && orderDiscount.amount().signum() != 0
+        ? orderDiscount.amount() : null;
+    Instant now = clock.instant();
+    SalesRepository.SaleDraft draft = new SalesRepository.SaleDraft(companyId, order.customerId(),
+        order.currencyId(), date, order.placeOfSupply(), order.locationId(), order.customerReference(),
+        order.salesStaffId(), order.discountPercent(), discountAmount, order.discountReasonCode(),
+        lineDiscounts.amount(), orderDiscount.amount(), subtotal.amount(), taxTotal.amount(),
+        subtotal.plus(taxTotal).amount(), dueDate(uow, companyId, order.customerId(), date),
+        order.taxExemptionCode(), order.taxExemptionNumber(), order.taxExemptionHolder(), now, rc.userId());
+    SalesPostingService.Outcome outcome;
+    try {
+      outcome = posting.postOrder(uow, rc, draft, draftLines,
+          new SalesPostingService.OrderLines(orderId, order.orderNo(), byLineNo));
+    } catch (ValidationFailedException e) {
+      throw onOrderLines(e, lines, indexOf);
+    }
+
+    // each order line names the invoice line it went out on (the invoice's lines, in the same order)
+    Map<Long, Long> invoiceLines = new LinkedHashMap<>();
+    for (int k = 0; k < lines.size(); k++) {
+      invoiceLines.put(lines.get(k).id(), outcome.lineIds().get(k));
+    }
+    markPosted.execute(uow, new MarkOrderLinesPostedOperation.Input(companyId, orderId, outcome.invoiceId(),
+        outcome.invoiceNo(), invoiceLines, now, rc.userId(), rc.requestId()));
+    // the posted lines' reservations went with their stock; what is left still wants its own
+    demand(uow, rc, orderId);
+    return new Posted(outcome.invoiceId(), outcome.invoiceNo(), outcome.total(), List.copyOf(invoiceLines.keySet()));
+  }
+
+  /** The invoice's due date: its date plus the customer's payment days, else the sales setup's, else 30. */
+  private LocalDate dueDate(UnitOfWork uow, long companyId, long customerId, LocalDate date) {
+    Long days = customers.customer(uow, companyId, customerId).map(CustomerInfo::paymentDays).orElse(null);
+    if (days == null) {
+      days = findDefaultPaymentDays.execute(uow, companyId).orElse((long) SalesSetup.DEFAULT_DAYS);
+    }
+    return date.plusDays(days);
+  }
+
+  /** The invoice's line paths (lines[k]) as the order's (lines[i]), so the client points at its own lines. */
+  private static ValidationFailedException onOrderLines(ValidationFailedException e, List<OrderLine> lines,
+      Map<Long, Integer> indexOf) {
+    List<FieldError> errors = new ArrayList<>();
+    String prefix = SalesInvoiceService.LINES + "[";
+    for (FieldError fe : e.fieldErrors()) {
+      String field = fe.field();
+      if (field.startsWith(prefix)) {
+        int close = field.indexOf(']');
+        int k = Integer.parseInt(field.substring(prefix.length(), close));
+        field = prefix + indexOf.get(lines.get(k).id()) + field.substring(close);
+      }
+      errors.add(new FieldError(field, fe.code(), fe.message(), fe.params()));
+    }
+    return new ValidationFailedException(e.getMessage(), errors);
+  }
+
+  private static LocalDate postingDate(JsonNode body, RequestContext rc) {
+    if (body == null || !body.hasNonNull("postingDate")) {
+      return rc.workDate();
+    }
+    try {
+      return LocalDate.parse(body.get("postingDate").asText());
+    } catch (DateTimeParseException e) {
+      throw ValidationFailedException.field("postingDate", "INVALID_VALUE", "must be a date (YYYY-MM-DD)");
+    }
+  }
+
+  /** The line ids asked; null: every line not posted yet. */
+  private static List<Long> lineIds(JsonNode body) {
+    if (body == null || !body.hasNonNull("lineIds")) {
+      return null;
+    }
+    JsonNode ids = body.get("lineIds");
+    if (!ids.isArray()) {
+      throw ValidationFailedException.field("lineIds", "INVALID_TYPE", "must be an array of line ids");
+    }
+    List<Long> out = new ArrayList<>();
+    for (int k = 0; k < ids.size(); k++) {
+      if (!ids.get(k).canConvertToLong()) {
+        throw ValidationFailedException.field("lineIds[" + k + "]", "INVALID_VALUE", "must be a line id");
+      }
+      out.add(ids.get(k).asLong());
+    }
+    return out;
   }
 }

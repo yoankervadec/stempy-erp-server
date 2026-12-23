@@ -59,7 +59,7 @@
     },
     "permissions": [
       "masterdata.customer.read", "masterdata.customer.create", "masterdata.customer.update",
-      "sales.invoice.*", "!sales.invoice.post", "sales.salesOrder.*", "sales.customerLedger.read", "tax.exemptionType.read",
+      "sales.invoice.*", "!sales.invoice.post", "sales.salesOrder.*", "!sales.salesOrder.post", "sales.customerLedger.read", "tax.exemptionType.read",
       "masterdata.product.read", "masterdata.productBarcode.read", "pricing.price.read",
       "inventory.availability.read"
     ]

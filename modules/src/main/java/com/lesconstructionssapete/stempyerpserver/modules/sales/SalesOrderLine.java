@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.sales;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 
 import com.lesconstructionssapete.stempyerpserver.modules.common.Entities;
@@ -81,6 +82,16 @@ public final class SalesOrderLine extends StandardEntity {
       l -> l.salesStaffId, (l, v) -> l.salesStaffId = v);
 
 
+  /** The posted invoice this line went out on, and its line (§33.8): set by the order's posting; null: not posted. */
+  public static final Field<SalesOrderLine, Long> POSTED_INVOICE_ID = DEF.integer("postedInvoiceId",
+      "posted_invoice_id", l -> l.postedInvoiceId, (l, v) -> l.postedInvoiceId = v).readOnly();
+  public static final Field<SalesOrderLine, Long> POSTED_INVOICE_LINE_ID = DEF.integer("postedInvoiceLineId",
+      "posted_invoice_line_id", l -> l.postedInvoiceLineId, (l, v) -> l.postedInvoiceLineId = v).readOnly();
+  public static final Field<SalesOrderLine, Instant> POSTED_AT = DEF.instant("postedAt", "posted_at",
+      l -> l.postedAt, (l, v) -> l.postedAt = v).readOnly();
+
+  public static final Relation<SalesOrderLine, PostedSalesInvoice> POSTED_INVOICE_REL = DEF.manyToOne(
+      "postedInvoice", () -> PostedSalesInvoice.DEF, "posted_invoice_id");
   public static final Relation<SalesOrderLine, SalesOrder> ORDER_REL = DEF.manyToOne("order",
       () -> SalesOrder.DEF, "order_id");
   public static final Relation<SalesOrderLine, Product> PRODUCT_REL = DEF.manyToOne("product",
@@ -127,4 +138,7 @@ public final class SalesOrderLine extends StandardEntity {
   private String taxCategoryCode;
   private BigDecimal lineAmount;
   private BigDecimal taxAmount;
+  private Long postedInvoiceId;
+  private Long postedInvoiceLineId;
+  private Instant postedAt;
 }
