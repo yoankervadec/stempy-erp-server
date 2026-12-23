@@ -34,7 +34,8 @@ public class PosReceiptRepository {
       int returnDays, String headerFr, String headerEn, String footerFr, String footerEn, List<String> storeAddress,
       String registerCode, int sessionNo, String customerNo, String customerName, String customerLanguage,
       String companyLanguage, String currencyCode, String postVoidOf, BigDecimal onAccountAmount,
-      LocalDate accountDueDate, BigDecimal accountBalance, BigDecimal accountPayment) {
+      LocalDate accountDueDate, BigDecimal accountBalance, BigDecimal accountPayment, String taxExemptionName,
+      String taxExemptionNumber, String taxExemptionHolder) {
   }
 
   /** A live line of a transaction, with its product's number and its unit's code. */
@@ -89,7 +90,7 @@ public class PosReceiptRepository {
                t.order_discount_total, t.subtotal, t.gst_amount,
                t.hst_amount, t.qst_amount, t.pst_amount, t.tax_total, t.total, t.paid_amount, t.change_given,
                t.cash_rounding, t.on_account_amount, t.account_due_date, t.account_balance,
-               t.account_payment,
+               t.account_payment, x.name AS tax_exemption_name, t.tax_exemption_number, t.tax_exemption_holder,
                s.code AS store_code, s.name AS store_name, s.walk_in_customer_id, s.return_days,
                s.receipt_header_fr, s.receipt_header_en, s.receipt_footer_fr, s.receipt_footer_en,
                si.address_line1, si.address_line2, si.city, si.province_code, si.postal_code,
@@ -105,6 +106,7 @@ public class PosReceiptRepository {
         JOIN companies co ON co.id = t.company_id
         JOIN currencies cur ON cur.company_id = t.company_id AND cur.id = t.currency_id
         LEFT JOIN customers c ON c.company_id = t.company_id AND c.id = t.invoiced_customer_id
+        LEFT JOIN tax_exemption_types x ON x.company_id = t.company_id AND x.code = t.tax_exemption_code
         WHERE t.company_id = ? AND t.id = ? AND t.deleted_at IS NULL""",
         PosReceiptRepository::source, companyId, transactionId);
   }
@@ -279,7 +281,8 @@ public class PosReceiptRepository {
         rs.getString("customer_name"), rs.getString("customer_language"), rs.getString("default_language"),
         rs.getString("currency_code"), rs.getString("post_void_of"), rs.getBigDecimal("on_account_amount"),
         rs.getObject("account_due_date", LocalDate.class), rs.getBigDecimal("account_balance"),
-        rs.getBigDecimal("account_payment"));
+        rs.getBigDecimal("account_payment"), rs.getString("tax_exemption_name"),
+        rs.getString("tax_exemption_number"), rs.getString("tax_exemption_holder"));
   }
 
   private static StoredPrint print(PosReceiptPrint p) {

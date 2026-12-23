@@ -372,7 +372,9 @@ public class PosReceiptService {
         gift || s.onAccountAmount() == null && s.accountPayment() == null ? null
             : new Receipt.Account(s.onAccountAmount() == null ? null : money(s.onAccountAmount()),
                 s.accountDueDate(), money(s.accountBalance()),
-                s.accountPayment() == null ? null : money(s.accountPayment())));
+                s.accountPayment() == null ? null : money(s.accountPayment())),
+        gift || s.taxExemptionName() == null ? null
+            : new Receipt.TaxExemption(s.taxExemptionName(), s.taxExemptionNumber(), s.taxExemptionHolder()));
   }
 
   private static void tax(List<Receipt.Tax> taxes, ReceiptLayout.Labels labels, String code, String number,

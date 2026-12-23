@@ -6,10 +6,27 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-22 (latest): tax exemptions in the back office (step 8a)
+## 2026-12-22 (latest): tax exemptions at the till (step 8b)
+
+POS step 8b, on top of 8a below. Full contract in API_GUIDE §13t (and §13l, §13n, §13k); design in ARCHITECTURE
+§19.7 and §33.15 step 8b.
+
+- **The cart** has `taxExemptionCode` (a picker of the enabled types, `/tax/exemption-types`),
+  `taxExemptionNumber` and `taxExemptionHolder`, sent by `PATCH /pos/carts/{id}` (or in the start body). Put them
+  behind a "Tax exempt" action at the till. A customer's card on file fills them by itself when the customer is
+  chosen; the cart's taxes come back recalculated. Any cashier may use it: no permission, no approval.
+- **Refusals** to show on their fields: `taxExemptionNumber: REQUIRED` (a status card needs its number),
+  `taxExemptionHolder: REQUIRED` (a walk-in: the name on the card), `taxExemptionCode: TAX_EXEMPTION_DISABLED`,
+  `UNKNOWN_TAX_EXEMPTION`, `REQUIRED` (a number or holder without a type), `NO_TAX_TO_EXEMPT` (hide the action on a
+  payment on account).
+- **The receipt** prints the exemption after the taxes (the print route as before); `receipt.taxExemption` is
+  `{name, number, holder}`.
+- **X and Z reports**: `sales.taxExempt {transactions, total}` (total before tax) is new; print it under the sales if
+  the report screen lists them.
+
+## 2026-12-22: tax exemptions in the back office (step 8a)
 
 POS step 8a. Full contract in API_GUIDE §13g ("Tax exemptions"); design in ARCHITECTURE §19.7 and §33.15 step 8a.
-Nothing new at the till yet (8b).
 
 - **A new resource** `/tax/exemption-types` (generic screens from `/meta`): code, name, the four taxes it takes off,
   whether a certificate number is required. The `ca-tax` profile seeds `FIRST_NATIONS` and `EXPORT`.

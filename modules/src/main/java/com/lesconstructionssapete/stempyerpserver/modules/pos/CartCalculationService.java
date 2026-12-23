@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -215,6 +216,7 @@ public class CartCalculationService implements DocumentRules {
         draft.set(PosTransaction.SALES_STAFF_ID.name(), draft.get(PosTransaction.OPENED_BY_EMPLOYEE_ID.name()));
       }
     }
+    fillTaxExemption(uow, rc, draft);
     Optional<Currency> currency = draft.currency(PosTransaction.TOTAL.name());
     CartReturns.Priced returned = returns.price(uow, rc, draft);
     CartReturns.fill(draft, returned, draft.get(PosTransaction.LOCATION_ID.name()));
@@ -327,6 +329,41 @@ public class CartCalculationService implements DocumentRules {
     draft.set(PosTransaction.TOTAL.name(), accountPayment == null ? subtotal.plus(taxTotal)
         : subtotal.plus(taxTotal).plus(Money.of(accountPayment, currency.get()))); // a payment on account: no lines
     site.ifPresent(s -> availability(uow, rc, draft, s, products));
+  }
+
+  /**
+   * The customer's tax exemption on file (§19.7), when it holds today and its
+   * type is enabled: on a new cart that names none, and on a cart changing
+   * customer that leaves its exemption as it was (the new customer's
+   * replaces it, or none; the walk-in has none). One the cashier gives or
+   * clears stays.
+   */
+  private void fillTaxExemption(UnitOfWork uow, RequestContext rc, Draft draft) {
+    String code = PosTransaction.TAX_EXEMPTION_CODE.name();
+    String number = PosTransaction.TAX_EXEMPTION_NUMBER.name();
+    String customerField = PosTransaction.CUSTOMER_ID.name();
+    boolean fill;
+    if (draft.id().isEmpty()) {
+      fill = draft.get(code) == null && draft.get(customerField) != null;
+    } else {
+      fill = !Objects.equals(draft.stored(customerField), draft.get(customerField))
+          && Objects.equals(draft.get(code), draft.stored(code))
+          && Objects.equals(draft.get(number), draft.stored(number));
+    }
+    if (!fill) {
+      return;
+    }
+    Optional<CustomersApi.TaxExemptionOnFile> onFile = draft.get(customerField) instanceof Long id
+        ? customers.customer(uow, rc.companyId(), id).flatMap(c -> c.taxExemptionOn(rc.today()))
+            .filter(e -> taxes.exemption(uow, rc.companyId(), e.code()).filter(TaxApi.Exemption::enabled)
+                .isPresent())
+        : Optional.empty();
+    if (onFile.isEmpty() && draft.id().isEmpty()) {
+      return;
+    }
+    draft.set(code, onFile.map(CustomersApi.TaxExemptionOnFile::code).orElse(null));
+    draft.set(number, onFile.map(CustomersApi.TaxExemptionOnFile::number).orElse(null));
+    draft.set(PosTransaction.TAX_EXEMPTION_HOLDER.name(), (Object) null);
   }
 
   /**
@@ -502,7 +539,11 @@ public class CartCalculationService implements DocumentRules {
       return Optional.empty();
     }
     try {
-      return Optional.of(taxes.calculate(uow, rc.companyId(), new TaxRequest(rc.today(), place, currency, lines)));
+      Set<TaxKind> exempt = draft.get(PosTransaction.TAX_EXEMPTION_CODE.name()) instanceof String code
+          ? taxes.exemption(uow, rc.companyId(), code).map(TaxApi.Exemption::kinds).orElse(Set.of())
+          : Set.of();
+      return Optional.of(taxes.calculate(uow, rc.companyId(), new TaxRequest(rc.today(), place, currency, lines,
+          exempt)));
     } catch (ConflictException e) {
       draft.warn(PosTransaction.PLACE_OF_SUPPLY.name(), e.code(), e.getMessage(), e.params());
     } catch (ValidationFailedException e) {
@@ -615,6 +656,50 @@ public class CartCalculationService implements DocumentRules {
     }
     checkSalesStaff(uow, rc, draft, v);
     checkAccountPayment(uow, rc, draft, v);
+    checkTaxExemption(uow, rc, draft, v);
+  }
+
+  /**
+   * The cart's tax exemption (§19.7): a type that exists, enabled when newly
+   * chosen (TAX_EXEMPTION_DISABLED), with its number when the type requires
+   * one (REQUIRED); without a customer, or for the walk-in, whose it is
+   * (taxExemptionHolder: REQUIRED), so the transaction keeps what a tax audit
+   * asks. A number or holder needs a type. None on a payment on account.
+   */
+  private void checkTaxExemption(UnitOfWork uow, RequestContext rc, Draft draft, Validation v) {
+    String field = PosTransaction.TAX_EXEMPTION_CODE.name();
+    String numberField = PosTransaction.TAX_EXEMPTION_NUMBER.name();
+    String holderField = PosTransaction.TAX_EXEMPTION_HOLDER.name();
+    if (!(draft.get(field) instanceof String code)) {
+      if (hasText(draft.get(numberField)) || hasText(draft.get(holderField))) {
+        v.add(field, "REQUIRED", "a tax exemption's number or holder needs its type");
+      }
+      return;
+    }
+    if (draft.decimal(PosTransaction.ACCOUNT_PAYMENT.name()) != null) {
+      v.add(field, "NO_TAX_TO_EXEMPT", "a payment on account has no taxes to exempt");
+      return;
+    }
+    Optional<TaxApi.Exemption> found = taxes.exemption(uow, rc.companyId(), code);
+    if (found.isEmpty()) {
+      v.add(field, "UNKNOWN_TAX_EXEMPTION", "no tax exemption type " + code, Validation.params("code", code));
+      return;
+    }
+    if (!found.get().enabled() && !code.equals(draft.stored(field))) {
+      v.add(field, "TAX_EXEMPTION_DISABLED", "tax exemption " + code + " is disabled",
+          Validation.params("code", code));
+    }
+    if (found.get().numberRequired() && !hasText(draft.get(numberField))) {
+      v.add(numberField, "REQUIRED", "tax exemption " + code + " needs its certificate number");
+    }
+    Object customer = draft.get(PosTransaction.CUSTOMER_ID.name());
+    Long walkIn = draft.get(PosTransaction.STORE_ID.name()) instanceof Long storeId
+        ? findStore.execute(uow, new FindCartStoreOperation.Input(rc.companyId(), storeId))
+            .map(PosCartRepository.CartStore::walkInCustomerId).orElse(null)
+        : null;
+    if ((!(customer instanceof Long id) || id.equals(walkIn)) && !hasText(draft.get(holderField))) {
+      v.add(holderField, "REQUIRED", "a walk-in's tax exemption needs whose certificate it is");
+    }
   }
 
   /**

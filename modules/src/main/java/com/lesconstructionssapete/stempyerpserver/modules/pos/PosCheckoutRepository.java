@@ -51,7 +51,8 @@ public class PosCheckoutRepository {
   public record CompletingCart(long id, long version, Long customerId, Long salesStaffId, long currencyId,
       String placeOfSupply, Long locationId, BigDecimal discountPercent, BigDecimal discountAmount,
       String discountReasonCode, BigDecimal lineDiscountTotal, BigDecimal orderDiscountTotal, BigDecimal subtotal,
-      BigDecimal taxTotal, BigDecimal total) {
+      BigDecimal taxTotal, BigDecimal total, String taxExemptionCode, String taxExemptionNumber,
+      String taxExemptionHolder) {
   }
 
   /** A cart's live line as its invoice line takes it. */
@@ -86,7 +87,7 @@ public class PosCheckoutRepository {
   public record SessionSales(int transactions, BigDecimal total, BigDecimal changeGiven, BigDecimal cashRounding,
       int returns, BigDecimal returnsTotal, int postVoids, BigDecimal postVoidsTotal, int priceAdjustments,
       BigDecimal priceAdjustmentsTotal, int onAccount, BigDecimal onAccountTotal, int accountPayments,
-      BigDecimal accountPaymentsTotal) {
+      BigDecimal accountPaymentsTotal, int taxExempt, BigDecimal taxExemptTotal) {
   }
 
   // ---- tenders and payments ----
@@ -144,7 +145,8 @@ public class PosCheckoutRepository {
             PosTransaction.DISCOUNT_PERCENT.get(t), PosTransaction.DISCOUNT_AMOUNT.get(t),
             PosTransaction.DISCOUNT_REASON_CODE.get(t), PosTransaction.LINE_DISCOUNT_TOTAL.get(t),
             PosTransaction.ORDER_DISCOUNT_TOTAL.get(t), PosTransaction.SUBTOTAL.get(t),
-            PosTransaction.TAX_TOTAL.get(t), PosTransaction.TOTAL.get(t)));
+            PosTransaction.TAX_TOTAL.get(t), PosTransaction.TOTAL.get(t), PosTransaction.TAX_EXEMPTION_CODE.get(t),
+            PosTransaction.TAX_EXEMPTION_NUMBER.get(t), PosTransaction.TAX_EXEMPTION_HOLDER.get(t)));
   }
 
   public List<CompletingLine> completingLines(UnitOfWork uow, long companyId, long transactionId) {
@@ -224,7 +226,9 @@ public class PosCheckoutRepository {
                COALESCE(SUM(CASE WHEN t.post_void_of_id IS NOT NULL THEN t.total END), 0),
                COALESCE(SUM(a.adjusted IS NOT NULL), 0), COALESCE(SUM(a.adjusted), 0),
                COALESCE(SUM(t.on_account_amount IS NOT NULL), 0), COALESCE(SUM(t.on_account_amount), 0),
-               COALESCE(SUM(t.account_payment IS NOT NULL), 0), COALESCE(SUM(t.account_payment), 0)
+               COALESCE(SUM(t.account_payment IS NOT NULL), 0), COALESCE(SUM(t.account_payment), 0),
+               COALESCE(SUM(t.tax_exemption_code IS NOT NULL), 0),
+               COALESCE(SUM(CASE WHEN t.tax_exemption_code IS NOT NULL THEN t.subtotal END), 0)
         FROM pos_transactions t
         LEFT JOIN (SELECT transaction_id, SUM(line_amount + tax_amount) AS returned FROM pos_transaction_lines
                    WHERE company_id = ? AND line_kind = 'RETURN' AND deleted_at IS NULL
@@ -235,7 +239,8 @@ public class PosCheckoutRepository {
         WHERE t.company_id = ? AND t.session_id = ? AND t.status = 'COMPLETED'""",
         rs -> new SessionSales(rs.getInt(1), rs.getBigDecimal(2), rs.getBigDecimal(3), rs.getBigDecimal(4),
             rs.getInt(5), rs.getBigDecimal(6), rs.getInt(7), rs.getBigDecimal(8), rs.getInt(9),
-            rs.getBigDecimal(10), rs.getInt(11), rs.getBigDecimal(12), rs.getInt(13), rs.getBigDecimal(14)),
+            rs.getBigDecimal(10), rs.getInt(11), rs.getBigDecimal(12), rs.getInt(13), rs.getBigDecimal(14),
+            rs.getInt(15), rs.getBigDecimal(16)),
         companyId, companyId, companyId, sessionId).orElseThrow();
   }
 
