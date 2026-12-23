@@ -45,6 +45,7 @@ class SalesOrdersMySqlTest {
 
   private static final String PASSWORD = "test-password";
   private static final String ORDERS = SalesModule.ORDERS_PATH;
+  private static final String POSTED_ORDERS = SalesModule.POSTED_ORDERS_PATH;
   private static final long STOCK = 1, OTHER = 2, DISABLED = 3;
 
   private static MySqlTestStack stack;
@@ -239,12 +240,18 @@ class SalesOrdersMySqlTest {
     assertEquals(1, count("SELECT COUNT(*) FROM sales_register_entries WHERE source_type = 'SALES_ORDER'"
         + " AND source_id = ? AND source_no = ?", id(o), o.get("orderNo").asText()));
 
-    // done: nothing to post, and the order no longer changes
-    refused(409, "NOTHING_TO_POST", send("POST", ORDERS + "/" + id(o) + "/post", null));
-    long version = posted.get("order").get("version").asLong();
-    refused(409, "RECORD_LOCKED", send("PATCH", ORDERS + "/" + id(o),
-        "{\"version\": %d, \"notes\": \"late\"}".formatted(version)));
-    refused(409, "RECORD_LOCKED", send("DELETE", ORDERS + "/" + id(o) + "?version=" + version, null));
+    // its last lines: the order is done, moved to the posted orders with its lines and their ids
+    assertTrue(posted.get("done").asBoolean(), posted.toString());
+    assertEquals("POSTED", posted.get("order").get("status").asText());
+    JsonNode done = ok(200, send("GET", POSTED_ORDERS + "/" + id(o), null));
+    assertEquals(o.get("orderNo").asText(), done.get("orderNo").asText());
+    assertEquals(3, done.get("lines").size());
+    assertEquals(id(o.get("lines").get(0)), id(done.get("lines").get(0)));
+    assertTrue(done.get("completedAt").isTextual(), done.toString());
+    assertEquals(0, count("SELECT COUNT(*) FROM sales_orders WHERE id = ?", id(o)));
+    assertEquals(0, count("SELECT COUNT(*) FROM sales_order_lines WHERE order_id = ?", id(o)));
+    refused(404, "NOT_FOUND", send("GET", ORDERS + "/" + id(o), null));
+    refused(404, "NOT_FOUND", send("POST", ORDERS + "/" + id(o) + "/post", null));
   }
 
   @Test
@@ -279,6 +286,12 @@ class SalesOrdersMySqlTest {
     assertEquals(0, new BigDecimal("2").compareTo(reserved(q, STOCK)));
     assertEquals(List.of("lineIds[0]:LINE_ALREADY_POSTED"), errors(send("POST", ORDERS + "/" + id(o) + "/post",
         "{\"lineIds\": [%d]}".formatted(first))));
+    // a line posted: the order no longer changes
+    assertTrue(!one.get("done").asBoolean(), one.toString());
+    long version = one.get("order").get("version").asLong();
+    refused(409, "RECORD_LOCKED", send("PATCH", ORDERS + "/" + id(o),
+        "{\"version\": %d, \"notes\": \"late\"}".formatted(version)));
+    refused(409, "RECORD_LOCKED", send("DELETE", ORDERS + "/" + id(o) + "?version=" + version, null));
 
     JsonNode two = ok(200, send("POST", ORDERS + "/" + id(o) + "/post", "{\"postingDate\": \"2026-11-20\"}"));
     assertEquals(List.of(second), List.of(two.get("lineIds").get(0).asLong()));
@@ -295,6 +308,56 @@ class SalesOrdersMySqlTest {
         "SELECT SUM(total) FROM posted_sales_invoices WHERE id IN (?, ?)", invoice, two.get("invoiceId").asLong())));
     assertEquals(2, count("SELECT COUNT(*) FROM sales_register_entries WHERE source_type = 'SALES_ORDER'"
         + " AND source_id = ?", id(o)));
+  }
+
+  // ---- closing (9b3) ----
+
+  @Test
+  void closingWhatIsLeftReleasesItsStockAndKeepsTheOrder() throws Exception {
+    long p = product("INVENTORY");
+    long q = product("INVENTORY");
+    opening(p, STOCK, "10");
+    opening(q, STOCK, "10");
+    JsonNode o = ok(201, send("POST", ORDERS, order(line(p, "1"), line(q, "4"))));
+    runJob();
+    long first = id(o.get("lines").get(0));
+    JsonNode one = ok(200, send("POST", ORDERS + "/" + id(o) + "/post", "{\"lineIds\": [%d]}".formatted(first)));
+    assertEquals(0, new BigDecimal("4").compareTo(reserved(q, STOCK)));
+
+    refused(409, "VERSION_CONFLICT", send("POST", ORDERS + "/" + id(o) + "/close", "{\"version\": 99}"));
+    assertEquals(List.of("reason:TOO_LONG"), errors(send("POST", ORDERS + "/" + id(o) + "/close",
+        "{\"reason\": \"%s\"}".formatted("x".repeat(256)))));
+    JsonNode closed = ok(200, send("POST", ORDERS + "/" + id(o) + "/close",
+        "{\"version\": %d, \"reason\": \"Customer cancelled the rest\"}"
+            .formatted(one.get("order").get("version").asLong())));
+    assertEquals("CLOSED", closed.get("status").asText());
+    assertEquals("Customer cancelled the rest", closed.get("closeReason").asText());
+    // the posted line keeps its invoice, the other none
+    assertEquals(one.get("invoiceId").asLong(), closed.get("lines").get(0).get("postedInvoiceId").asLong());
+    assertTrue(closed.get("lines").get(1).get("postedInvoiceId").isNull(), closed.toString());
+    // its reservation is released: no demand at once, the stock free at the next run
+    assertEquals(0, demands(id(o)));
+    runJob();
+    assertEquals(0, reserved(q, STOCK).signum());
+    assertEquals(0, new BigDecimal("10").compareTo(onHand(q, STOCK)));
+    refused(404, "NOT_FOUND", send("POST", ORDERS + "/" + id(o) + "/close", null));
+    // its history goes on from the active order's
+    JsonNode history = ok(200, send("GET", POSTED_ORDERS + "/" + id(o) + "/history", null));
+    assertTrue(history.toString().contains("CLOSED") && history.toString().contains("POSTED"), history.toString());
+  }
+
+  @Test
+  void anOrderNeverPostedClosesToo() throws Exception {
+    long p = product("INVENTORY");
+    opening(p, STOCK, "10");
+    JsonNode o = ok(201, send("POST", ORDERS, order(line(p, "3"))));
+    runJob();
+    JsonNode closed = ok(200, send("POST", ORDERS + "/" + id(o) + "/close", null));
+    assertEquals("CLOSED", closed.get("status").asText());
+    assertTrue(closed.get("closeReason").isNull(), closed.toString());
+    assertEquals(1, closed.get("lines").size());
+    runJob();
+    assertEquals(0, reserved(p, STOCK).signum());
   }
 
   // ---- helpers ----

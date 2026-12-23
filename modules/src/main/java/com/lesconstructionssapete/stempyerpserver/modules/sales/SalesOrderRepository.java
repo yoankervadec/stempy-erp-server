@@ -133,4 +133,44 @@ public class SalesOrderRepository {
         WHERE company_id = ? AND order_id = ? AND deleted_at IS NULL AND posted_invoice_id IS NOT NULL LIMIT 1""",
         rs -> true, companyId, orderId).isPresent();
   }
+
+  // ---- done (§33.15 step 9b3, §35.9) ----
+
+  private static final String HEADER_COLUMNS = """
+      id, company_id, version, order_no, status, customer_id, currency_id, order_date, requested_date,
+      place_of_supply, tax_exemption_code, tax_exemption_number, tax_exemption_holder, location_id,
+      customer_reference, sales_staff_id, notes, discount_percent, discount_amount, discount_reason_code, subtotal,
+      line_discount_total, order_discount_total, gst_amount, hst_amount, qst_amount, pst_amount, tax_total, total,
+      created_at, created_by""";
+  private static final String LINE_COLUMNS = """
+      id, company_id, version, order_id, line_no, product_id, description, quantity, unit_of_measure_id,
+      unit_quantity, stock_quantity, list_price, unit_price, price_override_reason_code, discount_percent,
+      discount_amount, discount_reason_code, order_discount_amount, tax_category_code, line_amount, tax_amount,
+      sales_staff_id, posted_invoice_id, posted_invoice_line_id, posted_at, created_at, created_by, updated_at,
+      updated_by""";
+
+  /**
+   * The order moved to posted_sales_orders and its live lines to
+   * posted_sales_order_lines, keeping their ids, and its active rows deleted
+   * (removed lines with them). The caller holds the order's lock. Returns
+   * whether the order was there to move.
+   */
+  public boolean moveToPosted(UnitOfWork uow, long companyId, long orderId, String status, String closeReason,
+      Instant at, long userId) {
+    String header = HEADER_COLUMNS;
+    int moved = Jdbc.update(uow, "INSERT INTO posted_sales_orders (" + header
+        + ", completed_at, completed_by, close_reason, updated_at, updated_by) SELECT "
+        + header.replace("version, order_no, status,", "version + 1, order_no, ?,")
+        + ", ?, ?, ?, ?, ? FROM sales_orders WHERE company_id = ? AND id = ? AND status = 'OPEN'"
+        + " AND deleted_at IS NULL",
+        status, at, userId, closeReason, at, userId, companyId, orderId);
+    if (moved != 1) {
+      return false;
+    }
+    Jdbc.update(uow, "INSERT INTO posted_sales_order_lines (" + LINE_COLUMNS + ") SELECT " + LINE_COLUMNS
+        + " FROM sales_order_lines WHERE company_id = ? AND order_id = ? AND deleted_at IS NULL", companyId, orderId);
+    Jdbc.update(uow, "DELETE FROM sales_order_lines WHERE company_id = ? AND order_id = ?", companyId, orderId);
+    Jdbc.update(uow, "DELETE FROM sales_orders WHERE company_id = ? AND id = ?", companyId, orderId);
+    return true;
+  }
 }
