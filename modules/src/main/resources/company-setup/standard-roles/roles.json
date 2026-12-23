@@ -123,8 +123,8 @@
     "code": "STORE_MANAGER",
     "name": { "fr": "Directeur de magasin", "en": "Store manager" },
     "description": {
-      "fr": "Son magasin : employés et NIP, rôles PDV, caisses, postes de travail, sessions et transactions; lit les ventes et les stocks",
-      "en": "The store: employees and PINs, POS roles, registers, workstations, sessions and transactions; reads sales and inventory"
+      "fr": "Son magasin : employés et NIP, rôles PDV, caisses, postes de travail, sessions et transactions; lit les ventes, ce que doivent les clients et les stocks",
+      "en": "The store: employees and PINs, POS roles, registers, workstations, sessions and transactions; reads sales, what customers owe and inventory"
     },
     "permissions": [
       "staff.**", "devices.**",
@@ -132,7 +132,8 @@
       "!posAdmin.tenderType.create", "!posAdmin.tenderType.update", "!posAdmin.tenderType.delete",
       "inventory.site.read", "inventory.location.read", "inventory.availability.read", "inventory.journal.read",
       "masterdata.product.read", "masterdata.customer.read", "pricing.price.read", "pricing.reasonCode.read",
-      "pricing.discountLimit.read", "sales.invoice.read", "sales.register.read", "sales.commission.read"
+      "pricing.discountLimit.read", "sales.invoice.read", "sales.register.read", "sales.commission.read",
+      "sales.customerLedger.read"
     ]
   },
   {

@@ -121,6 +121,28 @@ class PosSetupMySqlTest {
 
     stack.idOf("pos_roles", ACME, "CASHIER");
     stack.idOf("pos_roles", ACME, "SUPERVISOR");
+    // a senior cashier takes a cheque above the store's limit without asking
+    long senior = stack.idOf("pos_roles", ACME, "SENIOR_CASHIER");
+    try (var c = stack.dataSource().getConnection(); var ps = c.prepareStatement(
+        "SELECT COUNT(*) FROM pos_role_permissions WHERE pos_role_id = ? AND permission = 'pos.cheque.overLimit'")) {
+      ps.setLong(1, senior);
+      try (var rs = ps.executeQuery()) {
+        assertTrue(rs.next() && rs.getInt(1) == 1, "SENIOR_CASHIER holds pos.cheque.overLimit");
+      }
+    }
+
+    // the till's reason codes, two or three of each kind it asks for
+    java.util.Map<String, String> reasons = new java.util.TreeMap<>();
+    ok(200, send("QUERY", "/pricing/reason-codes", "{\"limit\": 200}", admin)).get("data")
+        .forEach(r -> reasons.put(r.get("code").asText(), r.get("kind").asText()));
+    java.util.Map<String, String> expected = java.util.Map.ofEntries(java.util.Map.entry("ERROR", "VOID"),
+        java.util.Map.entry("CUST_CANCEL", "VOID"), java.util.Map.entry("DAMAGED", "DISCOUNT"),
+        java.util.Map.entry("CONTRACTOR", "DISCOUNT"), java.util.Map.entry("GOODWILL", "DISCOUNT"),
+        java.util.Map.entry("PRICE_MATCH", "PRICE_OVERRIDE"), java.util.Map.entry("WRONG_LABEL", "PRICE_OVERRIDE"),
+        java.util.Map.entry("QUOTED", "PAST_PRICE"), java.util.Map.entry("MISSED_PRICE", "PAST_PRICE"),
+        java.util.Map.entry("DELIVERY", "PAID_OUT"), java.util.Map.entry("SUPPLIES", "PAID_OUT"),
+        java.util.Map.entry("CHANGE", "NO_SALE"), java.util.Map.entry("DRAWER_CHECK", "NO_SALE"));
+    expected.forEach((code, kind) -> assertEquals(kind, reasons.get(code), code + " in " + reasons));
   }
 
   @Test

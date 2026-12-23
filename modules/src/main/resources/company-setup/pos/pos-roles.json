@@ -1,5 +1,5 @@
 // POS roles to start from (docs/ARCHITECTURE.md §37.2). A cashier sells; a senior cashier also runs the
-// drawer and handles the everyday exceptions; a supervisor has every POS permission, those of future
+// drawer and handles the everyday exceptions (a cheque above the store's limit included); a supervisor has every POS permission, those of future
 // releases included. Permissions may be patterns (§34.7).
 [
   {
@@ -12,7 +12,7 @@
     "name": { "fr": "Caissier principal", "en": "Senior cashier" },
     "permissions": [
       "pos.sale.make", "pos.session.*", "pos.cash.drop", "pos.cash.noSale", "pos.report.read",
-      "pos.receipt.reprint", "pos.transaction.void", "pos.return.make"
+      "pos.receipt.reprint", "pos.transaction.void", "pos.return.make", "pos.cheque.overLimit"
     ]
   },
   {
