@@ -329,17 +329,21 @@ public class PosPickupService {
 
   /** The line ids asked; null: every ready line. */
   static List<Long> lineIds(JsonNode body) {
-    if (body == null || !body.hasNonNull("lineIds")) {
+    return lineIds(body, "lineIds");
+  }
+
+  static List<Long> lineIds(JsonNode body, String field) {
+    if (body == null || !body.hasNonNull(field)) {
       return null;
     }
-    JsonNode ids = body.get("lineIds");
+    JsonNode ids = body.get(field);
     if (!ids.isArray()) {
-      throw ValidationFailedException.field("lineIds", "INVALID_TYPE", "must be an array of line ids");
+      throw ValidationFailedException.field(field, "INVALID_TYPE", "must be an array of line ids");
     }
     List<Long> out = new ArrayList<>();
     for (int k = 0; k < ids.size(); k++) {
       if (!ids.get(k).canConvertToLong()) {
-        throw ValidationFailedException.field("lineIds[" + k + "]", "INVALID_VALUE", "must be a line id");
+        throw ValidationFailedException.field(field + "[" + k + "]", "INVALID_VALUE", "must be a line id");
       }
       out.add(ids.get(k).asLong());
     }

@@ -314,7 +314,8 @@ final class CartReturns {
     Set<Long> adjusted = new LinkedHashSet<>();
     Map<String, Long> newLocations = new LinkedHashMap<>();
     Map<String, Long> newSources = new LinkedHashMap<>();
-    boolean order = Boolean.TRUE.equals(draft.get(PosTransaction.IS_ORDER.name()));
+    boolean order = Boolean.TRUE.equals(draft.get(PosTransaction.IS_ORDER.name()))
+        || draft.get(PosTransaction.CHANGE_ORDER_ID.name()) != null; // a change's lines too (step 9f2)
     for (int i = 0; i < draft.size(LINES); i++) {
       String at = LINES + "[" + i + "].";
       boolean isCredit = isCredit(draft, i);

@@ -22,7 +22,12 @@ public class LoadReceiptOperation implements Operation<LoadReceiptOperation.Inpu
   public record Input(long companyId, long transactionId, boolean lock) {
   }
 
-  public record Output(ReceiptSource source, List<ReceiptLine> lines, List<StoredPrint> prints) {
+  /**
+   * @param cancelledLines a change of a customer order with lines of its own (§33.15 step 9f2): the order's
+   *                       lines it cancelled; else empty (a change without lines prints them as its lines)
+   */
+  public record Output(ReceiptSource source, List<ReceiptLine> lines, List<StoredPrint> prints,
+      List<ReceiptLine> cancelledLines) {
   }
 
   private final PosReceiptRepository receipts;
@@ -37,7 +42,11 @@ public class LoadReceiptOperation implements Operation<LoadReceiptOperation.Inpu
       return Optional.empty();
     }
     return receipts.source(uow, in.companyId(), in.transactionId())
-        .map(s -> new Output(s, receipts.lines(uow, in.companyId(), in.transactionId()),
-            receipts.prints(uow, in.companyId(), in.transactionId())));
+        .map(s -> {
+          List<ReceiptLine> lines = receipts.lines(uow, in.companyId(), in.transactionId());
+          boolean own = s.orderChange() && receipts.hasOwnLines(uow, in.companyId(), in.transactionId());
+          return new Output(s, lines, receipts.prints(uow, in.companyId(), in.transactionId()),
+              own ? receipts.orderLines(uow, in.companyId(), in.transactionId()) : List.of());
+        });
   }
 }

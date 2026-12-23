@@ -14,6 +14,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pricing.ReasonCode;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyCreditOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyLedgerEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyDepositsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.AddOrderLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CancelOrderLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadOpenDepositsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindPaymentMethodOperation;
@@ -220,6 +221,7 @@ public class SalesModule implements ERPModule {
         new CompleteOrderOperation(orderRepository, serviceRegistry.get(AuditLog.class)),
         new PlaceOrderOperation(orderRepository, serviceRegistry.get(AuditLog.class)),
         new CancelOrderLinesOperation(orderRepository, serviceRegistry.get(AuditLog.class)),
+        new AddOrderLinesOperation(orderRepository, serviceRegistry.get(AuditLog.class)),
         serviceRegistry.get(EventBus.class), clock);
     serviceRegistry.register(SalesApi.class, new SalesApiService(recordEntry, posting, recordLedgerEntry, credit,
         new LoadPostingSetupOperation(repository), new ApplyLedgerEntryOperation(ledgerRepository), clock, orders,

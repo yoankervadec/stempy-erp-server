@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.pos;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
@@ -582,8 +583,8 @@ class PosCustomerOrdersMySqlTest {
         .formatted(orderId)));
     ok(200, pos("POST", CARTS + "/" + busy + "/void", t, "{\"reasonCode\": \"MISTAKE\"}"));
     long change = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
-    assertCode(409, "NOTHING_TO_CHANGE", pos("POST", CARTS + "/" + change + "/order-change", t,
-        "{\"orderId\": %d}".formatted(orderId)));
+    ok(200, pos("POST", CARTS + "/" + change + "/order-change", t, "{\"orderId\": %d}".formatted(orderId)));
+    assertCode(409, "NOTHING_TO_CHANGE", pos("POST", CARTS + "/" + change + "/complete", t, "{}"));
     assertEquals(List.of("reasonCode:REQUIRED"), errors(pos("POST", CARTS + "/" + change + "/order-change", t,
         "{\"orderId\": %d, \"lineIds\": [%d]}".formatted(orderId, yardLine))));
     assertEquals(List.of("reasonCode:UNKNOWN_REASON_CODE"), errors(pos("POST", CARTS + "/" + change
@@ -593,8 +594,8 @@ class PosCustomerOrdersMySqlTest {
     // any store changes an order, unless the POS setup says only the one that took it
     Till townTill = openTill(supervisor, TOWN_SITE, town, "TOWN");
     long elsewhere = id(ok(201, pos("POST", CARTS, townTill, "{}")).get("cart"));
-    assertCode(409, "NOTHING_TO_CHANGE", pos("POST", CARTS + "/" + elsewhere + "/order-change", townTill,
-        "{\"orderId\": %d}".formatted(orderId))); // past the store's check
+    ok(200, pos("POST", CARTS + "/" + elsewhere + "/order-change", townTill, "{\"orderId\": %d}"
+        .formatted(orderId))); // past the store's check
     JsonNode setup = ok(200, send("QUERY", PosModule.SETUP_PATH, "{}", admin)).get("data").get(0);
     assertTrue(setup.get("orderChangesAnyStore").asBoolean(), setup.toString());
     setup = ok(200, send("PATCH", PosModule.SETUP_PATH + "/" + id(setup), ("{\"version\": %d, "
@@ -603,6 +604,7 @@ class PosCustomerOrdersMySqlTest {
         "{\"orderId\": %d}".formatted(orderId)));
     ok(200, send("PATCH", PosModule.SETUP_PATH + "/" + id(setup), "{\"version\": %d, \"orderChangesAnyStore\": true}"
         .formatted(setup.get("version").asLong()), admin));
+    ok(200, pos("POST", CARTS + "/" + elsewhere + "/void", townTill, "{\"reasonCode\": \"MISTAKE\"}"));
 
     // the yard's line cancelled: the deposits hold more than the shed's line needs, the rest goes back
     JsonNode held = ok(200, pos("POST", CARTS + "/" + change + "/order-change", t, """
@@ -744,6 +746,166 @@ class PosCustomerOrdersMySqlTest {
     receipt = ok(200, pos("POST", CARTS + "/" + first + "/receipts", t, "{\"language\": \"en\"}"))
         .get("layout").get("plain").asText();
     assertTrue(receipt.contains("Customer order " + orderNo), receipt);
+  }
+
+  @Test
+  void aChangeAddsLinesAndReplacesOthersAtAnotherPriceOrSource() throws Exception {
+    long customer = customer("Deck builder");
+    Till t = openTill(supervisor, MILL_SITE, mill, "MILL");
+    // 2 planks from the yard, 10.00 down
+    long id = cart(t, customer, "2");
+    ok(200, pos("PATCH", CARTS + "/" + id, t, "{\"version\": %d, \"isOrder\": true}"
+        .formatted(cartOf(t, id).get("version").asLong())));
+    ok(200, pos("POST", CARTS + "/" + id + "/payments", t, pay(cash, "10.00")));
+    long orderId = ok(200, pos("POST", CARTS + "/" + id + "/complete", t, "{}")).get("cart").get("customerOrderId")
+        .asLong();
+    String orderNo = ok(200, send("GET", PosModule.CUSTOMER_ORDERS_PATH + "/" + orderId, null, admin))
+        .get("orderNo").asText();
+    runJob();
+    JsonNode line = orderLines(orderId).get(0);
+    long oldLine = id(line);
+    long yardOrder = line.get("salesOrderId").asLong();
+    BigDecimal unitPrice = new BigDecimal(line.get("unitPrice").asText()).setScale(2);
+    BigDecimal taken = new BigDecimal(line.get("lineAmount").asText()).add(new BigDecimal(line.get("taxAmount")
+        .asText()));
+
+    // the line replaced: held by the cart, copied into it at its price and source
+    long change = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
+    JsonNode cart = ok(200, pos("POST", CARTS + "/" + change + "/order-change", t, """
+        {"orderId": %d, "replaceLineIds": [%d]}""".formatted(orderId, oldLine))).get("cart");
+    JsonNode copy = cart.get("lines").get(0);
+    long copyId = id(copy);
+    assertEquals(oldLine, copy.get("replacesOrderLineId").asLong(), cart.toString());
+    assertEquals(unitPrice.toPlainString(), money(copy.get("unitPrice")));
+    assertEquals(MILL_YARD, copy.get("locationId").asLong());
+    assertEquals(taken.subtract(new BigDecimal("10.00")).setScale(2).toPlainString(), money(cart.get("total")));
+    Till t2 = openTill(supervisor, MILL_SITE, mill, "MILL");
+    long other = id(ok(201, pos("POST", CARTS, t2, "{}")).get("cart"));
+    assertEquals(List.of("replaceLineIds[0]:LINE_IN_ANOTHER_CART"), errors(pos("POST", CARTS + "/" + other
+        + "/order-change", t2, "{\"orderId\": %d, \"replaceLineIds\": [%d]}".formatted(orderId, oldLine))));
+    assertEquals(List.of("replaceLineIds:NOT_APPLICABLE"), errors(pos("POST", CARTS + "/" + other
+        + "/order-change", t2, """
+        {"orderId": %d, "cancelOrder": true, "reasonCode": "ORD_CUSTOMER", "replaceLineIds": [%d]}"""
+        .formatted(orderId, oldLine))));
+    ok(200, pos("POST", CARTS + "/" + other + "/void", t2, "{\"reasonCode\": \"MISTAKE\"}"));
+    cart = cartOf(t, change);
+    // its product, unit and quantity are the line's
+    assertEquals(List.of("lines[0].quantity:REPLACEMENT_FIXED"), errors(pos("PATCH", CARTS + "/" + change, t, """
+        {"version": %d, "lines": [{"id": %d, "quantity": "3"}]}""".formatted(cart.get("version").asLong(),
+        copyId))));
+    // a scan adds a line of its own; the copy keeps its quantity
+    ok(200, pos("POST", CARTS + "/" + change + "/scans", t, "{\"scans\": [{\"code\": \"P-1\", \"quantity\": \"1\"}]}"));
+    cart = cartOf(t, change);
+    assertEquals(2, cart.get("lines").size(), cart.toString());
+    assertEquals("2", new BigDecimal(cart.get("lines").get(0).get("quantity").asText()).stripTrailingZeros()
+        .toPlainString());
+    long addedId = id(cart.get("lines").get(1));
+    // the copy from the shed, for a little less
+    BigDecimal lower = unitPrice.subtract(new BigDecimal("0.50"));
+    cart = ok(200, pos("PATCH", CARTS + "/" + change, t, """
+        {"version": %d, "lines": [{"id": %d, "locationId": %d, "unitPrice": "%s",
+         "priceOverrideReasonCode": "PRICE_MATCH"}, {"id": %d}]}""".formatted(cart.get("version").asLong(), copyId,
+        MILL_SHED, lower.toPlainString(), addedId))).get("cart");
+    BigDecimal lines = new BigDecimal(cart.get("subtotal").asText()).add(new BigDecimal(cart.get("taxTotal")
+        .asText()));
+    String due = lines.subtract(new BigDecimal("10.00")).setScale(2).toPlainString();
+    assertEquals(due, money(cart.get("total")));
+
+    // the page reloaded: the cart is on the server, the order untouched
+    JsonNode current = ok(200, pos("GET", CARTS + "/current", t, null)).get("cart");
+    assertEquals(change, id(current));
+    assertEquals(2, current.get("lines").size());
+    assertEquals(1, orderLines(orderId).size());
+    assertTrue(orderLines(orderId).get(0).get("cancelledOn").isNull());
+
+    // nothing paid now: the deposit is optional (no minimum at the mill)
+    JsonNode done = ok(200, pos("POST", CARTS + "/" + change + "/complete", t, "{}")).get("cart");
+    assertEquals("COMPLETED", done.get("status").asText());
+    assertTrue(done.get("depositAmount").isNull(), done.toString());
+    assertTrue(done.get("journalEntryId").isNull(), done.toString());
+    JsonNode after = orderLines(orderId);
+    assertEquals(3, after.size(), after.toString());
+    JsonNode replaced = after.get(0);
+    assertEquals(LocalDate.now().toString(), replaced.get("cancelledOn").asText());
+    assertTrue(replaced.get("cancelReasonCode").isNull(), replaced.toString());
+    assertEquals(id(after.get(1)), replaced.get("replacedByLineId").asLong());
+    JsonNode shedLine = after.get(1);
+    assertEquals(MILL_SHED, shedLine.get("sourceLocationId").asLong());
+    assertEquals(lower.toPlainString(), money(shedLine.get("unitPrice")));
+    assertEquals(change, shedLine.get("addedTransactionId").asLong());
+    assertNotEquals(yardOrder, shedLine.get("salesOrderId").asLong()); // a sales order of its own, at the shed
+    JsonNode yardLine = after.get(2);
+    assertEquals(MILL_YARD, yardLine.get("sourceLocationId").asLong());
+    assertEquals(yardOrder, yardLine.get("salesOrderId").asLong()); // added to the yard's
+    assertEquals(3, yardLine.get("lineNo").asLong());
+    JsonNode co = ok(200, send("GET", PosModule.CUSTOMER_ORDERS_PATH + "/" + orderId, null, admin));
+    assertEquals("OPEN", co.get("status").asText());
+    assertEquals(taken.setScale(2).toPlainString(), money(co.get("cancelledTotal")));
+    assertEquals(taken.add(lines).setScale(2).toPlainString(), money(co.get("total")));
+    // the yard's sales order: its first line cancelled, the new one open
+    assertEquals("OPEN", ok(200, send("GET", "/sales/orders/" + yardOrder, null, admin)).get("status").asText());
+    assertEquals(0, count("SELECT COUNT(*) FROM inventory_demands WHERE demand_line_id = ?",
+        line.get("salesOrderLineId").asLong()));
+    assertEquals(1, count("SELECT COUNT(*) FROM inventory_demands WHERE demand_line_id = ?",
+        yardLine.get("salesOrderLineId").asLong()));
+    assertEquals(List.of("DEPOSIT:-10.00"), ledger(customer));
+
+    String receipt = ok(200, pos("POST", CARTS + "/" + change + "/receipts", t, "{\"language\": \"en\"}"))
+        .get("layout").get("plain").asText();
+    for (String expected : List.of("O R D E R   C H A N G E", "Customer order " + orderNo, "Cancelled",
+        taken.setScale(2).toPlainString(), "2x6x12")) {
+      assertTrue(receipt.contains(expected), expected + " in\n" + receipt);
+    }
+  }
+
+  @Test
+  void aChangeRaisingTheOrderKeepsTheStoresMinimumDeposit() throws Exception {
+    JsonNode store = ok(200, send("GET", PosModule.STORES_PATH + "/" + town, null, admin));
+    ok(200, send("PATCH", PosModule.STORES_PATH + "/" + town, "{\"version\": %d, \"minimumDepositPercent\": \"20\"}"
+        .formatted(store.get("version").asLong()), admin));
+    long customer = customer("Gazebo builder");
+    Till boss = openTill(supervisor, TOWN_SITE, town, "TOWN");
+    Till t = openTill(cashierRole, TOWN_SITE, town, "TOWN");
+    long id = cart(t, customer, "2");
+    JsonNode order = ok(200, pos("PATCH", CARTS + "/" + id, t, "{\"version\": %d, \"isOrder\": true}"
+        .formatted(cartOf(t, id).get("version").asLong()))).get("cart");
+    BigDecimal total = new BigDecimal(order.get("total").asText());
+    BigDecimal half = total.divide(new BigDecimal("2"), 2, java.math.RoundingMode.UP);
+    half = half.multiply(new BigDecimal("20")).setScale(0, java.math.RoundingMode.UP)
+        .divide(new BigDecimal("20"), 2, java.math.RoundingMode.UNNECESSARY);
+    ok(200, pos("POST", CARTS + "/" + id + "/payments", t, pay(cash, half.toPlainString())));
+    long orderId = ok(200, pos("POST", CARTS + "/" + id + "/complete", t, "{}")).get("cart").get("customerOrderId")
+        .asLong();
+
+    // 8 planks more: the deposits, half of the order, fall below 20% of it
+    long change = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
+    ok(200, pos("POST", CARTS + "/" + change + "/order-change", t, "{\"orderId\": %d}".formatted(orderId)));
+    ok(200, pos("POST", CARTS + "/" + change + "/scans", t, "{\"scans\": [{\"code\": \"P-1\", \"quantity\": \"8\"}]}"));
+    JsonNode cart = cartOf(t, change);
+    BigDecimal added = new BigDecimal(cart.get("subtotal").asText()).add(new BigDecimal(cart.get("taxTotal")
+        .asText()));
+    assertEquals(total.add(added).subtract(half).setScale(2).toPlainString(), money(cart.get("total")));
+    assertEquals(List.of("tenderTypeId:NOT_ON_ACCOUNT"), errors(pos("POST", CARTS + "/" + change + "/payments", t,
+        pay(onAccount, "5.00"))));
+    ok(200, pos("POST", CARTS + "/" + change + "/payments", t, pay(cash, "5.00")));
+    HttpResponse<String> below = pos("POST", CARTS + "/" + change + "/complete", t, "{}");
+    assertCode(409, "DEPOSIT_BELOW_MINIMUM", below);
+    JsonNode done = ok(200, pos("POST", CARTS + "/" + change + "/complete", t, """
+        {"approval": {"employeeNo": "%s", "pin": "%s"}}""".formatted(boss.employeeNo(), PIN))).get("cart");
+    assertEquals("5.00", money(done.get("depositAmount")));
+    assertEquals(boss.employeeId(), done.get("depositApprovedByEmployeeId").asLong());
+    assertTrue(done.get("changeApprovedByEmployeeId").isNull(), done.toString()); // nothing cancelled
+    assertEntry(done.get("journalEntryId").asLong(), Map.of(till, "5.00"), Map.of(deposits, "5.00"));
+    JsonNode co = ok(200, send("GET", PosModule.CUSTOMER_ORDERS_PATH + "/" + orderId, null, admin));
+    assertEquals(half.add(new BigDecimal("5.00")).toPlainString(), money(co.get("depositTotal")));
+    assertEquals(total.add(added).setScale(2).toPlainString(), money(co.get("total")));
+    assertEquals(2, orderLines(orderId).size());
+    assertEquals(List.of("DEPOSIT:-" + half.toPlainString(), "DEPOSIT:-5.00"), ledger(customer));
+    String receipt = ok(200, pos("POST", CARTS + "/" + change + "/receipts", t, "{\"language\": \"en\"}"))
+        .get("layout").get("plain").asText();
+    for (String expected : List.of("O R D E R   C H A N G E", "Deposits to date")) {
+      assertTrue(receipt.contains(expected), expected + " in\n" + receipt);
+    }
   }
 
   // ---- helpers ----

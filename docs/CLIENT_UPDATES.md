@@ -7,14 +7,33 @@ keeps it).
 
 ---
 
-## 2026-12-23 (latest): cancelling customer orders (step 9f1)
+## 2026-12-23 (latest): editing customer orders (step 9f2)
+
+POS step 9f2. Full contract in API_GUIDE §13y ("Editing an open order"); design in ARCHITECTURE §33.15 step 9f2.
+
+- **"Change order" edits too**: after looking the order up, let the cashier tick lines to cancel, lines to change
+  (`replaceLineIds`), or nothing (to add lines only), then `POST /pos/carts/{id}/order-change`. The reason is asked only
+  when lines are cancelled outright.
+- **Changed lines** come back as cart lines with `replacesOrderLineId`: show them as the order's, with the price and
+  the source editable (`unitPrice` with a reason, `locationId`), the quantity, product and unit locked
+  (`REPLACEMENT_FIXED`). To change a quantity, cancel the line and add another.
+- **New lines**: scan as usual into the change cart.
+- **The total**: what is left to pay on the order after the edit (`changeOpenTotal` + lines − `changeDepositsHeld`).
+  Above zero, a payment is an optional deposit (not on account); below zero, refund or transfer as before.
+- **Completing**: new refusals `REASON_REQUIRED`, `DEPOSIT_BELOW_MINIMUM` (offer more deposit or an approval; params
+  `minimum`, `deposit`), and `NOTHING_TO_CHANGE` now comes here instead of at the order-change call.
+- **Order lines**: `addedTransactionId` and `replacedByLineId` on customer order lines (open and posted).
+- **Receipts**: the added lines print as lines, the cancelled ones under "Cancelled".
+
+## 2026-12-23: cancelling customer orders (step 9f1)
 
 POS step 9f1. Full contract in API_GUIDE §13y; design in ARCHITECTURE §33.8 and §33.15 step 9f1.
 
 - **A "Change order" action**: on an empty cart, look the order up (as for a pickup), tick the lines to cancel (or
   "Cancel the whole order": `cancelOrder: true`), pick a reason (kind `ORDER_CANCEL`), then
   `POST /pos/carts/{id}/order-change {version, orderId, lineIds, cancelOrder, reasonCode}`. With nothing ticked, it gives
-  back what an overpaid order's deposits hold beyond its open lines.
+  back what an overpaid order's deposits hold beyond its open lines (since 9f2, `NOTHING_TO_CHANGE` is answered at
+  completion).
 - **The deposits**: the cart shows `cancelledTotal` and `depositRefund` (`total` below zero: refund it in tenders, not on
   account), or, with `transferOrderId` (another open order of the customer), `transferAmount` and a zero total.
 - **Approval**: completing needs `pos.customerOrder.cancel`; else send `approval: {employeeNo, pin}`.

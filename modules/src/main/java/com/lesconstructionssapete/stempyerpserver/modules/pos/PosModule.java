@@ -37,8 +37,10 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOrd
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.CompleteCustomerOrderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.HoldChangeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPosOptionsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadLinesToCopyOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadChangeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordCancellationOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.AddCustomerOrderLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.AddDepositOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOrderNoOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.HoldPickupOperation;
@@ -380,7 +382,8 @@ public class PosModule implements ERPModule {
         serviceRegistry.get(CustomersApi.class), serviceRegistry.get(StaffApi.class),
         serviceRegistry.get(InventoryApi.class), serviceRegistry.get(CompanyApi.class),
         serviceRegistry.get(SalesApi.class), new FindCartStoreOperation(cartRepository),
-        new LoadReturnOriginalsOperation(returnRepository), new FindOrderToPayOperation(customerOrderRepository));
+        new LoadReturnOriginalsOperation(returnRepository), new FindOrderToPayOperation(customerOrderRepository),
+        new LoadLinesToCopyOperation(customerOrderRepository));
     Document cart = Document.of(PosTransaction.DEF).collection(PosTransaction.LINES_REL).rules(rules);
     PosCartService carts = new PosCartService(serviceRegistry.get(UnitOfWorkFactory.class),
         serviceRegistry.get(DocumentEndpoints.class), cart, tills, serviceRegistry.get(ItemsApi.class),
@@ -406,7 +409,7 @@ public class PosModule implements ERPModule {
     PosOrderChangeService changes = new PosOrderChangeService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
         carts, serviceRegistry.get(PricingApi.class), new FindOrderToPayOperation(customerOrderRepository),
         new LoadOrderLinesOperation(customerOrderRepository), new HoldChangeOperation(customerOrderRepository, audit),
-        new LoadPosOptionsOperation(sessionRepository), clock);
+        new LoadPosOptionsOperation(sessionRepository), new LoadLinesToCopyOperation(customerOrderRepository), clock);
     PosCheckoutService checkout = new PosCheckoutService(serviceRegistry.get(UnitOfWorkFactory.class), tills, carts,
         serviceRegistry.get(SalesApi.class), serviceRegistry.get(GeneralLedgerApi.class),
         serviceRegistry.get(DocumentNumbers.class), serviceRegistry.get(Idempotency.class), clock,
@@ -424,7 +427,8 @@ public class PosModule implements ERPModule {
         new RecordFulfilmentOperation(customerOrderRepository, audit), changes,
         new LoadChangeOperation(customerOrderRepository),
         new RecordCancellationOperation(customerOrderRepository, audit),
-        new CompleteCustomerOrderOperation(customerOrderRepository, audit));
+        new CompleteCustomerOrderOperation(customerOrderRepository, audit),
+        new AddCustomerOrderLinesOperation(customerOrderRepository, audit));
     PosCatalogService catalog = new PosCatalogService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
         serviceRegistry.get(ItemsApi.class), clock);
     new PosCartController(carts, checkout, catalog, pickups, changes, serviceRegistry.get(PermissionChecker.class))

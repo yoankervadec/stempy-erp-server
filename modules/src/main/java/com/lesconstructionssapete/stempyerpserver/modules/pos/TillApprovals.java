@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.pos;
 
 import java.util.Iterator;
+import java.util.List;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -132,6 +133,32 @@ public class TillApprovals {
       return null;
     }
     return approver(uow, till, rc.companyId(), approval, permission).id();
+  }
+
+  /**
+   * Who approved those of {@code permissions} the cashier lacks, one
+   * approver for them all: null when the cashier holds them all (an approval
+   * sent anyway is ignored, unchecked); 403 PERMISSION_DENIED without an
+   * approval; 422 INVALID_APPROVAL when the approver lacks one.
+   */
+  Long requireOrApproveAll(UnitOfWork uow, RequestContext rc, Till till, List<String> permissions,
+      Approval approval) {
+    List<String> missing = permissions.stream().filter(p -> !rc.hasPermission(p)).distinct().toList();
+    if (missing.isEmpty()) {
+      if (approval != null) {
+        approval.wipe();
+      }
+      return null;
+    }
+    if (approval == null) {
+      missing.forEach(p -> this.permissions.require(rc, p));
+      return null;
+    }
+    PosEmployee approver = approver(uow, till, rc.companyId(), approval, missing.get(0));
+    if (!approver.permissions().containsAll(missing)) {
+      throw invalid();
+    }
+    return approver.id();
   }
 
   /** 422 approval: INVALID_APPROVAL. */

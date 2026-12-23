@@ -401,7 +401,8 @@ public class PosReceiptService {
                 money(s.pickupTotal().subtract(s.depositApplied()))),
             !s.orderChange() ? null : new Receipt.Change(money(s.cancelledTotal()),
                 s.depositRefund() == null || s.depositRefund().signum() == 0 ? null : money(s.depositRefund()),
-                s.transferOrderNo(), s.transferAmount() == null ? null : money(s.transferAmount()))) : null);
+                s.transferOrderNo(), s.transferAmount() == null ? null : money(s.transferAmount()),
+                loaded.cancelledLines().stream().map(l -> line(l, gift, s.currencyCode())).toList())) : null);
   }
 
   private static void tax(List<Receipt.Tax> taxes, ReceiptLayout.Labels labels, String code, String number,

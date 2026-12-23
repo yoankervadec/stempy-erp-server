@@ -40,7 +40,7 @@ public class PosCartRepository {
       BigDecimal orderPayment, Long pickupOrderId, BigDecimal pickupTotal, BigDecimal depositApplied,
       Long changeOrderId) {
 
-    /** A change of a customer order (§33.15 step 9f1): cancelled lines, deposits given back; no lines of its own. */
+    /** A change of a customer order (§33.15 steps 9f1, 9f2): lines cancelled, replaced or added, deposits. */
     public boolean isChange() {
       return changeOrderId != null;
     }
@@ -85,7 +85,8 @@ public class PosCartRepository {
    *                  one (step 9c): a scan doesn't add to it
    */
   public record CartLine(long id, LineKind kind, long productId, long unitOfMeasureId, BigDecimal quantity,
-      BigDecimal unitQuantity, BigDecimal stockQuantity, Long salesStaffId, boolean pastPrice) {
+      BigDecimal unitQuantity, BigDecimal stockQuantity, Long salesStaffId, boolean pastPrice,
+      Long replacesOrderLineId) {
   }
 
   /** The store a cart is calculated for; noReceiptPriceDays: the lowest price's window (§33.10). */
@@ -312,7 +313,7 @@ public class PosCartRepository {
             PosTransactionLine.UNIT_OF_MEASURE_ID.get(l), PosTransactionLine.QUANTITY.get(l),
             PosTransactionLine.UNIT_QUANTITY.get(l), PosTransactionLine.STOCK_QUANTITY.get(l),
             PosTransactionLine.SALES_STAFF_ID.get(l), PosTransactionLine.PRICE_DATE.get(l) != null
-                || PosTransactionLine.QUOTED_ON.get(l) != null))
+                || PosTransactionLine.QUOTED_ON.get(l) != null, PosTransactionLine.REPLACES_ORDER_LINE_ID.get(l)))
         .toList();
   }
 

@@ -71,6 +71,12 @@ public class SalesApiService implements SalesApi {
   }
 
   @Override
+  public List<Long> addOrderLines(UnitOfWork uow, RequestContext rc, long salesOrderId,
+      List<OrderLineToPlace> lines, LocalDate date) {
+    return orders.addLines(uow, rc, salesOrderId, lines, date);
+  }
+
+  @Override
   public PlacedOrder placeOrder(UnitOfWork uow, RequestContext rc, OrderToPlace order) {
     return orders.place(uow, rc, order);
   }

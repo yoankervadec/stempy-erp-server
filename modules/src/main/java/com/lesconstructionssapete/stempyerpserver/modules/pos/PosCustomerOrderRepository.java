@@ -55,7 +55,7 @@ public class PosCustomerOrderRepository {
    */
   public record OrderToPay(long id, String orderNo, CustomerOrderStatus status, long customerId, BigDecimal total,
       BigDecimal depositTotal, long storeId, Fulfillment fulfillment, BigDecimal depositApplied,
-      BigDecimal fulfilledTotal, BigDecimal cancelledTotal, BigDecimal depositRefunded) {
+      BigDecimal fulfilledTotal, BigDecimal cancelledTotal, BigDecimal depositRefunded, LocalDate requestedDate) {
 
     /** What its open lines (neither fulfilled nor cancelled) come to, taxes in. */
     public BigDecimal openTotal() {
@@ -84,7 +84,7 @@ public class PosCustomerOrderRepository {
   public Optional<OrderToPay> orderToPay(UnitOfWork uow, long companyId, long orderId, boolean lock) {
     return Jdbc.queryFirst(uow, """
         SELECT o.id, o.order_no, o.status, o.customer_id, o.total, o.deposit_total, o.store_id, o.fulfillment,
-               o.deposit_applied, o.cancelled_total, o.deposit_refunded,
+               o.deposit_applied, o.cancelled_total, o.deposit_refunded, o.requested_date,
                (SELECT COALESCE(SUM(l.line_amount + l.tax_amount), 0) FROM pos_customer_order_lines l
                 WHERE l.company_id = o.company_id AND l.order_id = o.id AND l.invoice_id IS NOT NULL
                   AND l.deleted_at IS NULL) AS fulfilled_total
@@ -95,7 +95,7 @@ public class PosCustomerOrderRepository {
             rs.getBigDecimal("total"), rs.getBigDecimal("deposit_total"), rs.getLong("store_id"),
             Fulfillment.valueOf(rs.getString("fulfillment")), rs.getBigDecimal("deposit_applied"),
             rs.getBigDecimal("fulfilled_total"), rs.getBigDecimal("cancelled_total"),
-            rs.getBigDecimal("deposit_refunded")),
+            rs.getBigDecimal("deposit_refunded"), rs.getObject("requested_date", LocalDate.class)),
         companyId, orderId);
   }
 
@@ -223,43 +223,171 @@ public class PosCustomerOrderRepository {
   }
 
   /**
-   * What a change cart does (§33.15 step 9f1), set by its route only: the
-   * order, the reason, what its cancelled lines come to, and what the
-   * order's deposits give back, refunded (the cart's total, below zero) or
-   * transferred. Null {@code orderId} clears it all.
+   * What a change cart does (§33.15 steps 9f1, 9f2), set by its route only:
+   * the order, the reason, what the lines it holds come to (cancelled or
+   * replaced), the order to transfer the deposits to, and the order as the
+   * change was chosen: its open lines not held by the cart and its deposits
+   * held. Null {@code orderId} clears it all. Read back, depositRefund and
+   * transferAmount are what the cart's rules computed from them and its own
+   * lines (CartCalculationService).
    */
   public record ChangeAmounts(Long orderId, Long customerId, String reasonCode, BigDecimal cancelledTotal,
-      BigDecimal depositRefund, Long transferOrderId, BigDecimal transferAmount) {
+      BigDecimal depositRefund, Long transferOrderId, BigDecimal transferAmount, BigDecimal openTotal,
+      BigDecimal depositsHeld) {
   }
 
+  /**
+   * Sets the change; with an order, the cart takes the order's place of
+   * supply and tax exemption and the default location of the site of the
+   * order's store (where added lines come from unless they name another);
+   * cleared, the place of supply and location of its own store again. Its
+   * total is the order's open lines less its deposits held until the cart's
+   * rules price it again.
+   */
   public void setChange(UnitOfWork uow, long companyId, long transactionId, ChangeAmounts c, Instant at,
       long userId) {
     BigDecimal z = BigDecimal.ZERO;
-    BigDecimal total = c.depositRefund() == null ? z : c.depositRefund().negate();
+    BigDecimal total = c.orderId() == null ? z : c.openTotal().subtract(c.depositsHeld());
     int n = Jdbc.update(uow, """
         UPDATE pos_transactions SET change_order_id = ?, customer_id = ?, change_reason_code = ?, cancelled_total = ?,
-          deposit_refund = ?, transfer_order_id = ?, transfer_amount = ?, subtotal = ?, gst_amount = ?,
-          hst_amount = ?, qst_amount = ?, pst_amount = ?, tax_total = ?, total = ?, version = version + 1,
-          updated_at = ?, updated_by = ?
+          deposit_refund = ?, transfer_order_id = ?, transfer_amount = ?, change_open_total = ?,
+          change_deposits_held = ?, subtotal = ?, gst_amount = ?, hst_amount = ?, qst_amount = ?, pst_amount = ?,
+          tax_total = ?, total = ?, version = version + 1, updated_at = ?, updated_by = ?
         WHERE company_id = ? AND id = ? AND status = 'OPEN'""", c.orderId(), c.customerId(), c.reasonCode(),
-        c.cancelledTotal(), c.depositRefund(), c.transferOrderId(), c.transferAmount(), z, z, z, z, z, z, total,
+        c.cancelledTotal(), total.signum() < 0 && c.transferOrderId() == null ? total.negate() : null,
+        c.transferOrderId(), total.signum() < 0 && c.transferOrderId() != null ? total.negate() : null,
+        c.openTotal(), c.depositsHeld(), z, z, z, z, z, z,
+        total.signum() < 0 && c.transferOrderId() != null ? z : total,
         at, userId, companyId, transactionId);
     if (n != 1) {
       throw new IllegalStateException("Cart " + transactionId + " isn't open");
     }
+    if (c.orderId() != null) {
+      Jdbc.update(uow, """
+          UPDATE pos_transactions t
+          JOIN pos_customer_orders o ON o.company_id = t.company_id AND o.id = ?
+          JOIN pos_stores s ON s.company_id = o.company_id AND s.id = o.store_id
+          JOIN sites si ON si.company_id = s.company_id AND si.id = s.site_id
+          SET t.place_of_supply = o.place_of_supply, t.tax_exemption_code = o.tax_exemption_code,
+            t.tax_exemption_number = o.tax_exemption_number, t.tax_exemption_holder = o.tax_exemption_holder,
+            t.location_id = si.default_location_id
+          WHERE t.company_id = ? AND t.id = ?""", c.orderId(), companyId, transactionId);
+    } else {
+      Jdbc.update(uow, """
+          UPDATE pos_transactions t
+          JOIN pos_stores s ON s.company_id = t.company_id AND s.id = t.store_id
+          JOIN sites si ON si.company_id = s.company_id AND si.id = s.site_id
+          SET t.place_of_supply = CASE WHEN si.country_code = 'CA' AND si.province_code IS NOT NULL
+              THEN CONCAT('CA-', si.province_code) END, t.tax_exemption_code = NULL,
+            t.tax_exemption_number = NULL, t.tax_exemption_holder = NULL, t.location_id = si.default_location_id
+          WHERE t.company_id = ? AND t.id = ?""", companyId, transactionId);
+    }
   }
 
-  /** What a change cart does, as its route set it; empty for a cart that isn't a change. */
+  /** What a change cart does, as its route set it and its rules priced it; empty for a cart that isn't one. */
   public Optional<ChangeAmounts> change(UnitOfWork uow, long companyId, long transactionId) {
     return Jdbc.queryFirst(uow, """
         SELECT change_order_id, customer_id, change_reason_code, cancelled_total, deposit_refund, transfer_order_id,
-               transfer_amount
+               transfer_amount, change_open_total, change_deposits_held
         FROM pos_transactions WHERE company_id = ? AND id = ? AND change_order_id IS NOT NULL""",
         rs -> new ChangeAmounts(rs.getLong("change_order_id"), rs.getObject("customer_id", Long.class),
             rs.getString("change_reason_code"), rs.getBigDecimal("cancelled_total"),
             rs.getBigDecimal("deposit_refund"), rs.getObject("transfer_order_id", Long.class),
-            rs.getBigDecimal("transfer_amount")),
+            rs.getBigDecimal("transfer_amount"), rs.getBigDecimal("change_open_total"),
+            rs.getBigDecimal("change_deposits_held")),
         companyId, transactionId);
+  }
+
+  /**
+   * A customer order line as a change cart copies it to replace it (§33.15
+   * step 9f2): what the copy keeps.
+   *
+   * @param changeTransactionId the change cart holding it; null: none
+   */
+  public record LineToCopy(long id, long orderId, long productId, String description, BigDecimal quantity,
+      long unitOfMeasureId, BigDecimal unitQuantity, BigDecimal stockQuantity, BigDecimal listPrice,
+      BigDecimal unitPrice, String priceOverrideReasonCode, BigDecimal discountPercent, BigDecimal discountAmount,
+      String discountReasonCode, BigDecimal orderDiscountAmount, String taxCategoryCode, BigDecimal lineAmount,
+      BigDecimal taxAmount, Long salesStaffId, long sourceLocationId, Long changeTransactionId) {
+  }
+
+  /** These live lines, by id. */
+  public java.util.Map<Long, LineToCopy> linesToCopy(UnitOfWork uow, long companyId, java.util.Collection<Long> ids) {
+    java.util.Map<Long, LineToCopy> out = new java.util.LinkedHashMap<>();
+    if (ids.isEmpty()) {
+      return out;
+    }
+    String marks = String.join(", ", java.util.Collections.nCopies(ids.size(), "?"));
+    Object[] params = new Object[ids.size() + 1];
+    params[0] = companyId;
+    int i = 1;
+    for (Long id : ids) {
+      params[i++] = id;
+    }
+    Jdbc.queryList(uow, """
+        SELECT id, order_id, product_id, description, quantity, unit_of_measure_id, unit_quantity, stock_quantity,
+               list_price, unit_price, price_override_reason_code, discount_percent, discount_amount,
+               discount_reason_code, order_discount_amount, tax_category_code, line_amount, tax_amount, sales_staff_id,
+               source_location_id, change_transaction_id
+        FROM pos_customer_order_lines WHERE company_id = ? AND id IN (""" + marks + ") AND deleted_at IS NULL",
+        rs -> new LineToCopy(rs.getLong("id"), rs.getLong("order_id"), rs.getLong("product_id"),
+            rs.getString("description"), rs.getBigDecimal("quantity"), rs.getLong("unit_of_measure_id"),
+            rs.getBigDecimal("unit_quantity"), rs.getBigDecimal("stock_quantity"), rs.getBigDecimal("list_price"),
+            rs.getBigDecimal("unit_price"), rs.getString("price_override_reason_code"),
+            rs.getBigDecimal("discount_percent"), rs.getBigDecimal("discount_amount"),
+            rs.getString("discount_reason_code"), rs.getBigDecimal("order_discount_amount"),
+            rs.getString("tax_category_code"), rs.getBigDecimal("line_amount"), rs.getBigDecimal("tax_amount"),
+            rs.getObject("sales_staff_id", Long.class), rs.getLong("source_location_id"),
+            rs.getObject("change_transaction_id", Long.class)),
+        params).forEach(l -> out.put(l.id(), l));
+    return out;
+  }
+
+  /**
+   * Lines a change cart added (§33.15 step 9f2), as insertLines wrote them:
+   * the cart named, and each line it replaced pointing to it.
+   *
+   * @param replaced added line id -> the line it replaces
+   */
+  public void markAdded(UnitOfWork uow, long companyId, long transactionId, List<Long> lineIds,
+      java.util.Map<Long, Long> replaced, Instant at, long userId) {
+    for (long lineId : lineIds) {
+      Jdbc.update(uow, """
+          UPDATE pos_customer_order_lines SET added_transaction_id = ? WHERE company_id = ? AND id = ?""",
+          transactionId, companyId, lineId);
+    }
+    replaced.forEach((added, old) -> Jdbc.update(uow, """
+        UPDATE pos_customer_order_lines SET replaced_by_line_id = ?, version = version + 1, updated_at = ?,
+          updated_by = ?
+        WHERE company_id = ? AND id = ?""", added, at, userId, companyId, old));
+  }
+
+  /** What lines added to the order come to (§33.15 step 9f2), added to its totals. */
+  public record AddedTotals(BigDecimal subtotal, BigDecimal lineDiscountTotal, BigDecimal orderDiscountTotal,
+      BigDecimal gstAmount, BigDecimal hstAmount, BigDecimal qstAmount, BigDecimal pstAmount, BigDecimal taxTotal,
+      BigDecimal total) {
+  }
+
+  /** The order's totals raised by lines added; the caller holds its lock. */
+  public void addToTotals(UnitOfWork uow, long companyId, long orderId, AddedTotals a, Instant at, long userId) {
+    int n = Jdbc.update(uow, """
+        UPDATE pos_customer_orders SET subtotal = subtotal + ?, line_discount_total = line_discount_total + ?,
+          order_discount_total = order_discount_total + ?, gst_amount = gst_amount + ?, hst_amount = hst_amount + ?,
+          qst_amount = qst_amount + ?, pst_amount = pst_amount + ?, tax_total = tax_total + ?, total = total + ?,
+          version = version + 1, updated_at = ?, updated_by = ?
+        WHERE company_id = ? AND id = ? AND deleted_at IS NULL""", a.subtotal(), a.lineDiscountTotal(),
+        a.orderDiscountTotal(), a.gstAmount(), a.hstAmount(), a.qstAmount(), a.pstAmount(), a.taxTotal(), a.total(),
+        at, userId, companyId, orderId);
+    if (n != 1) {
+      throw new IllegalStateException("Customer order " + orderId + " is gone");
+    }
+  }
+
+  /** The order's last line number. */
+  public long lastLineNo(UnitOfWork uow, long companyId, long orderId) {
+    return Jdbc.queryFirst(uow, """
+        SELECT COALESCE(MAX(line_no), 0) FROM pos_customer_order_lines WHERE company_id = ? AND order_id = ?""",
+        rs -> rs.getLong(1), companyId, orderId).orElse(0L);
   }
 
   /** Who approved the change, when the cashier couldn't cancel. */
@@ -339,8 +467,8 @@ public class PosCustomerOrderRepository {
       unit_quantity, stock_quantity, list_price, unit_price, price_override_reason_code, discount_percent,
       discount_amount, discount_reason_code, order_discount_amount, tax_category_code, line_amount, tax_amount,
       sales_staff_id, source_location_id, sales_order_id, sales_order_line_id, pickup_transaction_id, invoice_id,
-      invoice_no, fulfilled_on, change_transaction_id, cancelled_on, cancel_reason_code, created_at, created_by,
-      updated_at, updated_by""";
+      invoice_no, fulfilled_on, change_transaction_id, cancelled_on, cancel_reason_code, added_transaction_id,
+      replaced_by_line_id, created_at, created_by, updated_at, updated_by""";
 
   /**
    * The order moved to posted_customer_orders and its live lines to

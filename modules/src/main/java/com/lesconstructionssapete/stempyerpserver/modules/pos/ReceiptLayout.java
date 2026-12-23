@@ -184,6 +184,9 @@ public final class ReceiptLayout {
         if (change.cancelled().signum() != 0) {
           w.sides(labels.get("orderCancelled"), w.money(change.cancelled()), false);
         }
+        for (Receipt.Line l : change.cancelledLines()) { // step 9f2: the receipt's lines are those added
+          w.left("  " + l.lineNo() + " " + l.description());
+        }
         if (change.refunded() != null) {
           w.sides(labels.get("depositRefunded"), w.money(change.refunded()), false);
         }

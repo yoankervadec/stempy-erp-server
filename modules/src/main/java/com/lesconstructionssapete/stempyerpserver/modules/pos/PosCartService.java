@@ -965,7 +965,8 @@ public class PosCartService {
       }
       long unitId = unit.unitOfMeasureId();
       CartLine same = stored.stream().filter(l -> l.kind() == LineKind.SALE && l.productId() == p.id()
-          && l.unitOfMeasureId() == unitId && l.salesStaffId() == null && !l.pastPrice())
+          && l.unitOfMeasureId() == unitId && l.salesStaffId() == null && !l.pastPrice()
+          && l.replacesOrderLineId() == null)
           .findFirst().orElse(null);
       if (same != null) {
         quantities.merge(same.id(), same.quantity().add(quantity), (old, ignored) -> old.add(quantity));
@@ -1391,6 +1392,68 @@ public class PosCartService {
         throw e.withCurrent(documents.read(rc, document, id));
       }
       throw e;
+    }
+  }
+
+  /**
+   * A change cart's lines replacing order lines made those of {@code copies}
+   * (§33.15 step 9f2): a line already replacing one of them is kept as it
+   * is, one replacing a line no more asked is dropped, and one is added for
+   * each line not yet replaced, a sale line at the line's price, discounts,
+   * staff and source as taken. No approval is asked: the line's figures are
+   * the order's, approved when it was taken; a later save changing them asks
+   * as usual.
+   */
+  List<FieldError> syncReplacements(UnitOfWork uow, RequestContext rc, long id,
+      List<PosCustomerOrderRepository.LineToCopy> copies) {
+    return syncReplacements(uow, rc, id, copies, false);
+  }
+
+  /** As above; always: saved (calculated again) even when no line changes. */
+  List<FieldError> syncReplacements(UnitOfWork uow, RequestContext rc, long id,
+      List<PosCustomerOrderRepository.LineToCopy> copies, boolean always) {
+    StoredCart cart = findCart.execute(uow, FindCartOperation.Input.byId(rc.companyId(), id, true)).orElseThrow();
+    Set<Long> wanted = new HashSet<>();
+    copies.forEach(c -> wanted.add(c.id()));
+    Set<Long> present = new HashSet<>();
+    List<Map<String, Object>> lines = new ArrayList<>();
+    boolean changed = false;
+    for (CartLine l : loadLines.execute(uow, new LoadCartLinesOperation.Input(rc.companyId(), id))) {
+      if (l.replacesOrderLineId() != null && !wanted.contains(l.replacesOrderLineId())) {
+        changed = true; // dropped
+        continue;
+      }
+      if (l.replacesOrderLineId() != null) {
+        present.add(l.replacesOrderLineId());
+      }
+      lines.add(new LinkedHashMap<>(Map.of("id", l.id())));
+    }
+    for (PosCustomerOrderRepository.LineToCopy c : copies) {
+      if (present.contains(c.id())) {
+        continue;
+      }
+      changed = true;
+      Map<String, Object> line = new LinkedHashMap<>();
+      line.put(PosTransactionLine.REPLACES_ORDER_LINE_ID.name(), c.id());
+      line.put(PosTransactionLine.PRODUCT_ID.name(), c.productId());
+      line.put(PosTransactionLine.UNIT_OF_MEASURE_ID.name(), c.unitOfMeasureId());
+      line.put(PosTransactionLine.QUANTITY.name(), c.quantity().toPlainString());
+      line.put(PosTransactionLine.LOCATION_ID.name(), c.sourceLocationId());
+      putIfSet(line, PosTransactionLine.SALES_STAFF_ID.name(), c.salesStaffId());
+      lines.add(line);
+    }
+    return changed || always ? documents.update(uow, rc, document, id, body(cart.version(), lines)) : List.of();
+  }
+
+  /** How many lines of the cart are its own: not replacing a line of the order it changes. */
+  long ownLines(UnitOfWork uow, RequestContext rc, long id) {
+    return loadLines.execute(uow, new LoadCartLinesOperation.Input(rc.companyId(), id)).stream()
+        .filter(l -> l.replacesOrderLineId() == null).count();
+  }
+
+  private static void putIfSet(Map<String, Object> map, String key, Object value) {
+    if (value != null) {
+      map.put(key, value);
     }
   }
 

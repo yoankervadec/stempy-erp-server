@@ -53,6 +53,13 @@ public final class PosTransactionLine extends StandardEntity {
    */
   public static final Field<PosTransactionLine, Long> LOCATION_ID = DEF.integer("locationId", "location_id",
       l -> l.locationId, (l, v) -> l.locationId = v);
+  /**
+   * A change cart's copy of the order line it replaces (§33.15 step 9f2):
+   * the line's product, unit and quantity, its price as taken unless
+   * overridden, its source changeable. Put there by the order-change route.
+   */
+  public static final Field<PosTransactionLine, Long> REPLACES_ORDER_LINE_ID = DEF.integer("replacesOrderLineId",
+      "replaces_order_line_id", l -> l.replacesOrderLineId, (l, v) -> l.replacesOrderLineId = v).immutable();
   public static final Field<PosTransactionLine, Long> PRODUCT_ID = DEF.integer("productId", "product_id",
       l -> l.productId, (l, v) -> l.productId = v).required().immutable();
   /** The barcode scanned, as stored; none when the product was searched or typed. */
@@ -184,6 +191,7 @@ public final class PosTransactionLine extends StandardEntity {
   private String barcode;
   private String description;
   private BigDecimal quantity;
+  private Long replacesOrderLineId;
   private Long unitOfMeasureId;
   private BigDecimal unitQuantity;
   private BigDecimal stockQuantity;

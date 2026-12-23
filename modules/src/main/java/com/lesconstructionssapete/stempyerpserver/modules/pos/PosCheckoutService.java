@@ -5,10 +5,13 @@ import java.time.Instant;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -30,6 +33,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.InsertC
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.InsertCustomerOrderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartOrderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOrderToPayOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.AddCustomerOrderLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.AddDepositOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadOrderLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordFulfilmentOperation;
@@ -156,6 +160,7 @@ public class PosCheckoutService {
   private final LoadChangeOperation loadChange;
   private final RecordCancellationOperation recordCancellation;
   private final CompleteCustomerOrderOperation completeOrder;
+  private final AddCustomerOrderLinesOperation addOrderLines;
 
   public PosCheckoutService(UnitOfWorkFactory uowFactory, TillService tills, PosCartService carts, SalesApi sales,
       GeneralLedgerApi generalLedger, DocumentNumbers numbers, Idempotency idempotency, Clock clock,
@@ -168,7 +173,8 @@ public class PosCheckoutService {
       FindOrderToPayOperation findOrderToPay, AddDepositOperation addDeposit, PosPickupService pickups,
       LoadOrderLinesOperation loadOrderLines, RecordFulfilmentOperation recordFulfilment,
       PosOrderChangeService changes, LoadChangeOperation loadChange, RecordCancellationOperation recordCancellation,
-      CompleteCustomerOrderOperation completeOrder) {
+      CompleteCustomerOrderOperation completeOrder, AddCustomerOrderLinesOperation addOrderLines) {
+    this.addOrderLines = addOrderLines;
     this.uowFactory = uowFactory;
     this.tills = tills;
     this.carts = carts;
@@ -295,7 +301,7 @@ public class PosCheckoutService {
     } else if (onAccount && (cart.isOrder() || cart.isOrderPayment())) {
       v.add("tenderTypeId", "NOT_ON_ACCOUNT", "a deposit is paid in money, not on account");
     } else if (onAccount && cart.isChange()) {
-      v.add("tenderTypeId", "NOT_ON_ACCOUNT", "a deposit goes back in money, not on account");
+      v.add("tenderTypeId", "NOT_ON_ACCOUNT", "a change of an order is paid, or given back, in money");
     } else if (onAccount && (cart.customerId() == null
         || cart.customerId() == till.register().walkInCustomerId())) {
       v.add("tenderTypeId", "CUSTOMER_REQUIRED", "on account is a customer's: choose them first");
@@ -1107,67 +1113,203 @@ public class PosCheckoutService {
   }
 
   /**
-   * A change of a customer order completed (§33.15 step 9f1): settled (409
-   * BALANCE_DUE: the refund not all given back), the order locked and
-   * checked again (409 CUSTOMER_ORDER_NOT_OPEN; ORDER_CHANGED when its lines
-   * or deposits no longer give what the cart says: take the change again),
-   * pos.customerOrder.cancel or an approval (403 PERMISSION_DENIED), its
-   * receipt numbered. Each sales order's lines cancelled (SalesApi), the
-   * order's lines cancelled, its amounts and status. What its deposits give
-   * back leaves them (a DEPOSIT_RETURN in the customer ledger): refunded,
-   * with the tenders' GL entry against the deposits account and a register
-   * entry; or transferred, a DEPOSIT on the other order (no GL entry: the
-   * money stays in the deposits account). An order done moves to the posted
-   * orders. Returns the receipt number.
+   * A change of a customer order completed (§33.15 steps 9f1, 9f2). The
+   * order locked and checked again (409 CUSTOMER_ORDER_NOT_OPEN; lines added
+   * only while it is open; ORDER_CHANGED when the lines held are no longer
+   * open, or its open lines or deposits no longer what the cart was made
+   * with: take the change again; REASON_REQUIRED for lines cancelled without
+   * a reason; NOTHING_TO_CHANGE). What is due: the open lines left, plus the
+   * cart's lines, less the deposits held. Below zero, the excess goes back:
+   * refunded (409 BALANCE_DUE until it all is) or transferred. Above zero,
+   * what was paid is a deposit, optional; when the change raises the order's
+   * total, its deposits must still reach the store's minimum of the new
+   * total (409 DEPOSIT_BELOW_MINIMUM, params minimum (to take now) and
+   * deposit) unless pos.customerOrder.depositOverride or an approval. Lines
+   * cancelled, or deposits given back, need pos.customerOrder.cancel or an
+   * approval; one approver for both (403 PERMISSION_DENIED, 422
+   * INVALID_APPROVAL).
+   *
+   * <p>
+   * Then its receipt numbered; the cart's lines added, by source location,
+   * to the open sales order of the order at that source (SalesApi
+   * .addOrderLines, reserved there), else a new one (placeOrder); the held
+   * lines' sales order lines cancelled (those replaced without a reason);
+   * the cart's lines added to the order after its last (each replaced line
+   * pointing to its replacement), its totals raised; the excess given back
+   * as in step 9f1 (a DEPOSIT_RETURN, then tenders and a GL entry, or a
+   * DEPOSIT on the other order); a deposit taken as an order's cart takes
+   * one; the held lines cancelled, the order's amounts and status. An order
+   * done moves to the posted orders. Returns the receipt number.
    */
   private String completeChange(UnitOfWork uow, RequestContext rc, Till till, StoredSession session,
-      StoredCart cart, TillApprovals.Approval approval) {
+      StoredCart stored, TillApprovals.Approval approval) {
     TillRegister register = till.register();
     long companyId = rc.companyId();
-    long id = cart.id();
+    long id = stored.id();
     List<StoredPayment> approved = payments(uow, rc, id).stream()
         .filter(p -> p.status() == PaymentStatus.APPROVED).toList();
+    LoadCompletionOperation.Output loaded = loadCompletion.execute(uow, new LoadCompletionOperation.Input(
+        companyId, id)).orElseThrow();
+    CompletingCart cart = loaded.cart();
+    List<CompletingLine> added = loaded.lines();
     Tendering.State state = Tendering.of(cart.total(), CheckoutViews.approved(approved));
-    if (!state.settled()) {
-      throw (ConflictException) new ConflictException("BALANCE_DUE", "The refund isn't all given back: "
-          + state.balance().negate().toPlainString() + " is left").param("balance", state.balance())
-          .param("cashDue", state.cashDue());
-    }
     PosCustomerOrderRepository.ChangeAmounts change = loadChange.execute(uow, new LoadChangeOperation.Input(
         companyId, id)).orElseThrow().change();
     PosCustomerOrderRepository.OrderToPay order = findOrderToPay.execute(uow, new FindOrderToPayOperation.Input(
         companyId, change.orderId(), true))
         .orElseThrow(() -> new ConflictException("CUSTOMER_ORDER_NOT_OPEN", "The customer order is done"));
-    if (!PosOrderChangeService.changeable(order)) {
+    if (!PosOrderChangeService.changeable(order) || !added.isEmpty() && !order.open()) {
       throw (ConflictException) new ConflictException("CUSTOMER_ORDER_NOT_OPEN", "Customer order "
           + order.orderNo() + " is " + order.status()).param("orderNo", order.orderNo());
+    }
+    if (added.stream().anyMatch(l -> l.kind() != LineKind.SALE)) {
+      throw new ConflictException("NOT_IN_AN_ORDER", "An order holds sale lines only");
     }
     List<PosCustomerOrderRepository.OrderLineToFulfil> held = loadOrderLines.execute(uow,
         LoadOrderLinesOperation.Input.ofChange(companyId, id));
     List<PosCustomerOrderRepository.OrderLineToFulfil> all = loadOrderLines.execute(uow,
         LoadOrderLinesOperation.Input.ofOrder(companyId, order.id()));
+    Set<Long> heldIds = new HashSet<>();
+    held.forEach(l -> heldIds.add(l.id()));
+    Set<Long> replacedIds = new HashSet<>();
+    added.stream().map(CompletingLine::replacesOrderLineId).filter(Objects::nonNull).forEach(replacedIds::add);
     PosOrderChangeService.Plan plan = PosOrderChangeService.plan(order, all, held);
-    BigDecimal excess = plan.excess();
-    BigDecimal asked = change.depositRefund() != null ? change.depositRefund()
-        : change.transferAmount() != null ? change.transferAmount() : BigDecimal.ZERO;
-    if (held.stream().anyMatch(l -> !l.open()) || plan.cancelled().compareTo(change.cancelledTotal()) != 0
-        || excess.compareTo(asked) != 0) {
+    BigDecimal depositsHeld = money(order.depositsHeld());
+    if (held.stream().anyMatch(l -> !l.open()) || !heldIds.containsAll(replacedIds)
+        || !same(plan.cancelled(), change.cancelledTotal()) || !same(plan.openLeft(), change.openTotal())
+        || !same(depositsHeld, change.depositsHeld())) {
       throw (ConflictException) new ConflictException("ORDER_CHANGED", "Customer order " + order.orderNo()
           + " changed since the cart was made: take the change again").param("orderNo", order.orderNo());
     }
-    Long approver = approvals.requireOrApprove(uow, rc, till, PosOrderChangeService.CANCEL, approval);
-    PosCustomerOrderRepository.OrderToPay target = change.transferOrderId() == null ? null
-        : changes.transferTarget(uow, companyId, order, change.transferOrderId(), excess);
+    List<PosCustomerOrderRepository.OrderLineToFulfil> plain = held.stream()
+        .filter(l -> !replacedIds.contains(l.id())).toList();
+    if (!plain.isEmpty() && change.reasonCode() == null) {
+      throw new ConflictException("REASON_REQUIRED", "Lines cancelled need a reason: take the change again with "
+          + "one");
+    }
+    BigDecimal addedTotal = money(cart.subtotal().add(cart.taxTotal()));
+    BigDecimal due = money(plan.openLeft().add(addedTotal).subtract(depositsHeld));
+    BigDecimal excess = due.signum() < 0 ? due.negate() : BigDecimal.ZERO;
+    if (held.isEmpty() && added.isEmpty() && excess.signum() == 0) {
+      throw (ConflictException) new ConflictException("NOTHING_TO_CHANGE", "Customer order " + order.orderNo()
+          + " has no line cancelled or added, and its deposits hold nothing to give back")
+          .param("orderNo", order.orderNo());
+    }
+    boolean transfer = change.transferOrderId() != null;
+    if (!transfer && !state.settled() && excess.signum() > 0) {
+      throw (ConflictException) new ConflictException("BALANCE_DUE", "The refund isn't all given back: "
+          + state.balance().negate().toPlainString() + " is left").param("balance", state.balance())
+          .param("cashDue", state.cashDue());
+    }
+    BigDecimal deposit = due.signum() > 0 ? money(state.kept().subtract(state.cashRounding())) : BigDecimal.ZERO;
+
+    // the store's minimum, when the change raises what the order comes to
+    BigDecimal netBefore = order.total().subtract(order.cancelledTotal());
+    BigDecimal netAfter = netBefore.subtract(plan.cancelled()).add(addedTotal);
+    boolean override = false;
+    BigDecimal percent = register.minimumDepositPercent();
+    if (percent != null && netAfter.compareTo(netBefore) > 0 && due.signum() > 0) {
+      BigDecimal minimum = money(netAfter.multiply(percent).movePointLeft(2));
+      BigDecimal before = order.depositTotal().subtract(order.depositRefunded());
+      if (before.add(deposit).compareTo(minimum) < 0 && !rc.hasPermission(DEPOSIT_OVERRIDE)) {
+        if (approval == null) {
+          BigDecimal needed = money(minimum.subtract(before).max(BigDecimal.ZERO));
+          throw (ConflictException) new ConflictException("DEPOSIT_BELOW_MINIMUM", "The deposit of "
+              + deposit.toPlainString() + " leaves the order's deposits below the store's minimum: take "
+              + needed.toPlainString() + ", or complete with an approval").param("minimum", needed)
+              .param("deposit", deposit);
+        }
+        override = true;
+      }
+    }
+    boolean cancelling = !plain.isEmpty() || excess.signum() > 0;
+    List<String> needed = new ArrayList<>();
+    if (cancelling) {
+      needed.add(PosOrderChangeService.CANCEL);
+    }
+    if (override) {
+      needed.add(DEPOSIT_OVERRIDE);
+    }
+    Long approver = approvals.requireOrApproveAll(uow, rc, till, needed, approval);
+    Long cancelApprover = cancelling && !rc.hasPermission(PosOrderChangeService.CANCEL) ? approver : null;
+    Long depositApprover = override ? approver : null;
+    PosCustomerOrderRepository.OrderToPay target = transfer
+        ? changes.transferTarget(uow, companyId, order, change.transferOrderId(), excess) : null;
+    SessionAccounts accounts = deposit.signum() > 0 || excess.signum() > 0 && !transfer
+        ? depositAccounts(uow, rc) : null;
     LocalDate date = session.businessDate();
+    Instant now = clock.instant();
     String receiptNo = numbers.next(uow, NumberRequest.of(companyId, RECEIPT_TYPE)
         .param(RECEIPT_REGISTER, String.valueOf(register.id())));
 
-    // the sales orders' lines cancelled, what they reserved released
-    for (Map.Entry<Long, List<Long>> e : PosOrderChangeService.bySalesOrder(held).entrySet()) {
+    // the cart's lines to the sales orders, by source: the order's open one there, else a new one
+    Map<Long, List<CompletingLine>> bySource = new LinkedHashMap<>();
+    for (CompletingLine l : added) {
+      Long source = l.locationId() != null ? l.locationId() : cart.locationId();
+      if (source == null) {
+        throw new ConflictException("LOCATION_REQUIRED", "The cart has no location to take the goods from");
+      }
+      bySource.computeIfAbsent(source, k -> new ArrayList<>()).add(l);
+    }
+    Map<Long, long[]> carried = new LinkedHashMap<>(); // cart line -> {sales order, its line}
+    for (Map.Entry<Long, List<CompletingLine>> e : bySource.entrySet()) {
+      List<SalesApi.OrderLineToPlace> toPlace = e.getValue().stream()
+          .map(l -> new SalesApi.OrderLineToPlace(l.productId(), l.description(), l.quantity(), l.unitOfMeasureId(),
+              l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.unitPrice(), l.priceOverrideReasonCode(),
+              l.discountPercent(), l.discountAmount(), l.discountReasonCode(), l.orderDiscountAmount(),
+              l.taxCategoryCode(), l.lineAmount(), l.salesStaffId()))
+          .toList();
+      Long salesOrderId = all.stream().filter(l -> l.open() && l.sourceLocationId() == e.getKey())
+          .map(PosCustomerOrderRepository.OrderLineToFulfil::salesOrderId).findFirst().orElse(null);
+      List<Long> lineIds;
+      if (salesOrderId != null) {
+        lineIds = sales.addOrderLines(uow, rc, salesOrderId, toPlace, date);
+      } else {
+        SalesApi.PlacedOrder placed = sales.placeOrder(uow, rc, new SalesApi.OrderToPlace(order.id(),
+            order.orderNo(), order.customerId(), cart.currencyId(), date, order.requestedDate(),
+            cart.placeOfSupply(), e.getKey(), cart.salesStaffId(), null, null, taxExemption(cart), toPlace));
+        salesOrderId = placed.orderId();
+        lineIds = placed.lineIds();
+      }
+      for (int i = 0; i < e.getValue().size(); i++) {
+        carried.put(e.getValue().get(i).id(), new long[] { salesOrderId, lineIds.get(i) });
+      }
+    }
+    // the held lines' sales order lines cancelled: for the reason, those replaced without one
+    List<PosCustomerOrderRepository.OrderLineToFulfil> replaced = held.stream()
+        .filter(l -> replacedIds.contains(l.id())).toList();
+    for (Map.Entry<Long, List<Long>> e : PosOrderChangeService.bySalesOrder(plain).entrySet()) {
       sales.cancelOrderLines(uow, rc, e.getKey(), e.getValue(), change.reasonCode());
     }
-    // what the deposits give back: refunded in tenders, or transferred
-    Instant now = clock.instant();
+    for (Map.Entry<Long, List<Long>> e : PosOrderChangeService.bySalesOrder(replaced).entrySet()) {
+      sales.cancelOrderLines(uow, rc, e.getKey(), e.getValue(), null);
+    }
+    // the cart's lines to the customer order, after its last
+    if (!added.isEmpty()) {
+      long lineNo = all.stream().mapToLong(PosCustomerOrderRepository.OrderLineToFulfil::lineNo).max().orElse(0);
+      List<PosCustomerOrderRepository.NewLine> lines = new ArrayList<>();
+      Map<Integer, Long> replaces = new HashMap<>();
+      BigDecimal shares = BigDecimal.ZERO;
+      for (CompletingLine l : added) {
+        long[] so = carried.get(l.id());
+        BigDecimal share = l.orderDiscountAmount() == null ? BigDecimal.ZERO : l.orderDiscountAmount();
+        shares = shares.add(share);
+        if (l.replacesOrderLineId() != null) {
+          replaces.put(lines.size(), l.replacesOrderLineId());
+        }
+        lines.add(new PosCustomerOrderRepository.NewLine(++lineNo, l.productId(), l.description(), l.quantity(),
+            l.unitOfMeasureId(), l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.unitPrice(),
+            l.priceOverrideReasonCode(), l.discountPercent(), l.discountAmount(), l.discountReasonCode(), share,
+            l.taxCategoryCode(), l.lineAmount(), l.taxAmount(), l.salesStaffId(),
+            l.locationId() != null ? l.locationId() : cart.locationId(), so[0], so[1]));
+      }
+      addOrderLines.execute(uow, new AddCustomerOrderLinesOperation.Input(companyId, order.id(), id, lines,
+          replaces, new PosCustomerOrderRepository.AddedTotals(cart.subtotal(), cart.lineDiscountTotal(), shares,
+              zeroIfNull(cart.gstAmount()), zeroIfNull(cart.hstAmount()), zeroIfNull(cart.qstAmount()),
+              zeroIfNull(cart.pstAmount()), cart.taxTotal(), addedTotal),
+          receiptNo, now, rc.userId(), rc.requestId()));
+    }
+    // what the deposits give back: refunded in tenders, or transferred; or a deposit taken
     Long journalEntryId = null;
     Long registerEntryId = null;
     if (excess.signum() > 0) {
@@ -1179,7 +1321,6 @@ public class PosCheckoutService {
         addDeposit.execute(uow, new AddDepositOperation.Input(companyId, target.id(), target.depositTotal(),
             excess, receiptNo, now, rc.userId(), rc.requestId()));
       } else {
-        SessionAccounts accounts = depositAccounts(uow, rc);
         JournalEntryRef entry = postTenders(uow, rc, register, CheckoutJournal.tenders(date, id, receiptNo,
             "the deposits of customer order " + order.orderNo(), kept(register, approved, state, accounts),
             state.cashRounding(), accounts.roundingAccountId(), Map.of(accounts.depositsAccountId(),
@@ -1196,20 +1337,38 @@ public class PosCheckoutService {
             register.storeSiteId(), rc.userId(), new SalesApi.RegisterAmounts(zero, zero, zero, zero, zero,
                 excess.negate(), zero, state.kept(), state.change(), state.cashRounding(), zero), links));
       }
+    } else if (deposit.signum() > 0) {
+      Deposited d = takeDeposit(uow, rc, register, date, id, receiptNo, order.customerId(), order.id(),
+          order.orderNo(), order.depositTotal(), deposit, state, kept(register, approved, state, accounts), accounts);
+      journalEntryId = d.journalEntryId();
+      registerEntryId = d.registerEntryId();
     }
-    recordCancellation.execute(uow, new RecordCancellationOperation.Input(companyId, order.id(), order.status(),
-        held.stream().map(PosCustomerOrderRepository.OrderLineToFulfil::id).toList(),
-        held.stream().map(PosCustomerOrderRepository.OrderLineToFulfil::lineNo).toList(), change.reasonCode(),
-        plan.cancelled(), excess, target == null ? null : target.orderNo(), date, id, receiptNo, approver, now,
-        rc.userId(), rc.requestId()));
+    if (!held.isEmpty() || excess.signum() > 0) {
+      recordCancellation.execute(uow, new RecordCancellationOperation.Input(companyId, order.id(), order.status(),
+          held.stream().map(PosCustomerOrderRepository.OrderLineToFulfil::id).toList(),
+          replaced.stream().map(PosCustomerOrderRepository.OrderLineToFulfil::id).toList(),
+          held.stream().map(PosCustomerOrderRepository.OrderLineToFulfil::lineNo).toList(),
+          plain.isEmpty() ? null : change.reasonCode(), plan.cancelled(), excess,
+          target == null ? null : target.orderNo(), date, id, receiptNo, cancelApprover, now, rc.userId(),
+          rc.requestId()));
+    }
     findOrderToPay.execute(uow, new FindOrderToPayOperation.Input(companyId, order.id(), true)).ifPresent(o ->
         completeOrder.execute(uow, new CompleteCustomerOrderOperation.Input(companyId, o, now, rc.userId(),
             rc.requestId())));
     completeCart.execute(uow, new CompleteCartOperation.Input(new PosCheckoutRepository.Completion(companyId, id,
         receiptNo, date, now, tills.employee(rc), order.customerId(), null, journalEntryId, registerEntryId,
-        state.kept(), state.change(), state.cashRounding(), null, null, null, order.id(), null, null,
-        rc.userId()), rc.requestId()));
+        state.kept(), state.change(), state.cashRounding(), null, null, null, order.id(),
+        deposit.signum() > 0 ? deposit : null, depositApprover, rc.userId()), rc.requestId()));
     return receiptNo;
+  }
+
+  /** Two amounts the same to the cent; null is zero. */
+  private static boolean same(BigDecimal a, BigDecimal b) {
+    return money(zeroIfNull(a)).compareTo(money(zeroIfNull(b))) == 0;
+  }
+
+  private static BigDecimal zeroIfNull(BigDecimal d) {
+    return d == null ? BigDecimal.ZERO : d;
   }
 
   /** What taking a deposit wrote: the tenders' GL entry (null when nothing moved) and the register entry. */
