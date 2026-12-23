@@ -55,7 +55,8 @@ public class SalesOrderRepository {
   public record OrderForPosting(long id, long version, String orderNo, String status, long customerId,
       long currencyId, String placeOfSupply, long locationId, String customerReference, Long salesStaffId,
       BigDecimal discountPercent, BigDecimal discountAmount, String discountReasonCode, String taxExemptionCode,
-      String taxExemptionNumber, String taxExemptionHolder, Long customerOrderId, List<OrderLine> lines) {
+      String taxExemptionNumber, String taxExemptionHolder, Long customerOrderId, String customerOrderNo,
+      List<OrderLine> lines) {
   }
 
   /** A line as the order computed it; {@code postedInvoiceId} null while it isn't posted. */
@@ -74,7 +75,7 @@ public class SalesOrderRepository {
     Optional<OrderForPosting> order = Jdbc.queryFirst(uow, """
         SELECT id, version, order_no, status, customer_id, currency_id, place_of_supply, location_id,
                customer_reference, sales_staff_id, discount_percent, discount_amount, discount_reason_code,
-               tax_exemption_code, tax_exemption_number, tax_exemption_holder, customer_order_id
+               tax_exemption_code, tax_exemption_number, tax_exemption_holder, customer_order_id, customer_order_no
         FROM sales_orders WHERE company_id = ? AND id = ? AND deleted_at IS NULL FOR UPDATE""",
         rs -> new OrderForPosting(rs.getLong("id"), rs.getLong("version"), rs.getString("order_no"),
             rs.getString("status"), rs.getLong("customer_id"), rs.getLong("currency_id"),
@@ -82,12 +83,14 @@ public class SalesOrderRepository {
             rs.getObject("sales_staff_id", Long.class), rs.getBigDecimal("discount_percent"),
             rs.getBigDecimal("discount_amount"), rs.getString("discount_reason_code"),
             rs.getString("tax_exemption_code"), rs.getString("tax_exemption_number"),
-            rs.getString("tax_exemption_holder"), rs.getObject("customer_order_id", Long.class), List.of()),
+            rs.getString("tax_exemption_holder"), rs.getObject("customer_order_id", Long.class),
+            rs.getString("customer_order_no"), List.of()),
         companyId, orderId);
     return order.map(o -> new OrderForPosting(o.id(), o.version(), o.orderNo(), o.status(), o.customerId(),
         o.currencyId(), o.placeOfSupply(), o.locationId(), o.customerReference(), o.salesStaffId(),
         o.discountPercent(), o.discountAmount(), o.discountReasonCode(), o.taxExemptionCode(),
-        o.taxExemptionNumber(), o.taxExemptionHolder(), o.customerOrderId(), Jdbc.queryList(uow, """
+        o.taxExemptionNumber(), o.taxExemptionHolder(), o.customerOrderId(), o.customerOrderNo(),
+        Jdbc.queryList(uow, """
             SELECT id, line_no, product_id, description, quantity, unit_of_measure_id, unit_quantity, stock_quantity,
                    list_price, unit_price, price_override_reason_code, discount_percent, discount_amount,
                    discount_reason_code, order_discount_amount, tax_category_code, line_amount, tax_amount,

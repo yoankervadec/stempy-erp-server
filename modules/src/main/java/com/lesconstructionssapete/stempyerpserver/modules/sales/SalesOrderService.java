@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -70,6 +71,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Draft;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordRules;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
+import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.events.CustomerOrderLinesPosted;
 import com.lesconstructionssapete.stempyerpserver.shared.UnitConversion;
 
 /**
@@ -99,9 +102,12 @@ public class SalesOrderService extends SalesInvoiceService {
 
   /**
    * What a posting made: the invoice of the lines that went out; {@code done}
-   * when they were the order's last, so it moved to the posted orders.
+   * when they were the order's last, so it moved to the posted orders; what
+   * its customer order's deposits settled of it (§33.15 step 9e), and the
+   * invoice as SalesApi gives it.
    */
-  public record Posted(long invoiceId, String invoiceNo, BigDecimal total, List<Long> lineIds, boolean done) {
+  public record Posted(long invoiceId, String invoiceNo, BigDecimal total, List<Long> lineIds, boolean done,
+      BigDecimal depositApplied, SalesApi.PostedSale sale) {
   }
 
   private final UnitOfWorkFactory uowFactory;
@@ -119,6 +125,7 @@ public class SalesOrderService extends SalesInvoiceService {
   private final CheckOrderPostedOperation checkPosted;
   private final CompleteOrderOperation complete;
   private final PlaceOrderOperation placeOrder;
+  private final EventBus eventBus;
   private final TaxApi taxes;
   private final Clock clock;
 
@@ -129,7 +136,7 @@ public class SalesOrderService extends SalesInvoiceService {
       LoadCreditOriginalsOperation loadOriginals, DocumentNumbers numbers, LoadOrderDemandOperation loadDemand,
       CurrencyResolver currencies, SalesPostingService posting, LockOrderForPostingOperation lockOrder,
       MarkOrderLinesPostedOperation markPosted, CheckOrderPostedOperation checkPosted,
-      CompleteOrderOperation complete, PlaceOrderOperation placeOrder, Clock clock) {
+      CompleteOrderOperation complete, PlaceOrderOperation placeOrder, EventBus eventBus, Clock clock) {
     super(customers, items, pricing, taxes, company, findInvoice, staff, inventory, findDefaultLocation,
         findDefaultPaymentDays, loadCreditedLines, loadOriginals, SalesOrder.ORDER_DATE.name(), false);
     this.uowFactory = uowFactory;
@@ -147,6 +154,7 @@ public class SalesOrderService extends SalesInvoiceService {
     this.checkPosted = checkPosted;
     this.complete = complete;
     this.placeOrder = placeOrder;
+    this.eventBus = eventBus;
     this.taxes = taxes;
     this.clock = clock;
   }
@@ -355,11 +363,80 @@ public class SalesOrderService extends SalesInvoiceService {
         ? body.get("version").asLong() : null;
     LocalDate date = postingDate(body, rc);
     List<Long> asked = lineIds(body);
-    return uowFactory.execute(uow -> post(uow, rc, orderId, version, date, asked));
+    return uowFactory.execute(uow -> post(uow, rc, orderId, version, date, asked, false));
+  }
+
+  /**
+   * SalesApi.postOrderLines (§33.15 step 9e): lines of a customer order's
+   * sales order picked up at the till, posted as the back office posts them,
+   * in the caller's transaction, but with no register entry or credit check
+   * (the POS completion writes and checks its own) and no
+   * CustomerOrderLinesPosted (the POS does that work itself).
+   */
+  Posted pickUp(UnitOfWork uow, RequestContext rc, long orderId, List<Long> lineIds, LocalDate date) {
+    return post(uow, rc, orderId, null, date, List.copyOf(lineIds), true);
+  }
+
+  /**
+   * SalesApi.quoteOrderLines: what posting these lines now would invoice
+   * (§33.15 step 9e), taxed as posting taxes them: their amounts as the order
+   * computed them, the taxes on {@code date} at the order's place of supply,
+   * less the kinds its tax exemption takes off. Empty for no open order of
+   * the company; 409 LINE_ALREADY_POSTED, NOT_A_LINE_OF_THE_ORDER.
+   */
+  Optional<SalesApi.OrderLinesQuote> quote(UnitOfWork uow, long companyId, long orderId, List<Long> lineIds,
+      LocalDate date) {
+    OrderForPosting order = lockOrder.execute(uow, new LockOrderForPostingOperation.Input(companyId, orderId))
+        .orElse(null);
+    if (order == null || !SalesOrderStatus.OPEN.name().equals(order.status())) {
+      return Optional.empty();
+    }
+    Currency currency = currencies.currency(uow, companyId, order.currencyId())
+        .orElseThrow(() -> new IllegalStateException("Sales order " + orderId + " has no live currency"));
+    Map<Long, OrderLine> byId = new HashMap<>();
+    order.lines().forEach(l -> byId.put(l.id(), l));
+    List<TaxLine> taxLines = new ArrayList<>();
+    Money subtotal = Money.zero(currency);
+    for (int k = 0; k < lineIds.size(); k++) {
+      OrderLine l = byId.get(lineIds.get(k));
+      if (l == null) {
+        throw (ConflictException) new ConflictException("NOT_A_LINE_OF_THE_ORDER", "Line " + lineIds.get(k)
+            + " is not a line of sales order " + order.orderNo()).param("orderNo", order.orderNo());
+      }
+      if (l.postedInvoiceId() != null) {
+        throw (ConflictException) new ConflictException("LINE_ALREADY_POSTED", "Line " + l.lineNo()
+            + " of sales order " + order.orderNo() + " is already posted").param("lineNo", l.lineNo());
+      }
+      Money amount = Money.of(l.lineAmount(), currency);
+      subtotal = subtotal.plus(amount);
+      if (l.taxCategoryCode() != null) {
+        taxLines.add(new TaxLine(String.valueOf(k), amount, l.taxCategoryCode()));
+      }
+    }
+    Set<TaxKind> exempt = order.taxExemptionCode() == null ? Set.of()
+        : taxes.exemption(uow, companyId, order.taxExemptionCode()).map(TaxApi.Exemption::kinds).orElse(Set.of());
+    Map<TaxKind, Money> byKind = new EnumMap<>(TaxKind.class);
+    Money taxTotal = Money.zero(currency);
+    if (!taxLines.isEmpty()) {
+      if (order.placeOfSupply() == null) {
+        throw new ConflictException("PLACE_OF_SUPPLY_REQUIRED", "the place of supply is needed to calculate the taxes");
+      }
+      TaxResult result = taxes.calculate(uow, companyId, new TaxRequest(date, order.placeOfSupply(), currency,
+          taxLines, exempt));
+      taxTotal = result.taxTotal();
+      for (RateTotal rate : result.rates()) {
+        byKind.merge(rate.rate().kind(), rate.tax(), Money::plus);
+      }
+    }
+    Money zero = Money.zero(currency);
+    return Optional.of(new SalesApi.OrderLinesQuote(subtotal.amount(),
+        byKind.getOrDefault(TaxKind.GST, zero).amount(), byKind.getOrDefault(TaxKind.HST, zero).amount(),
+        byKind.getOrDefault(TaxKind.QST, zero).amount(), byKind.getOrDefault(TaxKind.PST, zero).amount(),
+        taxTotal.amount(), subtotal.plus(taxTotal).amount()));
   }
 
   private Posted post(UnitOfWork uow, RequestContext rc, long orderId, Long version, LocalDate date,
-      List<Long> asked) {
+      List<Long> asked, boolean pickup) {
     long companyId = rc.companyId();
     OrderForPosting order = lockOrder.execute(uow, new LockOrderForPostingOperation.Input(companyId, orderId))
         .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "salesOrder not found"));
@@ -432,8 +509,8 @@ public class SalesOrderService extends SalesInvoiceService {
         order.taxExemptionCode(), order.taxExemptionNumber(), order.taxExemptionHolder(), now, rc.userId());
     SalesPostingService.Outcome outcome;
     try {
-      outcome = posting.postOrder(uow, rc, draft, draftLines,
-          new SalesPostingService.OrderLines(orderId, order.orderNo(), byLineNo));
+      outcome = posting.postOrder(uow, rc, draft, draftLines, new SalesPostingService.OrderLines(orderId,
+          order.orderNo(), byLineNo, order.customerOrderId(), order.customerOrderNo()), pickup);
     } catch (ValidationFailedException e) {
       throw onOrderLines(e, lines, indexOf);
     }
@@ -453,8 +530,14 @@ public class SalesOrderService extends SalesInvoiceService {
     }
     // the posted lines' reservations went with their stock; what is left still wants its own (nothing once done)
     demand(uow, rc, orderId);
-    return new Posted(outcome.invoiceId(), outcome.invoiceNo(), outcome.total(), List.copyOf(invoiceLines.keySet()),
-        done);
+    List<Long> postedLines = List.copyOf(invoiceLines.keySet());
+    if (!pickup && order.customerOrderId() != null) { // a delivery: the POS applies the rest (§33.15 step 9e)
+      eventBus.publish(uow, new CustomerOrderLinesPosted(companyId, rc.userId(), rc.requestId(),
+          order.customerOrderId(), orderId, order.orderNo(), postedLines, outcome.invoiceId(), outcome.invoiceNo(),
+          date, outcome.receivablesAccountId(), outcome.depositApplied(), done));
+    }
+    return new Posted(outcome.invoiceId(), outcome.invoiceNo(), outcome.total(), postedLines, done,
+        outcome.depositApplied(), SalesPostingService.sale(outcome));
   }
 
   // ---- closing (§33.15 step 9b3) ----

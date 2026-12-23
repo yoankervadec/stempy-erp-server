@@ -7,7 +7,23 @@ keeps it).
 
 ---
 
-## 2026-12-23 (latest): deposits on customer orders (step 9d2)
+## 2026-12-23 (latest): pickups of customer orders (step 9e)
+
+POS step 9e. Full contract in API_GUIDE §13x; design in ARCHITECTURE §33.8 and §33.15 step 9e.
+
+- **A "Pickup" action**: on an empty cart, look the order up with `GET /pos/carts/pickup?orderNo=` (scan or type the
+  number on the order's receipt). Show its lines with `ready`, `fulfilled` and `heldByCartId`; let the cashier tick the
+  ready ones, then `POST /pos/carts/{id}/pickup {version, orderId, lineIds}` (no `lineIds`: every ready line). The cart
+  shows `pickupTotal`, `depositApplied` and the `total` left to pay; pay and complete as a sale, on account included.
+- **Refusals to show**: `PICKUP_ALONE`, `NOT_A_PICKUP` (a delivery: the back office posts it), `ORDER_OF_ANOTHER_STORE`,
+  `NOTHING_READY`, the per-line `LINE_NOT_READY`, `LINE_FULFILLED`, `LINE_IN_ANOTHER_CART`, and at completion
+  `PICKUP_CHANGED` (pick again).
+- **Statuses**: a customer order is `OPEN`, `PARTLY_FULFILLED`, `FULFILLED` or `CANCELLED`: drop `PARTLY_READY` and
+  `READY` if you used them.
+- **X and Z**: a new `sales.pickups` `{transactions, total, depositApplied}`; pickups aren't in the sales count.
+- **Receipts**: a pickup's prints on its own ("PICKUP"); post-void is refused (`ORDER_RECEIPT`).
+
+## 2026-12-23: deposits on customer orders (step 9d2)
 
 POS step 9d2. Full contract in API_GUIDE §13w; design in ARCHITECTURE §33.8 and §33.15 step 9d2.
 

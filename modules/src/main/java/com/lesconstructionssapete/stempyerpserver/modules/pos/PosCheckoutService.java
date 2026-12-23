@@ -31,6 +31,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.InsertC
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartOrderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOrderToPayOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.AddDepositOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadOrderLinesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordFulfilmentOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindTenderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCompletionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadKeptByTenderOperation;
@@ -144,6 +146,9 @@ public class PosCheckoutService {
   private final InsertCustomerOrderLinesOperation insertOrderLines;
   private final FindOrderToPayOperation findOrderToPay;
   private final AddDepositOperation addDeposit;
+  private final PosPickupService pickups;
+  private final LoadOrderLinesOperation loadOrderLines;
+  private final RecordFulfilmentOperation recordFulfilment;
 
   public PosCheckoutService(UnitOfWorkFactory uowFactory, TillService tills, PosCartService carts, SalesApi sales,
       GeneralLedgerApi generalLedger, DocumentNumbers numbers, Idempotency idempotency, Clock clock,
@@ -153,7 +158,8 @@ public class PosCheckoutService {
       LoadReturnOriginalsOperation loadOriginals, LoadKeptByTenderOperation loadKept,
       SetPostedLinesOperation setPostedLines, CustomersApi customers, LoadCartOrderOperation loadCartOrder,
       InsertCustomerOrderOperation insertOrder, InsertCustomerOrderLinesOperation insertOrderLines,
-      FindOrderToPayOperation findOrderToPay, AddDepositOperation addDeposit) {
+      FindOrderToPayOperation findOrderToPay, AddDepositOperation addDeposit, PosPickupService pickups,
+      LoadOrderLinesOperation loadOrderLines, RecordFulfilmentOperation recordFulfilment) {
     this.uowFactory = uowFactory;
     this.tills = tills;
     this.carts = carts;
@@ -179,6 +185,9 @@ public class PosCheckoutService {
     this.insertOrderLines = insertOrderLines;
     this.findOrderToPay = findOrderToPay;
     this.addDeposit = addDeposit;
+    this.pickups = pickups;
+    this.loadOrderLines = loadOrderLines;
+    this.recordFulfilment = recordFulfilment;
   }
 
   /** An answer, and whether it replays an earlier request (Idempotent-Replayed). */
@@ -254,7 +263,7 @@ public class PosCheckoutService {
     Till till = tills.till(uow, rc, deviceKey, false);
     StoredCart cart = carts.atTheTill(uow, rc, till, id);
     PosCartService.refuseQuote(cart);
-    if (cart.lines() == 0 && !cart.isAccountPayment() && !cart.isOrderPayment()) {
+    if (cart.lines() == 0 && !cart.isAccountPayment() && !cart.isOrderPayment() && !cart.isPickup()) {
       throw new ConflictException("EMPTY_CART", "The cart has no lines: nothing to pay for");
     }
     Tender tender = checkTender(uow, rc, till.register(), form);
@@ -643,6 +652,13 @@ public class PosCheckoutService {
       if (form.version() != null && form.version() != stored.version()) {
         throw new ConflictException("VERSION_CONFLICT", "The cart changed since it was read");
       }
+      if (stored.isPickup()) {
+        String receiptNo = completePickup(uow, rc, register, session, stored);
+        if (key != null) {
+          idempotency.complete(uow, key, receiptNo);
+        }
+        return false;
+      }
       if (stored.isOrderPayment()) {
         String receiptNo = completeOrderPayment(uow, rc, register, session, stored);
         if (key != null) {
@@ -915,6 +931,143 @@ public class PosCheckoutService {
     return receiptNo;
   }
 
+  /**
+   * A pickup completed (§33.15 step 9e): paid in full (409 BALANCE_DUE; on
+   * account within the customer's credit, as a sale), its order locked and
+   * still open (409 CUSTOMER_ORDER_NOT_OPEN), each line it holds still ready
+   * (409 LINE_NOT_READY, param lineNo). Its receipt number, then each sales
+   * order concerned posted for its lines (SalesApi.postOrderLines: an invoice
+   * each, the order's deposits applied, the oldest first); what they come to
+   * and what the deposits paid must be what the cart was quoted (409
+   * PICKUP_CHANGED: take the pickup again). One GL entry: the tenders and the
+   * deposits account (409 POS_SETUP_INCOMPLETE without one, when deposits
+   * apply) debited, receivables credited with what they settle; each
+   * invoice's payment in the customer ledger, the rest left on account; a
+   * register entry of the customer order; the order's lines fulfilled, its
+   * deposits applied and its status. Returns the receipt number.
+   */
+  private String completePickup(UnitOfWork uow, RequestContext rc, TillRegister register, StoredSession session,
+      StoredCart cart) {
+    long companyId = rc.companyId();
+    long id = cart.id();
+    List<StoredPayment> approved = payments(uow, rc, id).stream()
+        .filter(p -> p.status() == PaymentStatus.APPROVED).toList();
+    Tendering.State state = Tendering.of(cart.total(), CheckoutViews.approved(approved));
+    if (!state.settled()) {
+      throw (ConflictException) new ConflictException("BALANCE_DUE", "The cart isn't paid: "
+          + state.balance().toPlainString() + " is left").param("balance", state.balance())
+          .param("cashDue", state.cashDue());
+    }
+    PosCustomerOrderRepository.OrderToPay order = findOrderToPay.execute(uow, new FindOrderToPayOperation.Input(
+        companyId, cart.pickupOrderId(), true)).orElseThrow();
+    if (!order.open()) {
+      throw (ConflictException) new ConflictException("CUSTOMER_ORDER_NOT_OPEN", "Customer order "
+          + order.orderNo() + " is " + order.status()).param("orderNo", order.orderNo());
+    }
+    List<PosCustomerOrderRepository.OrderLineToFulfil> lines = loadOrderLines.execute(uow,
+        LoadOrderLinesOperation.Input.ofCart(companyId, id)).stream().filter(l -> !l.fulfilled()).toList();
+    if (lines.isEmpty()) {
+      throw new ConflictException("PICKUP_CHANGED", "The cart holds no line to pick up: take the pickup again");
+    }
+    var demand = pickups.demand(uow, companyId, lines);
+    for (PosCustomerOrderRepository.OrderLineToFulfil l : lines) {
+      if (!PosPickupService.ready(l, demand)) {
+        throw (ConflictException) new ConflictException("LINE_NOT_READY", "Line " + l.lineNo()
+            + " of customer order " + order.orderNo() + " is no longer ready").param("lineNo", l.lineNo());
+      }
+    }
+    long customerId = order.customerId();
+    BigDecimal onAccount = onAccount(approved);
+    BigDecimal balanceAfter = null;
+    if (onAccount.signum() > 0) {
+      balanceAfter = checkAccount(uow, rc, customerId, onAccount, approved).add(onAccount);
+    }
+    LocalDate date = session.businessDate();
+    String receiptNo = numbers.next(uow, NumberRequest.of(companyId, RECEIPT_TYPE)
+        .param(RECEIPT_REGISTER, String.valueOf(register.id())));
+
+    // each sales order's lines posted: an invoice each, the order's deposits applied
+    List<RecordFulfilmentOperation.Invoiced> invoiced = new ArrayList<>();
+    List<SalesApi.PostedOrderLines> posted = new ArrayList<>();
+    BigDecimal total = BigDecimal.ZERO;
+    BigDecimal applied = BigDecimal.ZERO;
+    for (Map.Entry<Long, List<Long>> e : PosPickupService.bySalesOrder(lines).entrySet()) {
+      SalesApi.PostedOrderLines p = sales.postOrderLines(uow, rc, e.getKey(), e.getValue(), date);
+      posted.add(p);
+      invoiced.add(new RecordFulfilmentOperation.Invoiced(p.sale().invoiceId(), p.sale().invoiceNo(),
+          e.getValue()));
+      total = total.add(p.sale().amounts().total());
+      applied = applied.add(p.depositApplied());
+    }
+    if (total.compareTo(cart.pickupTotal()) != 0 || applied.compareTo(cart.depositApplied()) != 0) {
+      throw (ConflictException) new ConflictException("PICKUP_CHANGED", "The invoices come to "
+          + total.toPlainString() + " with " + applied.toPlainString() + " of deposits, not the cart's "
+          + cart.pickupTotal().toPlainString() + " with " + cart.depositApplied().toPlainString()
+          + ": take the pickup again").param("invoiceTotal", total).param("cartTotal", cart.pickupTotal());
+    }
+
+    // one entry: the tenders and the deposits applied, against what the invoices leave owing
+    SessionAccounts accounts = applied.signum() > 0 ? depositAccounts(uow, rc)
+        : loadAccounts.execute(uow, new LoadSessionAccountsOperation.Input(companyId));
+    Map<Long, BigDecimal> debits = new LinkedHashMap<>(kept(register, approved, state, accounts));
+    if (applied.signum() > 0) {
+      debits.merge(accounts.depositsAccountId(), applied, BigDecimal::add);
+    }
+    Map<Long, BigDecimal> receivables = new LinkedHashMap<>();
+    posted.forEach(p -> receivables.merge(p.sale().receivablesAccountId(), p.sale().amounts().total(),
+        BigDecimal::add));
+    if (onAccount.signum() > 0) { // what stays on the account moves no money
+      receivables.merge(posted.get(0).sale().receivablesAccountId(), onAccount.negate(), BigDecimal::add);
+    }
+    JournalEntryRef entry = postTenders(uow, rc, register, CheckoutJournal.tenders(date, id, receiptNo,
+        "customer order " + order.orderNo() + " (" + String.join(", ", posted.stream()
+            .map(p -> "invoice " + p.sale().invoiceNo()).toList()) + ")", debits, state.cashRounding(),
+        accounts.roundingAccountId(), receivables));
+
+    // each invoice paid in the customer ledger, after its deposits, as far as the money goes
+    BigDecimal left = total.subtract(applied).subtract(onAccount.max(BigDecimal.ZERO));
+    List<SalesApi.RegisterLink> links = new ArrayList<>();
+    List<SalesApi.RegisterLink> ledgerLinks = new ArrayList<>();
+    BigDecimal gross = BigDecimal.ZERO, discount = BigDecimal.ZERO, net = BigDecimal.ZERO, tax = BigDecimal.ZERO;
+    for (SalesApi.PostedOrderLines p : posted) {
+      PostedSale d = p.sale();
+      links.add(new SalesApi.RegisterLink(RegisterLinkKind.INVOICE, d.invoiceId(), d.invoiceNo()));
+      links.add(new SalesApi.RegisterLink(RegisterLinkKind.GL_ENTRY, d.journalEntryId(), d.journalEntryNo()));
+      ledgerLinks.add(new SalesApi.RegisterLink(RegisterLinkKind.CUSTOMER_LEDGER_ENTRY, d.ledgerEntryId(),
+          d.invoiceNo()));
+      BigDecimal pay = left.min(d.amounts().total().subtract(p.depositApplied()));
+      if (pay.signum() > 0) {
+        long moneyEntry = sales.recordPayment(uow, rc, new SalesApi.LedgerPayment(customerId, date,
+            RegisterSourceType.POS_TRANSACTION, id, receiptNo, pay, d.ledgerEntryId()));
+        ledgerLinks.add(new SalesApi.RegisterLink(RegisterLinkKind.CUSTOMER_LEDGER_ENTRY, moneyEntry, receiptNo));
+        left = left.subtract(pay);
+      }
+      gross = gross.add(d.amounts().gross());
+      discount = discount.add(d.amounts().discount());
+      net = net.add(d.amounts().net());
+      tax = tax.add(d.amounts().tax());
+    }
+    if (entry != null) {
+      links.add(new SalesApi.RegisterLink(RegisterLinkKind.GL_ENTRY, entry.id(), entry.entryNo()));
+    }
+    links.addAll(ledgerLinks);
+    BigDecimal paid = state.kept().subtract(onAccount);
+    long registerEntry = sales.register(uow, rc, new SalesApi.RegisterEntry(date, RegisterSourceType.POS_TRANSACTION,
+        id, receiptNo, customerId, order.id(), order.orderNo(), register.storeSiteId(), rc.userId(),
+        new SalesApi.RegisterAmounts(gross, discount, net, tax, total, BigDecimal.ZERO, applied, paid,
+            state.change(), state.cashRounding(), onAccount), links));
+
+    Instant now = clock.instant();
+    recordFulfilment.execute(uow, new RecordFulfilmentOperation.Input(companyId, order.id(), order.status(),
+        order.depositApplied(), invoiced, date, applied, id, receiptNo, now, rc.userId(), rc.requestId()));
+    LocalDate dueDate = onAccount.signum() > 0 ? sales.dueDate(uow, companyId, customerId, date) : null;
+    completeCart.execute(uow, new CompleteCartOperation.Input(new PosCheckoutRepository.Completion(companyId, id,
+        receiptNo, date, now, tills.employee(rc), customerId, null, entry == null ? null : entry.id(),
+        registerEntry, paid, state.change(), state.cashRounding(), onAccount.signum() != 0 ? onAccount : null,
+        dueDate, balanceAfter, order.id(), null, null, rc.userId()), rc.requestId()));
+    return receiptNo;
+  }
+
   /** What taking a deposit wrote: the tenders' GL entry (null when nothing moved) and the register entry. */
   private record Deposited(Long journalEntryId, long registerEntryId) {
   }
@@ -982,7 +1135,7 @@ public class PosCheckoutService {
         rc.companyId(), cart.depositOrderId(), true))
         .orElseThrow(() -> new ConflictException("CUSTOMER_ORDER_NOT_OPEN", "The customer order is gone"));
     BigDecimal deposit = cart.orderPayment();
-    if (order.status() != CustomerOrderStatus.OPEN) {
+    if (!order.open()) {
       throw (ConflictException) new ConflictException("CUSTOMER_ORDER_NOT_OPEN", "Customer order " + order.orderNo()
           + " takes no more deposits").param("orderNo", order.orderNo());
     }

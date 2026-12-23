@@ -52,11 +52,20 @@ public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String l
    * (and where), and when the customer wants it (null: not said). Step 9d2:
    * payment true for a cart paying on the order (no lines), the deposit this
    * receipt took, the order's deposits up to it and what is left to pay on
-   * the order then (all three null when no deposit was taken).
+   * the order then (all three null when no deposit was taken). Step 9e: a
+   * pickup's figures, null for any other receipt.
    */
   public record CustomerOrder(String orderNo, Fulfillment fulfillment, LocalDate requestedDate,
       List<String> deliveryAddress, boolean payment, BigDecimal deposit, BigDecimal depositsToDate,
-      BigDecimal balance) {
+      BigDecimal balance, Pickup pickup) {
+  }
+
+  /**
+   * A pickup of a customer order (§33.15 step 9e): what its invoices came to
+   * (the receipt's total), what the order's deposits paid of it, and what
+   * was left to pay (paid, or on account).
+   */
+  public record Pickup(BigDecimal invoiced, BigDecimal depositApplied, BigDecimal due) {
   }
 
   /** Not from a quote. */

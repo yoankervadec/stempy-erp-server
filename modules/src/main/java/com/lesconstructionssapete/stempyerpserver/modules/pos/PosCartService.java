@@ -37,6 +37,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.TillService.Till;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ChangeCartStatusOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ChangeCartStatusOperation.Change;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ReleasePickupLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLimitStateOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ListQuotesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ListSuspendedCartsOperation;
@@ -170,6 +171,7 @@ public class PosCartService {
   private final Idempotency idempotency;
   private final ErrorLocalizer localizer;
   private final Clock clock;
+  private final ReleasePickupLinesOperation releasePickup;
   private final FindCartOperation findCart;
   private final LoadCartLinesOperation loadLines;
   private final ChangeCartStatusOperation changeStatus;
@@ -197,7 +199,7 @@ public class PosCartService {
       LoadReturnOriginalsOperation loadOriginals, FindReturnDaysOperation findReturnDays,
       LockPostVoidOriginalOperation lockOriginal, MarkPostVoidOperation markPostVoid,
       LoadPastPriceLinesOperation loadPastPrices, FindPriceAdjustmentDaysOperation findAdjustmentDays,
-      DocumentNumbers numbers, ListQuotesOperation listQuotes) {
+      DocumentNumbers numbers, ListQuotesOperation listQuotes, ReleasePickupLinesOperation releasePickup) {
     this.uowFactory = uowFactory;
     this.documents = documents;
     this.document = document;
@@ -209,6 +211,7 @@ public class PosCartService {
     this.localizer = new ErrorLocalizer(messages);
     this.clock = clock;
     this.findCart = findCart;
+    this.releasePickup = releasePickup;
     this.loadLines = loadLines;
     this.changeStatus = changeStatus;
     this.listSuspended = listSuspended;
@@ -702,7 +705,7 @@ public class PosCartService {
       if (cart.isQuote()) {
         throw new ConflictException("CART_IS_QUOTE", "The cart is a quote: save the quote instead");
       }
-      if (cart.lines() == 0 && !cart.isAccountPayment() && !cart.isOrderPayment()) {
+      if (cart.lines() == 0 && !cart.isAccountPayment() && !cart.isOrderPayment() && !cart.isPickup()) {
         throw new ConflictException("EMPTY_CART", "The cart has no lines: void it instead");
       }
       changeStatus.execute(uow, new ChangeCartStatusOperation.Input(rc.companyId(), cart, Change.SUSPEND, null,
@@ -812,6 +815,10 @@ public class PosCartService {
       changeStatus.execute(uow, new ChangeCartStatusOperation.Input(rc.companyId(), cart, Change.VOID, null,
           null, tills.employee(rc), form.reasonCode(), form.note(), approvedBy, clock.instant(), rc.userId(),
           rc.requestId()));
+      if (cart.isPickup()) { // §33.15 step 9e: its lines back to their order
+        releasePickup.execute(uow, new ReleasePickupLinesOperation.Input(rc.companyId(), id, clock.instant(),
+            rc.userId()));
+      }
       return null;
     }));
     return answer(rc, id, List.of());
@@ -1297,7 +1304,7 @@ public class PosCartService {
    * CART_OF_ANOTHER_REGISTER, CART_HAS_PAYMENTS, POST_VOID_LOCKED (a
    * post-void brings back its receipt whole: pay it, or void it).
    */
-  private StoredCart editable(UnitOfWork uow, RequestContext rc, Till till, long id) {
+  StoredCart editable(UnitOfWork uow, RequestContext rc, Till till, long id) {
     StoredCart cart = atTheTill(uow, rc, till, id);
     refusePayments(uow, rc, cart);
     refusePostVoid(cart);
@@ -1355,7 +1362,7 @@ public class PosCartService {
         });
   }
 
-  private static void checkVersion(StoredCart cart, Long version) {
+  static void checkVersion(StoredCart cart, Long version) {
     if (version != null && version != cart.version()) {
       throw new ConflictException("VERSION_CONFLICT", "The cart changed since it was read");
     }

@@ -254,6 +254,18 @@ public final class PosTransaction extends StandardEntity {
   public static final Field<PosTransaction, Long> DEPOSIT_APPROVED_BY_EMPLOYEE_ID = DEF.integer(
       "depositApprovedByEmployeeId", "deposit_approved_by_employee_id", t -> t.depositApprovedByEmployeeId,
       (t, v) -> t.depositApprovedByEmployeeId = v).readOnly();
+  /**
+   * A pickup (§33.15 step 9e): the customer order whose ready lines it
+   * takes (POST /pos/carts/{id}/pickup), what their invoices come to, taxes
+   * in, and what the order's deposits pay of it; its total is the rest. Set
+   * by the pickup route only. Null for any other cart.
+   */
+  public static final Field<PosTransaction, Long> PICKUP_ORDER_ID = DEF.integer("pickupOrderId",
+      "pickup_order_id", t -> t.pickupOrderId, (t, v) -> t.pickupOrderId = v).readOnly();
+  public static final Field<PosTransaction, BigDecimal> PICKUP_TOTAL = DEF.amount("pickupTotal", "pickup_total",
+      t -> t.pickupTotal, (t, v) -> t.pickupTotal = v).readOnly();
+  public static final Field<PosTransaction, BigDecimal> DEPOSIT_APPLIED = DEF.amount("depositApplied",
+      "deposit_applied", t -> t.depositApplied, (t, v) -> t.depositApplied = v).readOnly();
   /** 1 while the register's OPEN cart, NULL otherwise (the unique key); kept by PosCartRepository. */
   public static final Field<PosTransaction, Long> OPEN_KEY = DEF.integer("openKey", "open_key",
       t -> t.openKey, (t, v) -> t.openKey = v).internal();
@@ -296,6 +308,8 @@ public final class PosTransaction extends StandardEntity {
       "customerOrder", () -> PosCustomerOrder.DEF, "customer_order_id");
   public static final Relation<PosTransaction, PosCustomerOrder> DEPOSIT_ORDER_REL = DEF.manyToOne(
       "depositOrder", () -> PosCustomerOrder.DEF, "deposit_order_id");
+  public static final Relation<PosTransaction, PosCustomerOrder> PICKUP_ORDER_REL = DEF.manyToOne(
+      "pickupOrder", () -> PosCustomerOrder.DEF, "pickup_order_id");
   public static final Relation<PosTransaction, Employee> DEPOSIT_APPROVED_BY_REL = DEF.manyToOne(
       "depositApprovedByEmployee", () -> Employee.DEF, "deposit_approved_by_employee_id");
   public static final Relation<PosTransaction, PosPayment> PAYMENTS_REL = DEF.oneToMany("payments",
@@ -313,7 +327,8 @@ public final class PosTransaction extends StandardEntity {
       f.defaultValue(BigDecimal.ZERO); // computed on every save; zero until the first lines
     }
     for (Field<PosTransaction, BigDecimal> f : List.of(DISCOUNT_AMOUNT, PAID_AMOUNT, CHANGE_GIVEN, CASH_ROUNDING,
-        ON_ACCOUNT_AMOUNT, ACCOUNT_BALANCE, ACCOUNT_PAYMENT, ORDER_PAYMENT, DEPOSIT_AMOUNT)) {
+        ON_ACCOUNT_AMOUNT, ACCOUNT_BALANCE, ACCOUNT_PAYMENT, ORDER_PAYMENT, DEPOSIT_AMOUNT, PICKUP_TOTAL,
+        DEPOSIT_APPLIED)) {
       f.money(CURRENCY_ID).rounded();
     }
     INVOICE_ID.references(() -> PostedSalesInvoice.DEF);
@@ -398,5 +413,8 @@ public final class PosTransaction extends StandardEntity {
   private BigDecimal orderPayment;
   private BigDecimal depositAmount;
   private Long depositApprovedByEmployeeId;
+  private Long pickupOrderId;
+  private BigDecimal pickupTotal;
+  private BigDecimal depositApplied;
   private Long openKey;
 }

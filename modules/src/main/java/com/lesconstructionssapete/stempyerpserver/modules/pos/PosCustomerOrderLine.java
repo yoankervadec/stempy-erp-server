@@ -73,6 +73,16 @@ public final class PosCustomerOrderLine extends StandardEntity {
       "sales_order_id", l -> l.salesOrderId, (l, v) -> l.salesOrderId = v).readOnly();
   public static final Field<PosCustomerOrderLine, Long> SALES_ORDER_LINE_ID = DEF.integer("salesOrderLineId",
       "sales_order_line_id", l -> l.salesOrderLineId, (l, v) -> l.salesOrderLineId = v).readOnly();
+  /** The open pickup cart holding it, then the one that took it (§33.15 step 9e); null: none, or delivered. */
+  public static final Field<PosCustomerOrderLine, Long> PICKUP_TRANSACTION_ID = DEF.integer("pickupTransactionId",
+      "pickup_transaction_id", l -> l.pickupTransactionId, (l, v) -> l.pickupTransactionId = v).readOnly();
+  /** Its invoice once posted (picked up or delivered), and the day. */
+  public static final Field<PosCustomerOrderLine, Long> INVOICE_ID = DEF.integer("invoiceId", "invoice_id",
+      l -> l.invoiceId, (l, v) -> l.invoiceId = v).readOnly();
+  public static final Field<PosCustomerOrderLine, String> INVOICE_NO = DEF.string("invoiceNo", "invoice_no",
+      l -> l.invoiceNo, (l, v) -> l.invoiceNo = v).readOnly();
+  public static final Field<PosCustomerOrderLine, java.time.LocalDate> FULFILLED_ON = DEF.date("fulfilledOn",
+      "fulfilled_on", l -> l.fulfilledOn, (l, v) -> l.fulfilledOn = v).readOnly();
 
   public static final Relation<PosCustomerOrderLine, PosCustomerOrder> ORDER_REL = DEF.manyToOne("order",
       () -> PosCustomerOrder.DEF, "order_id");
@@ -93,7 +103,8 @@ public final class PosCustomerOrderLine extends StandardEntity {
         TAX_AMOUNT)) {
       f.money(ORDER_REL, PosCustomerOrder.CURRENCY_ID).rounded();
     }
-    DEF.listColumns(LINE_NO, PRODUCT_ID, DESCRIPTION, QUANTITY, UNIT_PRICE, LINE_AMOUNT, SOURCE_LOCATION_ID)
+    DEF.listColumns(LINE_NO, PRODUCT_ID, DESCRIPTION, QUANTITY, UNIT_PRICE, LINE_AMOUNT, SOURCE_LOCATION_ID,
+        INVOICE_NO, FULFILLED_ON)
         .defaultSort(SortKey.asc(LINE_NO));
   }
 
@@ -119,4 +130,8 @@ public final class PosCustomerOrderLine extends StandardEntity {
   private Long sourceLocationId;
   private Long salesOrderId;
   private Long salesOrderLineId;
+  private Long pickupTransactionId;
+  private Long invoiceId;
+  private String invoiceNo;
+  private java.time.LocalDate fulfilledOn;
 }

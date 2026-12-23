@@ -1223,12 +1223,6 @@ posCustomerOrderLine.field.salesOrderLineId:
 enum.CustomerOrderStatus.OPEN:
   en: Open
   fr: Ouverte
-enum.CustomerOrderStatus.PARTLY_READY:
-  en: Partly ready
-  fr: Partiellement prête
-enum.CustomerOrderStatus.READY:
-  en: Ready
-  fr: Prête
 enum.CustomerOrderStatus.PARTLY_FULFILLED:
   en: Partly fulfilled
   fr: Partiellement livrée
@@ -1322,7 +1316,7 @@ error.DEPOSIT_BELOW_MINIMUM:
 error.ORDER_PAYMENT_ALONE:
   fr: "Un paiement sur une commande se fait seul, sans articles"
 error.CUSTOMER_ORDER_NOT_OPEN:
-  fr: La commande client ne prend plus d'acompte
+  fr: "La commande client n'est plus ouverte : elle est livrée en entier, ou annulée"
 error.ORDER_OTHER_CUSTOMER:
   fr: La commande client est celle d'un autre client
 error.DEPOSIT_EXCEEDS_BALANCE:
@@ -1347,3 +1341,54 @@ receipt.orderBalance:
 numberSeries.value.documentType.pos.customer-order:
   en: POS customer orders
   fr: Commandes clients PDV
+# ---- pickups and deliveries of customer orders (§33.15 step 9e) ----
+
+posTransaction.field.pickupOrderId:
+  en: Order picked up
+  fr: Commande cueillie
+posTransaction.field.pickupTotal:
+  en: Invoiced
+  fr: Facturé
+posTransaction.field.depositApplied:
+  en: Deposits applied
+  fr: Acomptes appliqués
+posCustomerOrder.field.depositApplied:
+  en: Deposits applied
+  fr: Acomptes appliqués
+posCustomerOrderLine.field.pickupTransactionId:
+  en: In pickup cart
+  fr: Dans le panier de cueillette
+posCustomerOrderLine.field.invoiceId:
+  en: Invoice
+  fr: Facture
+posCustomerOrderLine.field.invoiceNo:
+  en: Invoice
+  fr: Facture
+posCustomerOrderLine.field.fulfilledOn:
+  en: Fulfilled on
+  fr: Livrée le
+error.PICKUP_ALONE:
+  fr: "Une cueillette se fait seule : pas d'articles, de retour, d'acompte ni de paiement au compte dans le panier"
+error.NOT_A_PICKUP:
+  fr: "Cette commande est à livrer : elle se comptabilise au bureau"
+error.ORDER_OF_ANOTHER_STORE:
+  fr: "Cette commande a été prise dans un autre magasin : elle se cueille là"
+error.NOTHING_READY:
+  fr: "Rien n'est prêt à cueillir sur cette commande"
+error.LINE_FULFILLED:
+  fr: "Cette ligne est déjà livrée"
+error.LINE_IN_ANOTHER_CART:
+  fr: "Cette ligne est dans le panier de cueillette d'une autre caisse"
+error.LINE_NOT_READY:
+  fr: "Cette ligne n'est pas prête : sa marchandise n'est pas toute réservée"
+error.PICKUP_CHANGED:
+  fr: "La cueillette a changé depuis qu'elle a été choisie : choisissez-la de nouveau"
+receipt.pickupTitle:
+  en: PICKUP
+  fr: CUEILLETTE
+receipt.pickupInvoiced:
+  en: Invoiced
+  fr: Facturé
+receipt.depositApplied:
+  en: Deposits applied
+  fr: Acomptes appliqués

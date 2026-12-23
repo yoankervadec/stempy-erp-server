@@ -2228,6 +2228,26 @@ Docs/ARCHITECTURE.md §33.8 and §33.15 step 9d2 (since 2026-12-23, V41). A depo
 - **Post-void**: a receipt that took an order or a deposit is `409 ORDER_RECEIPT`.
 - **Back office**: the transaction's "order" section shows `depositOrderId`, `orderPayment`, `depositAmount`, `depositApprovedByEmployeeId`; the customer order shows `depositTotal`.
 
+## 13x. POS pickups and deliveries of customer orders
+
+Docs/ARCHITECTURE.md §33.8 and §33.15 step 9e (since 2026-12-23, V42). A `PICKUP` customer order is picked up at the store that took it, line by line as each is ready (its sales order line fully reserved), from a cart of its own. A `DELIVERY` order is posted in the back office (`POST /sales/orders/{id}/post`, §13 sales orders). Either way each sales order's lines make an invoice, and the order's deposits (§13w) pay them first, the oldest first.
+
+| Route | Body | Answer |
+| --- | --- | --- |
+| `GET /pos/carts/pickup?orderNo=` (or `orderId=`) | | the order: `id`, `orderNo`, `status`, `fulfillment`, `storeId`, `customer`, `total`, `depositTotal`, `depositApplied`, `depositsHeld`, `balance`, `lines` |
+| `POST /pos/carts/{id}/pickup` | `{version, orderId, lineIds}` (`lineIds` optional; `orderId` null clears) | the cart, as `GET /pos/carts/{id}` |
+| `POST /pos/carts/{id}/complete` | `{version, approval}` as for a sale | the cart `COMPLETED`, with `customerOrderId` |
+
+- **The order's lines**: each with `reserved`, `ready`, `fulfilled` (then `invoiceNo`, `fulfilledOn`) and `heldByCartId` (a pickup cart holding it). `404 NOT_FOUND`.
+- **Choosing**: on an empty cart only (`409 PICKUP_ALONE`: no lines, returns, deposit, account payment, order or quote; nor can those be added to it). `409`: `CUSTOMER_ORDER_NOT_OPEN`, `NOT_A_PICKUP` (a delivery), `ORDER_OF_ANOTHER_STORE` (param `storeId`), `ORDER_OTHER_CUSTOMER`, `NOTHING_READY` (no `lineIds` and no ready line). `422 orderId: NOT_FOUND`; `422 lineIds[i]`: `NOT_A_LINE_OF_THE_ORDER`, `LINE_FULFILLED`, `LINE_IN_ANOTHER_CART`, `LINE_NOT_READY`. The cart takes the order's customer, `pickupOrderId`, `pickupTotal` (the invoices it will make, taxes in), `depositApplied` (the deposits held, up to that) and `total` (the rest). Voiding the cart releases its lines.
+- **Paying**: as a sale, `ON_ACCOUNT` included for a customer with an account (`NO_CREDIT_ACCOUNT`, `CREDIT_LIMIT_EXCEEDED` and the approval as for a sale on account).
+- **Completing**: `409`: `BALANCE_DUE`, `CUSTOMER_ORDER_NOT_OPEN`, `LINE_NOT_READY` (a line lost its stock), `PICKUP_CHANGED` (the invoices or deposits no longer match the cart: choose again). It writes an invoice per sales order, the deposits applied in the customer ledger, one GL entry (`journalEntryId`: the tenders and the deposits account against receivables), a register entry; the order becomes `PARTLY_FULFILLED` or `FULFILLED`, its lines get `invoiceNo` and `fulfilledOn`.
+- **A delivery** posted in the back office does the same for its lines: the deposits applied, a GL entry moving them from the deposits account to receivables, the order's status.
+- **Deposits applied stay applied**: `POST /sales/customer-ledger/{id}/unapply` (or the application's) on a deposit is `409 DEPOSIT_APPLIED`.
+- **X and Z reports**: `sales.pickups` (`{transactions, total, depositApplied}`): not in `sales.transactions` or `sales.total`; their tenders, change and rounding count in the drawer.
+- **The printout**: titled "PICKUP", the lines taken, "Invoiced" and "Deposits applied" above the total left to pay. Post-void is `409 ORDER_RECEIPT`.
+- **Back office**: the transaction's "order" section shows `pickupOrderId`, `pickupTotal`, `depositApplied`; the customer order `depositApplied`; its lines `invoiceNo`, `fulfilledOn`. `status` is `OPEN`, `PARTLY_FULFILLED`, `FULFILLED` or `CANCELLED` (`PARTLY_READY` and `READY` are gone: readiness is per line, read live).
+
 ## 14. Optional: a second user and company, to test permissions
 
 Create the second company as an install administrator (§12b), or with the CLI as in the README's "First startup". Its `ADMINISTRATOR` role comes from the `base` profile (roles are per company):

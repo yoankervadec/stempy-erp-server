@@ -4,6 +4,7 @@ import java.util.Map;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.IdempotencyKey;
 import com.lesconstructionssapete.stempyerpserver.platform.security.DeviceKeys;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
@@ -54,13 +55,16 @@ public class PosCartController {
   private final PosCartService carts;
   private final PosCheckoutService checkout;
   private final PosCatalogService catalog;
+  private final PosPickupService pickups;
   private final PermissionChecker permissions;
 
   public PosCartController(PosCartService carts, PosCheckoutService checkout, PosCatalogService catalog,
+      PosPickupService pickups,
       PermissionChecker permissions) {
     this.carts = carts;
     this.checkout = checkout;
     this.catalog = catalog;
+    this.pickups = pickups;
     this.permissions = permissions;
   }
 
@@ -75,6 +79,22 @@ public class PosCartController {
         carts.suspended(require(ctx), deviceKey(ctx)))));
     routes.get(CARTS_PATH + "/quotes", ctx -> ctx.json(carts.quotes(require(ctx), deviceKey(ctx),
         ctx::queryParam)));
+    routes.get(CARTS_PATH + "/pickup", ctx -> {
+      String orderId = ctx.queryParam("orderId");
+      Long id = null;
+      if (orderId != null) {
+        try {
+          id = Long.parseLong(orderId.strip());
+        } catch (NumberFormatException e) {
+          throw ValidationFailedException.field("orderId", "INVALID_VALUE", "must be an id");
+        }
+      }
+      ctx.json(pickups.order(require(ctx), deviceKey(ctx), ctx.queryParam("orderNo"), id));
+    });
+    routes.post(one + "/pickup", ctx -> {
+      RequestContext rc = require(ctx);
+      ctx.json(pickups.pickup(rc, deviceKey(ctx), id(ctx), body(ctx)));
+    });
     routes.get(one, ctx -> {
       RequestContext rc = require(ctx);
       ctx.json(carts.get(rc, deviceKey(ctx), id(ctx)));

@@ -49,6 +49,19 @@ public class SalesApiService implements SalesApi {
   }
 
   @Override
+  public Optional<OrderLinesQuote> quoteOrderLines(UnitOfWork uow, long companyId, long salesOrderId,
+      List<Long> lineIds, LocalDate date) {
+    return orders.quote(uow, companyId, salesOrderId, lineIds, date);
+  }
+
+  @Override
+  public PostedOrderLines postOrderLines(UnitOfWork uow, RequestContext rc, long salesOrderId, List<Long> lineIds,
+      LocalDate date) {
+    SalesOrderService.Posted posted = orders.pickUp(uow, rc, salesOrderId, lineIds, date);
+    return new PostedOrderLines(posted.sale(), posted.depositApplied(), posted.done());
+  }
+
+  @Override
   public PlacedOrder placeOrder(UnitOfWork uow, RequestContext rc, OrderToPlace order) {
     return orders.place(uow, rc, order);
   }

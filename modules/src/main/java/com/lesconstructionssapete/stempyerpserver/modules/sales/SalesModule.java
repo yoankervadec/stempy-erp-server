@@ -13,6 +13,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.ReasonCode;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyCreditOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyLedgerEntryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyDepositsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadOpenDepositsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindPaymentMethodOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.InsertPaymentOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LockPaymentOperation;
@@ -201,7 +203,8 @@ public class SalesModule implements ERPModule {
             new RecordLineStockOperation(repository)), inventory, recordEntry, recordLedgerEntry,
         new FindLedgerEntryOperation(ledgerRepository), new InsertSaleDraftOperation(repository),
         new LoadCreditOriginalsOperation(repository), new LoadCreditedLinesOperation(repository),
-        new InsertCreditDraftOperation(repository), new InvoicesOfLinesOperation(repository), credit);
+        new InsertCreditDraftOperation(repository), new InvoicesOfLinesOperation(repository), credit,
+        new ApplyDepositsOperation(ledgerRepository), new LoadOpenDepositsOperation(ledgerRepository));
     orders = new SalesOrderService(serviceRegistry.get(UnitOfWorkFactory.class),
         serviceRegistry.get(PermissionChecker.class), serviceRegistry.get(CustomersApi.class),
         serviceRegistry.get(ItemsApi.class), serviceRegistry.get(PricingApi.class), serviceRegistry.get(TaxApi.class),
@@ -214,7 +217,8 @@ public class SalesModule implements ERPModule {
         new MarkOrderLinesPostedOperation(orderRepository, serviceRegistry.get(AuditLog.class)),
         new CheckOrderPostedOperation(orderRepository),
         new CompleteOrderOperation(orderRepository, serviceRegistry.get(AuditLog.class)),
-        new PlaceOrderOperation(orderRepository, serviceRegistry.get(AuditLog.class)), clock);
+        new PlaceOrderOperation(orderRepository, serviceRegistry.get(AuditLog.class)),
+        serviceRegistry.get(EventBus.class), clock);
     serviceRegistry.register(SalesApi.class, new SalesApiService(recordEntry, posting, recordLedgerEntry, credit,
         new LoadPostingSetupOperation(repository), new ApplyLedgerEntryOperation(ledgerRepository), clock, orders));
     var hasInvoices = new CheckCustomerInvoicesOperation(repository);

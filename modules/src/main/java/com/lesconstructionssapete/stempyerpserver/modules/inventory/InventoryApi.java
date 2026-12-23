@@ -462,5 +462,10 @@ public interface InventoryApi {
    */
   record LineDemand(long lineId, long productId, long locationId, BigDecimal quantity, BigDecimal reserved,
       BigDecimal backorder, DemandStatus status) {
+
+    /** All it wants is reserved: none on backorder (§33.15 step 9e: a customer order's line is ready). */
+    public boolean fullyReserved() {
+      return status == DemandStatus.RESERVED && backorder.signum() == 0;
+    }
   }
 }

@@ -112,6 +112,17 @@ public class CustomerLedgerRepository {
     }
   }
 
+  /**
+   * A customer order's DEPOSIT entries with something open (§33.15 step
+   * 9e), the oldest first; locked ({@code forUpdate}) in that order.
+   */
+  public List<LedgerRow> openDeposits(UnitOfWork uow, long companyId, long customerOrderId, boolean forUpdate) {
+    return Jdbc.queryList(uow, "SELECT " + ROW_COLUMNS + " FROM customer_ledger_entries"
+        + " WHERE company_id = ? AND customer_order_id = ? AND entry_type = 'DEPOSIT' AND open_amount <> 0"
+        + " ORDER BY id" + (forUpdate ? " FOR UPDATE" : ""), CustomerLedgerRepository::row, companyId,
+        customerOrderId);
+  }
+
   /** An application; {@code inForce} false once undone. */
   public record ApplicationRow(long id, long customerId, long entryId, long appliedToEntryId, BigDecimal amount,
       boolean inForce) {

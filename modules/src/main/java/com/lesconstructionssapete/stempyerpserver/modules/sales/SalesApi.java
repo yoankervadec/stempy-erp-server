@@ -219,6 +219,42 @@ public interface SalesApi {
       Long salesStaffId) {
   }
 
+  /**
+   * What posting these lines of a sales order now would invoice (§33.15
+   * step 9e), taxed on {@code date} as posting taxes them. Empty for no open
+   * sales order of the company. 409 NOT_A_LINE_OF_THE_ORDER,
+   * LINE_ALREADY_POSTED, PLACE_OF_SUPPLY_REQUIRED. Locks the order.
+   */
+  Optional<OrderLinesQuote> quoteOrderLines(UnitOfWork uow, long companyId, long salesOrderId, List<Long> lineIds,
+      LocalDate date);
+
+  /** A quote of lines to post, in the order's currency. */
+  record OrderLinesQuote(BigDecimal subtotal, BigDecimal gstAmount, BigDecimal hstAmount, BigDecimal qstAmount,
+      BigDecimal pstAmount, BigDecimal taxTotal, BigDecimal total) {
+  }
+
+  /**
+   * Lines of a customer order's sales order picked up at the till (§33.8,
+   * §33.15 step 9e), posted on {@code date} as the back office posts them
+   * (POST /sales/orders/{id}/post: an invoice of whole lines, their stock
+   * leaving with their reservations, the order done with its last lines),
+   * the customer order's open deposits applied to the invoice, the oldest
+   * first. No register entry and no credit check: the caller writes and
+   * checks its own. Refusals are posting's.
+   */
+  PostedOrderLines postOrderLines(UnitOfWork uow, RequestContext rc, long salesOrderId, List<Long> lineIds,
+      LocalDate date);
+
+  /**
+   * The invoice of the lines picked up ({@code sale.amounts()} as the
+   * register would have them, the deposits applied counted) and what the
+   * customer order's deposits settled of it, in the base currency.
+   *
+   * @param orderDone the sales order's last lines: it moved to the posted orders
+   */
+  record PostedOrderLines(PostedSale sale, BigDecimal depositApplied, boolean orderDone) {
+  }
+
   /** The order written: its id and number, its lines' ids in the order given, its totals. */
   record PlacedOrder(long orderId, String orderNo, List<Long> lineIds, BigDecimal subtotal, BigDecimal taxTotal,
       BigDecimal total) {
