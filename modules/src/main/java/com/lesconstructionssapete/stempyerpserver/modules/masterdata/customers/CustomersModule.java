@@ -1,10 +1,14 @@
 package com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers;
 
+import java.util.Map;
+
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.operations.FindCustomerOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.operations.FindCustomersOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.operations.LockCustomerOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.operations.TakeCustomerNumberOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxExemptionType;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
@@ -89,13 +93,17 @@ public class CustomersModule implements ERPModule {
     crud.register(routes, "/masterdata/customers", Customer.DEF, PERMISSION);
     crud.rules(Customer.DEF, new CustomerService(serviceRegistry.get(CompanyApi.class),
         new TakeCustomerNumberOperation(serviceRegistry.get(DocumentNumbers.class), repository),
-        usage));
+        usage, serviceRegistry.get(TaxApi.class)));
+    crud.lookup(Customer.DEF, Customer.TAX_EXEMPTION_CODE, () -> TaxExemptionType.DEF,
+        TaxExemptionType.CODE.name(), Map.of());
     crud.layout(Customer.DEF, RecordLayout.of(Customer.DEF)
         .section("general", 2, Customer.CUSTOMER_NO, Customer.NAME, Customer.CONTACT_NAME, Customer.IS_ENABLED)
         .section("contact", 2, Customer.EMAIL, Customer.PHONE, Customer.LANGUAGE)
         .section("address", 2, Customer.ADDRESS_LINE1, Customer.ADDRESS_LINE2, Customer.CITY,
             Customer.PROVINCE_CODE, Customer.POSTAL_CODE, Customer.COUNTRY_CODE)
         .section("billing", 2, Customer.CURRENCY_ID, Customer.CREDIT_LIMIT, Customer.PAYMENT_DAYS)
+        .section("taxExemption", 2, Customer.TAX_EXEMPTION_CODE, Customer.TAX_EXEMPTION_NUMBER,
+            Customer.TAX_EXEMPTION_EXPIRES)
         .section("notes", 1, Customer.NOTES)
         .promoted(Customer.NAME, Customer.PHONE));
   }

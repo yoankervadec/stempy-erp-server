@@ -8,6 +8,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.CheckTa
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.CreateTaxRowOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.FindJurisdictionParentOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.FindTaxCategoryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.FindTaxExemptionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.FindTaxIdOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.LoadTaxRuleSetOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
@@ -16,6 +17,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.CompanySetupSteps;
+import com.lesconstructionssapete.stempyerpserver.platform.setup.EntitySetupStep;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.SetupStep;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
@@ -38,6 +40,7 @@ public class TaxModule implements ERPModule {
   static final String RATE_PERMISSION = "tax.rate";
   static final String GROUP_PERMISSION = "tax.group";
   static final String RULE_PERMISSION = "tax.rule";
+  static final String EXEMPTION_TYPE_PERMISSION = "tax.exemptionType";
 
   private final TaxRepository repository = new TaxRepository();
   private final TaxSetupRepository writes = new TaxSetupRepository();
@@ -62,20 +65,22 @@ public class TaxModule implements ERPModule {
             Action.UPDATE)
         .declareEntity(RATE_PERMISSION, "tax rates (a rate change is a new rate)")
         .declareEntity(GROUP_PERMISSION, "tax groups and the rates they charge")
-        .declareEntity(RULE_PERMISSION, "tax rules (which group applies where, to what, when)");
+        .declareEntity(RULE_PERMISSION, "tax rules (which group applies where, to what, when)")
+        .declareEntity(EXEMPTION_TYPE_PERMISSION, "tax exemption types (disabled, never deleted)", Action.READ,
+            Action.CREATE, Action.UPDATE);
   }
 
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
     entityRegistry.registerAll(TaxJurisdiction.class, TaxCategory.class, TaxRate.class, TaxGroup.class,
-        TaxGroupLine.class, TaxRule.class);
+        TaxGroupLine.class, TaxRule.class, TaxExemptionType.class);
   }
 
   @Override
   public void registerServices(ServiceRegistry serviceRegistry) {
     serviceRegistry.register(TaxApi.class,
         new TaxService(new LoadTaxRuleSetOperation(repository), new TaxCalculator(),
-            new FindTaxCategoryOperation(repository)));
+            new FindTaxCategoryOperation(repository), new FindTaxExemptionOperation(repository)));
   }
 
   /** The tax data of a setup profile, file by file in this order (TaxSetupService). */
@@ -91,7 +96,10 @@ public class TaxModule implements ERPModule {
             (uow, ctx, row) -> setup.existingCode(uow, ctx, row, Table.RATE), setup::rate))
         .register(SetupStep.of(TaxSetupService.GROUPS,
             (uow, ctx, row) -> setup.existingCode(uow, ctx, row, Table.GROUP), setup::group))
-        .register(SetupStep.of(TaxSetupService.RULES, setup::existingRule, setup::rule));
+        .register(SetupStep.of(TaxSetupService.RULES, setup::existingRule, setup::rule))
+        // before customers (AllModules' order): a customer may name one
+        .register(new EntitySetupStep("tax-exemption-types", TaxExemptionType.DEF,
+            serviceRegistry.get(EntityEndpoints.class), serviceRegistry.get(DocumentEndpoints.class)));
   }
 
   /** The admin routes (§19.6): generic lists and records, groups as documents with their lines. */
@@ -123,5 +131,13 @@ public class TaxModule implements ERPModule {
 
     crud.register(routes, "/tax/rules", TaxRule.DEF, RULE_PERMISSION);
     crud.rules(TaxRule.DEF, new TaxRuleService(new CheckTaxRuleOverlapOperation(writes)));
+
+    crud.register(routes, "/tax/exemption-types", TaxExemptionType.DEF, EXEMPTION_TYPE_PERMISSION, Action.READ,
+        Action.CREATE, Action.UPDATE);
+    crud.layout(TaxExemptionType.DEF, RecordLayout.of(TaxExemptionType.DEF)
+        .section("general", 2, TaxExemptionType.CODE, TaxExemptionType.NAME, TaxExemptionType.NUMBER_REQUIRED,
+            TaxExemptionType.IS_ENABLED)
+        .section("exempt", 2, TaxExemptionType.EXEMPT_GST, TaxExemptionType.EXEMPT_HST, TaxExemptionType.EXEMPT_QST,
+            TaxExemptionType.EXEMPT_PST));
   }
 }

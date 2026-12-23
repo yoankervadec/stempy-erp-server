@@ -57,7 +57,8 @@ public class SalesRepository {
   public record PostingInvoice(long id, long version, InvoiceKind kind, InvoiceStatus status, String invoiceNo,
       long customerId, Long creditedInvoiceId, long currencyId, LocalDate invoiceDate, LocalDate dueDate,
       String placeOfSupply, BigDecimal total, BigDecimal creditedTotal, BigDecimal exchangeRate,
-      Long salesStaffId, Long locationId, BigDecimal discountTotal) {
+      Long salesStaffId, Long locationId, BigDecimal discountTotal, String taxExemptionCode,
+      String taxExemptionNumber, String taxExemptionHolder) {
   }
 
   private static PostingInvoice draft(SalesInvoice i) {
@@ -66,7 +67,9 @@ public class SalesRepository {
         SalesInvoice.INVOICE_DATE.get(i), SalesInvoice.DUE_DATE.get(i), SalesInvoice.PLACE_OF_SUPPLY.get(i),
         SalesInvoice.TOTAL.get(i), BigDecimal.ZERO, null, SalesInvoice.SALES_STAFF_ID.get(i),
         SalesInvoice.LOCATION_ID.get(i),
-        sum(SalesInvoice.LINE_DISCOUNT_TOTAL.get(i), SalesInvoice.ORDER_DISCOUNT_TOTAL.get(i)));
+        sum(SalesInvoice.LINE_DISCOUNT_TOTAL.get(i), SalesInvoice.ORDER_DISCOUNT_TOTAL.get(i)),
+        SalesInvoice.TAX_EXEMPTION_CODE.get(i), SalesInvoice.TAX_EXEMPTION_NUMBER.get(i),
+        SalesInvoice.TAX_EXEMPTION_HOLDER.get(i));
   }
 
   private static PostingInvoice posted(PostedSalesInvoice i) {
@@ -77,7 +80,9 @@ public class SalesRepository {
         PostedSalesInvoice.PLACE_OF_SUPPLY.get(i), PostedSalesInvoice.TOTAL.get(i),
         PostedSalesInvoice.CREDITED_TOTAL.get(i), PostedSalesInvoice.EXCHANGE_RATE.get(i),
         PostedSalesInvoice.SALES_STAFF_ID.get(i), PostedSalesInvoice.LOCATION_ID.get(i),
-        sum(PostedSalesInvoice.LINE_DISCOUNT_TOTAL.get(i), PostedSalesInvoice.ORDER_DISCOUNT_TOTAL.get(i)));
+        sum(PostedSalesInvoice.LINE_DISCOUNT_TOTAL.get(i), PostedSalesInvoice.ORDER_DISCOUNT_TOTAL.get(i)),
+        PostedSalesInvoice.TAX_EXEMPTION_CODE.get(i), PostedSalesInvoice.TAX_EXEMPTION_NUMBER.get(i),
+        PostedSalesInvoice.TAX_EXEMPTION_HOLDER.get(i));
   }
 
   /** a + b, null when either is (as SQL adds). */
@@ -328,6 +333,32 @@ public class SalesRepository {
         : Jdbc.queryFirst(uow, sql + " AND customer_id = ?", row, companyId, from, to, customerId)).orElseThrow();
   }
 
+  /**
+   * A posted document with a tax exemption (§19.7): its amount before tax in
+   * the base currency, below zero for a credit note.
+   */
+  public record ExemptSale(long id, String invoiceNo, InvoiceKind kind, LocalDate invoiceDate, String customerNo,
+      String customerName, String holder, String exemptionCode, String exemptionNumber, BigDecimal baseSubtotal) {
+  }
+
+  /** The posted documents with a tax exemption dated {@code from} to {@code to}, of one type when given. */
+  public List<ExemptSale> exemptSales(UnitOfWork uow, long companyId, LocalDate from, LocalDate to, String code) {
+    String sql = """
+        SELECT i.id, i.invoice_no, i.kind, i.invoice_date, c.customer_no, i.bill_to_name, i.tax_exemption_holder,
+               i.tax_exemption_code, i.tax_exemption_number,
+               CASE WHEN i.kind = 'CREDIT_NOTE' THEN -i.base_subtotal ELSE i.base_subtotal END
+        FROM posted_sales_invoices i
+        JOIN customers c ON c.company_id = i.company_id AND c.id = i.customer_id
+        WHERE i.company_id = ? AND i.tax_exemption_code IS NOT NULL AND i.invoice_date BETWEEN ? AND ?""";
+    Jdbc.RowMapper<ExemptSale> row = rs -> new ExemptSale(rs.getLong(1), rs.getString(2),
+        InvoiceKind.valueOf(rs.getString(3)), rs.getObject(4, LocalDate.class), rs.getString(5), rs.getString(6),
+        rs.getString(7), rs.getString(8), rs.getString(9), rs.getBigDecimal(10));
+    String order = " ORDER BY i.invoice_date, i.invoice_no";
+    return code == null
+        ? Jdbc.queryList(uow, sql + order, row, companyId, from, to)
+        : Jdbc.queryList(uow, sql + " AND i.tax_exemption_code = ?" + order, row, companyId, from, to, code);
+  }
+
   /** A customer's posted invoices (all time), drafts (both kinds), last posted invoice's date (null: none). */
   public record CustomerActivity(long postedInvoices, long drafts, LocalDate lastInvoiceDate) {
   }
@@ -352,15 +383,17 @@ public class SalesRepository {
   public int movePosted(UnitOfWork uow, Posted p) {
     int moved = Jdbc.update(uow, """
         INSERT INTO posted_sales_invoices (id, company_id, version, invoice_no, kind, status, customer_id,
-          credited_invoice_id, currency_id, invoice_date, due_date, place_of_supply, location_id, customer_reference,
-          sales_staff_id, notes, discount_percent, discount_amount, discount_reason_code, subtotal,
+          credited_invoice_id, currency_id, invoice_date, due_date, place_of_supply, tax_exemption_code,
+          tax_exemption_number, tax_exemption_holder, location_id, customer_reference, sales_staff_id, notes,
+          discount_percent, discount_amount, discount_reason_code, subtotal,
           line_discount_total, order_discount_total, gst_amount, hst_amount, qst_amount, pst_amount, tax_total, total,
           credited_total, exchange_rate, base_subtotal, base_total, bill_to_name, bill_to_address_line1,
           bill_to_address_line2, bill_to_city, bill_to_province_code, bill_to_postal_code, bill_to_country_code,
           posted_at, posted_by, staff_id, journal_entry_id, created_at, created_by, updated_at, updated_by)
         SELECT id, company_id, version + 1, ?, kind, 'POSTED', customer_id, credited_invoice_id, currency_id,
-          invoice_date, due_date, place_of_supply, location_id, customer_reference, sales_staff_id, notes,
-          discount_percent, discount_amount, discount_reason_code, ?, line_discount_total, order_discount_total,
+          invoice_date, due_date, place_of_supply, tax_exemption_code, tax_exemption_number, tax_exemption_holder,
+          location_id, customer_reference, sales_staff_id, notes, discount_percent, discount_amount,
+          discount_reason_code, ?, line_discount_total, order_discount_total,
           ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, created_at, created_by, ?, ?
         FROM sales_invoices
         WHERE id = ? AND company_id = ? AND version = ? AND status = 'DRAFT' AND deleted_at IS NULL""",
@@ -400,7 +433,7 @@ public class SalesRepository {
       Long locationId, String customerReference, Long salesStaffId, BigDecimal discountPercent,
       BigDecimal discountAmount, String discountReasonCode, BigDecimal lineDiscountTotal,
       BigDecimal orderDiscountTotal, BigDecimal subtotal, BigDecimal taxTotal, BigDecimal total, LocalDate dueDate,
-      Instant at, long userId) {
+      String taxExemptionCode, String taxExemptionNumber, String taxExemptionHolder, Instant at, long userId) {
   }
 
   public record SaleDraftLine(long lineNo, long productId, String description, BigDecimal quantity,
@@ -426,6 +459,9 @@ public class SalesRepository {
         .set(SalesInvoice.INVOICE_DATE, d.date())
         .set(SalesInvoice.DUE_DATE, d.dueDate() != null ? d.dueDate() : d.date())
         .set(SalesInvoice.PLACE_OF_SUPPLY, d.placeOfSupply())
+        .set(SalesInvoice.TAX_EXEMPTION_CODE, d.taxExemptionCode())
+        .set(SalesInvoice.TAX_EXEMPTION_NUMBER, d.taxExemptionNumber())
+        .set(SalesInvoice.TAX_EXEMPTION_HOLDER, d.taxExemptionHolder())
         .set(SalesInvoice.LOCATION_ID, d.locationId())
         .set(SalesInvoice.CUSTOMER_REFERENCE, d.customerReference())
         .set(SalesInvoice.SALES_STAFF_ID, d.salesStaffId())
@@ -499,7 +535,7 @@ public class SalesRepository {
 
   /**
    * Writes a credit note of {@code invoice} to be posted at once
-   * (SalesApi.postCredit), its customer, currency and place the invoice's,
+   * (SalesApi.postCredit), its customer, currency, place and tax exemption the invoice's,
    * its amounts left for posting to price; returns its id.
    */
   public long insertCreditDraft(UnitOfWork uow, long companyId, PostingInvoice invoice, LocalDate date,
@@ -514,6 +550,9 @@ public class SalesRepository {
         .set(SalesInvoice.INVOICE_DATE, date)
         .set(SalesInvoice.DUE_DATE, date)
         .set(SalesInvoice.PLACE_OF_SUPPLY, invoice.placeOfSupply())
+        .set(SalesInvoice.TAX_EXEMPTION_CODE, invoice.taxExemptionCode())
+        .set(SalesInvoice.TAX_EXEMPTION_NUMBER, invoice.taxExemptionNumber())
+        .set(SalesInvoice.TAX_EXEMPTION_HOLDER, invoice.taxExemptionHolder())
         .set(SalesInvoice.LOCATION_ID, locationId)
         .set(SalesInvoice.CUSTOMER_REFERENCE, customerReference)
         .set(SalesInvoice.SALES_STAFF_ID, invoice.salesStaffId())

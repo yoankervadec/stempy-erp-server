@@ -12,8 +12,8 @@
   },
   "ca-tax": {
     "description": {
-      "fr": "Taxes de vente canadiennes : TPS, TVQ, TVH et TVP de chaque province et territoire",
-      "en": "Canadian sales taxes: GST, QST, HST and PST of every province and territory"
+      "fr": "Taxes de vente canadiennes : TPS, TVQ, TVH et TVP de chaque province et territoire, et les types d'exemption (Premières Nations, exportation)",
+      "en": "Canadian sales taxes: GST, QST, HST and PST of every province and territory, and the exemption types (First Nations, export)"
     },
     "requires": []
   },

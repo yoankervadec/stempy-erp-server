@@ -35,6 +35,14 @@ public class TaxRepository {
         .exists(uow, companyId);
   }
 
+  /** The exemption type with this code, enabled or not. */
+  public java.util.Optional<TaxApi.Exemption> exemption(UnitOfWork uow, long companyId, String code) {
+    return Select.from(TaxExemptionType.DEF).where(TaxExemptionType.CODE.eq(code)).first(uow, companyId)
+        .map(t -> new TaxApi.Exemption(TaxExemptionType.CODE.get(t), TaxExemptionType.NAME.get(t), t.kinds(),
+            Boolean.TRUE.equals(TaxExemptionType.NUMBER_REQUIRED.get(t)),
+            Boolean.TRUE.equals(TaxExemptionType.IS_ENABLED.get(t))));
+  }
+
   public List<String> categoryCodes(UnitOfWork uow, long companyId) {
     return Select.from(TaxCategory.DEF).where(TaxCategory.IS_ENABLED.eq(true)).list(uow, companyId, TaxCategory.CODE);
   }

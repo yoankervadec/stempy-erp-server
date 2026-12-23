@@ -1,8 +1,10 @@
 package com.lesconstructionssapete.stempyerpserver.modules.tax;
 
 import java.util.Objects;
+import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.FindTaxCategoryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.FindTaxExemptionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.LoadTaxRuleSetOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
@@ -16,12 +18,21 @@ public class TaxService implements TaxApi {
   private final LoadTaxRuleSetOperation loadRules;
   private final TaxCalculator calculator;
   private final FindTaxCategoryOperation findCategory;
+  private final FindTaxExemptionOperation findExemption;
 
   public TaxService(LoadTaxRuleSetOperation loadRules, TaxCalculator calculator,
-      FindTaxCategoryOperation findCategory) {
+      FindTaxCategoryOperation findCategory, FindTaxExemptionOperation findExemption) {
     this.loadRules = loadRules;
     this.calculator = calculator;
     this.findCategory = findCategory;
+    this.findExemption = findExemption;
+  }
+
+  @Override
+  public Optional<Exemption> exemption(UnitOfWork uow, long companyId, String code) {
+    Objects.requireNonNull(uow, "uow");
+    return code == null || code.isBlank() ? Optional.empty()
+        : findExemption.execute(uow, new FindTaxExemptionOperation.Input(companyId, code));
   }
 
   @Override

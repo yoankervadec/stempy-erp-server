@@ -52,6 +52,19 @@ public final class PostedSalesInvoice extends StandardEntity {
   public static final Field<PostedSalesInvoice, String> PLACE_OF_SUPPLY = DEF.string("placeOfSupply", "place_of_supply",
       i -> i.placeOfSupply, (i, v) -> i.placeOfSupply = v).pattern("CA-[A-Z]{2}").maxLength(10).readOnly();
   /**
+   * The document's tax exemption (§19.7): a tax exemption type's code; its
+   * kinds of tax aren't charged. A new invoice takes its customer's, while it
+   * holds on the invoice date; a credit note of an invoice, the invoice's.
+   */
+  public static final Field<PostedSalesInvoice, String> TAX_EXEMPTION_CODE = DEF.string("taxExemptionCode",
+      "tax_exemption_code", i -> i.taxExemptionCode, (i, v) -> i.taxExemptionCode = v).maxLength(20).readOnly();
+  /** The exemption certificate's number: required to post when its type says so. */
+  public static final Field<PostedSalesInvoice, String> TAX_EXEMPTION_NUMBER = DEF.string("taxExemptionNumber",
+      "tax_exemption_number", i -> i.taxExemptionNumber, (i, v) -> i.taxExemptionNumber = v).maxLength(50).readOnly();
+  /** Whose certificate it is, when not the customer's (a walk-in at the till); null: the customer. */
+  public static final Field<PostedSalesInvoice, String> TAX_EXEMPTION_HOLDER = DEF.string("taxExemptionHolder",
+      "tax_exemption_holder", i -> i.taxExemptionHolder, (i, v) -> i.taxExemptionHolder = v).maxLength(255).readOnly();
+  /**
    * Where the invoice's stock leaves from, or a credit note's comes back to
    * (§30.8): one location for every inventory line. A new invoice takes the
    * sales setup's default, a credit note its invoice's. Required to post an
@@ -157,6 +170,9 @@ public final class PostedSalesInvoice extends StandardEntity {
     
     KIND.defaultValue(InvoiceKind.INVOICE);
     NOTES.multiline();
+    for (Field<PostedSalesInvoice, ?> f : List.of(TAX_EXEMPTION_CODE, TAX_EXEMPTION_NUMBER, TAX_EXEMPTION_HOLDER)) {
+      f.quickEntry(false);
+    }
     CREDITED_INVOICE_ID.quickEntry(false); // only on a credit note
     BILL_TO_ADDRESS_LINE2.quickEntry(false);
     POSTED_BY.references(() -> User.DEF);
@@ -177,6 +193,9 @@ public final class PostedSalesInvoice extends StandardEntity {
   private LocalDate invoiceDate;
   private LocalDate dueDate;
   private String placeOfSupply;
+  private String taxExemptionCode;
+  private String taxExemptionNumber;
+  private String taxExemptionHolder;
   private Long locationId;
   private String customerReference;
   private Long salesStaffId;

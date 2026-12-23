@@ -93,6 +93,7 @@ public class SalesInvoicePrintService implements DocumentPrint {
     model.put("lines", lines(doc, f, c.label("discount", "salesInvoice.print.discount"), currency));
     model.put("noLines", c.label("noLines", "salesInvoice.print.noLines"));
     model.put("totals", totals(doc, c, f, currency));
+    model.put("exemption", exemption(doc, c));
     String notes = (String) doc.get(SalesInvoice.NOTES.name());
     model.put("notes", notes == null || notes.isBlank() ? false : notes.strip());
     model.put("notesLabel", c.label("notes", LabelKeys.field(INVOICE, SalesInvoice.NOTES.name())));
@@ -236,6 +237,26 @@ public class SalesInvoicePrintService implements DocumentPrint {
         ? " " + f.number(p, 0) + " %"
         : "";
     return label + percent + " : -" + f.number(off, digits);
+  }
+
+  /**
+   * The document's tax exemption under its totals (§19.7): its type, the
+   * certificate's number and whose it is, when not the customer's; false
+   * when there is none.
+   */
+  private static Object exemption(Map<String, Object> doc, Context c) {
+    String code = SalesInvoice.TAX_EXEMPTION_CODE.name();
+    if (doc.get(code) == null) {
+      return false;
+    }
+    List<String> parts = new ArrayList<>();
+    parts.add(c.label(code, LabelKeys.field(INVOICE, code)) + " : " + refTitle(doc, code));
+    for (String field : List.of(SalesInvoice.TAX_EXEMPTION_NUMBER.name(), SalesInvoice.TAX_EXEMPTION_HOLDER.name())) {
+      if (doc.get(field) instanceof String v && !v.isBlank()) {
+        parts.add(c.label(field, LabelKeys.field(INVOICE, field)) + " : " + v);
+      }
+    }
+    return String.join(" · ", parts);
   }
 
   /** The subtotal, each tax that isn't zero, the total. */

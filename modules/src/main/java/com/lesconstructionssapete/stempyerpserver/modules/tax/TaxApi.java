@@ -3,8 +3,11 @@ package com.lesconstructionssapete.stempyerpserver.modules.tax;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Currency;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.shared.Money;
@@ -47,6 +50,26 @@ public interface TaxApi {
    */
   boolean isCategory(UnitOfWork uow, long companyId, String code);
 
+  /**
+   * The tax exemption type with this code (§19.7), enabled or not: a
+   * document keeps a disabled one it was saved with. Empty when none has
+   * it.
+   */
+  Optional<Exemption> exemption(UnitOfWork uow, long companyId, String code);
+
+  /**
+   * A tax exemption type.
+   *
+   * @param kinds          the kinds of tax it takes off a document
+   * @param numberRequired a document with it posts only with its certificate
+   *                       number
+   */
+  record Exemption(String code, String name, Set<TaxKind> kinds, boolean numberRequired, boolean enabled) {
+    public Exemption {
+      kinds = kinds.isEmpty() ? Set.of() : Set.copyOf(EnumSet.copyOf(kinds));
+    }
+  }
+
   // ---- request ----
 
   /**
@@ -55,13 +78,22 @@ public interface TaxApi {
    *                      are delivered or the work is done)
    * @param currency      the document currency; every line must use it
    * @param lines         in document order; may be empty
+   * @param exempt        the kinds of tax the document's exemption takes off
+   *                      (§19.7): their rates don't apply, on any line
    */
-  record TaxRequest(LocalDate date, String placeOfSupply, Currency currency, List<TaxLine> lines) {
+  record TaxRequest(LocalDate date, String placeOfSupply, Currency currency, List<TaxLine> lines,
+      Set<TaxKind> exempt) {
     public TaxRequest {
       Objects.requireNonNull(date, "date");
       Objects.requireNonNull(placeOfSupply, "placeOfSupply");
       Objects.requireNonNull(currency, "currency");
       lines = List.copyOf(Objects.requireNonNull(lines, "lines"));
+      exempt = exempt == null ? Set.of() : Set.copyOf(exempt);
+    }
+
+    /** No exemption. */
+    public TaxRequest(LocalDate date, String placeOfSupply, Currency currency, List<TaxLine> lines) {
+      this(date, placeOfSupply, currency, lines, Set.of());
     }
   }
 

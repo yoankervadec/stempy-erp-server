@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
@@ -217,7 +218,10 @@ public class SalesPostingService {
         rc.companyId(), sale.customerId(), sale.currencyId(), sale.date(), sale.placeOfSupply(), sale.locationId(),
         sale.customerReference(), sale.salesStaffId(), sale.discountPercent(), sale.discountAmount(),
         sale.discountReasonCode(), sale.lineDiscountTotal(), sale.orderDiscountTotal(), sale.subtotal(),
-        sale.taxTotal(), sale.total(), sale.dueDate(), now, rc.userId()), lines));
+        sale.taxTotal(), sale.total(), sale.dueDate(),
+        sale.taxExemption() == null ? null : sale.taxExemption().code(),
+        sale.taxExemption() == null ? null : sale.taxExemption().number(),
+        sale.taxExemption() == null ? null : sale.taxExemption().holder(), now, rc.userId()), lines));
     return posted(post(uow, rc, id, null, false));
   }
 
@@ -447,6 +451,7 @@ public class SalesPostingService {
     PostingInvoice credited = creditNote && invoice.creditedInvoiceId() != null
         ? credited(uow, companyId, invoice, v)
         : null;
+    Set<TaxKind> exempt = exemption(uow, companyId, invoice, found.orElse(null), credited != null, v);
     // credited lines priced again under the invoice's lock: credit notes posted since the draft moved what remains
     SortedMap<Integer, CreditPricing.Priced> priced = credited == null ? new TreeMap<>()
         : priceCredits(uow, companyId, credited, lines, v);
@@ -479,7 +484,7 @@ public class SalesPostingService {
     // a credit note of an invoice is taxed as the invoice was: at its date; its credited lines keep the taxes of
     // the lines they credit, pro rata (§19's snapshots)
     TaxResult computed = taxLines.isEmpty() ? null : taxes.calculate(uow, companyId, new TaxRequest(credited != null
-        ? credited.invoiceDate() : invoice.invoiceDate(), invoice.placeOfSupply(), currency, taxLines));
+        ? credited.invoiceDate() : invoice.invoiceDate(), invoice.placeOfSupply(), currency, taxLines, exempt));
     TaxResult tax = priced.isEmpty() ? computed : Credits.combine(currency, computed, priced);
     Money total = subtotal.plus(tax.taxTotal());
     if (total.amount().signum() <= 0) {
@@ -727,7 +732,52 @@ public class SalesPostingService {
           + " was supplied in " + inv.placeOfSupply(), Validation.params("invoiceNo", inv.invoiceNo(),
               "placeOfSupply", inv.placeOfSupply()));
     }
+    if (!Objects.equals(inv.taxExemptionCode(), note.taxExemptionCode())) {
+      v.add(SalesInvoice.TAX_EXEMPTION_CODE.name(), "CREDIT_EXEMPTION_MISMATCH", "invoice " + inv.invoiceNo()
+          + " was taxed with another exemption", Validation.params("invoiceNo", inv.invoiceNo()));
+    }
     return inv;
+  }
+
+  /**
+   * The kinds of tax the document's exemption takes off (§19.7), its
+   * problems added to {@code v}: a type that doesn't exist; for a document
+   * crediting no invoice, a disabled type, a missing number the type
+   * requires, the customer's own exemption expired on the document's date.
+   * A credit note of an invoice keeps the invoice's exemption as it was
+   * (credited() checks they match).
+   */
+  private Set<TaxKind> exemption(UnitOfWork uow, long companyId, PostingInvoice invoice, CustomerInfo customer,
+      boolean creditsAnInvoice, Validation v) {
+    String code = invoice.taxExemptionCode();
+    if (code == null) {
+      return Set.of();
+    }
+    String field = SalesInvoice.TAX_EXEMPTION_CODE.name();
+    Optional<TaxApi.Exemption> found = taxes.exemption(uow, companyId, code);
+    if (found.isEmpty()) {
+      v.add(field, "UNKNOWN_TAX_EXEMPTION", "no tax exemption type " + code, Validation.params("code", code));
+      return Set.of();
+    }
+    if (!creditsAnInvoice) {
+      if (!found.get().enabled()) {
+        v.add(field, "TAX_EXEMPTION_DISABLED", "tax exemption " + code + " is disabled",
+            Validation.params("code", code));
+      }
+      if (found.get().numberRequired()
+          && (invoice.taxExemptionNumber() == null || invoice.taxExemptionNumber().isBlank())) {
+        v.add(SalesInvoice.TAX_EXEMPTION_NUMBER.name(), "REQUIRED", "tax exemption " + code
+            + " needs its certificate number");
+      }
+      CustomersApi.TaxExemptionOnFile onFile = customer == null ? null : customer.taxExemption();
+      if (onFile != null && code.equals(onFile.code())
+          && Objects.equals(onFile.number(), invoice.taxExemptionNumber()) && onFile.expires() != null
+          && onFile.expires().isBefore(invoice.invoiceDate())) {
+        v.add(field, "TAX_EXEMPTION_EXPIRED", "the customer's tax exemption expired on " + onFile.expires(),
+            Validation.params("expires", onFile.expires()));
+      }
+    }
+    return found.get().kinds();
   }
 
   private Map<Long, ProductInfo> products(UnitOfWork uow, long companyId, List<PostingLine> lines) {

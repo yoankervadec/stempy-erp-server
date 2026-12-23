@@ -6,6 +6,7 @@
 .totals { margin-left: auto; margin-top: 10px; width: 46%; border-collapse: collapse; }
 .totals td { border-bottom: none; padding: 2px 4px; }
 .totals tr.grand td { font-weight: 700; font-size: 11pt; border-top: 1.5px solid #333; padding-top: 4px; }
+.exemption { margin-top: 8px; text-align: right; color: #333; }
 .notes { margin-top: 18px; white-space: pre-line; color: #333; break-inside: avoid; }
 .notes h2 { font-size: 8pt; text-transform: uppercase; letter-spacing: 0.5px; color: #666; margin: 0 0 3px; }
 </style>
@@ -44,5 +45,6 @@
 <table class="totals">
   {{#totals}}<tr{{#grand}} class="grand"{{/grand}}><td>{{label}}</td><td class="num">{{amount}}</td></tr>{{/totals}}
 </table>
+{{#exemption}}<div class="exemption">{{.}}</div>{{/exemption}}
 
 {{#notes}}<div class="notes"><h2>{{notesLabel}}</h2>{{.}}</div>{{/notes}}

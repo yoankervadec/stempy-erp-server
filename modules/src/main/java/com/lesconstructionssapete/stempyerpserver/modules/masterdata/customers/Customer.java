@@ -1,7 +1,9 @@
 package com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.List;
 import java.util.stream.Collectors;
 
 import com.lesconstructionssapete.stempyerpserver.modules.common.AddressRules;
@@ -103,6 +105,23 @@ public class Customer extends StandardEntity {
       "paymentDays", "payment_days", Customer::paymentDays, Customer::setPaymentDays)
       .min("0").max("365");
 
+  /**
+   * The customer's tax exemption on file (§19.7): a tax exemption type's
+   * code. Every new document for them takes it, with its number, until it
+   * expires.
+   */
+  public static final Field<Customer, String> TAX_EXEMPTION_CODE = DEF.string(
+      "taxExemptionCode", "tax_exemption_code", Customer::taxExemptionCode, Customer::setTaxExemptionCode)
+      .maxLength(20);
+  /** The certificate's number: a status card's registration number... */
+  public static final Field<Customer, String> TAX_EXEMPTION_NUMBER = DEF.string(
+      "taxExemptionNumber", "tax_exemption_number", Customer::taxExemptionNumber, Customer::setTaxExemptionNumber)
+      .maxLength(50);
+  /** The last day the exemption holds; null: no end. */
+  public static final Field<Customer, LocalDate> TAX_EXEMPTION_EXPIRES = DEF.date(
+      "taxExemptionExpires", "tax_exemption_expires", Customer::taxExemptionExpires,
+      Customer::setTaxExemptionExpires);
+
   public static final Field<Customer, String> NOTES = DEF.string(
       "notes", "notes", Customer::notes, Customer::setNotes)
       .maxLength(2000);
@@ -118,6 +137,9 @@ public class Customer extends StandardEntity {
   static {
     CREDIT_LIMIT.scale(2).money().rounded();
     NOTES.multiline();
+    for (Field<Customer, ?> f : List.of(TAX_EXEMPTION_CODE, TAX_EXEMPTION_NUMBER, TAX_EXEMPTION_EXPIRES)) {
+      f.quickEntry(false);
+    }
     ADDRESS_LINE2.quickEntry(false);
     COUNTRY_CODE.defaultValue("CA");
     // a new customer's currency: the company's (CustomerService)
@@ -141,6 +163,9 @@ public class Customer extends StandardEntity {
   private String language;
   private BigDecimal creditLimit;
   private Long paymentDays;
+  private String taxExemptionCode;
+  private String taxExemptionNumber;
+  private LocalDate taxExemptionExpires;
   private String notes;
   private boolean enabled = true;
 
@@ -262,6 +287,30 @@ public class Customer extends StandardEntity {
 
   public void setPaymentDays(Long paymentDays) {
     this.paymentDays = paymentDays;
+  }
+
+  public String taxExemptionCode() {
+    return taxExemptionCode;
+  }
+
+  public void setTaxExemptionCode(String taxExemptionCode) {
+    this.taxExemptionCode = taxExemptionCode;
+  }
+
+  public String taxExemptionNumber() {
+    return taxExemptionNumber;
+  }
+
+  public void setTaxExemptionNumber(String taxExemptionNumber) {
+    this.taxExemptionNumber = taxExemptionNumber;
+  }
+
+  public LocalDate taxExemptionExpires() {
+    return taxExemptionExpires;
+  }
+
+  public void setTaxExemptionExpires(LocalDate taxExemptionExpires) {
+    this.taxExemptionExpires = taxExemptionExpires;
   }
 
   public String notes() {
