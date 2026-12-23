@@ -30,13 +30,14 @@ Early and evolving. Expect breaking changes.
 - Server-driven UI metadata (`GET /meta`): resources, fields, layouts, actions and reports per caller, in French and English
 - A scheduler for recurring jobs (cron or fixed interval, per company or install-wide), configured in the database and editable while the server runs, safe with several server instances, with retries, timeouts, "run now" and run history (see [docs/API_GUIDE.md](docs/API_GUIDE.md) §7)
 - An outbox for work that must follow a business transaction without breaking it (emails, webhooks): async event subscribers, delivered after the commit with retries, safe with several server instances
+- Inventory (sites, locations, journals, availability), dated prices and discounts, receivables (customer ledger, payments, statements), and the point of sale's server side: drawer sessions, the cart, tenders, returns, receipts, sales on account, tax exemptions
 - Flyway database migrations run at startup
 - Tests: unit, end-to-end against MySQL, and ArchUnit rules that enforce module boundaries
 
 **Planned** (see "Status and to-dos" at the top of [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md))
 
-- Bulk actions, drill-downs and a Role Center for the desktop client; POS
-- Vendors, purchasing, inventory, AR / AP, banking, fixed assets, approvals
+- The rest of the POS: reservations and sales orders, transfer orders, gift cards and store credit, layaways (ARCHITECTURE.md §33.15, steps 9 to 11)
+- Vendors, purchasing, AP, banking, fixed assets, approvals
 
 ---
 

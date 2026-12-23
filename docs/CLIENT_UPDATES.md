@@ -106,7 +106,6 @@ POS step 7c1. Full contract in API_GUIDE §13s (and §13j, §13m, §13n); design
   a line for the customer's signature (`receipt.account` in the model: `{amount, dueDate, balance}`; null
   otherwise). The store may print two copies, one for the customer to sign and keep at the counter: the second is
   a COPY, which needs `pos.receipt.reprint` or an approval as today.
-- ~~Not yet (7c2): returning or post-voiding a sale on account.~~ Done in 7c2, above.
 
 ## 2026-12-22: receipt printing, the server writes the bytes
 

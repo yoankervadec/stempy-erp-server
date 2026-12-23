@@ -1587,7 +1587,7 @@ POST /sales/invoices
 
 **Above your limit**: the save is refused with `422 OVER_LIMIT` on the field that asks too much (`lines[0].discountPercent`, `lines[0].unitPrice` for a price below the list or below cost, `discountPercent` for the invoice), with `params` `what` (`LINE_DISCOUNT`, `PRICE_OVERRIDE`, `BELOW_COST`, `DOCUMENT_DISCOUNT`), `value` and `limit` in percent (no figures for `BELOW_COST`).
 
-- There is **no approval** in the back office: someone whose role allows it saves the invoice (or a role's limits are raised). A body with `approval` is `422 approval: UNKNOWN_FIELD`. Approvals by PIN come with the POS, for employees.
+- There is **no approval** in the back office: someone whose role allows it saves the invoice (or a role's limits are raised). A body with `approval` is `422 approval: UNKNOWN_FIELD`. Approvals by PIN are at the till only (§13o).
 - What was saved stays on later saves by anyone as long as it doesn't grow: the same product at a unit price no lower and a discount no larger in percent (more units at the same percentage are fine); the invoice's discount no larger in percent. More is checked again against the saver's limits.
 - `POST .../calculate` with the same body reports `OVER_LIMIT` in its `errors`, so the client can say so before saving.
 
@@ -1621,7 +1621,7 @@ POST /staff/employees
 - **The limits** (since 4f, §13o), what an employee may take off a price at the till without an approval: `maxLineDiscountPercent`, `maxDocumentDiscountPercent`, `maxPriceOverridePercent` (below the list price) from 0 to 100 with at most 2 decimals (`TOO_SMALL`, `TOO_LARGE`, `TOO_MANY_DECIMALS`), `mayOverridePrice` and `maySellBelowCost` (booleans). All default to 0 and false: no discount. In the `limits` section of the layout.
 - **Refusals:** a back-office permission in `permissions` is `422 NOT_A_POS_PERMISSION`, an unknown one `UNKNOWN_PERMISSION`; `ALREADY_EXISTS`, `VERSION_CONFLICT`.
 - **Disabled, never deleted:** a disabled POS role gives nothing.
-- **None is seeded.** No POS permission is declared yet: the POS will declare them (`pos.*`), so `/staff/pos-permissions` is empty for now.
+- **Seeded by the `pos` setup profile** (§12b): `CASHIER`, `SENIOR_CASHIER` and `SUPERVISOR`. `/staff/pos-permissions` lists the `pos.*` permissions the POS declares.
 - **User roles and overrides refuse `pos.*`** (`422 NOT_A_BACK_OFFICE_PERMISSION`, §12).
 
 **An employee's POS role and PIN:**
