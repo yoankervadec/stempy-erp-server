@@ -42,6 +42,12 @@ public class CompanyRepository {
         SystemActor.COMPANY_ID, code).isPresent();
   }
 
+  /** The working company with this code, if any (not the SYSTEM company). */
+  public Optional<Long> companyIdByCode(UnitOfWork uow, String code) {
+    return Jdbc.queryFirst(uow, "SELECT id FROM companies WHERE company_id = ? AND code = ? AND id <> ?",
+        rs -> rs.getLong(1), SystemActor.COMPANY_ID, code, SystemActor.COMPANY_ID);
+  }
+
   /** A new company, enabled, owned by the SYSTEM company like every company (§35.3). Returns its id. */
   public long insertCompany(UnitOfWork uow, String code, String description, String baseCurrencyCode,
       String defaultLanguage, String timeZone, String countryCode, long createdBy, Instant now) {

@@ -43,4 +43,7 @@ public interface CompanySetupApi {
    * 422 NOT_A_WORKING_COMPANY for the SYSTEM company, then as create.
    */
   Result apply(long companyId, List<String> profiles, long userId);
+
+  /** As {@link #apply(long, List, long)}, the company named by its code; 404 for no such working company. */
+  Result apply(String companyCode, List<String> profiles, long userId);
 }

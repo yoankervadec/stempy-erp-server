@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.app;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.function.ToIntFunction;
 
 import com.lesconstructionssapete.stempyerpserver.app.config.AppSettings;
@@ -32,6 +33,7 @@ import com.zaxxer.hikari.HikariDataSource;
  * java -jar stempy.jar set-password USER_NO                       // set a user's password (prompts, no echo)
  * java -jar stempy.jar assign-role USER_NO COMPANY_CODE ROLE_CODE // give a user a role in a company
  * java -jar stempy.jar create-company code=ACME ... profiles=...   // create a company from setup profiles
+ * java -jar stempy.jar apply-profiles COMPANY_CODE p1,p2          // add setup profiles to a company
  * </pre>
  *
  * Every mode runs the same startup (modules, migrations, pool, services); a
@@ -48,7 +50,8 @@ public class Main {
         create-company code=CODE [key=value...] [profiles=p1,p2]
                                                      create a company from setup profiles; keys:
                                                      description, baseCurrencyCode, defaultLanguage,
-                                                     timeZone, countryCode""";
+                                                     timeZone, countryCode
+        apply-profiles COMPANY_CODE p1,p2            add setup profiles to a company (rows it has are kept)""";
 
   public static void main(String[] args) {
     ToIntFunction<ModuleHost> command = command(args);
@@ -115,6 +118,13 @@ public class Main {
           return CreateCompanyCommand.run(host.services().get(CompanySetupApi.class), parsed);
         };
       }
+    }
+    if (args[0].equals("apply-profiles") && args.length == 3) {
+      List<String> profiles = ApplyProfilesCommand.profiles(args[2]);
+      return host -> {
+        host.registerResources(); // the generic setup steps write through the resources' rules
+        return ApplyProfilesCommand.run(host.services().get(CompanySetupApi.class), args[1], profiles);
+      };
     }
     System.err.println(USAGE);
     System.exit(2);

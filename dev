@@ -52,6 +52,7 @@ Run
                              ./dev cli set-password ADMIN
                              ./dev cli create-company code=MYCO baseCurrencyCode=CAD ... profiles=ca-tax
                              ./dev cli assign-role ADMIN MYCO ADMINISTRATOR
+                             ./dev cli apply-profiles MYCO store,store-pos
 
 Test
   test [Pattern] [mvn args]  Run tests; Pattern is a surefire -Dtest value, e.g.
@@ -265,7 +266,7 @@ case "$cmd" in
   restart) build; stop; start ;;
   status)  status ;;
   cli)
-    (( $# )) || die "usage: ./dev cli <set-password USER_NO | assign-role USER_NO COMPANY ROLE | create-company key=value... profiles=...>"
+    (( $# )) || die "usage: ./dev cli <set-password USER_NO | assign-role USER_NO COMPANY ROLE | create-company key=value... profiles=... | apply-profiles COMPANY p1,p2>"
     [[ -f "$JAR" ]] || build
     # shellcheck disable=SC2086
     exec java $JAVA_OPTS -jar "$JAR" "$@"
