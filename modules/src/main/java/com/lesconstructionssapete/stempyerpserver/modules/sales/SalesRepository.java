@@ -436,7 +436,7 @@ public class SalesRepository {
       String taxExemptionCode, String taxExemptionNumber, String taxExemptionHolder, Instant at, long userId) {
   }
 
-  public record SaleDraftLine(long lineNo, long productId, String description, BigDecimal quantity,
+  public record SaleDraftLine(long lineNo, Long productId, String description, BigDecimal quantity,
       Long unitOfMeasureId, BigDecimal unitQuantity, BigDecimal stockQuantity, BigDecimal listPrice,
       BigDecimal unitPrice, String priceOverrideReasonCode, BigDecimal discountPercent, BigDecimal discountAmount,
       String discountReasonCode, BigDecimal orderDiscountAmount, String taxCategoryCode, BigDecimal lineAmount,

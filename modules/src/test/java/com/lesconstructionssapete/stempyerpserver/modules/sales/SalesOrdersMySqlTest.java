@@ -69,6 +69,8 @@ class SalesOrdersMySqlTest {
     quebec = id(ok(201, send("POST", "/masterdata/customers", """
         {"name": "Quebec client", "currencyId": %d, "countryCode": "CA", "provinceCode": "QC",
          "postalCode": "H2X 1Y4"}""".formatted(cad))));
+    ok(201, send("POST", "/pricing/reason-codes",
+        "{\"code\": \"LOYAL\", \"name\": \"Loyal customer\", \"kind\": \"DISCOUNT\"}"));
     JsonNode setup = ok(200, send("QUERY", SalesModule.SETUP_PATH, "{}")).get("data").get(0);
     ok(200, send("PATCH", SalesModule.SETUP_PATH + "/" + id(setup), "{\"version\": %d, \"defaultLocationId\": %d}"
         .formatted(setup.get("version").asLong(), STOCK)));
@@ -206,6 +208,95 @@ class SalesOrdersMySqlTest {
     assertEquals("NOT_FOUND", missing.get("code").asText());
   }
 
+  // ---- posting (9b2) ----
+
+  @Test
+  void postingAllLinesMakesAnInvoiceAndTakesTheReservedStock() throws Exception {
+    long p = product("INVENTORY");
+    long service = product("SERVICE");
+    opening(p, STOCK, "10");
+    JsonNode o = ok(201, send("POST", ORDERS, order(line(p, "4"), line(service, "1"),
+        "{\"description\": \"Delivery\", \"quantity\": \"1\", \"unitPrice\": \"50\"}")));
+    runJob();
+    assertEquals(List.of("RESERVED 4/4"), reservations(id(o)));
+
+    JsonNode posted = ok(200, send("POST", ORDERS + "/" + id(o) + "/post", null));
+    long invoiceId = posted.get("invoiceId").asLong();
+    assertTrue(posted.get("invoiceNo").asText().startsWith("INV-"), posted.toString());
+    assertEquals(0, decimal(o.get("total")).compareTo(decimal(posted.get("total"))), posted.toString());
+    posted.get("order").get("lines").forEach(l -> assertEquals(invoiceId, l.get("postedInvoiceId").asLong()));
+
+    // the invoice: posted, three lines, the order's amounts; the stock gone with its reservation
+    assertEquals(3, count("SELECT COUNT(*) FROM posted_sales_invoice_lines WHERE invoice_id = ?", invoiceId));
+    assertEquals(0, decimal(o.get("subtotal")).compareTo(value(
+        "SELECT subtotal FROM posted_sales_invoices WHERE id = ?", invoiceId)));
+    assertEquals(0, new BigDecimal("6").compareTo(onHand(p, STOCK)));
+    assertEquals(0, reserved(p, STOCK).signum());
+    assertEquals(0, demands(id(o)));
+    assertEquals(0, count("SELECT COUNT(*) FROM inventory_reservations WHERE demand_type = 'sales.order'"
+        + " AND demand_id = ?", id(o)));
+    // the register entry is the order's
+    assertEquals(1, count("SELECT COUNT(*) FROM sales_register_entries WHERE source_type = 'SALES_ORDER'"
+        + " AND source_id = ? AND source_no = ?", id(o), o.get("orderNo").asText()));
+
+    // done: nothing to post, and the order no longer changes
+    refused(409, "NOTHING_TO_POST", send("POST", ORDERS + "/" + id(o) + "/post", null));
+    long version = posted.get("order").get("version").asLong();
+    refused(409, "RECORD_LOCKED", send("PATCH", ORDERS + "/" + id(o),
+        "{\"version\": %d, \"notes\": \"late\"}".formatted(version)));
+    refused(409, "RECORD_LOCKED", send("DELETE", ORDERS + "/" + id(o) + "?version=" + version, null));
+  }
+
+  @Test
+  void someLinesPostNowTheRestLaterEachWhole() throws Exception {
+    long p = product("INVENTORY");
+    long q = product("INVENTORY");
+    opening(p, STOCK, "10");
+    opening(q, STOCK, "10");
+    // the order's discount, an amount, spread over both lines: each invoice takes its lines' shares
+    JsonNode o = ok(201, send("POST", ORDERS, order(",\"discountAmount\": \"30\", \"discountReasonCode\": \"LOYAL\"",
+        line(p, "1"), line(q, "2"))));
+    runJob();
+    long first = id(o.get("lines").get(0));
+    long second = id(o.get("lines").get(1));
+    BigDecimal firstShare = decimal(o.get("lines").get(0).get("orderDiscountAmount"));
+
+    refused(409, "VERSION_CONFLICT", send("POST", ORDERS + "/" + id(o) + "/post",
+        "{\"version\": %d, \"lineIds\": [%d]}".formatted(o.get("version").asLong() + 7, first)));
+    assertEquals(List.of("lineIds[1]:NOT_A_LINE_OF_THE_ORDER"), errors(send("POST", ORDERS + "/" + id(o) + "/post",
+        "{\"lineIds\": [%d, 999999]}".formatted(first))));
+
+    JsonNode one = ok(200, send("POST", ORDERS + "/" + id(o) + "/post", "{\"version\": %d, \"lineIds\": [%d]}"
+        .formatted(o.get("version").asLong(), first)));
+    long invoice = one.get("invoiceId").asLong();
+    assertEquals(0, firstShare.compareTo(value(
+        "SELECT order_discount_total FROM posted_sales_invoices WHERE id = ?", invoice)));
+    assertEquals(0, decimal(o.get("lines").get(0).get("lineAmount")).compareTo(value(
+        "SELECT subtotal FROM posted_sales_invoices WHERE id = ?", invoice)));
+    assertEquals(0, new BigDecimal("9").compareTo(onHand(p, STOCK)));
+    // the second line still holds its stock, and waits for its own posting
+    assertEquals(List.of("RESERVED 2/2"), reservations(id(o)));
+    assertEquals(0, new BigDecimal("2").compareTo(reserved(q, STOCK)));
+    assertEquals(List.of("lineIds[0]:LINE_ALREADY_POSTED"), errors(send("POST", ORDERS + "/" + id(o) + "/post",
+        "{\"lineIds\": [%d]}".formatted(first))));
+
+    JsonNode two = ok(200, send("POST", ORDERS + "/" + id(o) + "/post", "{\"postingDate\": \"2026-11-20\"}"));
+    assertEquals(List.of(second), List.of(two.get("lineIds").get(0).asLong()));
+    assertEquals("2026-11-20", text("SELECT invoice_date FROM posted_sales_invoices WHERE id = ?",
+        two.get("invoiceId").asLong()));
+    assertEquals(0, new BigDecimal("8").compareTo(onHand(q, STOCK)));
+    assertEquals(0, reserved(q, STOCK).signum());
+    // both invoices together are the order before tax; each invoice rounds its own taxes, so its total may be
+    // a cent off the order's (here 310.44 against 310.43)
+    BigDecimal invoiced = value("SELECT SUM(subtotal) FROM posted_sales_invoices WHERE id IN (?, ?)", invoice,
+        two.get("invoiceId").asLong());
+    assertEquals(0, decimal(o.get("subtotal")).compareTo(invoiced), o.toString());
+    assertEquals(0, new BigDecimal("310.44").compareTo(value(
+        "SELECT SUM(total) FROM posted_sales_invoices WHERE id IN (?, ?)", invoice, two.get("invoiceId").asLong())));
+    assertEquals(2, count("SELECT COUNT(*) FROM sales_register_entries WHERE source_type = 'SALES_ORDER'"
+        + " AND source_id = ?", id(o)));
+  }
+
   // ---- helpers ----
 
   private static HttpResponse<String> send(String method, String path, String body) throws Exception {
@@ -274,6 +365,29 @@ class SalesOrdersMySqlTest {
 
   private static BigDecimal decimal(JsonNode n) {
     return new BigDecimal(n.asText());
+  }
+
+  private static void refused(int status, String code, HttpResponse<String> r) throws Exception {
+    assertEquals(status, r.statusCode(), r.body());
+    assertEquals(code, MySqlTestStack.json(r).get("code").asText(), r.body());
+  }
+
+  private static int count(String sql, Object... params) {
+    return uow.executeReadOnly(u -> Jdbc.queryFirst(u, sql, rs -> rs.getInt(1), params)).orElse(0);
+  }
+
+  private static BigDecimal value(String sql, Object... params) {
+    return uow.executeReadOnly(u -> Jdbc.queryFirst(u, sql, rs -> rs.getBigDecimal(1), params)).orElseThrow();
+  }
+
+  private static String text(String sql, Object... params) {
+    return uow.executeReadOnly(u -> Jdbc.queryFirst(u, sql, rs -> rs.getString(1), params)).orElseThrow();
+  }
+
+  private static BigDecimal onHand(long product, long location) {
+    return uow.executeReadOnly(u -> Jdbc.queryFirst(u,
+        "SELECT on_hand FROM inventory_balances WHERE product_id = ? AND location_id = ?",
+        rs -> rs.getBigDecimal(1), product, location)).orElse(BigDecimal.ZERO);
   }
 
   private static int demands(long orderId) {

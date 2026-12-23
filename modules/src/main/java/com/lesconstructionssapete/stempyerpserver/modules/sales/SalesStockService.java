@@ -222,8 +222,24 @@ public class SalesStockService {
    * InventoryApi's refusals come back on the document's lines; its 409s
    * (INSUFFICIENT_STOCK at a location that blocks, NO_COST) as they are.
    */
+  /** The movement with its order line's reservation, when the invoice line posts one. */
+  private static Movement reserved(Movement m, SalesPostingService.OrderLines order, long lineNo) {
+    Long orderLineId = order == null ? null : order.byLineNo().get(lineNo);
+    return orderLineId == null ? m : m.reservedFor(SalesOrderService.DOCUMENT_TYPE, order.orderId(), orderLineId);
+  }
+
   Moved move(UnitOfWork uow, RequestContext rc, Plan plan, LocalDate date, String sourceType, long sourceId,
       String sourceNo) {
+    return move(uow, rc, plan, date, sourceType, sourceId, sourceNo, null);
+  }
+
+  /**
+   * As above; {@code order}, when the invoice posts a sales order's lines
+   * (§33.8): each line's stock leaves with its order line's reservation
+   * (Movement.reservedFor, §30.5).
+   */
+  Moved move(UnitOfWork uow, RequestContext rc, Plan plan, LocalDate date, String sourceType, long sourceId,
+      String sourceNo, SalesPostingService.OrderLines order) {
     if (plan.isEmpty()) {
       return Moved.NOTHING;
     }
@@ -234,8 +250,8 @@ public class SalesStockService {
       request = request.movement(plan.creditNote()
           ? Movement.of(EntryType.SALE_RETURN, s.product().id(), plan.locationId(), quantity)
               .appliesTo(s.appliesToEntryId()).sourceLine(s.line().id())
-          : Movement.of(EntryType.SALE, s.product().id(), plan.locationId(), quantity.negate())
-              .sourceLine(s.line().id()));
+          : reserved(Movement.of(EntryType.SALE, s.product().id(), plan.locationId(), quantity.negate())
+              .sourceLine(s.line().id()), order, s.line().lineNo()));
     }
     PostingResult result;
     try {

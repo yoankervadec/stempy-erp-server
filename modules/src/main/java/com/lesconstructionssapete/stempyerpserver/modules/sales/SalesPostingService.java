@@ -181,7 +181,48 @@ public class SalesPostingService {
    */
   public void post(RequestContext rc, long invoiceId, Long expectedVersion) {
     permissions.require(rc, POST_PERMISSION);
-    uowFactory.execute(uow -> post(uow, rc, invoiceId, expectedVersion, true));
+    uowFactory.execute(uow -> post(uow, rc, invoiceId, expectedVersion, Source.INVOICE));
+  }
+
+  /**
+   * Who a posting is for: what it checks and the register entry it writes.
+   * POS: its caller (a POS completion) writes the transaction's entry and
+   * checks the credit itself; INVOICE: a back-office invoice, its own entry;
+   * an order's: a sales order's lines (§33.8), the entry the order's.
+   */
+  record Source(RegisterSourceType type, OrderLines order) {
+    static final Source POS = new Source(RegisterSourceType.POS_TRANSACTION, null);
+    static final Source INVOICE = new Source(RegisterSourceType.SALES_INVOICE, null);
+
+    static Source of(OrderLines order) {
+      return new Source(RegisterSourceType.SALES_ORDER, order);
+    }
+
+    boolean ownEntry() {
+      return type != RegisterSourceType.POS_TRANSACTION;
+    }
+  }
+
+  /**
+   * A sales order an invoice posts lines of: its id and number, and the
+   * order line behind each invoice line, by the invoice line's number.
+   */
+  record OrderLines(long orderId, String orderNo, Map<Long, Long> byLineNo) {
+    OrderLines {
+      byLineNo = Map.copyOf(byLineNo);
+    }
+  }
+
+  /**
+   * A sales order's lines posted as an invoice (§33.8, §33.15 step 9b2): the
+   * draft written in the caller's transaction and posted as a back-office
+   * invoice, its credit checked, each line's stock leaving with its
+   * reservation, the register entry the order's (SALES_ORDER).
+   */
+  Outcome postOrder(UnitOfWork uow, RequestContext rc, SalesRepository.SaleDraft draft,
+      List<SalesRepository.SaleDraftLine> lines, OrderLines order) {
+    long id = insertSaleDraft.execute(uow, new InsertSaleDraftOperation.Input(InvoiceKind.INVOICE, draft, lines));
+    return post(uow, rc, id, null, Source.of(order));
   }
 
   /**
@@ -222,7 +263,7 @@ public class SalesPostingService {
         sale.taxExemption() == null ? null : sale.taxExemption().code(),
         sale.taxExemption() == null ? null : sale.taxExemption().number(),
         sale.taxExemption() == null ? null : sale.taxExemption().holder(), now, rc.userId()), lines));
-    return posted(post(uow, rc, id, null, false));
+    return posted(post(uow, rc, id, null, Source.POS));
   }
 
   private static SalesApi.PostedSale posted(Outcome o) {
@@ -273,7 +314,7 @@ public class SalesPostingService {
     v.throwIfInvalid();
     long id = insertCreditDraft.execute(uow, new InsertCreditDraftOperation.Input(companyId, invoice, credit.date(),
         credit.locationId(), credit.customerReference(), lines, clock.instant(), rc.userId()));
-    return posted(post(uow, rc, id, null, false));
+    return posted(post(uow, rc, id, null, Source.POS));
   }
 
   /**
@@ -415,8 +456,9 @@ public class SalesPostingService {
         .param("available", Money.of(standing.available(), currency).rounded());
   }
 
-  /** @param ownEntry write the posting's own register entry: false for a POS sale, whose caller writes one */
-  private Outcome post(UnitOfWork uow, RequestContext rc, long invoiceId, Long expectedVersion, boolean ownEntry) {
+  /** @param source whose posting it is: a POS sale's caller writes the register entry and checks the credit */
+  private Outcome post(UnitOfWork uow, RequestContext rc, long invoiceId, Long expectedVersion, Source source) {
+    boolean ownEntry = source.ownEntry();
     long companyId = rc.companyId();
     var loaded = loadInvoice.execute(uow, new LoadInvoiceForPostingOperation.Input(companyId, invoiceId))
         .orElseThrow(() -> findInvoice.execute(uow, new FindInvoiceOperation.Input(companyId, invoiceId, false))
@@ -556,7 +598,7 @@ public class SalesPostingService {
     String documentType = creditNote ? CREDIT_NOTE_TYPE : DOCUMENT_TYPE;
     String invoiceNo = numbers.next(uow, NumberRequest.of(companyId, documentType));
     SalesStockService.Moved moved = stock.move(uow, rc, stockPlan, invoice.invoiceDate(), documentType, invoiceId,
-        invoiceNo);
+        invoiceNo, source.order());
     String description = (creditNote ? "Credit note " : "Invoice ") + invoiceNo + " - " + customer.name();
     var journal = InvoiceJournal.build(new InvoiceJournal.Input(invoice.invoiceDate(),
         description.length() > 255 ? description.substring(0, 255) : description, documentType, invoiceId,
@@ -618,7 +660,8 @@ public class SalesPostingService {
         journal.receivables().amount(), subtotal);
     if (ownEntry) {
       recordRegisterEntry.execute(uow, new RecordRegisterEntryOperation.Input(companyId, new SalesApi.RegisterEntry(
-          invoice.invoiceDate(), RegisterSourceType.SALES_INVOICE, invoiceId, invoiceNo, invoice.customerId(), null,
+          invoice.invoiceDate(), source.type(), source.order() == null ? invoiceId : source.order().orderId(),
+          source.order() == null ? invoiceNo : source.order().orderNo(), invoice.customerId(), null,
           null, siteId, rc.userId(), amounts, List.of(
               new SalesApi.RegisterLink(creditNote ? RegisterLinkKind.CREDIT_NOTE : RegisterLinkKind.INVOICE,
                   invoiceId, invoiceNo),

@@ -7,7 +7,20 @@ keeps it).
 
 ---
 
-## 2026-12-23 (latest): back-office sales orders (step 9b1)
+## 2026-12-23 (latest): posting a sales order (step 9b2)
+
+POS step 9b2. Full contract in API_GUIDE §13 ("Sales orders"); design in ARCHITECTURE §33.15 step 9b2.
+
+- **A `post` record action** on an open order (`sales.salesOrder.post`): `POST /sales/orders/{id}/post` with
+  `{"version", "lineIds", "postingDate"}`, all optional (left out: every line not posted yet, today). It posts one
+  invoice of whole lines and answers the invoice's id and number with the order as it now is. A screen to pick the
+  lines is the client's choice; without one, the action posts everything left.
+- **Order lines show what they posted to**: `postedInvoiceId` (a reference to the posted invoice), `postedInvoiceLineId`,
+  `postedAt`.
+- **An order with a posted line is read only** (`_meta.can.update` and `delete` false). Closing what is left comes
+  with 9b3.
+
+## 2026-12-23: back-office sales orders (step 9b1)
 
 POS step 9b1. Full contract in API_GUIDE §13 ("Sales orders"); design in ARCHITECTURE §33.8 and §33.15 step 9b.
 
@@ -18,7 +31,6 @@ POS step 9b1. Full contract in API_GUIDE §13 ("Sales orders"); design in ARCHIT
 - **Reservations per line**: `GET /sales/orders/{id}/reservations` gives each inventory line's `reserved`,
   `backorder` and `status` (`PENDING` shown as "waiting" for up to a minute after a save, then `RESERVED` or
   `BACKORDERED`). Refresh it after a save rather than expecting the answer in the save's response.
-- Posting and closing an order come with 9b2 and 9b3.
 
 ## 2026-12-23: reservations (step 9a)
 

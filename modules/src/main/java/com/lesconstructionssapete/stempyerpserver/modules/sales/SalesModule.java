@@ -62,7 +62,10 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
 import com.lesconstructionssapete.stempyerpserver.platform.events.EventBus;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CheckOrderPostedOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadOrderDemandOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LockOrderForPostingOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.MarkOrderLinesPostedOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.Idempotency;
@@ -155,6 +158,8 @@ public class SalesModule implements ERPModule {
         "Reverse posted payments (a bounced cheque, a mistake): what they paid is owed again");
     permissions.declare(SalesPaymentService.APPLY_PERMISSION,
         "Apply customer ledger entries to each other (a payment to invoices), and undo applications");
+    permissions.declare(SalesOrderService.POST_PERMISSION,
+        "Post sales orders: an invoice of the lines that go out, in the books, their stock gone");
     permissions.declare(SalesPostingService.POST_PERMISSION,
         "Post sales invoices: number them and record them in the general ledger");
     permissions.declare(CustomerCreditService.OVER_LIMIT_PERMISSION,
@@ -201,7 +206,10 @@ public class SalesModule implements ERPModule {
         serviceRegistry.get(StaffApi.class), inventory, new FindDefaultLocationOperation(repository),
         new FindDefaultPaymentDaysOperation(repository), new LoadCreditedLinesOperation(repository),
         new LoadCreditOriginalsOperation(repository), serviceRegistry.get(DocumentNumbers.class),
-        new LoadOrderDemandOperation(orderRepository));
+        new LoadOrderDemandOperation(orderRepository), serviceRegistry.get(CurrencyResolver.class), posting,
+        new LockOrderForPostingOperation(orderRepository),
+        new MarkOrderLinesPostedOperation(orderRepository, serviceRegistry.get(AuditLog.class)),
+        new CheckOrderPostedOperation(orderRepository), clock);
     var hasInvoices = new CheckCustomerInvoicesOperation(repository);
     serviceRegistry.get(CustomersApi.class).addUsageCheck((uow, companyId, customerId) ->
         hasInvoices.execute(uow, new CheckCustomerInvoicesOperation.Input(companyId, customerId)));
@@ -268,9 +276,9 @@ public class SalesModule implements ERPModule {
             new LoadCreditedLinesOperation(repository), new LoadCreditOriginalsOperation(repository)));
     documents.register(routes, INVOICES_PATH, invoices, INVOICE);
     // back-office sales orders (§33.8): priced as invoices, reserved when saved
-    documents.register(routes, ORDERS_PATH, Document.of(SalesOrder.DEF).collection(SalesOrder.LINES_REL)
-        .rules(orders), ORDER);
-    new SalesOrderController(orders).register(routes);
+    Document orderDocument = Document.of(SalesOrder.DEF).collection(SalesOrder.LINES_REL).rules(orders);
+    documents.register(routes, ORDERS_PATH, orderDocument, ORDER);
+    new SalesOrderController(orders, entities, documents, orderDocument).register(routes);
     // posted invoices and credit notes (§28.12): their own tables, read only but for their record actions; a
     // posted one's history holds its draft's
     Document posted = Document.of(PostedSalesInvoice.DEF).collection(PostedSalesInvoice.LINES_REL);
@@ -401,7 +409,8 @@ public class SalesModule implements ERPModule {
                 SalesOrderLine.PRICE_OVERRIDE_REASON_CODE, SalesOrderLine.DISCOUNT_PERCENT,
                 SalesOrderLine.DISCOUNT_AMOUNT, SalesOrderLine.DISCOUNT_REASON_CODE,
                 SalesOrderLine.ORDER_DISCOUNT_AMOUNT, SalesOrderLine.TAX_CATEGORY_CODE,
-                SalesOrderLine.LINE_AMOUNT, SalesOrderLine.TAX_AMOUNT, SalesOrderLine.SALES_STAFF_ID)
+                SalesOrderLine.LINE_AMOUNT, SalesOrderLine.TAX_AMOUNT, SalesOrderLine.SALES_STAFF_ID,
+                SalesOrderLine.POSTED_INVOICE_ID)
             .footerSum(SalesOrderLine.LINE_AMOUNT, SalesOrderLine.TAX_AMOUNT)
             .editable())
         .summary(SalesOrder.LINE_DISCOUNT_TOTAL, SalesOrder.ORDER_DISCOUNT_TOTAL, SalesOrder.SUBTOTAL,
