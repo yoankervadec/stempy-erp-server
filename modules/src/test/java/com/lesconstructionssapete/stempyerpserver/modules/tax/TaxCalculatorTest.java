@@ -8,6 +8,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Currency;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
@@ -209,6 +210,27 @@ class TaxCalculatorTest {
     assertEquals(cad("19.95"), total(r, "QST_9_975").tax());
     assertEquals(List.of(), r.lines().get(1).taxes());
     assertEquals(cad("0"), r.lines().get(2).taxTotal());
+  }
+
+  @Test
+  void anExemptionTakesItsKindsOfTaxOffEveryLine() {
+    // a status card: no tax at all, in Quebec as in Ontario
+    TaxResult all = calculator.calculate(new TaxRequest(TODAY, "CA-QC", CAD, List.of(line("1", "100.00"),
+        line("2", "50.00")), EnumSet.allOf(TaxKind.class)), RULES);
+    assertEquals(List.of(), all.rates());
+    assertEquals(cad("0"), all.taxTotal());
+    assertEquals(cad("150.00"), all.grandTotal());
+    assertEquals(List.of(), all.lines().get(0).taxes());
+    assertEquals(cad("0"), calculator.calculate(new TaxRequest(TODAY, "CA-ON", CAD, List.of(line("1", "100.00")),
+        Set.of(TaxKind.HST)), RULES).taxTotal());
+    // only the provincial tax: GST stays, as it was
+    TaxResult qstOnly = calculator.calculate(new TaxRequest(TODAY, "CA-QC", CAD, List.of(line("1", "100.00")),
+        Set.of(TaxKind.QST, TaxKind.PST)), RULES);
+    assertEquals(List.of("GST_5"), qstOnly.rates().stream().map(t -> t.rate().code()).toList());
+    assertEquals(cad("5.00"), qstOnly.taxTotal());
+    // a kind the place doesn't charge changes nothing
+    assertEquals(cad("14.98"), calculator.calculate(new TaxRequest(TODAY, "CA-QC", CAD, List.of(line("1", "100.00")),
+        Set.of(TaxKind.HST)), RULES).taxTotal());
   }
 
   @Test

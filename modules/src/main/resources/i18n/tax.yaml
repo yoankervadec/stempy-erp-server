@@ -135,6 +135,36 @@ taxRule.field.validToDate:
   en: Valid to
   fr: En vigueur au
 
+# ---- exemption types (§19.7) ----
+
+taxExemptionType:
+  en: Tax exemption types
+  fr: Types d'exemption de taxe
+taxExemptionType.one:
+  en: Tax exemption type
+  fr: Type d'exemption de taxe
+taxExemptionType.section.general:
+  en: General
+  fr: Général
+taxExemptionType.section.exempt:
+  en: Taxes taken off
+  fr: Taxes retirées
+taxExemptionType.field.exemptGst:
+  en: GST
+  fr: TPS
+taxExemptionType.field.exemptHst:
+  en: HST
+  fr: TVH
+taxExemptionType.field.exemptQst:
+  en: QST
+  fr: TVQ
+taxExemptionType.field.exemptPst:
+  en: PST
+  fr: TVP
+taxExemptionType.field.numberRequired:
+  en: Certificate number required
+  fr: Numéro de certificat obligatoire
+
 # ---- errors ----
 
 error.PARENT_CYCLE:

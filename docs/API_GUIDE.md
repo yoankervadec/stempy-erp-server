@@ -1705,6 +1705,17 @@ PATCH /tax/groups/2         (QC_GST_QST: the stored lines by id, the new one wit
 
 Documents dated 2030 or later then get 10 %; issued ones keep the rate they were taxed at.
 
+### Tax exemptions (docs/ARCHITECTURE.md §19.7)
+
+| Resource | Path | Permissions | Delete |
+| --- | --- | --- | --- |
+| Exemption types | `/tax/exemption-types` | `tax.exemptionType.read`, `.create`, `.update` | none: set `isEnabled` false |
+
+- **Types**: `code` (create-only; `FIRST_NATIONS`, `EXPORT` from `ca-tax`), `name`, `exemptGst`, `exemptHst`, `exemptQst`, `exemptPst` (the kinds of tax it takes off, in any province), `numberRequired`, `isEnabled`.
+- **On a customer** (`/masterdata/customers`): `taxExemptionCode` (a picker of enabled types), `taxExemptionNumber`, `taxExemptionExpires` (the last day; null: no end). `422 taxExemptionNumber: REQUIRED` when the type requires one; `taxExemptionCode: REQUIRED` for a number or expiry alone; `UNKNOWN_TAX_EXEMPTION`.
+- **On an invoice or credit note** (`/sales/invoices`, read-only on `/sales/posted-invoices`): `taxExemptionCode`, `taxExemptionNumber`, `taxExemptionHolder` (whose certificate, when not the customer's). A new draft takes the customer's exemption while it holds on the invoice date; changing the customer takes the new one's unless the exemption was changed by hand; a credit note of an invoice always has the invoice's. The type's taxes are 0 on the draft. Posting refuses `taxExemptionNumber: REQUIRED`, `TAX_EXEMPTION_DISABLED`, `TAX_EXEMPTION_EXPIRED` (the customer's own card expired by the invoice date), `CREDIT_EXEMPTION_MISMATCH`. The PDF prints the type, number and holder under the totals.
+- **Report** `salesTaxExemptions`: `GET /sales/reports/tax-exemptions?from=2026-12-01&to=2026-12-31&code=FIRST_NATIONS` (`code` optional; `sales.invoice.read`): `{from, to, currency, rows: [{id, invoiceNo, kind, invoiceDate, customerNo, customerName, holder, exemptionCode, exemptionNumber, baseSubtotal}], totals: {baseSubtotal}}`, credit notes below zero, in the base currency.
+
 ## 13h. Workstations: the company's computers
 
 Each computer of a company, the store it stands in, its peripherals set up centrally, and the pairing that tells the server which computer a request comes from (docs/ARCHITECTURE.md §36). Entity routes (§5) at `/devices/workstations`, permissions `devices.workstation.*`; pairing needs `devices.workstation.pair`. Not in the SYSTEM company (`403 SYSTEM_COMPANY`).

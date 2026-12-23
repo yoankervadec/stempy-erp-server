@@ -91,6 +91,15 @@ salesInvoice.field.dueDate:
 salesInvoice.field.placeOfSupply:
   en: Place of supply
   fr: Lieu de fourniture
+salesInvoice.field.taxExemptionCode:
+  en: Tax exemption
+  fr: Exemption de taxe
+salesInvoice.field.taxExemptionNumber:
+  en: Certificate number
+  fr: Numéro du certificat
+salesInvoice.field.taxExemptionHolder:
+  en: Certificate holder
+  fr: Détenteur du certificat
 salesInvoice.field.customerReference:
   en: Customer reference
   fr: Référence du client
@@ -163,6 +172,9 @@ salesInvoice.section.notes:
 salesInvoice.section.discount:
   en: Invoice discount
   fr: Remise sur la facture
+salesInvoice.section.taxExemption:
+  en: Tax exemption
+  fr: Exemption de taxe
 salesInvoice.field.discountPercent:
   en: Discount %
   fr: Remise %
@@ -323,6 +335,12 @@ error.CREDIT_CURRENCY_MISMATCH:
   fr: La facture {invoiceNo} est dans une autre devise
 error.CREDIT_PLACE_MISMATCH:
   fr: La facture {invoiceNo} a été fournie en {placeOfSupply}
+error.CREDIT_EXEMPTION_MISMATCH:
+  fr: La facture {invoiceNo} a été taxée avec une autre exemption
+error.TAX_EXEMPTION_DISABLED:
+  fr: Le type d'exemption de taxe {code} est désactivé
+error.TAX_EXEMPTION_EXPIRED:
+  fr: L'exemption de taxe du client a expiré le {expires}
 error.CREDIT_EXCEEDS_INVOICE:
   fr: Plus que les {remaining} qui restent à créditer sur la facture {invoiceNo}
 
@@ -594,6 +612,15 @@ postedSalesInvoice.field.dueDate:
 postedSalesInvoice.field.placeOfSupply:
   en: Place of supply
   fr: Lieu de fourniture
+postedSalesInvoice.field.taxExemptionCode:
+  en: Tax exemption
+  fr: Exemption de taxe
+postedSalesInvoice.field.taxExemptionNumber:
+  en: Certificate number
+  fr: Numéro du certificat
+postedSalesInvoice.field.taxExemptionHolder:
+  en: Certificate holder
+  fr: Détenteur du certificat
 postedSalesInvoice.field.customerReference:
   en: Customer reference
   fr: Référence du client
@@ -666,6 +693,9 @@ postedSalesInvoice.section.notes:
 postedSalesInvoice.section.discount:
   en: Invoice discount
   fr: Remise sur la facture
+postedSalesInvoice.section.taxExemption:
+  en: Tax exemption
+  fr: Exemption de taxe
 postedSalesInvoice.field.discountPercent:
   en: Discount %
   fr: Remise %
@@ -1361,3 +1391,45 @@ error.PAYMENT_ALREADY_REVERSED:
 numberSeries.value.documentType.sales.payment:
   en: Customer payments
   fr: Paiements de clients
+
+# ---- tax exemptions, step 8a (docs/ARCHITECTURE.md §19.7, §33.15 step 8) ----
+
+report.salesTaxExemptions:
+  en: Tax-exempt sales
+  fr: Ventes exemptées de taxe
+report.salesTaxExemptions.param.from:
+  en: From
+  fr: Du
+report.salesTaxExemptions.param.to:
+  en: To
+  fr: Au
+report.salesTaxExemptions.param.code:
+  en: Exemption type
+  fr: Type d'exemption
+report.salesTaxExemptions.column.invoiceNo:
+  en: No.
+  fr: "No"
+report.salesTaxExemptions.column.kind:
+  en: Document
+  fr: Document
+report.salesTaxExemptions.column.invoiceDate:
+  en: Date
+  fr: Date
+report.salesTaxExemptions.column.customerNo:
+  en: Customer no.
+  fr: No de client
+report.salesTaxExemptions.column.customerName:
+  en: Customer
+  fr: Client
+report.salesTaxExemptions.column.holder:
+  en: Certificate holder
+  fr: Détenteur du certificat
+report.salesTaxExemptions.column.exemptionCode:
+  en: Exemption type
+  fr: Type d'exemption
+report.salesTaxExemptions.column.exemptionNumber:
+  en: Certificate number
+  fr: Numéro du certificat
+report.salesTaxExemptions.column.baseSubtotal:
+  en: Amount before tax
+  fr: Montant avant taxes

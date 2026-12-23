@@ -34,7 +34,9 @@ public class CustomerRepository {
   private static CustomerInfo info(Customer c) {
     return new CustomerInfo(c.id(), c.customerNo(), c.name(), c.addressLine1(), c.addressLine2(), c.city(),
         c.provinceCode(), c.postalCode(), c.countryCode(), c.currencyId(), c.language(), c.isEnabled(),
-        c.creditLimit(), c.paymentDays());
+        c.creditLimit(), c.paymentDays(), c.taxExemptionCode() == null ? null
+            : new CustomersApi.TaxExemptionOnFile(c.taxExemptionCode(), c.taxExemptionNumber(),
+                c.taxExemptionExpires()));
   }
 
   /**

@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
@@ -47,9 +48,23 @@ public interface CustomersApi {
    * @param language     "fr", "en", or null for the company's default
    * @param creditLimit  in the base currency; null: no buying on account (§33.15 step 7)
    * @param paymentDays  net days; null: the company's default
+   * @param taxExemption the exemption on file (§19.7); null: none
    */
   record CustomerInfo(long id, String customerNo, String name, String addressLine1, String addressLine2,
       String city, String provinceCode, String postalCode, String countryCode, long currencyId, String language,
-      boolean isEnabled, BigDecimal creditLimit, Long paymentDays) {
+      boolean isEnabled, BigDecimal creditLimit, Long paymentDays, TaxExemptionOnFile taxExemption) {
+
+    /** The exemption on file when it holds on {@code date}. */
+    public Optional<TaxExemptionOnFile> taxExemptionOn(LocalDate date) {
+      return Optional.ofNullable(taxExemption).filter(e -> e.expires() == null || !e.expires().isBefore(date));
+    }
+  }
+
+  /**
+   * A customer's tax exemption on file.
+   *
+   * @param expires the last day it holds; null: no end
+   */
+  record TaxExemptionOnFile(String code, String number, LocalDate expires) {
   }
 }

@@ -6,7 +6,22 @@ design notes in [ARCHITECTURE.md](ARCHITECTURE.md) §23.15.
 
 ---
 
-## 2026-12-22 (latest): payments on account at the till (step 7d)
+## 2026-12-22 (latest): tax exemptions in the back office (step 8a)
+
+POS step 8a. Full contract in API_GUIDE §13g ("Tax exemptions"); design in ARCHITECTURE §19.7 and §33.15 step 8a.
+Nothing new at the till yet (8b).
+
+- **A new resource** `/tax/exemption-types` (generic screens from `/meta`): code, name, the four taxes it takes off,
+  whether a certificate number is required. The `ca-tax` profile seeds `FIRST_NATIONS` and `EXPORT`.
+- **Customers** have a "Tax exemption" section: type (a picker), certificate number, expiry date.
+- **Invoices and credit notes** have a "Tax exemption" section: type, number, holder. A draft fills it from the
+  customer by itself and recalculates the taxes as usual; nothing to do in the client beyond showing the fields.
+  Posting errors to show on their fields: `taxExemptionNumber: REQUIRED`, `taxExemptionCode: TAX_EXEMPTION_DISABLED`,
+  `TAX_EXEMPTION_EXPIRED`, `CREDIT_EXEMPTION_MISMATCH`.
+- **A new report** `salesTaxExemptions` (from `/meta`, generic report screen): the period's exempt documents, each
+  row opening its posted invoice.
+
+## 2026-12-22: payments on account at the till (step 7d)
 
 POS step 7d, on top of 7c2 below. Full contract in API_GUIDE §13s (and §13l, §13k, §13n); design in ARCHITECTURE
 §33.15 step 7d.

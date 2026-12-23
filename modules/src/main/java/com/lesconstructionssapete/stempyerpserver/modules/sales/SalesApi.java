@@ -183,14 +183,25 @@ public interface SalesApi {
    * @param subtotal          after every discount
    * @param dueDate           null: the sale's date (paid at once); a sale on account's from the customer's
    *                          terms (dueDate below, §33.15 step 7c1)
+   * @param taxExemption      the sale's tax exemption (§19.7), or null: posting takes its kinds of tax off
    */
   record Sale(LocalDate date, long customerId, long currencyId, String placeOfSupply, Long locationId,
       String customerReference, Long salesStaffId, BigDecimal discountPercent, BigDecimal discountAmount,
       String discountReasonCode, BigDecimal lineDiscountTotal, BigDecimal orderDiscountTotal, BigDecimal subtotal,
-      BigDecimal taxTotal, BigDecimal total, List<SaleLine> lines, LocalDate dueDate) {
+      BigDecimal taxTotal, BigDecimal total, List<SaleLine> lines, LocalDate dueDate, TaxExemption taxExemption) {
 
     public Sale {
       lines = List.copyOf(lines);
+    }
+
+    /** No tax exemption. */
+    public Sale(LocalDate date, long customerId, long currencyId, String placeOfSupply, Long locationId,
+        String customerReference, Long salesStaffId, BigDecimal discountPercent, BigDecimal discountAmount,
+        String discountReasonCode, BigDecimal lineDiscountTotal, BigDecimal orderDiscountTotal, BigDecimal subtotal,
+        BigDecimal taxTotal, BigDecimal total, List<SaleLine> lines, LocalDate dueDate) {
+      this(date, customerId, currencyId, placeOfSupply, locationId, customerReference, salesStaffId,
+          discountPercent, discountAmount, discountReasonCode, lineDiscountTotal, orderDiscountTotal, subtotal,
+          taxTotal, total, lines, dueDate, null);
     }
 
     /** Due on its date. */
@@ -200,8 +211,18 @@ public interface SalesApi {
         BigDecimal taxTotal, BigDecimal total, List<SaleLine> lines) {
       this(date, customerId, currencyId, placeOfSupply, locationId, customerReference, salesStaffId,
           discountPercent, discountAmount, discountReasonCode, lineDiscountTotal, orderDiscountTotal, subtotal,
-          taxTotal, total, lines, null);
+          taxTotal, total, lines, null, null);
     }
+  }
+
+  /**
+   * A document's tax exemption (§19.7).
+   *
+   * @param code   a tax exemption type's code
+   * @param number the certificate's number; required when the type says so
+   * @param holder whose certificate it is, when not the customer's (a walk-in); null: the customer
+   */
+  record TaxExemption(String code, String number, String holder) {
   }
 
   /**

@@ -56,6 +56,15 @@ customer.field.paymentDays:
 customer.field.notes:
   en: Notes
   fr: Notes
+customer.field.taxExemptionCode:
+  en: Tax exemption
+  fr: Exemption de taxe
+customer.field.taxExemptionNumber:
+  en: Certificate number
+  fr: Numéro du certificat
+customer.field.taxExemptionExpires:
+  en: Expires on
+  fr: Expire le
 
 customer.section.contact:
   en: Contact
@@ -66,12 +75,17 @@ customer.section.address:
 customer.section.billing:
   en: Billing
   fr: Facturation
+customer.section.taxExemption:
+  en: Tax exemption
+  fr: Exemption de taxe
 customer.section.notes:
   en: Notes
   fr: Notes
 
 error.UNKNOWN_PROVINCE:
   fr: "n'est pas une province ou un territoire de ce pays ({country})"
+error.UNKNOWN_TAX_EXEMPTION:
+  fr: "Aucun type d'exemption de taxe {code}"
 
 # numberSeries.documentType names each document type (system.numbering, Field.oneOf)
 numberSeries.value.documentType.masterdata.customer:

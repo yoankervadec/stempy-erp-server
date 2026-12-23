@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
@@ -194,6 +195,10 @@ public class SalesInvoiceService implements DocumentRules {
       fillHeader(draft, SalesInvoice.CURRENCY_ID.name(), inv.currencyId());
       fillHeader(draft, SalesInvoice.PLACE_OF_SUPPLY.name(), inv.placeOfSupply());
       fillHeader(draft, SalesInvoice.LOCATION_ID.name(), inv.locationId());
+      // taxed as the invoice was: with its exemption, whatever the request says (§19.7)
+      draft.set(SalesInvoice.TAX_EXEMPTION_CODE.name(), inv.taxExemptionCode());
+      draft.set(SalesInvoice.TAX_EXEMPTION_NUMBER.name(), inv.taxExemptionNumber());
+      draft.set(SalesInvoice.TAX_EXEMPTION_HOLDER.name(), inv.taxExemptionHolder());
     });
     if (draft.id().isEmpty() && credited.isEmpty() && draft.get(SalesInvoice.LOCATION_ID.name()) == null) {
       // a new document leaves from the setup's default location (§30.8)
@@ -206,6 +211,9 @@ public class SalesInvoiceService implements DocumentRules {
     Optional<CustomerInfo> customer = customer(uow, rc, draft);
     fillHeader(draft, customer);
     fillDueDate(uow, rc, draft, customer);
+    if (credited.isEmpty()) {
+      fillTaxExemption(uow, rc, draft, customer);
+    }
     if (draft.id().isEmpty() && draft.get(SalesInvoice.SALES_STAFF_ID.name()) == null) {
       // a new invoice goes to whoever creates it, when they are sales staff (§33.11)
       staff.ownEmployee(uow, rc.companyId(), rc.userId())
@@ -531,6 +539,40 @@ public class SalesInvoiceService implements DocumentRules {
   }
 
   /**
+   * The customer's tax exemption on file (§19.7), when it holds on the
+   * invoice date and its type is enabled: on a new draft that names none,
+   * and on a draft changing customer that leaves its exemption as it was
+   * (the new customer's replaces it, or none). An exemption the request
+   * gives, or one removed by hand, stays.
+   */
+  private void fillTaxExemption(UnitOfWork uow, RequestContext rc, Draft draft, Optional<CustomerInfo> customer) {
+    String code = SalesInvoice.TAX_EXEMPTION_CODE.name();
+    String number = SalesInvoice.TAX_EXEMPTION_NUMBER.name();
+    String holder = SalesInvoice.TAX_EXEMPTION_HOLDER.name();
+    boolean fill;
+    if (draft.id().isEmpty()) {
+      fill = draft.get(code) == null;
+    } else {
+      Object stored = draft.stored(SalesInvoice.CUSTOMER_ID.name());
+      fill = stored != null && !stored.equals(draft.get(SalesInvoice.CUSTOMER_ID.name()))
+          && Objects.equals(draft.get(code), draft.stored(code))
+          && Objects.equals(draft.get(number), draft.stored(number));
+    }
+    if (!fill) {
+      return;
+    }
+    LocalDate date = draft.get(SalesInvoice.INVOICE_DATE.name()) instanceof LocalDate d ? d : rc.workDate();
+    Optional<CustomersApi.TaxExemptionOnFile> onFile = customer.flatMap(c -> c.taxExemptionOn(date))
+        .filter(e -> taxes.exemption(uow, rc.companyId(), e.code()).filter(TaxApi.Exemption::enabled).isPresent());
+    if (onFile.isEmpty() && draft.id().isEmpty()) {
+      return;
+    }
+    draft.set(code, onFile.map(CustomersApi.TaxExemptionOnFile::code).orElse(null));
+    draft.set(number, onFile.map(CustomersApi.TaxExemptionOnFile::number).orElse(null));
+    draft.set(holder, (Object) null);
+  }
+
+  /**
    * A line's description, unit, tax category and price from its product, where
    * the line has none: the unit the product sells in (its sales unit; a line
    * changing product takes the new one's unless it names a unit), with that
@@ -660,7 +702,10 @@ public class SalesInvoiceService implements DocumentRules {
       return Optional.empty();
     }
     try {
-      return Optional.of(taxes.calculate(uow, companyId, new TaxRequest(date, place, currency, lines)));
+      Set<TaxKind> exempt = draft.get(SalesInvoice.TAX_EXEMPTION_CODE.name()) instanceof String code
+          ? taxes.exemption(uow, companyId, code).map(TaxApi.Exemption::kinds).orElse(Set.of())
+          : Set.of();
+      return Optional.of(taxes.calculate(uow, companyId, new TaxRequest(date, place, currency, lines, exempt)));
     } catch (ConflictException e) {
       draft.warn(SalesInvoice.PLACE_OF_SUPPLY.name(), e.code(), e.getMessage(), e.params());
     } catch (ValidationFailedException e) {
@@ -696,6 +741,7 @@ public class SalesInvoiceService implements DocumentRules {
     customer(uow, rc, draft).filter(c -> !c.isEnabled()).ifPresent(c -> v.add(SalesInvoice.CUSTOMER_ID.name(),
         "CUSTOMER_DISABLED", "customer " + c.customerNo() + " is disabled",
         Validation.params("customerNo", c.customerNo())));
+    checkTaxExemption(uow, rc, draft, v);
     Map<String, Boolean> categories = new HashMap<>();
     for (int i = 0; i < draft.size(LINES); i++) {
       if (draft.get(LINES, i, SalesInvoiceLine.TAX_CATEGORY_CODE.name()) instanceof String code
@@ -861,6 +907,30 @@ public class SalesInvoiceService implements DocumentRules {
             Validation.params("code", e.employeeNo()));
       }
     });
+  }
+
+  /**
+   * The draft's tax exemption (§19.7): a type that exists, enabled when newly
+   * chosen (a draft may keep one disabled since: posting refuses it); a
+   * number or a holder needs a type. A missing number the type requires is
+   * posting's refusal: a draft may wait for it.
+   */
+  private void checkTaxExemption(UnitOfWork uow, RequestContext rc, Draft draft, Validation v) {
+    String field = SalesInvoice.TAX_EXEMPTION_CODE.name();
+    if (!(draft.get(field) instanceof String code)) {
+      if (draft.get(SalesInvoice.TAX_EXEMPTION_NUMBER.name()) != null
+          || draft.get(SalesInvoice.TAX_EXEMPTION_HOLDER.name()) != null) {
+        v.add(field, "REQUIRED", "a tax exemption's number or holder needs its type");
+      }
+      return;
+    }
+    Optional<TaxApi.Exemption> found = taxes.exemption(uow, rc.companyId(), code);
+    if (found.isEmpty()) {
+      v.add(field, "UNKNOWN_TAX_EXEMPTION", "no tax exemption type " + code, Validation.params("code", code));
+    } else if (!found.get().enabled() && !code.equals(draft.stored(field)) && credited(uow, rc, draft).isEmpty()) {
+      v.add(field, "TAX_EXEMPTION_DISABLED", "tax exemption " + code + " is disabled",
+          Validation.params("code", code));
+    }
   }
 
   /** What makes a credited invoice wrong for this draft. */

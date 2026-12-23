@@ -1,0 +1,18 @@
+// Tax exemption types (docs/ARCHITECTURE.md §19.7): which kinds of tax each takes off a sale, in every province.
+// Whether a sale qualifies (bought on a reserve or delivered there, shipped outside Canada) is the seller's to check:
+// the type only takes the taxes off and keeps the number. Rename them, disable them or add the company's own; a code
+// never changes.
+[
+  {
+    "code": "FIRST_NATIONS",
+    "name": { "fr": "Premières Nations (certificat de statut d'Indien)", "en": "First Nations (status card)" },
+    "exemptGst": true, "exemptHst": true, "exemptQst": true, "exemptPst": true,
+    "numberRequired": true
+  },
+  {
+    "code": "EXPORT",
+    "name": { "fr": "Exportation hors du Canada", "en": "Export outside Canada" },
+    "exemptGst": true, "exemptHst": true, "exemptQst": true, "exemptPst": true,
+    "numberRequired": false
+  }
+]

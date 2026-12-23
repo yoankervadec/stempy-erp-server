@@ -25,7 +25,7 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  *
  * For each line, the place of supply, the line's category and the date pick a
  * tax group (or the line's own group, or none), and the group's rates valid
- * that day apply. Then, rate by rate in calculation order:
+ * that day apply, but for those of a kind the document is exempt from. Then, rate by rate in calculation order:
  * <ol>
  * <li>each line's base is its amount, plus its earlier taxes for a compound
  * rate;</li>
@@ -50,7 +50,8 @@ public final class TaxCalculator {
     for (TaxLine line : lines) {
       String group = line.taxGroup() != null ? line.taxGroup()
           : rules.groupFor(request.placeOfSupply(), line.category(), request.date()).orElse(null);
-      List<Rate> rates = group == null ? List.of() : rules.ratesOf(group, request.date());
+      List<Rate> rates = group == null ? List.of() : rules.ratesOf(group, request.date()).stream()
+          .filter(r -> !request.exempt().contains(r.kind())).toList(); // the exemption's kinds don't apply
       ratesOfLine.add(rates);
       rates.forEach(r -> used.putIfAbsent(r.code(), r));
     }

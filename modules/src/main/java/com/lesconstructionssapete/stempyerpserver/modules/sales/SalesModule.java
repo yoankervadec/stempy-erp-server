@@ -44,12 +44,14 @@ import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadP
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordRegisterEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadLineCommissionsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadPostingSetupOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadExemptSalesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadSalesStatisticsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.MarkInvoicePostedOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ReassignSalesStaffOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordCommissionsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordLineStockOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxExemptionType;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
@@ -275,6 +277,9 @@ public class SalesModule implements ERPModule {
     new SalesStatisticsController(new SalesStatisticsService(uowFactory, permissions, company,
         new LoadSalesStatisticsOperation(repository), new LoadCustomerActivityOperation(repository)), entities)
         .register(routes);
+    // the exempt sales report (§19.7)
+    new TaxExemptionReportController(new TaxExemptionReportService(uowFactory, permissions, company,
+        new LoadExemptSalesOperation(repository)), entities).register(routes);
     // a customer's balance against their credit limit (§33.15 step 7): a report and FactBoxes
     new CustomerBalanceController(credit, entities).register(routes);
     // customer statements and the ageing, as reports and statement PDFs (§33.15 step 7b2)
@@ -309,6 +314,11 @@ public class SalesModule implements ERPModule {
     reasonLookup(entities, SalesInvoiceLine.DEF, SalesInvoiceLine.DISCOUNT_REASON_CODE, ReasonKind.DISCOUNT);
     reasonLookup(entities, SalesInvoiceLine.DEF, SalesInvoiceLine.PRICE_OVERRIDE_REASON_CODE,
         ReasonKind.PRICE_OVERRIDE);
+    // the exemption picks among the enabled tax exemption types (§19.7)
+    entities.lookup(SalesInvoice.DEF, SalesInvoice.TAX_EXEMPTION_CODE, () -> TaxExemptionType.DEF,
+        TaxExemptionType.CODE.name(), Map.of());
+    entities.lookup(PostedSalesInvoice.DEF, PostedSalesInvoice.TAX_EXEMPTION_CODE, () -> TaxExemptionType.DEF,
+        TaxExemptionType.CODE.name(), Map.of());
     // printing (docs/ARCHITECTURE.md §29.4): GET {path}/{id}/pdf, invoices and credit notes alike, a draft marked
     entities.print(routes, INVOICES_PATH, SalesInvoice.DEF, INVOICE + ".read",
         new SalesInvoicePrintService(documents, invoices, customers, uowFactory));
@@ -321,6 +331,8 @@ public class SalesModule implements ERPModule {
             SalesInvoice.SALES_STAFF_ID, SalesInvoice.STATUS)
         .section("discount", 2, SalesInvoice.DISCOUNT_PERCENT, SalesInvoice.DISCOUNT_AMOUNT,
             SalesInvoice.DISCOUNT_REASON_CODE)
+        .section("taxExemption", 2, SalesInvoice.TAX_EXEMPTION_CODE, SalesInvoice.TAX_EXEMPTION_NUMBER,
+            SalesInvoice.TAX_EXEMPTION_HOLDER)
         .section("notes", 1, SalesInvoice.NOTES)
         // what a collapsed section still shows, and what waits behind "Show more" (§23.15 D14)
         .promoted(SalesInvoice.CUSTOMER_ID, SalesInvoice.INVOICE_DATE, SalesInvoice.STATUS)
@@ -353,6 +365,8 @@ public class SalesModule implements ERPModule {
             PostedSalesInvoice.BILL_TO_COUNTRY_CODE)
         .section("discount", 2, PostedSalesInvoice.DISCOUNT_PERCENT, PostedSalesInvoice.DISCOUNT_AMOUNT,
             PostedSalesInvoice.DISCOUNT_REASON_CODE)
+        .section("taxExemption", 2, PostedSalesInvoice.TAX_EXEMPTION_CODE, PostedSalesInvoice.TAX_EXEMPTION_NUMBER,
+            PostedSalesInvoice.TAX_EXEMPTION_HOLDER)
         .section("notes", 1, PostedSalesInvoice.NOTES)
         .promoted(PostedSalesInvoice.INVOICE_NO, PostedSalesInvoice.CUSTOMER_ID, PostedSalesInvoice.INVOICE_DATE,
             PostedSalesInvoice.STATUS)
