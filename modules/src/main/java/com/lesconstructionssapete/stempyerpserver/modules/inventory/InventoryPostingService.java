@@ -28,6 +28,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.F
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindEntryCostOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindPostingLocationsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LinkJournalEntryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LoadOpenEntriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LockBalanceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.WriteMovementOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
@@ -52,7 +53,9 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * order;</li>
  * <li>every movement costed in the request's order (Costing), the negative
  * stock policy checked: nothing is written before all of them pass;</li>
- * <li>the entries, their value entries and the balances written.</li>
+ * <li>the entries written in order, each applied to the entries still open
+ * at its (product, location), oldest first (EntryApplication, §30.4), with
+ * their value entries and the balances.</li>
  * </ol>
  */
 public class InventoryPostingService {
@@ -71,11 +74,13 @@ public class InventoryPostingService {
   private final WriteMovementOperation writeMovement;
   private final FindCompanyPolicyOperation findCompanyPolicy;
   private final LinkJournalEntryOperation linkJournalEntry;
+  private final LoadOpenEntriesOperation loadOpenEntries;
 
   public InventoryPostingService(ItemsApi items, CompanyApi company, Clock clock,
       FindPostingLocationsOperation findLocations, FindEntryCostOperation findEntryCost,
       LockBalanceOperation lockBalance, WriteMovementOperation writeMovement,
-      FindCompanyPolicyOperation findCompanyPolicy, LinkJournalEntryOperation linkJournalEntry) {
+      FindCompanyPolicyOperation findCompanyPolicy, LinkJournalEntryOperation linkJournalEntry,
+      LoadOpenEntriesOperation loadOpenEntries) {
     this.items = items;
     this.company = company;
     this.clock = clock;
@@ -85,6 +90,7 @@ public class InventoryPostingService {
     this.writeMovement = writeMovement;
     this.findCompanyPolicy = findCompanyPolicy;
     this.linkJournalEntry = linkJournalEntry;
+    this.loadOpenEntries = loadOpenEntries;
   }
 
   /** InventoryApi.recordJournalEntry. */
@@ -201,16 +207,26 @@ public class InventoryPostingService {
       costed.add(new Costed(m, quantity, r, rows.get(k).id()));
     }
 
+    // the entries still open at each (product, location): the ids on its locked balance, the rows locked by id
+    Map<Key, List<EntryApplication.Open>> open = new HashMap<>();
+    for (Key k : keys) {
+      open.put(k, loadOpenEntries.execute(uow, new LoadOpenEntriesOperation.Input(rows.get(k).openEntryIds())));
+    }
+
     Instant now = clock.instant();
     List<PostedMovement> posted = new ArrayList<>();
     for (Costed c : costed) {
       Movement m = c.movement();
       Costing.Result r = c.result();
-      long entryId = writeMovement.execute(uow, new WriteMovementOperation.Input(companyId, m.productId(),
-          m.locationId(), m.type(), c.quantity(), request.postingDate(), request.sourceType(),
+      Key k = new Key(m.productId(), m.locationId());
+      EntryApplication.Result applied = EntryApplication.apply(open.get(k), c.quantity());
+      WriteMovementOperation.Output written = writeMovement.execute(uow, new WriteMovementOperation.Input(companyId,
+          m.productId(), m.locationId(), m.type(), c.quantity(), request.postingDate(), request.sourceType(),
           request.sourceId(), request.sourceNo(), m.sourceLineId(), m.appliesToEntryId(), r.whileNegative(),
-          r.direct(), r.adjustment(), c.balanceId(), r.after().onHand(), r.after().value(),
+          r.direct(), r.adjustment(), open.get(k), applied, c.balanceId(), r.after().onHand(), r.after().value(),
           r.after().averageCost(), now, rc.userId()));
+      long entryId = written.entryId();
+      open.put(k, written.open());
       posted.add(new PostedMovement(entryId, m.productId(), m.locationId(), c.quantity(), r.direct(),
           r.adjustment(), r.whileNegative()));
     }

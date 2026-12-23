@@ -10,6 +10,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.F
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindLocationsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindSitesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LinkJournalEntryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LoadOpenEntriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LoadAvailabilityOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LoadPostingSetupOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LockJournalOperation;
@@ -119,7 +120,8 @@ public class InventoryModule implements ERPModule {
     ItemsApi items = serviceRegistry.get(ItemsApi.class);
     var posting = new InventoryPostingService(items, serviceRegistry.get(CompanyApi.class), clock,
         findPostingLocations, new FindEntryCostOperation(ledger), new LockBalanceOperation(ledger),
-        new WriteMovementOperation(ledger), findCompanyPolicy, new LinkJournalEntryOperation(ledger));
+        new WriteMovementOperation(ledger), findCompanyPolicy, new LinkJournalEntryOperation(ledger),
+        new LoadOpenEntriesOperation(ledger));
     availability = new AvailabilityService(serviceRegistry.get(UnitOfWorkFactory.class),
         serviceRegistry.get(PermissionChecker.class), items, new LoadAvailabilityOperation(repository));
     inventory = new InventoryApiService(posting, availability, new FindSitesOperation(repository),
