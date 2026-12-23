@@ -29,6 +29,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.Complet
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.InsertCustomerOrderLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.InsertCustomerOrderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartOrderOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOrderToPayOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.AddDepositOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindTenderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCompletionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadKeptByTenderOperation;
@@ -112,6 +114,8 @@ public class PosCheckoutService {
   public static final String ACCOUNT_OVER_LIMIT = "pos.account.overLimit";
   /** A cheque above its store's cheque limit (§33.5, §33.15 step 7c2). */
   public static final String CHEQUE_OVER_LIMIT = "pos.cheque.overLimit";
+  /** Completing an order with a deposit below its store's minimum (§33.15 step 9d2). */
+  public static final String DEPOSIT_OVERRIDE = "pos.customerOrder.depositOverride";
 
   private static final Pattern LAST4 = Pattern.compile("[0-9]{4}");
 
@@ -138,6 +142,8 @@ public class PosCheckoutService {
   private final LoadCartOrderOperation loadCartOrder;
   private final InsertCustomerOrderOperation insertOrder;
   private final InsertCustomerOrderLinesOperation insertOrderLines;
+  private final FindOrderToPayOperation findOrderToPay;
+  private final AddDepositOperation addDeposit;
 
   public PosCheckoutService(UnitOfWorkFactory uowFactory, TillService tills, PosCartService carts, SalesApi sales,
       GeneralLedgerApi generalLedger, DocumentNumbers numbers, Idempotency idempotency, Clock clock,
@@ -146,7 +152,8 @@ public class PosCheckoutService {
       LoadSessionAccountsOperation loadAccounts, CompleteCartOperation completeCart, TillApprovals approvals,
       LoadReturnOriginalsOperation loadOriginals, LoadKeptByTenderOperation loadKept,
       SetPostedLinesOperation setPostedLines, CustomersApi customers, LoadCartOrderOperation loadCartOrder,
-      InsertCustomerOrderOperation insertOrder, InsertCustomerOrderLinesOperation insertOrderLines) {
+      InsertCustomerOrderOperation insertOrder, InsertCustomerOrderLinesOperation insertOrderLines,
+      FindOrderToPayOperation findOrderToPay, AddDepositOperation addDeposit) {
     this.uowFactory = uowFactory;
     this.tills = tills;
     this.carts = carts;
@@ -170,6 +177,8 @@ public class PosCheckoutService {
     this.loadCartOrder = loadCartOrder;
     this.insertOrder = insertOrder;
     this.insertOrderLines = insertOrderLines;
+    this.findOrderToPay = findOrderToPay;
+    this.addDeposit = addDeposit;
   }
 
   /** An answer, and whether it replays an earlier request (Idempotent-Replayed). */
@@ -245,8 +254,7 @@ public class PosCheckoutService {
     Till till = tills.till(uow, rc, deviceKey, false);
     StoredCart cart = carts.atTheTill(uow, rc, till, id);
     PosCartService.refuseQuote(cart);
-    refuseOrder(cart);
-    if (cart.lines() == 0 && !cart.isAccountPayment()) {
+    if (cart.lines() == 0 && !cart.isAccountPayment() && !cart.isOrderPayment()) {
       throw new ConflictException("EMPTY_CART", "The cart has no lines: nothing to pay for");
     }
     Tender tender = checkTender(uow, rc, till.register(), form);
@@ -261,6 +269,8 @@ public class PosCheckoutService {
     boolean onAccount = tender.kind() == TenderKind.ON_ACCOUNT;
     if (onAccount && cart.isAccountPayment()) {
       v.add("tenderTypeId", "NOT_ON_ACCOUNT", "a payment on account is paid in money, not on account");
+    } else if (onAccount && (cart.isOrder() || cart.isOrderPayment())) {
+      v.add("tenderTypeId", "NOT_ON_ACCOUNT", "a deposit is paid in money, not on account");
     } else if (onAccount && (cart.customerId() == null
         || cart.customerId() == till.register().walkInCustomerId())) {
       v.add("tenderTypeId", "CUSTOMER_REQUIRED", "on account is a customer's: choose them first");
@@ -608,7 +618,18 @@ public class PosCheckoutService {
     CheckoutForms.Complete form = CheckoutForms.complete(body);
     IdempotencyKey key = IdempotencyKey.fromHeader(rc.companyId(), rc.userId(), COMPLETE_SCOPE + "." + id,
         idempotencyHeader);
-    String hash = Idempotency.hash(body);
+    String hash = Idempotency.hash(TillApprovals.withoutApproval(body));
+    try {
+      return complete(rc, deviceKey, id, form, key, hash);
+    } finally {
+      if (form.approval() != null) {
+        form.approval().wipe();
+      }
+    }
+  }
+
+  private Answer complete(RequestContext rc, String deviceKey, long id, CheckoutForms.Complete form,
+      IdempotencyKey key, String hash) {
     boolean replayed = uowFactory.execute(uow -> {
       if (key != null && idempotency.begin(uow, key, hash).isPresent()) {
         return true;
@@ -621,6 +642,13 @@ public class PosCheckoutService {
       PosCartService.refuseQuote(stored);
       if (form.version() != null && form.version() != stored.version()) {
         throw new ConflictException("VERSION_CONFLICT", "The cart changed since it was read");
+      }
+      if (stored.isOrderPayment()) {
+        String receiptNo = completeOrderPayment(uow, rc, register, session, stored);
+        if (key != null) {
+          idempotency.complete(uow, key, receiptNo);
+        }
+        return false;
       }
       if (stored.isAccountPayment()) {
         String receiptNo = completeAccountPayment(uow, rc, register, session, stored);
@@ -638,7 +666,7 @@ public class PosCheckoutService {
       List<StoredPayment> approved = payments(uow, rc, id).stream()
           .filter(p -> p.status() == PaymentStatus.APPROVED).toList();
       if (stored.isOrder()) {
-        String receiptNo = completeOrder(uow, rc, register, session, stored, loaded, approved);
+        String receiptNo = completeOrder(uow, rc, till, session, stored, loaded, approved, form.approval());
         if (key != null) {
           idempotency.complete(uow, key, receiptNo);
         }
@@ -771,32 +799,47 @@ public class PosCheckoutService {
     return new Answer(carts.answer(rc, id, List.of()), replayed);
   }
 
-  /** 409 CART_IS_ORDER: a customer order is taken, not paid, in step 9d1 (deposits come with 9d2). */
-  static void refuseOrder(StoredCart cart) {
-    if (cart.isOrder()) {
-      throw new ConflictException("CART_IS_ORDER", "The cart is a customer order: complete it to take the order");
-    }
-  }
-
   /**
-   * An order cart completed (§33.15 step 9d1): nothing paid (409
-   * ORDER_HAS_PAYMENTS while it holds approved payments: void them), a
-   * customer other than the walk-in (409 ORDER_CUSTOMER_REQUIRED). Its
-   * receipt number, its customer order (pos.customer-order, its store's
-   * series) with the cart's amounts, then one sales order per source
-   * location (each line's, else the cart's), in the order the sources come,
-   * placed through SalesApi.placeOrder (reserved there), and the order's
-   * lines, each with its sales order line. No invoice, GL entry, ledger or
-   * register entry: nothing is sold yet. Returns the receipt number.
+   * An order cart completed (§33.15 steps 9d1, 9d2): a customer other than
+   * the walk-in (409 ORDER_CUSTOMER_REQUIRED); what its payments kept (less
+   * the cash rounding) is its deposit, at least the store's
+   * minimumDepositPercent of its total, taxes in, rounded to the cent, unless
+   * the cashier holds pos.customerOrder.depositOverride or the completion
+   * comes with an approval (409 DEPOSIT_BELOW_MINIMUM, params minimum and
+   * deposit). Its receipt number, its customer order (pos.customer-order,
+   * its store's series) with the cart's amounts, then one sales order per
+   * source location (each line's, else the cart's), in the order the
+   * sources come, placed through SalesApi.placeOrder (reserved there), and
+   * the order's lines, each with its sales order line. A deposit: a DEPOSIT
+   * entry in the customer ledger, the tenders' GL entry against the POS
+   * setup's deposits account (409 POS_SETUP_INCOMPLETE without one), a
+   * register entry (depositTaken), the order's deposits. No invoice: nothing
+   * is sold yet. Returns the receipt number.
    */
-  private String completeOrder(UnitOfWork uow, RequestContext rc, TillRegister register, StoredSession session,
-      StoredCart stored, LoadCompletionOperation.Output loaded, List<StoredPayment> approved) {
+  private String completeOrder(UnitOfWork uow, RequestContext rc, Till till, StoredSession session,
+      StoredCart stored, LoadCompletionOperation.Output loaded, List<StoredPayment> approved,
+      TillApprovals.Approval approval) {
+    TillRegister register = till.register();
     long companyId = rc.companyId();
     long id = stored.id();
-    if (!approved.isEmpty()) {
-      throw new ConflictException("ORDER_HAS_PAYMENTS", "An order takes no payment yet: void its payments first");
-    }
     CompletingCart cart = loaded.cart();
+    Tendering.State state = Tendering.of(cart.total(), CheckoutViews.approved(approved));
+    BigDecimal deposit = money(state.kept().subtract(state.cashRounding()));
+    BigDecimal percent = register.minimumDepositPercent();
+    BigDecimal minimum = percent == null ? BigDecimal.ZERO
+        : money(cart.total().multiply(percent).movePointLeft(2));
+    Long depositApprover = null;
+    if (deposit.compareTo(minimum) < 0 && !rc.hasPermission(DEPOSIT_OVERRIDE)) {
+      if (approval == null) {
+        throw (ConflictException) new ConflictException("DEPOSIT_BELOW_MINIMUM", "The deposit of "
+            + deposit.toPlainString() + " is below the store's minimum of " + minimum.toPlainString()
+            + ": take more, or complete with an approval").param("minimum", minimum).param("deposit", deposit);
+      }
+      depositApprover = approvals.approver(uow, till, companyId, approval, DEPOSIT_OVERRIDE).id();
+    }
+    SessionAccounts accounts = deposit.signum() > 0
+        ? depositAccounts(uow, rc) : null;
+    Map<Long, BigDecimal> kept = deposit.signum() > 0 ? kept(register, approved, state, accounts) : Map.of();
     if (cart.customerId() == null || cart.customerId().equals(register.walkInCustomerId())) {
       throw new ConflictException("ORDER_CUSTOMER_REQUIRED", "An order is a customer's: choose them first");
     }
@@ -857,10 +900,112 @@ public class PosCheckoutService {
     }
     insertOrderLines.execute(uow, new InsertCustomerOrderLinesOperation.Input(companyId, orderId, lines, now,
         rc.userId()));
-    BigDecimal zero = BigDecimal.ZERO;
+    Long registerEntry = null;
+    Long entryId = null;
+    if (deposit.signum() > 0) {
+      Deposited d = takeDeposit(uow, rc, register, date, id, receiptNo, cart.customerId(), orderId, orderNo,
+          BigDecimal.ZERO, deposit, state, kept, accounts);
+      registerEntry = d.registerEntryId();
+      entryId = d.journalEntryId();
+    }
     completeCart.execute(uow, new CompleteCartOperation.Input(new PosCheckoutRepository.Completion(companyId, id,
-        receiptNo, date, now, tills.employee(rc), cart.customerId(), null, null, null, zero, zero, zero, null,
-        null, null, orderId, rc.userId()), rc.requestId()));
+        receiptNo, date, now, tills.employee(rc), cart.customerId(), null, entryId, registerEntry, state.kept(),
+        state.change(), state.cashRounding(), null, null, null, orderId, deposit.signum() > 0 ? deposit : null,
+        depositApprover, rc.userId()), rc.requestId()));
+    return receiptNo;
+  }
+
+  /** What taking a deposit wrote: the tenders' GL entry (null when nothing moved) and the register entry. */
+  private record Deposited(Long journalEntryId, long registerEntryId) {
+  }
+
+  /**
+   * A deposit taken on a customer order (§33.15 step 9d2): its DEPOSIT entry
+   * in the customer ledger, the tenders' GL entry against the deposits
+   * account, a register entry (depositTaken, what was paid, the change and
+   * the rounding; no sale), the order's deposits raised. The caller holds
+   * the order (a new one, or locked).
+   */
+  private Deposited takeDeposit(UnitOfWork uow, RequestContext rc, TillRegister register, LocalDate date, long id,
+      String receiptNo, long customerId, long orderId, String orderNo, BigDecimal before, BigDecimal deposit,
+      Tendering.State state, Map<Long, BigDecimal> kept, SessionAccounts accounts) {
+    long ledgerEntry = sales.recordDeposit(uow, rc, new SalesApi.Deposit(customerId, date,
+        RegisterSourceType.POS_TRANSACTION, id, receiptNo, deposit, orderId));
+    JournalEntryRef entry = postTenders(uow, rc, register, CheckoutJournal.tenders(date, id, receiptNo,
+        "a deposit on customer order " + orderNo, kept, state.cashRounding(), accounts.roundingAccountId(),
+        Map.of(accounts.depositsAccountId(), deposit)));
+    List<SalesApi.RegisterLink> links = new ArrayList<>();
+    if (entry != null) {
+      links.add(new SalesApi.RegisterLink(RegisterLinkKind.GL_ENTRY, entry.id(), entry.entryNo()));
+    }
+    links.add(new SalesApi.RegisterLink(RegisterLinkKind.CUSTOMER_LEDGER_ENTRY, ledgerEntry, receiptNo));
+    BigDecimal zero = BigDecimal.ZERO;
+    long registerEntry = sales.register(uow, rc, new SalesApi.RegisterEntry(date,
+        RegisterSourceType.POS_TRANSACTION, id, receiptNo, customerId, orderId, orderNo, register.storeSiteId(),
+        rc.userId(), new SalesApi.RegisterAmounts(zero, zero, zero, zero, zero, deposit, zero, state.kept(),
+            state.change(), state.cashRounding(), zero), links));
+    addDeposit.execute(uow, new AddDepositOperation.Input(rc.companyId(), orderId, before, deposit, receiptNo,
+        clock.instant(), rc.userId(), rc.requestId()));
+    return new Deposited(entry == null ? null : entry.id(), registerEntry);
+  }
+
+  /** The POS setup's accounts, the deposits account required (409 POS_SETUP_INCOMPLETE, param missing). */
+  private SessionAccounts depositAccounts(UnitOfWork uow, RequestContext rc) {
+    SessionAccounts accounts = loadAccounts.execute(uow, new LoadSessionAccountsOperation.Input(rc.companyId()));
+    if (accounts.depositsAccountId() == null) {
+      throw (ConflictException) new ConflictException("POS_SETUP_INCOMPLETE",
+          "The POS setup lacks the account deposits post to: depositsAccountId")
+          .param("missing", List.of(PosSetup.DEPOSITS_ACCOUNT_ID.name()));
+    }
+    return accounts;
+  }
+
+  /**
+   * A cart paying on a customer order completed (§33.15 step 9d2): paid in
+   * full (409 BALANCE_DUE), the order locked and checked again (409
+   * CUSTOMER_ORDER_NOT_OPEN, ORDER_OTHER_CUSTOMER, DEPOSIT_EXCEEDS_BALANCE with param
+   * balance), its receipt numbered, then the deposit taken as an order's
+   * cart takes one (takeDeposit). Returns the receipt number.
+   */
+  private String completeOrderPayment(UnitOfWork uow, RequestContext rc, TillRegister register,
+      StoredSession session, StoredCart cart) {
+    long id = cart.id();
+    List<StoredPayment> approved = payments(uow, rc, id).stream()
+        .filter(p -> p.status() == PaymentStatus.APPROVED).toList();
+    Tendering.State state = Tendering.of(cart.total(), CheckoutViews.approved(approved));
+    if (!state.settled()) {
+      throw (ConflictException) new ConflictException("BALANCE_DUE", "The cart isn't paid: "
+          + state.balance().toPlainString() + " is left").param("balance", state.balance())
+          .param("cashDue", state.cashDue());
+    }
+    PosCustomerOrderRepository.OrderToPay order = findOrderToPay.execute(uow, new FindOrderToPayOperation.Input(
+        rc.companyId(), cart.depositOrderId(), true))
+        .orElseThrow(() -> new ConflictException("CUSTOMER_ORDER_NOT_OPEN", "The customer order is gone"));
+    BigDecimal deposit = cart.orderPayment();
+    if (order.status() != CustomerOrderStatus.OPEN) {
+      throw (ConflictException) new ConflictException("CUSTOMER_ORDER_NOT_OPEN", "Customer order " + order.orderNo()
+          + " takes no more deposits").param("orderNo", order.orderNo());
+    }
+    if (cart.customerId() == null || cart.customerId() != order.customerId()) {
+      throw (ConflictException) new ConflictException("ORDER_OTHER_CUSTOMER", "Customer order "
+          + order.orderNo() + " is another customer's").param("orderNo", order.orderNo());
+    }
+    if (deposit.compareTo(order.balance()) > 0) {
+      throw (ConflictException) new ConflictException("DEPOSIT_EXCEEDS_BALANCE", "Only "
+          + order.balance().toPlainString() + " is left to pay on customer order " + order.orderNo())
+          .param("balance", order.balance()).param("orderNo", order.orderNo());
+    }
+    SessionAccounts accounts = depositAccounts(uow, rc);
+    Map<Long, BigDecimal> kept = kept(register, approved, state, accounts);
+    LocalDate date = session.businessDate();
+    String receiptNo = numbers.next(uow, NumberRequest.of(rc.companyId(), RECEIPT_TYPE)
+        .param(RECEIPT_REGISTER, String.valueOf(register.id())));
+    Deposited d = takeDeposit(uow, rc, register, date, id, receiptNo, order.customerId(), order.id(),
+        order.orderNo(), order.depositTotal(), deposit, state, kept, accounts);
+    completeCart.execute(uow, new CompleteCartOperation.Input(new PosCheckoutRepository.Completion(
+        rc.companyId(), id, receiptNo, date, clock.instant(), tills.employee(rc), order.customerId(), null,
+        d.journalEntryId(), d.registerEntryId(), state.kept(), state.change(), state.cashRounding(), null, null,
+        null, order.id(), deposit, null, rc.userId()), rc.requestId()));
     return receiptNo;
   }
 

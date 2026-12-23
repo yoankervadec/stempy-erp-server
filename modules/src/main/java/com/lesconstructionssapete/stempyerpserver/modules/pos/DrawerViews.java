@@ -65,10 +65,14 @@ final class DrawerViews {
    * what returns gave back to it), and the payments on account, which are
    * not sales: counted in neither transactions nor total. Step 8b: the
    * carts with a tax exemption and their amount before tax (what was sold
-   * without the exempted taxes).
+   * without the exempted taxes). Step 9d2: the deposits taken on customer
+   * orders (at taking or later), which are not sales either; the order carts
+   * and the carts paying on an order count in neither transactions nor total,
+   * their change and cash rounding do.
    */
   record Sales(int transactions, BigDecimal total, BigDecimal changeGiven, BigDecimal cashRounding, Count returns,
-      Count postVoids, Count priceAdjustments, Count onAccount, Count accountPayments, Count taxExempt) {
+      Count postVoids, Count priceAdjustments, Count onAccount, Count accountPayments, Count taxExempt,
+      Count deposits) {
   }
 
   /** How many, and their amount. */
@@ -86,7 +90,7 @@ final class DrawerViews {
 
     static final Takings NONE = new Takings(new Sales(0, BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2),
         BigDecimal.ZERO.setScale(2), Count.NONE, Count.NONE, Count.NONE, Count.NONE, Count.NONE,
-        Count.NONE), Map.of(),
+        Count.NONE, Count.NONE), Map.of(),
         BigDecimal.ZERO.setScale(2));
 
     BigDecimal of(long tenderTypeId) {
@@ -160,7 +164,8 @@ final class DrawerViews {
         new Count(sales.postVoids(), money(sales.postVoidsTotal())), new Count(sales.priceAdjustments(),
             money(sales.priceAdjustmentsTotal())), new Count(sales.onAccount(), money(sales.onAccountTotal())),
         new Count(sales.accountPayments(), money(sales.accountPaymentsTotal())),
-        new Count(sales.taxExempt(), money(sales.taxExemptTotal()))), Map.copyOf(amounts),
+        new Count(sales.taxExempt(), money(sales.taxExemptTotal())),
+        new Count(sales.deposits(), money(sales.depositsTotal()))), Map.copyOf(amounts),
         money(cash.subtract(sales.changeGiven())));
   }
 

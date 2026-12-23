@@ -113,9 +113,14 @@ public final class LedgerApplications {
     return ok ? out : List.of();
   }
 
-  /** Whether {@code source} can settle some of {@code target}: the same customer, open the other way. */
+  /**
+   * Whether {@code source} can settle some of {@code target}: the same
+   * customer, open the other way, neither a deposit (held on its customer
+   * order, applied only by its invoices, §33.15 step 9e).
+   */
   public static boolean settles(Open source, Open target) {
-    return source.id() != target.id() && source.customerId() == target.customerId()
+    return source.type() != LedgerEntryType.DEPOSIT && target.type() != LedgerEntryType.DEPOSIT
+        && source.id() != target.id() && source.customerId() == target.customerId()
         && source.open().signum() != 0 && target.open().signum() != 0
         && source.open().signum() != target.open().signum();
   }

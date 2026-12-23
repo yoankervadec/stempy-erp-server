@@ -102,6 +102,22 @@ public interface SalesApi {
   long recordRefund(UnitOfWork uow, RequestContext rc, LedgerPayment payment);
 
   /**
+   * A deposit taken at the till on a customer order (§33.8, §33.15 step
+   * 9d2): a DEPOSIT entry below zero in the customer ledger, naming its
+   * order, open until the order's invoices apply it (step 9e). Deposits are
+   * held on their order, not on the account: the customer's balance, ageing,
+   * statements and applications leave them out (the caller's GL entry
+   * credits the deposits liability, not receivables). Returns its id.
+   * {@code deposit.amount()} above zero.
+   */
+  long recordDeposit(UnitOfWork uow, RequestContext rc, Deposit deposit);
+
+  /** A deposit to record, in the base currency; {@code sourceId} and {@code sourceNo} the POS transaction. */
+  record Deposit(long customerId, LocalDate date, RegisterSourceType sourceType, long sourceId, String sourceNo,
+      BigDecimal amount, long customerOrderId) {
+  }
+
+  /**
    * A payment on account taken at the till (§33.15 step 7d): a PAYMENT entry
    * below zero in the customer ledger ({@code payment.appliedToEntryId()}
    * ignored), applied to the customer's open entries, the oldest due date

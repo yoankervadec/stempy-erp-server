@@ -123,6 +123,17 @@ public class SalesApiService implements SalesApi {
   }
 
   @Override
+  public long recordDeposit(UnitOfWork uow, RequestContext rc, Deposit deposit) {
+    if (deposit.amount().signum() <= 0) {
+      throw new IllegalArgumentException("A deposit's amount is above zero: " + deposit.amount());
+    }
+    return recordLedgerEntry.execute(uow, new CustomerLedgerRepository.NewEntry(rc.companyId(),
+        deposit.customerId(), deposit.date(), null, LedgerEntryType.DEPOSIT, deposit.amount().negate(), null,
+        deposit.sourceType(), deposit.sourceId(), deposit.sourceNo(), deposit.customerOrderId(), null,
+        clock.instant(), rc.userId()));
+  }
+
+  @Override
   public long recordPayment(UnitOfWork uow, RequestContext rc, LedgerPayment payment) {
     if (payment.amount().signum() <= 0) {
       throw new IllegalArgumentException("A payment's amount is above zero: " + payment.amount());

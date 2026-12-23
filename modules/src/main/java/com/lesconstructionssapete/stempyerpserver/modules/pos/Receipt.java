@@ -49,10 +49,14 @@ public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String l
 
   /**
    * A customer order (§33.15 step 9d1): its number, picked up or delivered
-   * (and where), and when the customer wants it (null: not said).
+   * (and where), and when the customer wants it (null: not said). Step 9d2:
+   * payment true for a cart paying on the order (no lines), the deposit this
+   * receipt took, the order's deposits up to it and what is left to pay on
+   * the order then (all three null when no deposit was taken).
    */
   public record CustomerOrder(String orderNo, Fulfillment fulfillment, LocalDate requestedDate,
-      List<String> deliveryAddress) {
+      List<String> deliveryAddress, boolean payment, BigDecimal deposit, BigDecimal depositsToDate,
+      BigDecimal balance) {
   }
 
   /** Not from a quote. */

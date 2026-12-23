@@ -633,6 +633,10 @@ public class PosCartService {
           throw new ConflictException("ACCOUNT_PAYMENT_RECEIPT", "Receipt " + original.receiptNo()
               + " took a payment on account: only a sale is post-voided");
         }
+        if (original.customerOrder()) { // §33.15 steps 9d1, 9d2: cancelling an order comes with 9f
+          throw new ConflictException("ORDER_RECEIPT", "Receipt " + original.receiptNo()
+              + " took a customer order or a deposit on one: only a sale is post-voided");
+        }
         if (original.hasReturns()) {
           throw new ConflictException("NOT_A_SALE", "Receipt " + original.receiptNo()
               + " brought goods back: only a sale is post-voided");
@@ -698,7 +702,7 @@ public class PosCartService {
       if (cart.isQuote()) {
         throw new ConflictException("CART_IS_QUOTE", "The cart is a quote: save the quote instead");
       }
-      if (cart.lines() == 0 && !cart.isAccountPayment()) {
+      if (cart.lines() == 0 && !cart.isAccountPayment() && !cart.isOrderPayment()) {
         throw new ConflictException("EMPTY_CART", "The cart has no lines: void it instead");
       }
       changeStatus.execute(uow, new ChangeCartStatusOperation.Input(rc.companyId(), cart, Change.SUSPEND, null,

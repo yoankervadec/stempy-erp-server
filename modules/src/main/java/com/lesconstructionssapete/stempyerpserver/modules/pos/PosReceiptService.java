@@ -393,7 +393,10 @@ public class PosReceiptService {
         gift || s.taxExemptionName() == null ? null
             : new Receipt.TaxExemption(s.taxExemptionName(), s.taxExemptionNumber(), s.taxExemptionHolder()),
         quote ? null : s.quoteNo(), order ? new Receipt.CustomerOrder(s.customerOrderNo(), s.fulfillment(),
-            s.requestedDate(), s.fulfillment() == Fulfillment.DELIVERY ? s.deliveryAddress() : List.of()) : null);
+            s.requestedDate(), s.fulfillment() == Fulfillment.DELIVERY ? s.deliveryAddress() : List.of(),
+            s.orderPayment() != null, s.depositAmount() == null ? null : money(s.depositAmount()),
+            s.depositAmount() == null ? null : money(s.depositsToDate()),
+            s.depositAmount() == null ? null : money(s.orderTotal().subtract(s.depositsToDate()))) : null);
   }
 
   private static void tax(List<Receipt.Tax> taxes, ReceiptLayout.Labels labels, String code, String number,

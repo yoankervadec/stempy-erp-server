@@ -34,7 +34,12 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.DeviceKeys;
  * receipt, the drawer's sales without it, the sales orders closed only with
  * it; a delivery taxed where it goes; the refusals (no customer, a quote too,
  * a return, a location not sellable or of another site, a delivery without
- * its address, order fields on a sale). Planks at 10.00, taxed in Quebec.
+ * its address, order fields on a sale). Step 9d2: a deposit taken with the
+ * order, below the store's minimum only with an approval, never on account;
+ * a later deposit from a cart of its own, up to what is left; the ledger's
+ * DEPOSIT entries out of the customer's balance, the deposits account
+ * credited, the X report's deposits, the receipts, the post-void refusal.
+ * Planks at 10.00, taxed in Quebec.
  */
 class PosCustomerOrdersMySqlTest {
 
@@ -52,8 +57,8 @@ class PosCustomerOrdersMySqlTest {
   private static MySqlTestStack stack;
   private static String admin;
   private static long mill, town, walkIn, supervisor, cashierRole, cad, plank;
-  private static long till;
-  private static long cash;
+  private static long till, deposits;
+  private static long cash, onAccount;
   private static int codes;
 
   @BeforeAll
@@ -68,6 +73,8 @@ class PosCustomerOrdersMySqlTest {
         .formatted(LocalDate.now().withDayOfYear(1)), admin));
     till = stack.idOf("gl_accounts", "account_no", ACME, "1015");
     cash = stack.idOf("tender_types", ACME, "CASH");
+    onAccount = stack.idOf("tender_types", ACME, "ACCOUNT");
+    deposits = stack.idOf("gl_accounts", "account_no", ACME, "2400");
     ok(201, send("POST", "/pricing/reason-codes", "{\"code\": \"MISTAKE\", \"name\": \"Mistake\", \"kind\": \"VOID\"}",
         admin));
     supervisor = stack.idOf("pos_roles", ACME, "SUPERVISOR");
@@ -151,12 +158,12 @@ class PosCustomerOrdersMySqlTest {
     assertEquals("CA-QC", order.get("placeOfSupply").asText());
     assertEquals(MILL_SHED, order.get("lines").get(1).get("locationId").asLong());
     assertEquals("80.48", money(order.get("total"))); // 70.00 taxed
-    assertCode(409, "CART_IS_ORDER", pos("POST", CARTS + "/" + id + "/payments", t, pay(cash, "80.48")));
 
-    // completed, nothing paid: the customer order and a sales order per source
+    // completed, nothing paid (the store asks no minimum deposit): the customer order and a sales order per source
     JsonNode done = ok(200, pos("POST", CARTS + "/" + id + "/complete", t, "{}")).get("cart");
     assertEquals("COMPLETED", done.get("status").asText());
     assertTrue(done.get("invoiceId").isNull() && done.get("registerEntryId").isNull(), done.toString());
+    assertTrue(done.get("depositAmount").isNull(), done.toString());
     long orderId = done.get("customerOrderId").asLong();
     JsonNode co = ok(200, send("GET", PosModule.CUSTOMER_ORDERS_PATH + "/" + orderId, null, admin));
     String orderNo = co.get("orderNo").asText();
@@ -287,7 +294,124 @@ class PosCustomerOrdersMySqlTest {
     ok(200, pos("POST", CARTS + "/" + id + "/payments", t, pay(cash, "23.00")));
   }
 
+  @Test
+  void depositsAreTakenWithTheOrderAndLater() throws Exception {
+    // the town store asks 20% down
+    JsonNode store = ok(200, send("GET", PosModule.STORES_PATH + "/" + town, null, admin));
+    ok(200, send("PATCH", PosModule.STORES_PATH + "/" + town, "{\"version\": %d, \"minimumDepositPercent\": \"20\"}"
+        .formatted(store.get("version").asLong()), admin));
+    long customer = customer("Shed builder");
+    Till boss = openTill(supervisor, TOWN_SITE, town, "TOWN");
+    Till t = openTill(cashierRole, TOWN_SITE, town, "TOWN");
+    long id = cart(t, customer, "10");
+    JsonNode order = ok(200, pos("PATCH", CARTS + "/" + id, t, "{\"version\": %d, \"isOrder\": true}"
+        .formatted(cartOf(t, id).get("version").asLong()))).get("cart");
+    assertEquals("114.98", money(order.get("total"))); // 100.00 taxed: 23.00 is the minimum
+
+    // never on account; 20.00 is below the minimum: an approval
+    assertEquals(List.of("tenderTypeId:NOT_ON_ACCOUNT"), errors(pos("POST", CARTS + "/" + id + "/payments", t,
+        pay(onAccount, "20.00"))));
+    ok(200, pos("POST", CARTS + "/" + id + "/payments", t, pay(cash, "20.00")));
+    HttpResponse<String> below = pos("POST", CARTS + "/" + id + "/complete", t, "{}");
+    assertCode(409, "DEPOSIT_BELOW_MINIMUM", below);
+    assertTrue(below.body().contains("23,00"), below.body()); // the minimum, in the detail
+    JsonNode done = ok(200, pos("POST", CARTS + "/" + id + "/complete", t, """
+        {"approval": {"employeeNo": "%s", "pin": "%s"}}""".formatted(boss.employeeNo(), PIN))).get("cart");
+    assertEquals("20.00", money(done.get("depositAmount")));
+    assertEquals(boss.employeeId(), done.get("depositApprovedByEmployeeId").asLong());
+    assertEquals("20.00", money(done.get("paidAmount")));
+    assertTrue(done.get("invoiceId").isNull(), done.toString());
+    assertFalse(done.get("registerEntryId").isNull(), done.toString());
+    long orderId = done.get("customerOrderId").asLong();
+    assertEquals("20.00", money(ok(200, send("GET", PosModule.CUSTOMER_ORDERS_PATH + "/" + orderId, null, admin))
+        .get("depositTotal")));
+    assertEntry(done.get("journalEntryId").asLong(), Map.of(till, "20.00"), Map.of(deposits, "20.00"));
+    // in the ledger, but not owed: the customer's balance leaves it out
+    assertEquals(List.of("DEPOSIT:-20.00"), ledger(customer));
+    assertEquals("0.00", money(ok(200, send("GET", "/sales/reports/customer-balance?customerId=" + customer, null,
+        admin)).get("balance")));
+    String receipt = ok(200, pos("POST", CARTS + "/" + id + "/receipts", t, "{\"language\": \"en\"}"))
+        .get("layout").get("plain").asText();
+    for (String expected : List.of("Deposit", "Deposits to date", "Left to pay", "94.98")) {
+      assertTrue(receipt.contains(expected), expected + " in\n" + receipt);
+    }
+    assertCode(409, "ORDER_RECEIPT", pos("POST", PosReturnController.RECEIPTS_PATH + "/" + id + "/post-void",
+        signIn(t, supervisor),
+        "{\"reasonCode\": \"MISTAKE\"}"));
+
+    // later, at another till: a cart of its own, up to what is left, the order's customer's
+    long other = customer("Someone else");
+    assertEquals(List.of("orderPayment:DEPOSIT_EXCEEDS_BALANCE"), errors(pos("POST", CARTS, boss, """
+        {"customerId": %d, "depositOrderId": %d, "orderPayment": "95.00"}""".formatted(customer, orderId))));
+    assertEquals(List.of("customerId:ORDER_OTHER_CUSTOMER"), errors(pos("POST", CARTS, boss, """
+        {"customerId": %d, "depositOrderId": %d, "orderPayment": "50.00"}""".formatted(other, orderId))));
+    long later = id(ok(201, pos("POST", CARTS, boss, """
+        {"depositOrderId": %d, "orderPayment": "50.00"}""".formatted(orderId))).get("cart"));
+    JsonNode paying = cartOf(boss, later);
+    assertEquals(customer, paying.get("customerId").asLong()); // the order's
+    assertEquals("50.00", money(paying.get("total")));
+    assertEquals(List.of("tenderTypeId:NOT_ON_ACCOUNT"), errors(pos("POST", CARTS + "/" + later + "/payments",
+        boss, pay(onAccount, "50.00"))));
+    assertCode(409, "BALANCE_DUE", pos("POST", CARTS + "/" + later + "/complete", boss, "{}"));
+    ok(200, pos("POST", CARTS + "/" + later + "/payments", boss, pay(cash, "60.00")));
+    JsonNode paid = ok(200, pos("POST", CARTS + "/" + later + "/complete", boss, "{}")).get("cart");
+    assertEquals("50.00", money(paid.get("depositAmount")));
+    assertEquals("10.00", money(paid.get("changeGiven")));
+    assertEquals(orderId, paid.get("customerOrderId").asLong());
+    assertEntry(paid.get("journalEntryId").asLong(), Map.of(till, "50.00"), Map.of(deposits, "50.00"));
+    assertEquals("70.00", money(ok(200, send("GET", PosModule.CUSTOMER_ORDERS_PATH + "/" + orderId, null, admin))
+        .get("depositTotal")));
+    assertEquals(List.of("DEPOSIT:-20.00", "DEPOSIT:-50.00"), ledger(customer));
+    receipt = ok(200, pos("POST", CARTS + "/" + later + "/receipts", boss, "{\"language\": \"en\"}"))
+        .get("layout").get("plain").asText();
+    for (String expected : List.of("Payment on the order", "Deposits to date", "70.00", "44.98")) {
+      assertTrue(receipt.contains(expected), expected + " in\n" + receipt);
+    }
+    // the first receipt, printed again, still stands where it stood
+    receipt = ok(200, pos("POST", CARTS + "/" + id + "/receipts", boss, "{\"language\": \"en\"}"))
+        .get("layout").get("plain").asText();
+    assertTrue(receipt.contains("94.98"), receipt);
+
+    // the X report: a deposit, no sale; the drawer holds the 50.00 kept
+    JsonNode x = ok(200, pos("GET", DRAWER + "/x-report", boss, null));
+    assertEquals(0, x.get("sales").get("transactions").asInt(), x.toString());
+    assertEquals(1, x.get("sales").get("deposits").get("transactions").asInt(), x.toString());
+    assertEquals("50.00", money(x.get("sales").get("deposits").get("total")));
+    assertEquals("10.00", money(x.get("sales").get("changeGiven")));
+  }
+
   // ---- helpers ----
+
+  /** A customer's ledger entries in order: type and amount. */
+  private static List<String> ledger(long customerId) throws Exception {
+    List<String> out = new ArrayList<>();
+    ok(200, send("QUERY", com.lesconstructionssapete.stempyerpserver.modules.sales.SalesModule.LEDGER_PATH, """
+        {"where": {"field": "customerId", "op": "equals", "value": %d}, "sort": [{"field": "id"}]}"""
+        .formatted(customerId), admin)).get("data").forEach(e -> out.add(e.get("entryType").asText() + ":"
+            + money(e.get("amount"))));
+    return out;
+  }
+
+  /** The entry's debits and credits by account. */
+  private static void assertEntry(long entryId, Map<Long, String> debits, Map<Long, String> credits)
+      throws Exception {
+    JsonNode entry = ok(200, send("GET", "/gl/journal-entries/" + entryId, null, admin));
+    Map<Long, String> d = new java.util.HashMap<>(), c = new java.util.HashMap<>();
+    entry.get("lines").forEach(l -> {
+      BigDecimal debit = new BigDecimal(l.get("debit").asText());
+      BigDecimal credit = new BigDecimal(l.get("credit").asText());
+      if (debit.signum() != 0) {
+        d.merge(l.get("accountId").asLong(), debit.setScale(2).toPlainString(), (a, b) -> new BigDecimal(a)
+            .add(new BigDecimal(b)).toPlainString());
+      }
+      if (credit.signum() != 0) {
+        c.merge(l.get("accountId").asLong(), credit.setScale(2).toPlainString(), (a, b) -> new BigDecimal(a)
+            .add(new BigDecimal(b)).toPlainString());
+      }
+    });
+    assertEquals(debits, d, entry.toString());
+    assertEquals(credits, c, entry.toString());
+  }
 
   private record Till(long workstationId, String key, long registerId, String token, long employeeId,
       String employeeNo, long site, String storeUser) {

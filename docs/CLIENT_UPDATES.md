@@ -7,13 +7,27 @@ keeps it).
 
 ---
 
-## 2026-12-23 (latest): customer orders at the till (step 9d1)
+## 2026-12-23 (latest): deposits on customer orders (step 9d2)
+
+POS step 9d2. Full contract in API_GUIDE §13w; design in ARCHITECTURE §33.8 and §33.15 step 9d2.
+
+- **Pay on an order's cart**: Pay works again while "Order" is on (any tender but on account: `422 NOT_ON_ACCOUNT`).
+  What is paid when it completes is the deposit; it doesn't have to cover the total.
+- **The minimum**: below the store's `minimumDepositPercent`, **Take order** answers `409 DEPOSIT_BELOW_MINIMUM`
+  (params `minimum`, `deposit`): ask for an approval (`approval: {employeeNo, pin}` in the complete body) or more money.
+- **A deposit later**: a "Pay on an order" action: `POST /pos/carts {"depositOrderId", "orderPayment"}` (the customer
+  comes from the order), pay it in full, complete it. Show `DEPOSIT_EXCEEDS_BALANCE` with its `balance`.
+- **X and Z**: a new `sales.deposits` count and total.
+- **Receipts**: the deposit, deposits to date and what is left print on their own; post-void is refused on these
+  receipts (`409 ORDER_RECEIPT`): hide it.
+
+## 2026-12-23: customer orders at the till (step 9d1)
 
 POS step 9d1. Full contract in API_GUIDE §13v; design in ARCHITECTURE §33.8 and §33.15 step 9d1.
 
 - **An "Order" toggle on the cart**: `PATCH /pos/carts/{id} {"version", "isOrder": true}`. It needs a customer (not
-  the walk-in) and sale lines only, and can't be on with "Quote". While it is on, hide Pay (`409 CART_IS_ORDER`) and
-  show **Take order**: `POST /pos/carts/{id}/complete`, nothing to pay (deposits come with 9d2).
+  the walk-in) and sale lines only, and can't be on with "Quote". While it is on, show **Take order**:
+  `POST /pos/carts/{id}/complete`; what was paid first is its deposit (9d2, above).
 - **Pickup or delivery**: `fulfillment` `PICKUP` (default) or `DELIVERY`, a `requestedDate`, and for a delivery the
   `delivery*` address (prefilled from the customer). A delivery is taxed at its province: the totals change.
 - **A source per line**: a line's `locationId`, a sellable location of the store's site (`InventoryApi` locations of

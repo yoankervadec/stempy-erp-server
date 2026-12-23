@@ -47,6 +47,9 @@ public class CompleteCartOperation implements Operation<CompleteCartOperation.In
     changes.put(PosTransaction.PAID_AMOUNT.name(), new FieldChange(null, c.paidAmount().toPlainString()));
     changes.put(PosTransaction.COMPLETED_BY_EMPLOYEE_ID.name(), new FieldChange(null,
         String.valueOf(c.employeeId())));
+    if (c.depositAmount() != null) {
+      changes.put(PosTransaction.DEPOSIT_AMOUNT.name(), new FieldChange(null, c.depositAmount().toPlainString()));
+    }
     if (c.customerOrderId() != null) {
       changes.put(PosTransaction.CUSTOMER_ORDER_ID.name(), new FieldChange(null, String.valueOf(c.customerOrderId())));
     }

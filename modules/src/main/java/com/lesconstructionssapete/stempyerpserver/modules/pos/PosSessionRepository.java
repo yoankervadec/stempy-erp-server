@@ -24,7 +24,8 @@ public class PosSessionRepository {
   /** A live register and its live store. */
   public record TillRegister(long id, String code, String name, boolean isEnabled, boolean hasCashDrawer,
       Long cashAccountId, long storeId, String storeCode, String storeName, long storeSiteId,
-      boolean storeIsEnabled, long walkInCustomerId, Long storeDimensionValueId, BigDecimal chequeLimit) {
+      boolean storeIsEnabled, long walkInCustomerId, Long storeDimensionValueId, BigDecimal chequeLimit,
+      BigDecimal minimumDepositPercent) {
   }
 
   public record StoredSession(long id, long version, long registerId, int sessionNo, SessionStatus status,
@@ -48,7 +49,8 @@ public class PosSessionRepository {
   }
 
   /** The POS setup's accounts a session posts to; both null without a setup. */
-  public record SessionAccounts(Long safeAccountId, Long overShortAccountId, Long roundingAccountId) {
+  public record SessionAccounts(Long safeAccountId, Long overShortAccountId, Long roundingAccountId,
+      Long depositsAccountId) {
   }
 
   // ---- registers ----
@@ -59,7 +61,7 @@ public class PosSessionRepository {
     return Jdbc.queryFirst(uow, """
         SELECT r.id, r.code, r.name, r.is_enabled, r.has_cash_drawer, r.cash_account_id, r.store_id,
                s.code AS store_code, s.name AS store_name, s.site_id, s.is_enabled AS store_is_enabled,
-               s.walk_in_customer_id, s.gl_dimension_value_id, s.cheque_limit
+               s.walk_in_customer_id, s.gl_dimension_value_id, s.cheque_limit, s.minimum_deposit_percent
         FROM pos_registers r JOIN pos_stores s ON s.company_id = r.company_id AND s.id = r.store_id
         WHERE r.company_id = ? AND r.workstation_id = ? AND r.deleted_at IS NULL AND s.deleted_at IS NULL"""
         + (lock ? " FOR UPDATE" : ""),
@@ -71,7 +73,7 @@ public class PosSessionRepository {
     return Jdbc.queryFirst(uow, """
         SELECT r.id, r.code, r.name, r.is_enabled, r.has_cash_drawer, r.cash_account_id, r.store_id,
                s.code AS store_code, s.name AS store_name, s.site_id, s.is_enabled AS store_is_enabled,
-               s.walk_in_customer_id, s.gl_dimension_value_id, s.cheque_limit
+               s.walk_in_customer_id, s.gl_dimension_value_id, s.cheque_limit, s.minimum_deposit_percent
         FROM pos_registers r JOIN pos_stores s ON s.company_id = r.company_id AND s.id = r.store_id
         WHERE r.company_id = ? AND r.id = ?""",
         PosSessionRepository::register, companyId, registerId);
@@ -221,8 +223,8 @@ public class PosSessionRepository {
   public SessionAccounts accounts(UnitOfWork uow, long companyId) {
     return Select.from(PosSetup.DEF).first(uow, companyId)
         .map(s -> new SessionAccounts(PosSetup.SAFE_ACCOUNT_ID.get(s), PosSetup.OVER_SHORT_ACCOUNT_ID.get(s),
-            PosSetup.ROUNDING_ACCOUNT_ID.get(s)))
-        .orElse(new SessionAccounts(null, null, null));
+            PosSetup.ROUNDING_ACCOUNT_ID.get(s), PosSetup.DEPOSITS_ACCOUNT_ID.get(s)))
+        .orElse(new SessionAccounts(null, null, null, null));
   }
 
   // ---- mapping ----
@@ -232,7 +234,8 @@ public class PosSessionRepository {
         rs.getBoolean("is_enabled"), rs.getBoolean("has_cash_drawer"), rs.getObject("cash_account_id", Long.class),
         rs.getLong("store_id"), rs.getString("store_code"), rs.getString("store_name"), rs.getLong("site_id"),
         rs.getBoolean("store_is_enabled"), rs.getLong("walk_in_customer_id"),
-        rs.getObject("gl_dimension_value_id", Long.class), rs.getBigDecimal("cheque_limit"));
+        rs.getObject("gl_dimension_value_id", Long.class), rs.getBigDecimal("cheque_limit"),
+        rs.getBigDecimal("minimum_deposit_percent"));
   }
 
   private static StoredSession session(PosSession s) {

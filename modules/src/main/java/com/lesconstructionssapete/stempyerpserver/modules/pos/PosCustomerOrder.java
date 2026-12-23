@@ -108,6 +108,10 @@ public final class PosCustomerOrder extends StandardEntity {
   public static final Field<PosCustomerOrder, BigDecimal> TOTAL = DEF.amount("total", "total", o -> o.total,
       (o, v) -> o.total = v).readOnly();
 
+  /** What its deposits came to (§33.15 step 9d2), kept as each is taken. */
+  public static final Field<PosCustomerOrder, BigDecimal> DEPOSIT_TOTAL = DEF.amount("depositTotal",
+      "deposit_total", o -> o.depositTotal, (o, v) -> o.depositTotal = v).readOnly();
+
   public static final Relation<PosCustomerOrder, Customer> CUSTOMER_REL = DEF.manyToOne("customer",
       () -> Customer.DEF, "customer_id");
   public static final Relation<PosCustomerOrder, PosStore> STORE_REL = DEF.manyToOne("store", () -> PosStore.DEF,
@@ -125,9 +129,10 @@ public final class PosCustomerOrder extends StandardEntity {
 
   static {
     for (Field<PosCustomerOrder, BigDecimal> f : List.of(DISCOUNT_AMOUNT, SUBTOTAL, LINE_DISCOUNT_TOTAL,
-        ORDER_DISCOUNT_TOTAL, GST_AMOUNT, HST_AMOUNT, QST_AMOUNT, PST_AMOUNT, TAX_TOTAL, TOTAL)) {
+        ORDER_DISCOUNT_TOTAL, GST_AMOUNT, HST_AMOUNT, QST_AMOUNT, PST_AMOUNT, TAX_TOTAL, TOTAL, DEPOSIT_TOTAL)) {
       f.money(CURRENCY_ID).rounded();
     }
+    DEPOSIT_TOTAL.defaultValue(BigDecimal.ZERO);
     DEF.titleField(ORDER_NO)
         .listColumns(ORDER_NO, STATUS, CUSTOMER_ID, STORE_ID, ORDER_DATE, FULFILLMENT, TOTAL)
         .defaultSort(SortKey.desc(DEF.id()));
@@ -167,4 +172,5 @@ public final class PosCustomerOrder extends StandardEntity {
   private BigDecimal pstAmount;
   private BigDecimal taxTotal;
   private BigDecimal total;
+  private BigDecimal depositTotal;
 }

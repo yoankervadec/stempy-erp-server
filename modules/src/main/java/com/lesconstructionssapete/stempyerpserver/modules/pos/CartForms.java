@@ -30,7 +30,7 @@ final class CartForms {
       "discountAmount", "discountReasonCode", "lines", "accountPayment", "taxExemptionCode", "taxExemptionNumber",
       "taxExemptionHolder", "isQuote", "isOrder", "fulfillment", "requestedDate", "deliveryAddressLine1",
       "deliveryAddressLine2", "deliveryCity", "deliveryProvinceCode", "deliveryPostalCode", "deliveryCountryCode",
-      TillApprovals.FIELD);
+      "depositOrderId", "orderPayment", TillApprovals.FIELD);
 
   private static final ObjectMapper JSON = JsonMapperFactory.newObjectMapper();
 

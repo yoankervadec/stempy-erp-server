@@ -136,6 +136,7 @@ class PosRolesMySqlTest {
 
     // what a POS role can name: the pos module's and this test's
     assertEquals(List.of("pos.account.overLimit", "pos.cash.drop", "pos.cash.noSale", "pos.cash.paidIn", "pos.cash.paidOut", "pos.cheque.overLimit",
+        "pos.customerOrder.depositOverride",
         "pos.price.adjust", "pos.price.historical", "pos.receipt.reprint", "pos.refund.otherTender", "pos.report.read", "pos.return.late", "pos.return.make",
         "pos.return.noReceipt", "pos.sale.make", "pos.session.close", "pos.session.open", REFUND, SELL,
         "pos.transaction.postVoid", "pos.transaction.void"), names(ok(200, send("GET", StaffModule.POS_PERMISSIONS_PATH, null,
@@ -196,6 +197,7 @@ class PosRolesMySqlTest {
     ok(200, send("PATCH", ROLES + "/" + cashier, "{\"version\": %d, \"isEnabled\": true, \"allPermissions\": true}"
         .formatted(role.get("version").asLong()), admin));
     Set<String> all = Set.of("pos.account.overLimit", "pos.cash.drop", "pos.cash.noSale", "pos.cash.paidIn", "pos.cash.paidOut", "pos.cheque.overLimit",
+        "pos.customerOrder.depositOverride",
         "pos.price.adjust", "pos.price.historical", "pos.receipt.reprint", "pos.refund.otherTender", "pos.report.read", "pos.return.late", "pos.return.make",
         "pos.return.noReceipt", "pos.sale.make", "pos.session.close", "pos.session.open", SELL, REFUND,
         "pos.transaction.postVoid", "pos.transaction.void");

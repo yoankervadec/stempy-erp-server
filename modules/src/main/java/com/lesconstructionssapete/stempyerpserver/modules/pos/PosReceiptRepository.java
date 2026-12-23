@@ -43,7 +43,8 @@ public class PosReceiptRepository {
       LocalDate accountDueDate, BigDecimal accountBalance, BigDecimal accountPayment, String taxExemptionName,
       String taxExemptionNumber, String taxExemptionHolder, Long customerId, String quoteNo, Instant quotedAt,
       Long quotedByEmployeeId, LocalDate quotedOn, String customerOrderNo, Fulfillment fulfillment,
-      LocalDate requestedDate, List<String> deliveryAddress) {
+      LocalDate requestedDate, List<String> deliveryAddress, BigDecimal orderPayment, BigDecimal depositAmount,
+      BigDecimal orderTotal, BigDecimal depositsToDate) {
   }
 
   /** A live line of a transaction, with its product's number and its unit's code. */
@@ -107,7 +108,12 @@ public class PosReceiptRepository {
                pv.receipt_no AS post_void_of, t.customer_id, t.quote_no, t.quoted_at, t.quoted_by_employee_id,
                t.quoted_on, cord.order_no AS customer_order_no, cord.fulfillment, cord.requested_date,
                cord.delivery_address_line1, cord.delivery_address_line2, cord.delivery_city,
-               cord.delivery_province_code, cord.delivery_postal_code
+               cord.delivery_province_code, cord.delivery_postal_code, t.order_payment, t.deposit_amount,
+               cord.total AS order_total,
+               (SELECT SUM(d.deposit_amount) FROM pos_transactions d
+                WHERE d.company_id = t.company_id AND d.customer_order_id = t.customer_order_id
+                  AND d.status = 'COMPLETED' AND d.deposit_amount IS NOT NULL
+                  AND d.completed_at <= t.completed_at) AS deposits_to_date
         FROM pos_transactions t
         LEFT JOIN pos_customer_orders cord ON cord.company_id = t.company_id AND cord.id = t.customer_order_id
         LEFT JOIN pos_transactions pv ON pv.company_id = t.company_id AND pv.id = t.post_void_of_id
@@ -300,7 +306,9 @@ public class PosReceiptRepository {
         rs.getObject("quoted_by_employee_id", Long.class), rs.getObject("quoted_on", LocalDate.class),
         rs.getString("customer_order_no"),
         rs.getString("fulfillment") == null ? null : Fulfillment.valueOf(rs.getString("fulfillment")),
-        rs.getObject("requested_date", LocalDate.class), deliveryAddress(rs));
+        rs.getObject("requested_date", LocalDate.class), deliveryAddress(rs), rs.getBigDecimal("order_payment"),
+        rs.getBigDecimal("deposit_amount"), rs.getBigDecimal("order_total"),
+        rs.getBigDecimal("deposits_to_date"));
   }
 
   /** A delivery's address as printed: its lines, the city with its province and postal code; empty for none. */
