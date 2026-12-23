@@ -85,6 +85,9 @@ public final class PostedSalesOrderLine extends StandardEntity {
       "posted_invoice_line_id", l -> l.postedInvoiceLineId, (l, v) -> l.postedInvoiceLineId = v).readOnly();
   public static final Field<PostedSalesOrderLine, Instant> POSTED_AT = DEF.instant("postedAt", "posted_at",
       l -> l.postedAt, (l, v) -> l.postedAt = v).readOnly();
+  /** Cancelled with its customer order line (§33.15 step 9f1): kept, never posted, nothing reserved. */
+  public static final Field<PostedSalesOrderLine, Instant> CANCELLED_AT = DEF.instant("cancelledAt", "cancelled_at",
+      l -> l.cancelledAt, (l, v) -> l.cancelledAt = v).readOnly();
 
   public static final Relation<PostedSalesOrderLine, PostedSalesInvoice> POSTED_INVOICE_REL = DEF.manyToOne(
       "postedInvoice", () -> PostedSalesInvoice.DEF, "posted_invoice_id");
@@ -131,4 +134,5 @@ public final class PostedSalesOrderLine extends StandardEntity {
   private Long postedInvoiceId;
   private Long postedInvoiceLineId;
   private Instant postedAt;
+  private Instant cancelledAt;
 }

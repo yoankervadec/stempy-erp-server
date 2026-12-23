@@ -28,5 +28,17 @@ public enum LedgerEntryType {
    * applications leave it out, as its money sits in the deposits liability,
    * not in receivables.
    */
-  DEPOSIT
+  DEPOSIT,
+  /**
+   * Money that left a customer order's deposits (§33.15 step 9f1): refunded
+   * in tenders, or moved to another order of the customer (a DEPOSIT there).
+   * Above zero, applied to the order's deposits, the oldest first; out of the
+   * account like a deposit.
+   */
+  DEPOSIT_RETURN;
+
+  /** A deposit or what left one: held on a customer order, not on the account. */
+  public boolean isDeposit() {
+    return this == DEPOSIT || this == DEPOSIT_RETURN;
+  }
 }

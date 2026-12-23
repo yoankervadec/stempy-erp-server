@@ -21,6 +21,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.C
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesOrderRepository.OrderForPosting;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesOrderRepository.OrderLine;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CheckOrderPostedOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CancelOrderLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CompleteOrderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LockOrderForPostingOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.MarkOrderLinesPostedOperation;
@@ -125,6 +126,7 @@ public class SalesOrderService extends SalesInvoiceService {
   private final CheckOrderPostedOperation checkPosted;
   private final CompleteOrderOperation complete;
   private final PlaceOrderOperation placeOrder;
+  private final CancelOrderLinesOperation cancelLines;
   private final EventBus eventBus;
   private final TaxApi taxes;
   private final Clock clock;
@@ -136,7 +138,8 @@ public class SalesOrderService extends SalesInvoiceService {
       LoadCreditOriginalsOperation loadOriginals, DocumentNumbers numbers, LoadOrderDemandOperation loadDemand,
       CurrencyResolver currencies, SalesPostingService posting, LockOrderForPostingOperation lockOrder,
       MarkOrderLinesPostedOperation markPosted, CheckOrderPostedOperation checkPosted,
-      CompleteOrderOperation complete, PlaceOrderOperation placeOrder, EventBus eventBus, Clock clock) {
+      CompleteOrderOperation complete, PlaceOrderOperation placeOrder, CancelOrderLinesOperation cancelLines,
+      EventBus eventBus, Clock clock) {
     super(customers, items, pricing, taxes, company, findInvoice, staff, inventory, findDefaultLocation,
         findDefaultPaymentDays, loadCreditedLines, loadOriginals, SalesOrder.ORDER_DATE.name(), false);
     this.uowFactory = uowFactory;
@@ -154,6 +157,7 @@ public class SalesOrderService extends SalesInvoiceService {
     this.checkPosted = checkPosted;
     this.complete = complete;
     this.placeOrder = placeOrder;
+    this.cancelLines = cancelLines;
     this.eventBus = eventBus;
     this.taxes = taxes;
     this.clock = clock;
@@ -407,6 +411,10 @@ public class SalesOrderService extends SalesInvoiceService {
         throw (ConflictException) new ConflictException("LINE_ALREADY_POSTED", "Line " + l.lineNo()
             + " of sales order " + order.orderNo() + " is already posted").param("lineNo", l.lineNo());
       }
+      if (l.cancelled()) {
+        throw (ConflictException) new ConflictException("LINE_CANCELLED", "Line " + l.lineNo()
+            + " of sales order " + order.orderNo() + " is cancelled").param("lineNo", l.lineNo());
+      }
       Money amount = Money.of(l.lineAmount(), currency);
       subtotal = subtotal.plus(amount);
       if (l.taxCategoryCode() != null) {
@@ -454,7 +462,7 @@ public class SalesOrderService extends SalesInvoiceService {
     Validation v = Validation.check();
     Set<Long> chosen = new LinkedHashSet<>();
     if (asked == null) {
-      order.lines().stream().filter(l -> l.postedInvoiceId() == null).forEach(l -> chosen.add(l.id()));
+      order.lines().stream().filter(OrderLine::open).forEach(l -> chosen.add(l.id()));
     } else {
       for (int k = 0; k < asked.size(); k++) {
         Integer i = indexOf.get(asked.get(k));
@@ -463,6 +471,9 @@ public class SalesOrderService extends SalesInvoiceService {
         } else if (order.lines().get(i).postedInvoiceId() != null) {
           v.add("lineIds[" + k + "]", "LINE_ALREADY_POSTED", "line " + order.lines().get(i).lineNo()
               + " is already posted", Validation.params("lineNo", order.lines().get(i).lineNo()));
+        } else if (order.lines().get(i).cancelled()) {
+          v.add("lineIds[" + k + "]", "LINE_CANCELLED", "line " + order.lines().get(i).lineNo()
+              + " is cancelled", Validation.params("lineNo", order.lines().get(i).lineNo()));
         }
       }
     }
@@ -523,10 +534,11 @@ public class SalesOrderService extends SalesInvoiceService {
     markPosted.execute(uow, new MarkOrderLinesPostedOperation.Input(companyId, orderId, outcome.invoiceId(),
         outcome.invoiceNo(), invoiceLines, now, rc.userId(), rc.requestId()));
     // the last lines: the order is done (§35.9)
-    boolean done = order.lines().stream().allMatch(l -> l.postedInvoiceId() != null || chosen.contains(l.id()));
-    if (done) {
-      complete.execute(uow, new CompleteOrderOperation.Input(companyId, orderId, SalesOrderStatus.POSTED, null, now,
-          rc.userId(), rc.requestId()));
+    boolean done = order.lines().stream().allMatch(l -> !l.open() || chosen.contains(l.id()));
+    if (done) { // lines cancelled with its customer order never went out: closed, not posted
+      boolean cancelled = order.lines().stream().anyMatch(OrderLine::cancelled);
+      complete.execute(uow, new CompleteOrderOperation.Input(companyId, orderId,
+          cancelled ? SalesOrderStatus.CLOSED : SalesOrderStatus.POSTED, null, now, rc.userId(), rc.requestId()));
     }
     // the posted lines' reservations went with their stock; what is left still wants its own (nothing once done)
     demand(uow, rc, orderId);
@@ -538,6 +550,56 @@ public class SalesOrderService extends SalesInvoiceService {
     }
     return new Posted(outcome.invoiceId(), outcome.invoiceNo(), outcome.total(), postedLines, done,
         outcome.depositApplied(), SalesPostingService.sale(outcome));
+  }
+
+  /**
+   * SalesApi.cancelOrderLines (§33.15 step 9f1): lines of an order of a
+   * customer order cancelled with it, what they reserved released; the
+   * order closed (CLOSED, the reason its close reason) once no line is left
+   * to post. 409 NOT_FOUND (no open order), PART_OF_A_CUSTOMER_ORDER (not a
+   * customer order's), NOT_A_LINE_OF_THE_ORDER, LINE_ALREADY_POSTED,
+   * LINE_CANCELLED. Returns whether the order is done.
+   */
+  boolean cancelLines(UnitOfWork uow, RequestContext rc, long orderId, List<Long> lineIds, String reason) {
+    long companyId = rc.companyId();
+    OrderForPosting order = lockOrder.execute(uow, new LockOrderForPostingOperation.Input(companyId, orderId))
+        .orElse(null);
+    if (order == null || !SalesOrderStatus.OPEN.name().equals(order.status())) {
+      throw new ConflictException("ORDER_NOT_OPEN", "Sales order " + orderId + " is not open");
+    }
+    if (order.customerOrderId() == null) {
+      throw new ConflictException("PART_OF_A_CUSTOMER_ORDER", "Only a customer order's lines are cancelled");
+    }
+    Map<Long, OrderLine> byId = new HashMap<>();
+    order.lines().forEach(l -> byId.put(l.id(), l));
+    Set<Long> chosen = new LinkedHashSet<>();
+    for (long lineId : lineIds) {
+      OrderLine l = byId.get(lineId);
+      if (l == null || !chosen.add(lineId)) {
+        throw (ConflictException) new ConflictException("NOT_A_LINE_OF_THE_ORDER", "Line " + lineId
+            + " is not a line of sales order " + order.orderNo()).param("orderNo", order.orderNo());
+      }
+      if (l.postedInvoiceId() != null) {
+        throw (ConflictException) new ConflictException("LINE_ALREADY_POSTED", "Line " + l.lineNo()
+            + " of sales order " + order.orderNo() + " is already posted").param("lineNo", l.lineNo());
+      }
+      if (l.cancelled()) {
+        throw (ConflictException) new ConflictException("LINE_CANCELLED", "Line " + l.lineNo()
+            + " of sales order " + order.orderNo() + " is cancelled").param("lineNo", l.lineNo());
+      }
+    }
+    Instant now = clock.instant();
+    String closeReason = reason == null ? null
+        : reason.length() > MAX_REASON ? reason.substring(0, MAX_REASON) : reason;
+    cancelLines.execute(uow, new CancelOrderLinesOperation.Input(companyId, orderId, List.copyOf(chosen),
+        closeReason, now, rc.userId(), rc.requestId()));
+    boolean done = order.lines().stream().allMatch(l -> !l.open() || chosen.contains(l.id()));
+    if (done) {
+      complete.execute(uow, new CompleteOrderOperation.Input(companyId, orderId, SalesOrderStatus.CLOSED,
+          closeReason, now, rc.userId(), rc.requestId()));
+    }
+    demand(uow, rc, orderId); // what is left still wants its own; nothing once done
+    return done;
   }
 
   // ---- closing (§33.15 step 9b3) ----

@@ -45,27 +45,34 @@ public class PosCustomerOrderRepository {
   }
 
   /**
-   * A customer order as a deposit on it or a pickup of it needs it (§33.15
-   * steps 9d2, 9e).
+   * A customer order as a deposit on it, a pickup or a change of it needs it
+   * (§33.15 steps 9d2, 9e, 9f1).
    *
-   * @param depositApplied what its deposits paid of its invoices so far
-   * @param fulfilledTotal what its lines posted so far came to as taken, taxes in
+   * @param depositApplied  what its deposits paid of its invoices so far
+   * @param fulfilledTotal  what its lines posted so far came to as taken, taxes in
+   * @param cancelledTotal  what its cancelled lines came to, taxes in
+   * @param depositRefunded what left its deposits: refunded, or transferred to another order
    */
   public record OrderToPay(long id, String orderNo, CustomerOrderStatus status, long customerId, BigDecimal total,
       BigDecimal depositTotal, long storeId, Fulfillment fulfillment, BigDecimal depositApplied,
-      BigDecimal fulfilledTotal) {
+      BigDecimal fulfilledTotal, BigDecimal cancelledTotal, BigDecimal depositRefunded) {
 
-    /**
-     * What is left to pay on it: its total less its deposits, less what its
-     * invoices took beyond them (the lines posted, less the deposits applied).
-     */
-    public BigDecimal balance() {
-      return total.subtract(depositTotal).subtract(fulfilledTotal.subtract(depositApplied));
+    /** What its open lines (neither fulfilled nor cancelled) come to, taxes in. */
+    public BigDecimal openTotal() {
+      return total.subtract(cancelledTotal).subtract(fulfilledTotal);
     }
 
-    /** What its deposits still hold, not applied yet. */
+    /**
+     * What is left to pay on it: its open lines less what its deposits hold
+     * (below zero: the deposits hold more than the open lines need).
+     */
+    public BigDecimal balance() {
+      return openTotal().subtract(depositsHeld());
+    }
+
+    /** What its deposits still hold: neither applied to its invoices nor given back. */
     public BigDecimal depositsHeld() {
-      return depositTotal.subtract(depositApplied);
+      return depositTotal.subtract(depositApplied).subtract(depositRefunded);
     }
 
     public boolean open() {
@@ -77,7 +84,7 @@ public class PosCustomerOrderRepository {
   public Optional<OrderToPay> orderToPay(UnitOfWork uow, long companyId, long orderId, boolean lock) {
     return Jdbc.queryFirst(uow, """
         SELECT o.id, o.order_no, o.status, o.customer_id, o.total, o.deposit_total, o.store_id, o.fulfillment,
-               o.deposit_applied,
+               o.deposit_applied, o.cancelled_total, o.deposit_refunded,
                (SELECT COALESCE(SUM(l.line_amount + l.tax_amount), 0) FROM pos_customer_order_lines l
                 WHERE l.company_id = o.company_id AND l.order_id = o.id AND l.invoice_id IS NOT NULL
                   AND l.deleted_at IS NULL) AS fulfilled_total
@@ -87,7 +94,8 @@ public class PosCustomerOrderRepository {
             CustomerOrderStatus.valueOf(rs.getString("status")), rs.getLong("customer_id"),
             rs.getBigDecimal("total"), rs.getBigDecimal("deposit_total"), rs.getLong("store_id"),
             Fulfillment.valueOf(rs.getString("fulfillment")), rs.getBigDecimal("deposit_applied"),
-            rs.getBigDecimal("fulfilled_total")),
+            rs.getBigDecimal("fulfilled_total"), rs.getBigDecimal("cancelled_total"),
+            rs.getBigDecimal("deposit_refunded")),
         companyId, orderId);
   }
 
@@ -101,18 +109,46 @@ public class PosCustomerOrderRepository {
   }
 
   /**
-   * A line of a customer order as a pickup sees it.
+   * A line of a customer order as a pickup or a change sees it.
    *
    * @param pickupTransactionId the cart holding it, or that took it; null: none
    * @param holderOpen          that cart is still OPEN or SUSPENDED
+   * @param changeTransactionId the change cart cancelling it, or that did; null: none
+   * @param changeHolderOpen    that cart is still OPEN or SUSPENDED
    */
   public record OrderLineToFulfil(long id, long lineNo, long productId, String description, BigDecimal quantity,
       String unitCode, BigDecimal unitPrice, BigDecimal lineAmount, BigDecimal taxAmount, long sourceLocationId,
       long salesOrderId, long salesOrderLineId, Long pickupTransactionId, boolean holderOpen, Long invoiceId,
-      String invoiceNo, LocalDate fulfilledOn) {
+      String invoiceNo, LocalDate fulfilledOn, Long changeTransactionId, boolean changeHolderOpen,
+      LocalDate cancelledOn, String cancelReasonCode) {
 
     public boolean fulfilled() {
       return invoiceId != null;
+    }
+
+    public boolean cancelled() {
+      return cancelledOn != null;
+    }
+
+    /** Neither fulfilled nor cancelled. */
+    public boolean open() {
+      return !fulfilled() && !cancelled();
+    }
+
+    /** What it comes to, taxes in. */
+    public BigDecimal amount() {
+      return lineAmount.add(taxAmount);
+    }
+
+    /** The open cart holding it other than {@code cartId}: a pickup or a change; null: none. */
+    public Long heldElsewhere(long cartId) {
+      if (holderOpen && pickupTransactionId != null && pickupTransactionId != cartId) {
+        return pickupTransactionId;
+      }
+      if (changeHolderOpen && changeTransactionId != null && changeTransactionId != cartId) {
+        return changeTransactionId;
+      }
+      return null;
     }
   }
 
@@ -120,10 +156,12 @@ public class PosCustomerOrderRepository {
       SELECT l.id, l.line_no, l.product_id, l.description, l.quantity, u.code AS unit_code, l.unit_price,
              l.line_amount, l.tax_amount, l.source_location_id, l.sales_order_id, l.sales_order_line_id,
              l.pickup_transaction_id, t.status IN ('OPEN', 'SUSPENDED') AS holder_open, l.invoice_id, l.invoice_no,
-             l.fulfilled_on
+             l.fulfilled_on, l.change_transaction_id, c.status IN ('OPEN', 'SUSPENDED') AS change_holder_open,
+             l.cancelled_on, l.cancel_reason_code
       FROM pos_customer_order_lines l
       JOIN units_of_measure u ON u.company_id = l.company_id AND u.id = l.unit_of_measure_id
       LEFT JOIN pos_transactions t ON t.company_id = l.company_id AND t.id = l.pickup_transaction_id
+      LEFT JOIN pos_transactions c ON c.company_id = l.company_id AND c.id = l.change_transaction_id
       """;
 
   private static OrderLineToFulfil lineToFulfil(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -133,7 +171,9 @@ public class PosCustomerOrderRepository {
         rs.getLong("source_location_id"), rs.getLong("sales_order_id"), rs.getLong("sales_order_line_id"),
         rs.getObject("pickup_transaction_id", Long.class), rs.getBoolean("holder_open"),
         rs.getObject("invoice_id", Long.class), rs.getString("invoice_no"),
-        rs.getObject("fulfilled_on", LocalDate.class));
+        rs.getObject("fulfilled_on", LocalDate.class), rs.getObject("change_transaction_id", Long.class),
+        rs.getBoolean("change_holder_open"), rs.getObject("cancelled_on", LocalDate.class),
+        rs.getString("cancel_reason_code"));
   }
 
   /** The order's live lines, by line number. */
@@ -150,13 +190,179 @@ public class PosCustomerOrderRepository {
         PosCustomerOrderRepository::lineToFulfil, companyId, transactionId);
   }
 
-  /** The lines the cart held and didn't take go back to the order: none held. */
+  /** The lines a change cart holds, or cancelled, by line number. */
+  public List<OrderLineToFulfil> changeLines(UnitOfWork uow, long companyId, long transactionId) {
+    return Jdbc.queryList(uow, LINE_SELECT + """
+        WHERE l.company_id = ? AND l.change_transaction_id = ? AND l.deleted_at IS NULL ORDER BY l.line_no""",
+        PosCustomerOrderRepository::lineToFulfil, companyId, transactionId);
+  }
+
+  /** The lines the cart held and didn't take, or didn't cancel, go back to the order: none held. */
   public void releaseLines(UnitOfWork uow, long companyId, long transactionId, Instant at, long userId) {
     Jdbc.update(uow, """
         UPDATE pos_customer_order_lines SET pickup_transaction_id = NULL, version = version + 1, updated_at = ?,
           updated_by = ?
         WHERE company_id = ? AND pickup_transaction_id = ? AND invoice_id IS NULL""",
         at, userId, companyId, transactionId);
+    Jdbc.update(uow, """
+        UPDATE pos_customer_order_lines SET change_transaction_id = NULL, version = version + 1, updated_at = ?,
+          updated_by = ?
+        WHERE company_id = ? AND change_transaction_id = ? AND cancelled_on IS NULL""",
+        at, userId, companyId, transactionId);
+  }
+
+  /** These lines held by the change cart, to cancel. */
+  public void holdChangeLines(UnitOfWork uow, long companyId, long transactionId, List<Long> lineIds, Instant at,
+      long userId) {
+    for (long lineId : lineIds) {
+      Jdbc.update(uow, """
+          UPDATE pos_customer_order_lines SET change_transaction_id = ?, version = version + 1, updated_at = ?,
+            updated_by = ?
+          WHERE company_id = ? AND id = ?""", transactionId, at, userId, companyId, lineId);
+    }
+  }
+
+  /**
+   * What a change cart does (§33.15 step 9f1), set by its route only: the
+   * order, the reason, what its cancelled lines come to, and what the
+   * order's deposits give back, refunded (the cart's total, below zero) or
+   * transferred. Null {@code orderId} clears it all.
+   */
+  public record ChangeAmounts(Long orderId, Long customerId, String reasonCode, BigDecimal cancelledTotal,
+      BigDecimal depositRefund, Long transferOrderId, BigDecimal transferAmount) {
+  }
+
+  public void setChange(UnitOfWork uow, long companyId, long transactionId, ChangeAmounts c, Instant at,
+      long userId) {
+    BigDecimal z = BigDecimal.ZERO;
+    BigDecimal total = c.depositRefund() == null ? z : c.depositRefund().negate();
+    int n = Jdbc.update(uow, """
+        UPDATE pos_transactions SET change_order_id = ?, customer_id = ?, change_reason_code = ?, cancelled_total = ?,
+          deposit_refund = ?, transfer_order_id = ?, transfer_amount = ?, subtotal = ?, gst_amount = ?,
+          hst_amount = ?, qst_amount = ?, pst_amount = ?, tax_total = ?, total = ?, version = version + 1,
+          updated_at = ?, updated_by = ?
+        WHERE company_id = ? AND id = ? AND status = 'OPEN'""", c.orderId(), c.customerId(), c.reasonCode(),
+        c.cancelledTotal(), c.depositRefund(), c.transferOrderId(), c.transferAmount(), z, z, z, z, z, z, total,
+        at, userId, companyId, transactionId);
+    if (n != 1) {
+      throw new IllegalStateException("Cart " + transactionId + " isn't open");
+    }
+  }
+
+  /** What a change cart does, as its route set it; empty for a cart that isn't a change. */
+  public Optional<ChangeAmounts> change(UnitOfWork uow, long companyId, long transactionId) {
+    return Jdbc.queryFirst(uow, """
+        SELECT change_order_id, customer_id, change_reason_code, cancelled_total, deposit_refund, transfer_order_id,
+               transfer_amount
+        FROM pos_transactions WHERE company_id = ? AND id = ? AND change_order_id IS NOT NULL""",
+        rs -> new ChangeAmounts(rs.getLong("change_order_id"), rs.getObject("customer_id", Long.class),
+            rs.getString("change_reason_code"), rs.getBigDecimal("cancelled_total"),
+            rs.getBigDecimal("deposit_refund"), rs.getObject("transfer_order_id", Long.class),
+            rs.getBigDecimal("transfer_amount")),
+        companyId, transactionId);
+  }
+
+  /** Who approved the change, when the cashier couldn't cancel. */
+  public void approveChange(UnitOfWork uow, long companyId, long transactionId, long employeeId) {
+    Jdbc.update(uow, """
+        UPDATE pos_transactions SET change_approved_by_employee_id = ? WHERE company_id = ? AND id = ?""",
+        employeeId, companyId, transactionId);
+  }
+
+  /** The change cart's lines cancelled on {@code date} for the reason; returns how many. */
+  public int cancelLines(UnitOfWork uow, long companyId, long orderId, List<Long> lineIds, LocalDate date,
+      String reasonCode, long transactionId, Instant at, long userId) {
+    int n = 0;
+    for (long lineId : lineIds) {
+      n += Jdbc.update(uow, """
+          UPDATE pos_customer_order_lines SET cancelled_on = ?, cancel_reason_code = ?, change_transaction_id = ?,
+            version = version + 1, updated_at = ?, updated_by = ?
+          WHERE company_id = ? AND order_id = ? AND id = ? AND invoice_id IS NULL AND cancelled_on IS NULL""",
+          date, reasonCode, transactionId, at, userId, companyId, orderId, lineId);
+    }
+    return n;
+  }
+
+  /**
+   * The order's status from its lines: OPEN or PARTLY_FULFILLED while some
+   * are neither fulfilled nor cancelled, then FULFILLED (some fulfilled) or
+   * CANCELLED (none).
+   */
+  public CustomerOrderStatus statusFromLines(UnitOfWork uow, long companyId, long orderId) {
+    return Jdbc.queryFirst(uow, """
+        SELECT COALESCE(SUM(invoice_id IS NULL AND cancelled_on IS NULL), 0) AS open_lines,
+               COALESCE(SUM(invoice_id IS NOT NULL), 0) AS fulfilled_lines
+        FROM pos_customer_order_lines WHERE company_id = ? AND order_id = ? AND deleted_at IS NULL""",
+        rs -> {
+          boolean open = rs.getInt("open_lines") > 0;
+          boolean fulfilled = rs.getInt("fulfilled_lines") > 0;
+          return open ? fulfilled ? CustomerOrderStatus.PARTLY_FULFILLED : CustomerOrderStatus.OPEN
+              : fulfilled ? CustomerOrderStatus.FULFILLED : CustomerOrderStatus.CANCELLED;
+        }, companyId, orderId).orElseThrow();
+  }
+
+  /**
+   * The order once a change cart completed: what its lines cancelled came
+   * to and what its deposits gave back added, its status set. The caller
+   * holds its lock.
+   */
+  public void afterChange(UnitOfWork uow, long companyId, long orderId, BigDecimal cancelled, BigDecimal refunded,
+      CustomerOrderStatus status, Instant at, long userId) {
+    int n = Jdbc.update(uow, """
+        UPDATE pos_customer_orders SET cancelled_total = cancelled_total + ?, deposit_refunded = deposit_refunded + ?,
+          status = ?, version = version + 1, updated_at = ?, updated_by = ?
+        WHERE company_id = ? AND id = ? AND deleted_at IS NULL""", cancelled, refunded, status.name(), at, userId,
+        companyId, orderId);
+    if (n != 1) {
+      throw new IllegalStateException("Customer order " + orderId + " is gone");
+    }
+  }
+
+  /** The completed carts that took a deposit on the order: its own, and those paying on it. */
+  public List<Long> depositTransactions(UnitOfWork uow, long companyId, long orderId) {
+    return Jdbc.queryList(uow, """
+        SELECT id FROM pos_transactions
+        WHERE company_id = ? AND customer_order_id = ? AND status = 'COMPLETED' AND deposit_amount > 0
+          AND deleted_at IS NULL ORDER BY id""", rs -> rs.getLong(1), companyId, orderId);
+  }
+
+  private static final String ORDER_COLUMNS = """
+      id, company_id, version, order_no, status, customer_id, store_id, transaction_id, taken_by_employee_id,
+      sales_staff_id, order_date, fulfillment, requested_date, delivery_address_line1, delivery_address_line2,
+      delivery_city, delivery_province_code, delivery_postal_code, delivery_country_code, currency_id,
+      place_of_supply, tax_exemption_code, tax_exemption_number, tax_exemption_holder, note, discount_percent,
+      discount_amount, discount_reason_code, subtotal, line_discount_total, order_discount_total, gst_amount,
+      hst_amount, qst_amount, pst_amount, tax_total, total, deposit_total, deposit_applied, cancelled_total,
+      deposit_refunded, created_at, created_by""";
+  private static final String LINE_COLUMNS = """
+      id, company_id, version, order_id, line_no, product_id, description, quantity, unit_of_measure_id,
+      unit_quantity, stock_quantity, list_price, unit_price, price_override_reason_code, discount_percent,
+      discount_amount, discount_reason_code, order_discount_amount, tax_category_code, line_amount, tax_amount,
+      sales_staff_id, source_location_id, sales_order_id, sales_order_line_id, pickup_transaction_id, invoice_id,
+      invoice_no, fulfilled_on, change_transaction_id, cancelled_on, cancel_reason_code, created_at, created_by,
+      updated_at, updated_by""";
+
+  /**
+   * The order moved to posted_customer_orders and its live lines to
+   * posted_customer_order_lines (§35.9), keeping their ids, its active rows
+   * deleted. The caller holds its lock. Returns whether it was there to move.
+   */
+  public boolean moveToPosted(UnitOfWork uow, long companyId, long orderId, Instant at, long userId) {
+    int moved = Jdbc.update(uow, "INSERT INTO posted_customer_orders (" + ORDER_COLUMNS
+        + ", completed_at, completed_by, updated_at, updated_by) SELECT "
+        + ORDER_COLUMNS.replace("id, company_id, version,", "id, company_id, version + 1,")
+        + ", ?, ?, ?, ? FROM pos_customer_orders WHERE company_id = ? AND id = ? AND deleted_at IS NULL",
+        at, userId, at, userId, companyId, orderId);
+    if (moved != 1) {
+      return false;
+    }
+    Jdbc.update(uow, "INSERT INTO posted_customer_order_lines (" + LINE_COLUMNS + ") SELECT " + LINE_COLUMNS
+        + " FROM pos_customer_order_lines WHERE company_id = ? AND order_id = ? AND deleted_at IS NULL",
+        companyId, orderId);
+    Jdbc.update(uow, "DELETE FROM pos_customer_order_lines WHERE company_id = ? AND order_id = ?", companyId,
+        orderId);
+    Jdbc.update(uow, "DELETE FROM pos_customer_orders WHERE company_id = ? AND id = ?", companyId, orderId);
+    return true;
   }
 
   /** These lines held by the cart. */
@@ -213,16 +419,12 @@ public class PosCustomerOrderRepository {
 
   /**
    * The order once lines of it posted: the deposits they applied added, its
-   * status from its lines (FULFILLED when none is left, else
-   * PARTLY_FULFILLED). Returns the status. The caller holds its lock.
+   * status from its lines (statusFromLines). Returns the status. The caller
+   * holds its lock.
    */
   public CustomerOrderStatus afterFulfilment(UnitOfWork uow, long companyId, long orderId,
       BigDecimal depositApplied, Instant at, long userId) {
-    int left = Jdbc.queryFirst(uow, """
-        SELECT COUNT(*) FROM pos_customer_order_lines
-        WHERE company_id = ? AND order_id = ? AND invoice_id IS NULL AND deleted_at IS NULL""",
-        rs -> rs.getInt(1), companyId, orderId).orElse(0);
-    CustomerOrderStatus status = left == 0 ? CustomerOrderStatus.FULFILLED : CustomerOrderStatus.PARTLY_FULFILLED;
+    CustomerOrderStatus status = statusFromLines(uow, companyId, orderId);
     int n = Jdbc.update(uow, """
         UPDATE pos_customer_orders SET deposit_applied = deposit_applied + ?, status = ?, version = version + 1,
           updated_at = ?, updated_by = ?

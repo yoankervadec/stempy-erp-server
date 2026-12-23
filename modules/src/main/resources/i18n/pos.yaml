@@ -1392,3 +1392,304 @@ receipt.pickupInvoiced:
 receipt.depositApplied:
   en: Deposits applied
   fr: Acomptes appliqués
+
+posTransaction.field.changeOrderId:
+  en: Order changed
+  fr: Commande modifiée
+posTransaction.field.changeReasonCode:
+  en: Change reason
+  fr: Raison de la modification
+posTransaction.field.changeApprovedByEmployeeId:
+  en: Change approved by
+  fr: Modification approuvée par
+posTransaction.field.cancelledTotal:
+  en: Cancelled
+  fr: Annulé
+posTransaction.field.depositRefund:
+  en: Deposit refunded
+  fr: Acompte remboursé
+posTransaction.field.transferOrderId:
+  en: Deposit transferred to
+  fr: Acompte transféré à
+posTransaction.field.transferAmount:
+  en: Deposit transferred
+  fr: Acompte transféré
+posCustomerOrder.field.cancelledTotal:
+  en: Cancelled
+  fr: Annulé
+posCustomerOrder.field.depositRefunded:
+  en: Deposits refunded
+  fr: Acomptes remboursés
+posCustomerOrderLine.field.changeTransactionId:
+  en: Change cart
+  fr: Panier de modification
+posCustomerOrderLine.field.cancelledOn:
+  en: Cancelled on
+  fr: Annulée le
+posCustomerOrderLine.field.cancelReasonCode:
+  en: Cancel reason
+  fr: "Raison de l'annulation"
+postedCustomerOrder:
+  en: Posted customer orders
+  fr: Commandes clients terminées
+postedCustomerOrder.one:
+  en: Posted customer order
+  fr: Commande client terminée
+postedCustomerOrderLine:
+  en: Posted customer order lines
+  fr: Lignes de commande client terminée
+postedCustomerOrderLine.one:
+  en: Posted customer order line
+  fr: Ligne de commande client terminée
+postedCustomerOrder.section.general:
+  en: General
+  fr: Général
+postedCustomerOrder.section.fulfillment:
+  en: Pickup or delivery
+  fr: Cueillette ou livraison
+postedCustomerOrder.section.tax:
+  en: Taxes
+  fr: Taxes
+postedCustomerOrder.section.discount:
+  en: Discount
+  fr: Remise
+postedCustomerOrder.section.totals:
+  en: Totals
+  fr: Totaux
+postedCustomerOrder.field.orderNo:
+  en: Order no.
+  fr: No de commande
+postedCustomerOrder.field.status:
+  en: Status
+  fr: Statut
+postedCustomerOrder.field.customerId:
+  en: Customer
+  fr: Client
+postedCustomerOrder.field.storeId:
+  en: Store
+  fr: Magasin
+postedCustomerOrder.field.transactionId:
+  en: Transaction
+  fr: Transaction
+postedCustomerOrder.field.takenByEmployeeId:
+  en: Taken by
+  fr: Prise par
+postedCustomerOrder.field.salesStaffId:
+  en: Sales staff
+  fr: Vendeur
+postedCustomerOrder.field.orderDate:
+  en: Order date
+  fr: Date de la commande
+postedCustomerOrder.field.fulfillment:
+  en: Fulfillment
+  fr: Livraison
+postedCustomerOrder.field.requestedDate:
+  en: Requested date
+  fr: Date demandée
+postedCustomerOrder.field.deliveryCity:
+  en: Delivery city
+  fr: Ville de livraison
+postedCustomerOrder.field.deliveryProvinceCode:
+  en: Delivery province
+  fr: Province de livraison
+postedCustomerOrder.field.deliveryPostalCode:
+  en: Delivery postal code
+  fr: Code postal de livraison
+postedCustomerOrder.field.deliveryCountryCode:
+  en: Delivery country
+  fr: Pays de livraison
+postedCustomerOrder.field.currencyId:
+  en: Currency
+  fr: Devise
+postedCustomerOrder.field.placeOfSupply:
+  en: Place of supply
+  fr: Lieu de fourniture
+postedCustomerOrder.field.taxExemptionCode:
+  en: Tax exemption
+  fr: Exemption de taxes
+postedCustomerOrder.field.taxExemptionNumber:
+  en: Exemption number
+  fr: No d'exemption
+postedCustomerOrder.field.taxExemptionHolder:
+  en: Exemption holder
+  fr: Titulaire de l'exemption
+postedCustomerOrder.field.note:
+  en: Note
+  fr: Note
+postedCustomerOrder.field.discountPercent:
+  en: Discount (%)
+  fr: Remise (%)
+postedCustomerOrder.field.discountAmount:
+  en: Discount amount
+  fr: Montant de la remise
+postedCustomerOrder.field.discountReasonCode:
+  en: Discount reason
+  fr: Motif de la remise
+postedCustomerOrder.field.subtotal:
+  en: Subtotal
+  fr: Sous-total
+postedCustomerOrder.field.lineDiscountTotal:
+  en: Line discounts
+  fr: Remises sur les lignes
+postedCustomerOrder.field.orderDiscountTotal:
+  en: Order discount
+  fr: Remise sur la commande
+postedCustomerOrder.field.gstAmount:
+  en: GST
+  fr: TPS
+postedCustomerOrder.field.hstAmount:
+  en: HST
+  fr: TVH
+postedCustomerOrder.field.qstAmount:
+  en: QST
+  fr: TVQ
+postedCustomerOrder.field.pstAmount:
+  en: PST
+  fr: TVP
+postedCustomerOrder.field.taxTotal:
+  en: Taxes
+  fr: Taxes
+postedCustomerOrder.field.total:
+  en: Total
+  fr: Total
+postedCustomerOrderLine.field.orderId:
+  en: Customer order
+  fr: Commande client
+postedCustomerOrderLine.field.lineNo:
+  en: Line
+  fr: Ligne
+postedCustomerOrderLine.field.productId:
+  en: Product
+  fr: Produit
+postedCustomerOrderLine.field.description:
+  en: Description
+  fr: Description
+postedCustomerOrderLine.field.quantity:
+  en: Quantity
+  fr: Quantité
+postedCustomerOrderLine.field.unitOfMeasureId:
+  en: Unit
+  fr: Unité
+postedCustomerOrderLine.field.unitQuantity:
+  en: Unit quantity
+  fr: Quantité de l'unité
+postedCustomerOrderLine.field.stockQuantity:
+  en: Stock quantity
+  fr: Quantité en stock
+postedCustomerOrderLine.field.listPrice:
+  en: List price
+  fr: Prix courant
+postedCustomerOrderLine.field.unitPrice:
+  en: Unit price
+  fr: Prix unitaire
+postedCustomerOrderLine.field.priceOverrideReasonCode:
+  en: Price override reason
+  fr: Motif du changement de prix
+postedCustomerOrderLine.field.discountPercent:
+  en: Discount (%)
+  fr: Remise (%)
+postedCustomerOrderLine.field.discountAmount:
+  en: Discount amount
+  fr: Montant de la remise
+postedCustomerOrderLine.field.discountReasonCode:
+  en: Discount reason
+  fr: Motif de la remise
+postedCustomerOrderLine.field.orderDiscountAmount:
+  en: Share of the order discount
+  fr: Part de la remise sur la commande
+postedCustomerOrderLine.field.taxCategoryCode:
+  en: Tax category
+  fr: Catégorie de taxes
+postedCustomerOrderLine.field.lineAmount:
+  en: Amount
+  fr: Montant
+postedCustomerOrderLine.field.taxAmount:
+  en: Taxes
+  fr: Taxes
+postedCustomerOrderLine.field.salesStaffId:
+  en: Sales staff
+  fr: Vendeur
+postedCustomerOrderLine.field.sourceLocationId:
+  en: Source location
+  fr: Emplacement d'origine
+postedCustomerOrderLine.field.salesOrderId:
+  en: Sales order
+  fr: Commande de vente
+postedCustomerOrderLine.field.salesOrderLineId:
+  en: Sales order line
+  fr: Ligne de commande de vente
+postedCustomerOrder.field.depositTotal:
+  en: Deposits
+  fr: Acomptes
+postedCustomerOrder.field.depositApplied:
+  en: Deposits applied
+  fr: Acomptes appliqués
+postedCustomerOrderLine.field.pickupTransactionId:
+  en: In pickup cart
+  fr: Dans le panier de cueillette
+postedCustomerOrderLine.field.invoiceId:
+  en: Invoice
+  fr: Facture
+postedCustomerOrderLine.field.invoiceNo:
+  en: Invoice
+  fr: Facture
+postedCustomerOrderLine.field.fulfilledOn:
+  en: Fulfilled on
+  fr: Livrée le
+postedCustomerOrder.field.cancelledTotal:
+  en: Cancelled
+  fr: Annulé
+postedCustomerOrder.field.depositRefunded:
+  en: Deposits refunded
+  fr: Acomptes remboursés
+postedCustomerOrderLine.field.changeTransactionId:
+  en: Change cart
+  fr: Panier de modification
+postedCustomerOrderLine.field.cancelledOn:
+  en: Cancelled on
+  fr: Annulée le
+postedCustomerOrderLine.field.cancelReasonCode:
+  en: Cancel reason
+  fr: Raison de l'annulation
+postedCustomerOrder.field.completedAt:
+  en: Completed at
+  fr: Terminée le
+postedCustomerOrder.field.completedBy:
+  en: Completed by
+  fr: Terminée par
+receipt.orderChangeTitle:
+  en: ORDER CHANGE
+  fr: MODIFICATION DE COMMANDE
+receipt.orderCancelled:
+  en: Cancelled
+  fr: Annulé
+receipt.depositRefunded:
+  en: Deposit refunded
+  fr: Acompte remboursé
+receipt.depositTransferred:
+  en: To order {orderNo}
+  fr: À la commande {orderNo}
+error.CHANGE_ALONE:
+  fr: "Une modification de commande se fait dans un panier à elle seule"
+error.NOTHING_TO_CHANGE:
+  fr: "Rien à modifier : aucune ligne à annuler et aucun acompte en trop"
+error.LINE_CANCELLED:
+  fr: "Cette ligne est annulée"
+error.ORDER_CHANGED:
+  fr: "La commande a changé depuis que la modification a été choisie : choisissez-la de nouveau"
+error.SAME_ORDER:
+  fr: "L'acompte ne peut pas être transféré à la même commande"
+error.NOTHING_TO_TRANSFER:
+  fr: "Cette modification ne laisse aucun acompte en trop à transférer"
+postedCustomerOrder.field.deliveryAddressLine1:
+  en: Delivery address
+  fr: Adresse de livraison
+postedCustomerOrder.field.deliveryAddressLine2:
+  en: Delivery address (line 2)
+  fr: Adresse de livraison (ligne 2)
+posSetup.section.customerOrders:
+  en: Customer orders
+  fr: Commandes clients
+posSetup.field.orderChangesAnyStore:
+  en: Orders changed at any store
+  fr: Commandes modifiées dans tout magasin

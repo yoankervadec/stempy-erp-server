@@ -71,11 +71,13 @@ final class DrawerViews {
    * their change and cash rounding do. Step 9e: the pickups of customer
    * orders, counted in neither transactions nor total either: how many,
    * what their invoices came to and what the orders' deposits paid of it
-   * (the rest is in the tenders, or on account).
+   * (the rest is in the tenders, or on account). Step 9f1: the deposits
+   * customer order changes gave back in tenders (how many, how much, above
+   * zero); the change carts count in neither transactions nor total.
    */
   record Sales(int transactions, BigDecimal total, BigDecimal changeGiven, BigDecimal cashRounding, Count returns,
       Count postVoids, Count priceAdjustments, Count onAccount, Count accountPayments, Count taxExempt,
-      Count deposits, Pickups pickups) {
+      Count deposits, Pickups pickups, Count depositRefunds) {
   }
 
   /** The pickups of a session: how many, their invoices' total, and what deposits paid of it. */
@@ -99,7 +101,7 @@ final class DrawerViews {
 
     static final Takings NONE = new Takings(new Sales(0, BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2),
         BigDecimal.ZERO.setScale(2), Count.NONE, Count.NONE, Count.NONE, Count.NONE, Count.NONE,
-        Count.NONE, Count.NONE, Pickups.NONE), Map.of(),
+        Count.NONE, Count.NONE, Pickups.NONE, Count.NONE), Map.of(),
         BigDecimal.ZERO.setScale(2));
 
     BigDecimal of(long tenderTypeId) {
@@ -175,7 +177,8 @@ final class DrawerViews {
         new Count(sales.accountPayments(), money(sales.accountPaymentsTotal())),
         new Count(sales.taxExempt(), money(sales.taxExemptTotal())),
         new Count(sales.deposits(), money(sales.depositsTotal())),
-        new Pickups(sales.pickups(), money(sales.pickupsTotal()), money(sales.pickupsDepositApplied()))),
+        new Pickups(sales.pickups(), money(sales.pickupsTotal()), money(sales.pickupsDepositApplied())),
+        new Count(sales.depositRefunds(), money(sales.depositRefundsTotal()))),
         Map.copyOf(amounts),
         money(cash.subtract(sales.changeGiven())));
   }

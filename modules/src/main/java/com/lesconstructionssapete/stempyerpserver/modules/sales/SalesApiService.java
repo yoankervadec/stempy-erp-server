@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRepository.PostingSetup;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyDepositsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyLedgerEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadPostingSetupOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.RecordLedgerEntryOperation;
@@ -26,6 +27,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 public class SalesApiService implements SalesApi {
 
   private final SalesOrderService orders;
+  private final ApplyDepositsOperation applyDeposits;
   private final RecordRegisterEntryOperation recordEntry;
   private final SalesPostingService posting;
   private final RecordLedgerEntryOperation recordLedgerEntry;
@@ -37,8 +39,9 @@ public class SalesApiService implements SalesApi {
   public SalesApiService(RecordRegisterEntryOperation recordEntry, SalesPostingService posting,
       RecordLedgerEntryOperation recordLedgerEntry, CustomerCreditService credit,
       LoadPostingSetupOperation loadSetup, ApplyLedgerEntryOperation applyEntry, Clock clock,
-      SalesOrderService orders) {
+      SalesOrderService orders, ApplyDepositsOperation applyDeposits) {
     this.orders = orders;
+    this.applyDeposits = applyDeposits;
     this.recordEntry = recordEntry;
     this.posting = posting;
     this.recordLedgerEntry = recordLedgerEntry;
@@ -59,6 +62,12 @@ public class SalesApiService implements SalesApi {
       LocalDate date) {
     SalesOrderService.Posted posted = orders.pickUp(uow, rc, salesOrderId, lineIds, date);
     return new PostedOrderLines(posted.sale(), posted.depositApplied(), posted.done());
+  }
+
+  @Override
+  public boolean cancelOrderLines(UnitOfWork uow, RequestContext rc, long salesOrderId, List<Long> lineIds,
+      String reason) {
+    return orders.cancelLines(uow, rc, salesOrderId, lineIds, reason);
   }
 
   @Override
@@ -144,6 +153,25 @@ public class SalesApiService implements SalesApi {
         deposit.customerId(), deposit.date(), null, LedgerEntryType.DEPOSIT, deposit.amount().negate(), null,
         deposit.sourceType(), deposit.sourceId(), deposit.sourceNo(), deposit.customerOrderId(), null,
         clock.instant(), rc.userId()));
+  }
+
+  @Override
+  public long recordDepositReturn(UnitOfWork uow, RequestContext rc, Deposit deposit) {
+    if (deposit.amount().signum() <= 0) {
+      throw new IllegalArgumentException("A deposit return's amount is above zero: " + deposit.amount());
+    }
+    java.time.Instant now = clock.instant();
+    long id = recordLedgerEntry.execute(uow, new CustomerLedgerRepository.NewEntry(rc.companyId(),
+        deposit.customerId(), deposit.date(), null, LedgerEntryType.DEPOSIT_RETURN, deposit.amount(), null,
+        deposit.sourceType(), deposit.sourceId(), deposit.sourceNo(), deposit.customerOrderId(), null, now,
+        rc.userId()));
+    BigDecimal applied = applyDeposits.execute(uow, new ApplyDepositsOperation.Input(rc.companyId(),
+        deposit.customerOrderId(), id, deposit.amount(), deposit.date(), now, rc.userId()));
+    if (applied.compareTo(deposit.amount()) != 0) {
+      throw new IllegalStateException("Customer order " + deposit.customerOrderId() + "'s deposits hold "
+          + applied + ", not the " + deposit.amount() + " returned");
+    }
+    return id;
   }
 
   @Override

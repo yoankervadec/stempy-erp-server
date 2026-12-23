@@ -114,6 +114,12 @@ public final class PosCustomerOrder extends StandardEntity {
   /** What its deposits paid of its invoices so far (§33.15 step 9e); the rest of depositTotal is still held. */
   public static final Field<PosCustomerOrder, BigDecimal> DEPOSIT_APPLIED = DEF.amount("depositApplied",
       "deposit_applied", o -> o.depositApplied, (o, v) -> o.depositApplied = v).readOnly();
+  /** What its cancelled lines came to, taxes in (§33.15 step 9f1). */
+  public static final Field<PosCustomerOrder, BigDecimal> CANCELLED_TOTAL = DEF.amount("cancelledTotal",
+      "cancelled_total", o -> o.cancelledTotal, (o, v) -> o.cancelledTotal = v).readOnly();
+  /** What left its deposits (§33.15 step 9f1): refunded in tenders, or transferred to another order. */
+  public static final Field<PosCustomerOrder, BigDecimal> DEPOSIT_REFUNDED = DEF.amount("depositRefunded",
+      "deposit_refunded", o -> o.depositRefunded, (o, v) -> o.depositRefunded = v).readOnly();
 
   public static final Relation<PosCustomerOrder, Customer> CUSTOMER_REL = DEF.manyToOne("customer",
       () -> Customer.DEF, "customer_id");
@@ -133,11 +139,13 @@ public final class PosCustomerOrder extends StandardEntity {
   static {
     for (Field<PosCustomerOrder, BigDecimal> f : List.of(DISCOUNT_AMOUNT, SUBTOTAL, LINE_DISCOUNT_TOTAL,
         ORDER_DISCOUNT_TOTAL, GST_AMOUNT, HST_AMOUNT, QST_AMOUNT, PST_AMOUNT, TAX_TOTAL, TOTAL, DEPOSIT_TOTAL,
-        DEPOSIT_APPLIED)) {
+        DEPOSIT_APPLIED, CANCELLED_TOTAL, DEPOSIT_REFUNDED)) {
       f.money(CURRENCY_ID).rounded();
     }
     DEPOSIT_TOTAL.defaultValue(BigDecimal.ZERO);
     DEPOSIT_APPLIED.defaultValue(BigDecimal.ZERO);
+    CANCELLED_TOTAL.defaultValue(BigDecimal.ZERO);
+    DEPOSIT_REFUNDED.defaultValue(BigDecimal.ZERO);
     DEF.titleField(ORDER_NO)
         .listColumns(ORDER_NO, STATUS, CUSTOMER_ID, STORE_ID, ORDER_DATE, FULFILLMENT, TOTAL)
         .defaultSort(SortKey.desc(DEF.id()));
@@ -179,4 +187,6 @@ public final class PosCustomerOrder extends StandardEntity {
   private BigDecimal total;
   private BigDecimal depositTotal;
   private BigDecimal depositApplied;
+  private BigDecimal cancelledTotal;
+  private BigDecimal depositRefunded;
 }

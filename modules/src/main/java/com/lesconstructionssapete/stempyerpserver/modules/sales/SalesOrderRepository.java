@@ -42,7 +42,7 @@ public class SalesOrderRepository {
     return order.map(o -> new OrderDemand(o.orderNo(), o.locationId(), o.createdAt(), Jdbc.queryList(uow, """
         SELECT id, product_id, quantity, unit_quantity, stock_quantity FROM sales_order_lines
         WHERE company_id = ? AND order_id = ? AND deleted_at IS NULL AND product_id IS NOT NULL
-          AND posted_invoice_id IS NULL
+          AND posted_invoice_id IS NULL AND cancelled_at IS NULL
         ORDER BY line_no, id""",
         rs -> new DemandLine(rs.getLong("id"), rs.getLong("product_id"), rs.getBigDecimal("quantity"),
             rs.getBigDecimal("unit_quantity"), rs.getBigDecimal("stock_quantity")),
@@ -64,7 +64,12 @@ public class SalesOrderRepository {
       Long unitOfMeasureId, BigDecimal unitQuantity, BigDecimal stockQuantity, BigDecimal listPrice,
       BigDecimal unitPrice, String priceOverrideReasonCode, BigDecimal discountPercent, BigDecimal discountAmount,
       String discountReasonCode, BigDecimal orderDiscountAmount, String taxCategoryCode, BigDecimal lineAmount,
-      BigDecimal taxAmount, Long salesStaffId, Long postedInvoiceId) {
+      BigDecimal taxAmount, Long salesStaffId, Long postedInvoiceId, boolean cancelled) {
+
+    /** Neither posted nor cancelled: still to go out. */
+    public boolean open() {
+      return postedInvoiceId == null && !cancelled;
+    }
   }
 
   /**
@@ -94,7 +99,7 @@ public class SalesOrderRepository {
             SELECT id, line_no, product_id, description, quantity, unit_of_measure_id, unit_quantity, stock_quantity,
                    list_price, unit_price, price_override_reason_code, discount_percent, discount_amount,
                    discount_reason_code, order_discount_amount, tax_category_code, line_amount, tax_amount,
-                   sales_staff_id, posted_invoice_id
+                   sales_staff_id, posted_invoice_id, cancelled_at
             FROM sales_order_lines WHERE company_id = ? AND order_id = ? AND deleted_at IS NULL
             ORDER BY line_no, id FOR UPDATE""", SalesOrderRepository::line, companyId, orderId)));
   }
@@ -107,7 +112,8 @@ public class SalesOrderRepository {
         rs.getBigDecimal("discount_percent"), rs.getBigDecimal("discount_amount"),
         rs.getString("discount_reason_code"), rs.getBigDecimal("order_discount_amount"),
         rs.getString("tax_category_code"), rs.getBigDecimal("line_amount"), rs.getBigDecimal("tax_amount"),
-        rs.getObject("sales_staff_id", Long.class), rs.getObject("posted_invoice_id", Long.class));
+        rs.getObject("sales_staff_id", Long.class), rs.getObject("posted_invoice_id", Long.class),
+        rs.getObject("cancelled_at") != null);
   }
 
   /**
@@ -128,6 +134,27 @@ public class SalesOrderRepository {
         throw new IllegalStateException("Sales order line " + orderLine + " changed under its lock");
       }
     });
+    Jdbc.update(uow, """
+        UPDATE sales_orders SET version = version + 1, updated_at = ?, updated_by = ?
+        WHERE company_id = ? AND id = ?""", at, userId, companyId, orderId);
+  }
+
+  /**
+   * Lines of the order cancelled with their customer order lines (§33.15
+   * step 9f1), and the order's version bumped: the caller holds the order's
+   * lock and checked the lines are open.
+   */
+  public void cancelLines(UnitOfWork uow, long companyId, long orderId, List<Long> lineIds, Instant at,
+      long userId) {
+    for (long lineId : lineIds) {
+      int n = Jdbc.update(uow, """
+          UPDATE sales_order_lines SET cancelled_at = ?, version = version + 1, updated_at = ?, updated_by = ?
+          WHERE company_id = ? AND order_id = ? AND id = ? AND posted_invoice_id IS NULL AND cancelled_at IS NULL
+            AND deleted_at IS NULL""", at, at, userId, companyId, orderId, lineId);
+      if (n != 1) {
+        throw new IllegalStateException("Sales order line " + lineId + " changed under its lock");
+      }
+    }
     Jdbc.update(uow, """
         UPDATE sales_orders SET version = version + 1, updated_at = ?, updated_by = ?
         WHERE company_id = ? AND id = ?""", at, userId, companyId, orderId);
@@ -229,8 +256,8 @@ public class SalesOrderRepository {
       id, company_id, version, order_id, line_no, product_id, description, quantity, unit_of_measure_id,
       unit_quantity, stock_quantity, list_price, unit_price, price_override_reason_code, discount_percent,
       discount_amount, discount_reason_code, order_discount_amount, tax_category_code, line_amount, tax_amount,
-      sales_staff_id, posted_invoice_id, posted_invoice_line_id, posted_at, created_at, created_by, updated_at,
-      updated_by""";
+      sales_staff_id, posted_invoice_id, posted_invoice_line_id, posted_at, cancelled_at, created_at, created_by,
+      updated_at, updated_by""";
 
   /**
    * The order moved to posted_sales_orders and its live lines to

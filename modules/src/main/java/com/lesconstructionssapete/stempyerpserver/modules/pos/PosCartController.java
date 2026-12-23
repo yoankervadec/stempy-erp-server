@@ -56,11 +56,12 @@ public class PosCartController {
   private final PosCheckoutService checkout;
   private final PosCatalogService catalog;
   private final PosPickupService pickups;
+  private final PosOrderChangeService changes;
   private final PermissionChecker permissions;
 
   public PosCartController(PosCartService carts, PosCheckoutService checkout, PosCatalogService catalog,
-      PosPickupService pickups,
-      PermissionChecker permissions) {
+      PosPickupService pickups, PosOrderChangeService changes, PermissionChecker permissions) {
+    this.changes = changes;
     this.carts = carts;
     this.checkout = checkout;
     this.catalog = catalog;
@@ -94,6 +95,10 @@ public class PosCartController {
     routes.post(one + "/pickup", ctx -> {
       RequestContext rc = require(ctx);
       ctx.json(pickups.pickup(rc, deviceKey(ctx), id(ctx), body(ctx)));
+    });
+    routes.post(one + "/order-change", ctx -> {
+      RequestContext rc = require(ctx);
+      ctx.json(changes.change(rc, deviceKey(ctx), id(ctx), body(ctx)));
     });
     routes.get(one, ctx -> {
       RequestContext rc = require(ctx);

@@ -266,6 +266,29 @@ public final class PosTransaction extends StandardEntity {
       t -> t.pickupTotal, (t, v) -> t.pickupTotal = v).readOnly();
   public static final Field<PosTransaction, BigDecimal> DEPOSIT_APPLIED = DEF.amount("depositApplied",
       "deposit_applied", t -> t.depositApplied, (t, v) -> t.depositApplied = v).readOnly();
+  /**
+   * A change of a customer order (§33.15 step 9f1), set by POST
+   * /pos/carts/{id}/order-change only: the order, the reason, who approved it
+   * (without pos.customerOrder.cancel), what its cancelled lines come to
+   * (taxes in), and what the order's deposits give back: refunded in tenders
+   * (depositRefund, the cart's total below zero) or transferred to another
+   * order. Null for any other cart.
+   */
+  public static final Field<PosTransaction, Long> CHANGE_ORDER_ID = DEF.integer("changeOrderId",
+      "change_order_id", t -> t.changeOrderId, (t, v) -> t.changeOrderId = v).readOnly();
+  public static final Field<PosTransaction, String> CHANGE_REASON_CODE = DEF.string("changeReasonCode",
+      "change_reason_code", t -> t.changeReasonCode, (t, v) -> t.changeReasonCode = v).readOnly().maxLength(20);
+  public static final Field<PosTransaction, Long> CHANGE_APPROVED_BY_EMPLOYEE_ID = DEF.integer(
+      "changeApprovedByEmployeeId", "change_approved_by_employee_id", t -> t.changeApprovedByEmployeeId,
+      (t, v) -> t.changeApprovedByEmployeeId = v).readOnly();
+  public static final Field<PosTransaction, BigDecimal> CANCELLED_TOTAL = DEF.amount("cancelledTotal",
+      "cancelled_total", t -> t.cancelledTotal, (t, v) -> t.cancelledTotal = v).readOnly();
+  public static final Field<PosTransaction, BigDecimal> DEPOSIT_REFUND = DEF.amount("depositRefund",
+      "deposit_refund", t -> t.depositRefund, (t, v) -> t.depositRefund = v).readOnly();
+  public static final Field<PosTransaction, Long> TRANSFER_ORDER_ID = DEF.integer("transferOrderId",
+      "transfer_order_id", t -> t.transferOrderId, (t, v) -> t.transferOrderId = v).readOnly();
+  public static final Field<PosTransaction, BigDecimal> TRANSFER_AMOUNT = DEF.amount("transferAmount",
+      "transfer_amount", t -> t.transferAmount, (t, v) -> t.transferAmount = v).readOnly();
   /** 1 while the register's OPEN cart, NULL otherwise (the unique key); kept by PosCartRepository. */
   public static final Field<PosTransaction, Long> OPEN_KEY = DEF.integer("openKey", "open_key",
       t -> t.openKey, (t, v) -> t.openKey = v).internal();
@@ -328,7 +351,7 @@ public final class PosTransaction extends StandardEntity {
     }
     for (Field<PosTransaction, BigDecimal> f : List.of(DISCOUNT_AMOUNT, PAID_AMOUNT, CHANGE_GIVEN, CASH_ROUNDING,
         ON_ACCOUNT_AMOUNT, ACCOUNT_BALANCE, ACCOUNT_PAYMENT, ORDER_PAYMENT, DEPOSIT_AMOUNT, PICKUP_TOTAL,
-        DEPOSIT_APPLIED)) {
+        DEPOSIT_APPLIED, CANCELLED_TOTAL, DEPOSIT_REFUND, TRANSFER_AMOUNT)) {
       f.money(CURRENCY_ID).rounded();
     }
     INVOICE_ID.references(() -> PostedSalesInvoice.DEF);
@@ -416,5 +439,12 @@ public final class PosTransaction extends StandardEntity {
   private Long pickupOrderId;
   private BigDecimal pickupTotal;
   private BigDecimal depositApplied;
+  private Long changeOrderId;
+  private String changeReasonCode;
+  private Long changeApprovedByEmployeeId;
+  private BigDecimal cancelledTotal;
+  private BigDecimal depositRefund;
+  private Long transferOrderId;
+  private BigDecimal transferAmount;
   private Long openKey;
 }

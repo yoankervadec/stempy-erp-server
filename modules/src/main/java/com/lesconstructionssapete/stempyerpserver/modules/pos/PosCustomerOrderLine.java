@@ -83,6 +83,13 @@ public final class PosCustomerOrderLine extends StandardEntity {
       l -> l.invoiceNo, (l, v) -> l.invoiceNo = v).readOnly();
   public static final Field<PosCustomerOrderLine, java.time.LocalDate> FULFILLED_ON = DEF.date("fulfilledOn",
       "fulfilled_on", l -> l.fulfilledOn, (l, v) -> l.fulfilledOn = v).readOnly();
+  /** The open change cart cancelling it, then the one that did (§33.15 step 9f1); the day and why. */
+  public static final Field<PosCustomerOrderLine, Long> CHANGE_TRANSACTION_ID = DEF.integer("changeTransactionId",
+      "change_transaction_id", l -> l.changeTransactionId, (l, v) -> l.changeTransactionId = v).readOnly();
+  public static final Field<PosCustomerOrderLine, java.time.LocalDate> CANCELLED_ON = DEF.date("cancelledOn",
+      "cancelled_on", l -> l.cancelledOn, (l, v) -> l.cancelledOn = v).readOnly();
+  public static final Field<PosCustomerOrderLine, String> CANCEL_REASON_CODE = DEF.string("cancelReasonCode",
+      "cancel_reason_code", l -> l.cancelReasonCode, (l, v) -> l.cancelReasonCode = v).readOnly().maxLength(20);
 
   public static final Relation<PosCustomerOrderLine, PosCustomerOrder> ORDER_REL = DEF.manyToOne("order",
       () -> PosCustomerOrder.DEF, "order_id");
@@ -104,7 +111,7 @@ public final class PosCustomerOrderLine extends StandardEntity {
       f.money(ORDER_REL, PosCustomerOrder.CURRENCY_ID).rounded();
     }
     DEF.listColumns(LINE_NO, PRODUCT_ID, DESCRIPTION, QUANTITY, UNIT_PRICE, LINE_AMOUNT, SOURCE_LOCATION_ID,
-        INVOICE_NO, FULFILLED_ON)
+        INVOICE_NO, FULFILLED_ON, CANCELLED_ON)
         .defaultSort(SortKey.asc(LINE_NO));
   }
 
@@ -134,4 +141,7 @@ public final class PosCustomerOrderLine extends StandardEntity {
   private Long invoiceId;
   private String invoiceNo;
   private java.time.LocalDate fulfilledOn;
+  private Long changeTransactionId;
+  private java.time.LocalDate cancelledOn;
+  private String cancelReasonCode;
 }

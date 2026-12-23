@@ -2248,6 +2248,25 @@ Docs/ARCHITECTURE.md §33.8 and §33.15 step 9e (since 2026-12-23, V42). A `PICK
 - **The printout**: titled "PICKUP", the lines taken, "Invoiced" and "Deposits applied" above the total left to pay. Post-void is `409 ORDER_RECEIPT`.
 - **Back office**: the transaction's "order" section shows `pickupOrderId`, `pickupTotal`, `depositApplied`; the customer order `depositApplied`; its lines `invoiceNo`, `fulfilledOn`. `status` is `OPEN`, `PARTLY_FULFILLED`, `FULFILLED` or `CANCELLED` (`PARTLY_READY` and `READY` are gone: readiness is per line, read live).
 
+## 13y. POS changes and the end of customer orders
+
+Docs/ARCHITECTURE.md §33.8 and §33.15 step 9f1 (since 2026-12-23, V43). A customer order's lines are cancelled, and what its deposits hold beyond its open lines given back, from a change cart: an empty cart that takes the order, at any store (only the store that took it when the POS setup's `orderChangesAnyStore` is false). A cancellation is final. Nothing of the order changes until the cart completes: choosing only holds its lines for the cart, and the cart and its payments stay on the server (`GET /pos/carts/current` after a reload).
+
+| Route | Body | Answer |
+| --- | --- | --- |
+| `POST /pos/carts/{id}/order-change` | `{version, orderId, lineIds, cancelOrder, reasonCode, transferOrderId}` (`orderId` null clears) | the cart, as `GET /pos/carts/{id}` |
+| `POST /pos/carts/{id}/payments` | as for a refund (a positive `amount` given back) | the checkout |
+| `POST /pos/carts/{id}/complete` | `{version, approval}` | the cart `COMPLETED`, with `customerOrderId` |
+
+- **Choosing**: on an empty cart only (`409 CHANGE_ALONE`). `409`: `CUSTOMER_ORDER_NOT_OPEN` (an order open, or `FULFILLED` still holding deposits), `ORDER_OF_ANOTHER_STORE`, `ORDER_OTHER_CUSTOMER`, `LINE_IN_ANOTHER_CART` (with `cancelOrder`), `NOTHING_TO_CHANGE`. `422`: `orderId NOT_FOUND`; `lineIds[i]`: `NOT_A_LINE_OF_THE_ORDER`, `LINE_FULFILLED`, `LINE_CANCELLED`, `LINE_IN_ANOTHER_CART`; `reasonCode`: `REQUIRED`, `UNKNOWN_REASON_CODE` (an enabled `ORDER_CANCEL` reason, seeded `ORD_CUSTOMER`, `ORD_SUPPLY`; needed when lines are cancelled); `transferOrderId`: `NOTHING_TO_TRANSFER`, `SAME_ORDER`, `NOT_FOUND`, `CUSTOMER_ORDER_NOT_OPEN`, `ORDER_OTHER_CUSTOMER`, `DEPOSIT_EXCEEDS_BALANCE` (param `balance`).
+- **What it gives back**: the deposits held less the open lines left (taxes in), at least zero. The cart shows `changeOrderId`, `changeReasonCode`, `cancelledTotal` (the lines cancelled), and either `depositRefund` (then `total` is minus it) or `transferOrderId` and `transferAmount` (`total` zero). Voiding the cart releases its lines.
+- **Paying**: the refund in any tender but on account (`422 NOT_ON_ACCOUNT`); beyond what each tender paid into the order's deposits, `pos.refund.otherTender` or an approval.
+- **Completing**: `pos.customerOrder.cancel`, else `403 PERMISSION_DENIED` without an `approval` (`changeApprovedByEmployeeId`). `409`: `BALANCE_DUE`, `CUSTOMER_ORDER_NOT_OPEN`, `ORDER_CHANGED` (choose again). The sales order lines are cancelled (a sales order with nothing left is `CLOSED`), the ledger gets a `DEPOSIT_RETURN` (and, for a transfer, a `DEPOSIT` on the other order), a refund a GL entry (`journalEntryId`, the deposits account against the tenders) and a register entry. The order's lines get `cancelledOn`, `cancelReasonCode`; the order `cancelledTotal`, `depositRefunded` and its status (`CANCELLED` once no line was fulfilled and none is open).
+- **Posted orders**: an order `FULFILLED` or `CANCELLED` holding no deposit leaves `/pos/customer-orders` for `GET /pos/posted-customer-orders/{id}` (same id; `completedAt`, `completedBy`) and its lines `/pos/posted-customer-order-lines`. A pickup or change of it is `422 orderId NOT_FOUND`; its receipts still print.
+- **Ledger**: `DEPOSIT_RETURN` entries, like `DEPOSIT`, are not in the customer's balance, ageing or statements.
+- **X and Z reports**: change carts are not sales; `sales.depositRefunds` `{transactions, total}`.
+- **The printout**: titled "ORDER CHANGE", the lines cancelled, "Cancelled", "Deposit refunded" or "To order {orderNo}". Post-void is `409 ORDER_RECEIPT`.
+
 ## 14. Optional: a second user and company, to test permissions
 
 Create the second company as an install administrator (§12b), or with the CLI as in the README's "First startup". Its `ADMINISTRATOR` role comes from the `base` profile (roles are per company):

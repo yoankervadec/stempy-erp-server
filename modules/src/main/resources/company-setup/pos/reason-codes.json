@@ -1,5 +1,5 @@
 // Reason codes the till asks for (docs/ARCHITECTURE.md §32.5, §33): voiding a cart or a receipt, discounts and
-// price overrides, a past price, paid outs and no sales. A starting set: rename them, disable them or add the
+// price overrides, a past price, paid outs and no sales, cancelling customer orders. A starting set: rename them, disable them or add the
 // company's own; a code never changes.
 [
   { "code": "ERROR", "name": { "fr": "Erreur de saisie", "en": "Entry error" }, "kind": "VOID" },
@@ -18,5 +18,9 @@
   { "code": "DELIVERY", "name": { "fr": "Livraison", "en": "Delivery" }, "kind": "PAID_OUT" },
   { "code": "SUPPLIES", "name": { "fr": "Fournitures", "en": "Supplies" }, "kind": "PAID_OUT" },
   { "code": "CHANGE", "name": { "fr": "Faire de la monnaie", "en": "Making change" }, "kind": "NO_SALE" },
-  { "code": "DRAWER_CHECK", "name": { "fr": "Vérification du tiroir", "en": "Drawer check" }, "kind": "NO_SALE" }
+  { "code": "DRAWER_CHECK", "name": { "fr": "Vérification du tiroir", "en": "Drawer check" }, "kind": "NO_SALE" },
+  { "code": "ORD_CUSTOMER", "name": { "fr": "Le client ne la veut plus", "en": "Customer no longer wants it" },
+    "kind": "ORDER_CANCEL" },
+  { "code": "ORD_SUPPLY", "name": { "fr": "Impossible à obtenir", "en": "Can't be supplied" },
+    "kind": "ORDER_CANCEL" }
 ]

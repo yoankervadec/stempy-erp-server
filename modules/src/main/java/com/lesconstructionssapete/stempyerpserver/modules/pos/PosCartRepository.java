@@ -37,7 +37,13 @@ public class PosCartRepository {
       TransactionStatus status, long openedByEmployeeId, Long customerId, long currencyId, String note,
       BigDecimal total, Instant suspendedAt, Long suspendedByEmployeeId, int lines, Long postVoidOfId,
       BigDecimal accountPayment, boolean isQuote, String quoteNo, boolean isOrder, Long depositOrderId,
-      BigDecimal orderPayment, Long pickupOrderId, BigDecimal pickupTotal, BigDecimal depositApplied) {
+      BigDecimal orderPayment, Long pickupOrderId, BigDecimal pickupTotal, BigDecimal depositApplied,
+      Long changeOrderId) {
+
+    /** A change of a customer order (§33.15 step 9f1): cancelled lines, deposits given back; no lines of its own. */
+    public boolean isChange() {
+      return changeOrderId != null;
+    }
 
     /** A pickup of a customer order's ready lines (§33.15 step 9e): no lines of its own. */
     public boolean isPickup() {
@@ -89,7 +95,7 @@ public class PosCartRepository {
   private static final String CART_COLUMNS = """
       t.id, t.version, t.store_id, t.register_id, t.session_id, t.status, t.opened_by_employee_id, t.customer_id,
       t.currency_id, t.note, t.total, t.suspended_at, t.suspended_by_employee_id, t.post_void_of_id,
-      t.account_payment, t.is_quote, t.quote_no, t.is_order, t.deposit_order_id, t.order_payment, t.pickup_order_id, t.pickup_total, t.deposit_applied, (SELECT COUNT(*) FROM pos_transaction_lines l
+      t.account_payment, t.is_quote, t.quote_no, t.is_order, t.deposit_order_id, t.order_payment, t.pickup_order_id, t.pickup_total, t.deposit_applied, t.change_order_id, (SELECT COUNT(*) FROM pos_transaction_lines l
        WHERE l.company_id = t.company_id AND l.transaction_id = t.id AND l.deleted_at IS NULL) AS line_count""";
 
   /** The register's OPEN cart; lock: FOR UPDATE. */
@@ -333,6 +339,6 @@ public class PosCartRepository {
         rs.getBoolean("is_quote"), rs.getString("quote_no"), rs.getBoolean("is_order"),
         rs.getObject("deposit_order_id", Long.class), rs.getBigDecimal("order_payment"),
         rs.getObject("pickup_order_id", Long.class), rs.getBigDecimal("pickup_total"),
-        rs.getBigDecimal("deposit_applied"));
+        rs.getBigDecimal("deposit_applied"), rs.getObject("change_order_id", Long.class));
   }
 }
