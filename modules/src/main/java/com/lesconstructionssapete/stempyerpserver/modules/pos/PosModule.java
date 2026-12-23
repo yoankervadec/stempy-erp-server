@@ -25,6 +25,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindSto
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindTenderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindTillOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LinkJournalEntryOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ListQuotesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ListSuspendedCartsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLimitStateOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLinesOperation;
@@ -75,6 +76,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.module.ServiceRegistr
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentNumbers;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentType;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTypes;
+import com.lesconstructionssapete.stempyerpserver.platform.numbering.Mode;
 import com.lesconstructionssapete.stempyerpserver.platform.pdf.CompanyHeaders;
 import com.lesconstructionssapete.stempyerpserver.platform.security.EmployeeAccess;
 import com.lesconstructionssapete.stempyerpserver.platform.security.LoginThrottle;
@@ -211,6 +213,10 @@ public class PosModule implements ERPModule {
     documentTypes.register(DocumentType.of(PosCheckoutService.RECEIPT_TYPE, "POS receipts")
         .withParameters(PosCheckoutService.RECEIPT_REGISTER)
         .withGaplessSeries("RCPT", "{" + PosCheckoutService.RECEIPT_REGISTER + ":4}-{SEQ:6}"));
+    // quotes (§33.15 step 9c): per store, the store's id padded in front after a Q ("Q0003000042")
+    documentTypes.register(DocumentType.of(PosCartService.QUOTE_TYPE, "POS quotes")
+        .withParameters(PosCartService.QUOTE_STORE)
+        .withDefaultSeries("QT", "Q{" + PosCartService.QUOTE_STORE + ":4}{SEQ:6}", Mode.GAPS_ALLOWED));
   }
 
   /**
@@ -343,7 +349,8 @@ public class PosModule implements ERPModule {
         new LoadReturnLinesOperation(returnRepository), new LoadReturnOriginalsOperation(returnRepository),
         new FindReturnDaysOperation(returnRepository), new LockPostVoidOriginalOperation(returnRepository),
         new MarkPostVoidOperation(returnRepository, serviceRegistry.get(AuditLog.class)),
-        new LoadPastPriceLinesOperation(returnRepository), new FindPriceAdjustmentDaysOperation(returnRepository));
+        new LoadPastPriceLinesOperation(returnRepository), new FindPriceAdjustmentDaysOperation(returnRepository),
+        serviceRegistry.get(DocumentNumbers.class), new ListQuotesOperation(cartRepository));
     AuditLog audit = serviceRegistry.get(AuditLog.class);
     PosCheckoutService checkout = new PosCheckoutService(serviceRegistry.get(UnitOfWorkFactory.class), tills, carts,
         serviceRegistry.get(SalesApi.class), serviceRegistry.get(GeneralLedgerApi.class),
@@ -364,6 +371,8 @@ public class PosModule implements ERPModule {
         .section("general", 2, PosTransaction.STORE_ID, PosTransaction.REGISTER_ID, PosTransaction.SESSION_ID,
             PosTransaction.STATUS, PosTransaction.OPENED_BY_EMPLOYEE_ID, PosTransaction.CUSTOMER_ID,
             PosTransaction.SALES_STAFF_ID, PosTransaction.NOTE)
+        .section("quote", 2, PosTransaction.IS_QUOTE, PosTransaction.QUOTE_NO, PosTransaction.QUOTED_ON,
+            PosTransaction.QUOTED_AT, PosTransaction.QUOTED_BY_EMPLOYEE_ID)
         .section("discount", 2, PosTransaction.DISCOUNT_PERCENT, PosTransaction.DISCOUNT_AMOUNT,
             PosTransaction.DISCOUNT_REASON_CODE, PosTransaction.DISCOUNT_APPROVED_BY_EMPLOYEE_ID)
         .section("totals", 2, PosTransaction.LINE_DISCOUNT_TOTAL, PosTransaction.ORDER_DISCOUNT_TOTAL,

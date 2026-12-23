@@ -60,11 +60,15 @@ public final class ReceiptLayout {
     }
     Writer w = new Writer(columns, ",".equals(decimalMark(r.language())));
     boolean gift = r.kind() == ReceiptKind.GIFT;
+    boolean quote = r.kind() == ReceiptKind.QUOTE; // §33.15 step 9c: no payments, nothing to bring back
     if (r.copy()) {
       w.large(labels.get("copy"));
     }
     if (gift) {
       w.large(labels.get("gift"));
+    }
+    if (quote) {
+      w.large(labels.get("quoteTitle"));
     }
     if (r.postVoidOf() != null) {
       w.large(labels.get("postVoid"));
@@ -87,7 +91,10 @@ public final class ReceiptLayout {
     w.rule();
 
     // which sale
-    w.pair(labels.get("receipt") + " " + r.receiptNo(), r.completedAt());
+    w.pair(labels.get(quote ? "quote" : "receipt") + " " + r.receiptNo(), r.completedAt());
+    if (r.quoteNo() != null) {
+      w.left(labels.get("fromQuote", Map.of("quoteNo", r.quoteNo())));
+    }
     if (r.postVoidOf() != null) {
       w.left(labels.get("postVoidOf", Map.of("receiptNo", r.postVoidOf())));
     }
@@ -155,16 +162,21 @@ public final class ReceiptLayout {
         }
       }
       w.largeSides(labels.get("total"), w.money(r.total()));
+      if (quote) { // its prices hold; its taxes are the sale's
+        w.rule();
+        w.center(labels.get("quoteTerms", Map.of("date", String.valueOf(r.businessDate()))), false);
+      }
       for (Receipt.Tender t : r.tenders()) {
         w.sides(t.name(), w.money(t.amount()), false);
         if (t.detail() != null) {
           w.left("  " + t.detail());
         }
       }
-      if (r.change().signum() != 0 || r.tenders().stream().anyMatch(t -> t.kind() == TenderKind.CASH)) {
+      if (!quote && (r.change().signum() != 0
+          || r.tenders().stream().anyMatch(t -> t.kind() == TenderKind.CASH))) {
         w.sides(labels.get("change"), w.money(r.change()), true);
       }
-      if (r.cashRounding().signum() != 0) {
+      if (!quote && r.cashRounding().signum() != 0) {
         w.sides(labels.get("rounding"), w.money(r.cashRounding()), false);
       }
       w.rule();

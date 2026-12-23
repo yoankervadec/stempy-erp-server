@@ -972,3 +972,56 @@ error.ALREADY_ADJUSTED:
   fr: "Cette ligne est déjà ajustée dans ce panier"
 error.DATE_IN_FUTURE:
   fr: "Un prix passé est d'une date passée"
+
+# ---- quotes at the till (§33.15 step 9c) ----
+
+enum.TransactionStatus.QUOTE:
+  en: Quote
+  fr: Soumission
+enum.ReceiptKind.QUOTE:
+  en: Quote
+  fr: Soumission
+posTransaction.section.quote:
+  en: Quote
+  fr: Soumission
+posTransaction.field.isQuote:
+  en: Quote
+  fr: Soumission
+posTransaction.field.quoteNo:
+  en: Quote no.
+  fr: No de soumission
+posTransaction.field.quotedAt:
+  en: Quoted at
+  fr: Soumise le
+posTransaction.field.quotedByEmployeeId:
+  en: Quoted by
+  fr: Soumise par
+posTransaction.field.quotedOn:
+  en: Quote date
+  fr: Date de la soumission
+posTransactionLine.field.quotedOn:
+  en: Quoted on
+  fr: Prix soumis le
+error.CART_IS_QUOTE:
+  fr: "Cette transaction est une soumission : enregistrez-la, ou repassez-la en vente pour la payer"
+error.NOT_A_QUOTE:
+  fr: "Cette transaction n'est pas une soumission : passez-la d'abord en soumission"
+error.QUOTE_CUSTOMER_REQUIRED:
+  fr: "Une soumission est celle d'un client : choisissez-le d'abord"
+error.NOT_IN_A_QUOTE:
+  fr: Une soumission ne contient que des lignes de vente
+receipt.quoteTitle:
+  en: QUOTE
+  fr: SOUMISSION
+receipt.quote:
+  en: "Quote:"
+  fr: "Soumission :"
+receipt.fromQuote:
+  en: From quote {quoteNo}
+  fr: De la soumission {quoteNo}
+receipt.quoteTerms:
+  en: Prices of {date}, held. Taxes as of the sale.
+  fr: Prix du {date}, garantis. Taxes en vigueur à la vente.
+numberSeries.value.documentType.pos.quote:
+  en: POS quotes
+  fr: Soumissions PDV

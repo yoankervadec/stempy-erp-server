@@ -231,6 +231,7 @@ public class PosCheckoutService {
     }
     Till till = tills.till(uow, rc, deviceKey, false);
     StoredCart cart = carts.atTheTill(uow, rc, till, id);
+    PosCartService.refuseQuote(cart);
     if (cart.lines() == 0 && !cart.isAccountPayment()) {
       throw new ConflictException("EMPTY_CART", "The cart has no lines: nothing to pay for");
     }
@@ -603,6 +604,7 @@ public class PosCheckoutService {
       TillRegister register = till.register();
       StoredSession session = tills.openSession(uow, rc, register, false);
       StoredCart stored = carts.atTheTill(uow, rc, till, id);
+      PosCartService.refuseQuote(stored);
       if (form.version() != null && form.version() != stored.version()) {
         throw new ConflictException("VERSION_CONFLICT", "The cart changed since it was read");
       }

@@ -21,6 +21,8 @@ import java.util.List;
  * @param discountPercent the sale's discount as a percentage, null when given as an amount
  * @param subtotal    after every discount
  * @param account     a sale on account's, or a payment on account's; null otherwise, and on a gift receipt
+ * @param quoteNo     a sale's: the quote it came from (§33.15 step 9c); null otherwise. A QUOTE's own number
+ *                    is its receiptNo, its date and time completedAt, who saved it the cashier
  */
 public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String language, String currencyCode,
     Company company, Store store, String registerCode, String sessionNo, LocalDate businessDate,
@@ -28,7 +30,21 @@ public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String l
     BigDecimal discountPercent, BigDecimal discount, BigDecimal subtotal,
     List<Tax> taxes, BigDecimal total, List<Tender> tenders, BigDecimal paid, BigDecimal change,
     BigDecimal cashRounding, String header, String footer, String returnPolicy, Barcode barcode,
-    String postVoidOf, Account account, TaxExemption taxExemption) {
+    String postVoidOf, Account account, TaxExemption taxExemption, String quoteNo) {
+
+  /** Not from a quote. */
+  public Receipt(String receiptNo, ReceiptKind kind, boolean copy, String language, String currencyCode,
+      Company company, Store store, String registerCode, String sessionNo, LocalDate businessDate,
+      String completedAt, Person cashier, Person salesStaff, Party customer, List<Line> lines,
+      BigDecimal discountPercent, BigDecimal discount, BigDecimal subtotal,
+      List<Tax> taxes, BigDecimal total, List<Tender> tenders, BigDecimal paid, BigDecimal change,
+      BigDecimal cashRounding, String header, String footer, String returnPolicy, Barcode barcode,
+      String postVoidOf, Account account, TaxExemption taxExemption) {
+    this(receiptNo, kind, copy, language, currencyCode, company, store, registerCode, sessionNo, businessDate,
+        completedAt, cashier, salesStaff, customer, lines, discountPercent, discount, subtotal, taxes, total,
+        tenders, paid, change, cashRounding, header, footer, returnPolicy, barcode, postVoidOf, account,
+        taxExemption, null);
+  }
 
   /** Without a tax exemption. */
   public Receipt(String receiptNo, ReceiptKind kind, boolean copy, String language, String currencyCode,

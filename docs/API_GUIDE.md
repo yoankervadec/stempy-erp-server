@@ -1941,6 +1941,7 @@ The cart at the till (docs/ARCHITECTURE.md §33.4, §33.15 step 4c, §33.17). Li
 | `POST /pos/carts` | `{customerId, salesStaffId, note, discountPercent, discountAmount, discountReasonCode, lines, accountPayment, approval}`, all optional | `201 {cart, warnings}` |
 | `GET /pos/carts/current` | | `{cart, warnings}` (`404 NO_OPEN_CART`) |
 | `GET /pos/carts/suspended` | | `{data: [...]}`, the store's suspended carts, oldest first |
+| `GET /pos/carts/quotes` | | the company's saved quotes (§13u) |
 | `GET /pos/carts/{id}` | | `{cart, warnings}`, any cart of the store |
 | `PATCH /pos/carts/{id}` | the document, with `version`; `approval` (§13o) | `{cart, warnings}` |
 | `POST /pos/carts/{id}/scans` | `{scans: [{code, quantity}]}` | `{cart, warnings, rejected}` |
@@ -2163,6 +2164,29 @@ Docs/ARCHITECTURE.md §19.7 and §33.15 step 8b. The types and the customer's ex
 - **Completing** (§13m): the cart's invoice carries the exemption (`/sales/posted-invoices`, and the `salesTaxExemptions` report, §13g); the credit note of the returns without a receipt too. Lines returned with a receipt, and a post-void, give back the taxes as their sale charged them, exempt or not.
 - **The receipt** (§13n): after the taxes, "Tax exempt: {type}", "No. {number}" and the holder; `receipt.taxExemption` is `{name, number, holder}` (null without one, and on a gift receipt).
 - **X and Z reports** (§13k): `sales.taxExempt: {transactions, total}`, the completed carts with an exemption and their total before tax.
+
+## 13u. POS quotes
+
+Docs/ARCHITECTURE.md §33.8 and §33.15 step 9c (since 2026-12-23, V39). A quote is the cart itself, marked with a toggle: saved and printed instead of paid, found later from any store, and sold by switching the toggle off. It reserves nothing. No permission beyond `pos.sale.make`.
+
+| Route | Body | Answer |
+| --- | --- | --- |
+| `PATCH /pos/carts/{id}` | `{version, isQuote: true \| false}` (also in `POST /pos/carts`) | `{cart, checkout, warnings}` |
+| `POST /pos/carts/{id}/quote` | `{note, version}`, optional | `{cart, checkout, warnings}`, the cart now `QUOTE` |
+| `GET /pos/carts/quotes?quoteNo=&customerId=&from=&to=&limit=` | | `{data: [...], complete}`, the company's saved quotes, newest first |
+| `POST /pos/carts/{id}/resume` | | a saved quote back on this register, at any store |
+| `POST /pos/carts/{id}/receipts` | `{language, columns}` | the quote's printout (§13n) |
+| `POST /pos/carts/{id}/void` | as §13l | a saved quote voided |
+
+- **The cart's fields**: `isQuote`, `quoteNo` (given at the first save, `Q` + the store's id on 4 digits + 6 digits: `Q0003000042`; kept once the quote is sold), `quotedAt`, `quotedByEmployeeId`, `quotedOn` (the session's business date at the last save); a line's `quotedOn` (its price is the quote's). `status` may be `QUOTE`.
+- **While `isQuote` is true**: the cart needs a customer other than the store's walk-in (`422 customerId: QUOTE_CUSTOMER_REQUIRED`) and holds sale lines only (`422 lines[i].lineKind` or `accountPayment: NOT_IN_A_QUOTE`). Paying, completing and suspending are `409 CART_IS_QUOTE`: save it instead, or switch it back to a sale.
+- **Saving**: `409 NOT_A_QUOTE` (toggle off), `EMPTY_CART`, `VERSION_CONFLICT`; the usual `CART_NOT_OPEN`, `CART_OF_ANOTHER_REGISTER`. The register is then free for another cart. Print right after with the receipts route.
+- **Prices hold**: a line's `quotedOn` keeps its `listPrice` as saved on every later save, the sale included, whatever today's price. Changing the line's unit or its price date prices it again (its `quotedOn` goes); a scan of the same product adds a new line at today's price. Taxes are computed on every save at today's rates.
+- **The list**: `{id, quoteNo, store: {id, code}, customer: {id, customerNo, name}, note, total, lines (a count), quotedOn, quotedAt, quotedBy: {id, employeeNo, name}}`. Filters optional (`quoteNo` exact; `from`/`to` on `quotedOn`, `422 to: BEFORE_FROM`); `limit` 1 to 200, default 50; `complete` false when there are more. A quote scanned at the till (its barcode is its number) is found with `?quoteNo=`.
+- **Another store's quote**: `GET /pos/carts/{id}`, resume, print and void work from any store of the company. Resumed, it moves to this register's store (`storeId`, `locationId`, `placeOfSupply` change). Resumed again later and saved again, it keeps its number.
+- **Selling it**: resume, `PATCH {"isQuote": false}`, remove what the customer doesn't take, then pay and complete as any cart (§13m). The receipt prints "From quote {quoteNo}"; the completed cart keeps `quoteNo`. Turning a quote into a customer order comes with step 9d.
+- **The printout**: `print.kind` `QUOTE`, never a copy (print it as often as needed, no `pos.receipt.reprint`); "QUOTE" at the top, the quote's number and date, who saved it, the customer, the lines, discounts, taxes and total, "Prices of {date}, held. Taxes as of the sale." No tenders, no return policy; the barcode is the quote's number. `{"gift": true}` is `409 NOT_COMPLETED`. The back office's preview (`GET /pos/transactions/{id}/receipt`) shows it too.
+- **Back office**: `/pos/transactions` shows quotes (`status` `QUOTE`) with a "Quote" section; history `QUOTED`.
 
 ## 14. Optional: a second user and company, to test permissions
 
