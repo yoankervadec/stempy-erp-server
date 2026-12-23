@@ -16,11 +16,11 @@ _Last synced with the code: 2026-12-22 (POS step 7d, payments on account at the 
 
 Update this block with every merge. Each line points at its design.
 
-### Where we are (2026-12-17)
+### Where we are (2026-12-22)
 
-Everything marked done below is merged into `main`, which is pushed up to POS step 4d (2026-12-15).
+Everything marked done below is merged into `main` and pushed.
 
-- **The POS** (§33.15) has its core and its returns: setup, drawer sessions, the cart, pay and complete, receipts, approvals at the till (steps 4a to 4f), then returns with and without a receipt, exchanges, post-voids, price adjustments and past prices (steps 5a to 5c, V22 to V24). §33.15 keeps what each step decided, and what they taught us for the next ones. Step 6, units with conversions (§33.17), is done (6a to 6c, V25 and V26). Step 7, sales on account (decided with the user 2026-12-19 and split into 7a to 7d), is done: 7a, balances and credit limits in the back office, is done (V27); 7b1, payments, applications and reversals in the back office, is done (V28); 7b2, statements and the ageing report, is done (no migration); 7c was split with the user 2026-12-22: 7c1, on account at the till, is done (V30); 7c2, returns of a sale on account and cheque limits, is done (V31); 7d, payments on account at the till, is done (V32). Step 8, tax-exempt customers and sales (decided with the user 2026-12-22 and split into 8a and 8b), is done: 8a, exemption types, customers and back-office invoices, is done (V33); 8b, exemptions at the till, is done (V34).
+- **The POS** (§33.15) has its core and its returns: setup, drawer sessions, the cart, pay and complete, receipts, approvals at the till (steps 4a to 4f), then returns with and without a receipt, exchanges, post-voids, price adjustments and past prices (steps 5a to 5c, V22 to V24). §33.15 keeps what each step decided, and what they taught us for the next ones. Step 6, units with conversions (§33.17), is done (6a to 6c, V25 and V26). Step 7, sales on account (decided with the user 2026-12-19), is done: 7a balances and credit limits (V27), 7b1 payments, applications and reversals (V28), 7b2 statements and the ageing (no migration), 7c1 on account at the till (V30), 7c2 returns of a sale on account and cheque limits (V31), 7d payments on account at the till (V32). Step 8, tax-exempt customers and sales (decided with the user 2026-12-22), is done: 8a exemption types, customers and back-office invoices (V33), 8b exemptions at the till (V34). Next: step 9, reservations and sales orders.
 - **The desktop client** picks up the sign-in and the POS screens from `docs/CLIENT_UPDATES.md`, newest first. Receipt printing (2026-12-22, §33.14): the server writes the whole ESC/POS job; the desktop hands it to the Mac's print queue (a USB Epson TM-T88V), tested end to end by the user 2026-12-22. Next for the client: the on-account tender, its approvals and the cheque limit (CLIENT_UPDATES.md, 2026-12-22).
 - **Sales documents** were redesigned with the user on 2026-12-14, before any of it was built: a POS sale is cash and carry (posted at once) or a **customer order**, which holds one sales order per source location and, for a pickup elsewhere, transfer orders to the pickup store (§33.8, steps 9 and 10). Every posting, back office included, writes a sales register entry (§28.12, built at 3b).
 - **Staff and PIN sign-in** (2026-12-12): users are app accounts for the back office; employees with a PIN and a POS role sign in at the till (§36.6, §37). What it left for later is §37.7.
@@ -42,7 +42,7 @@ Everything marked done below is merged into `main`, which is pushed up to POS st
 - Later, as data: per-company document templates. If request size matters: subset the fonts to Latin (§29.7).
 
 **Modules**
-- Sales loose ends (§28.11): payments and receivables (AR, with POS step 7), ship-to, payment terms, tax-included prices, a "credit this invoice" form (the creditable lines route of 5b is its data), zero-rated exports.
+- Sales loose ends (§28.11): ship-to, foreign-currency payments, tax-included prices, a "credit this invoice" form (the creditable lines route of 5b is its data), zero-rated exports.
 - **Inventory (§30)**: steps 1 to 4 and 6 done; step 5 (reservations) comes with sales orders (POS step 9), step 7 (transfer orders) with POS step 10.
 - **Charges (§31)**, designed 2026-12-05: delivery and assembly fees as service products on lines; built with sales orders and the POS cart (step 11).
 - **Templates (§34.9)**, designed 2026-12-19: record templates (saved values for a new product, location, customer...) first, then bundle templates (several resources at once, a company's roles included). `demo-data` waits for a products setup step (§34.6).
@@ -2151,7 +2151,6 @@ All per company (the request's), `ADMINISTRATOR` has them all, writes audited (�
 - **No drafts or recurring entries**: an entry is posted when it is created.
 - **No year-end close** into retained earnings, no balance sheet or income statement yet. Until then, a trial balance's revenue and expense openings include every earlier year.
 - **The account ledger has no paging**: at most 5,000 lines per request.
-- **No chart-of-accounts template** for new companies.
 - **Base currency only.**
 - **Dimension values aren't linked to master data** (stores, projects) until those tables exist.
 - **Reports compute from the lines** every time.
@@ -2490,7 +2489,7 @@ All three are additions to the `/meta` body, so `apiVersion` stays 1.
 
 ### 23.14 Known gaps and limits
 
-- **Two languages only** (`fr`, `en`), and only for the texts the server owns. Data the users type (product names, account names) isn't translated. A third language is a `Language` constant (with its locale), a third text under each key, and the V14 check constraints widened.
+- **Two languages only** (`fr`, `en`), and only for the texts the server owns. Data the users type (product names, account names) isn't translated. A third language is a `Language` constant (with its locale) and a third text under each key.
 - **A company's default language** changes through `PATCH /company/companies/{id}` (§25.2), which empties the permission cache so the next request uses it. Only on the instance that took the change: others wait for the cache's TTL.
 - **Labels are deployed with the code.** A company can't rename a field or hide one without a release. Per-company label and layout overrides would come later, as data.
 - **Conditional fields are one condition on one enum field** (`RecordLayout.visibleWhen`, §23.7): no "and" / "or", no condition on a number or a reference, and none on a collection's columns. Beyond that, `locked` per state.
@@ -2562,11 +2561,11 @@ The desktop client's `docs/ROADMAP.md` ("Server asks") lists what it waits on; `
    - **Sales statistics** (`SalesStatisticsService`, permission `sales.invoice.read`): `salesStatistics` (`GET /sales/reports/statistics?from&to`, in the menu): net sales (invoices' revenue less credit notes', excluding tax, by document date), invoices and credit notes posted, each count opening its list. `salesCustomerStatistics` (`GET /sales/reports/customer-statistics?customerId`, hidden): sales this calendar year and last (the company's today), posted invoices and open drafts (each opening its list), last invoice date. A cancelled invoice and its credit note both count: they cancel out.
    - **FactBoxes**: on the customer, "Ventes" (their statistics) and "Dernières factures" (5 newest); on a sales invoice, its customer's statistics.
    - **KPIs** (`Kpi.of(key, reportLink, figure)`, `EntityEndpoints.kpi`): a report's figure, its parameters constants or relative dates. `GET /home` runs it for whoever may run the report and adds each group's `kpis: [{key, label, value, type, format, currency, link}]` (`value: null` when it fails, logged). First: `salesThisMonth`, "Ventes du mois".
-   - Not done: a customer balance and credit-limit use (with AR), a GL account FactBox, item FactBoxes (with inventory), GL KPIs.
+   - Not done: a GL account FactBox, item FactBoxes (with inventory), GL KPIs.
    - Tests: `FactBoxesTest` (declarations, `/meta` per permission, hidden and figures-only reports, figure drill-downs, a KPI on `/home` with filled dates, startup checks), `SalesStatisticsMySqlTest` (base amounts equal the entry's receivables, V26's backfill gives the same, a customer's figures across USD and CAD and two years, a period's, the KPI equal to its report, the FactBoxes run as the client does, none without invoice access).
 17. **Attachments and notes**: the `ATTACHMENTS` / `NOTES` tabs of §23.7, with a file store and upload route (none exists yet).
 
-**E. POS** (designed 2026-12-06: §33, with §32 for prices):  stores and registers; register sessions (open with float, drop, count, close, X / Z); tenders; a POS sale endpoint taking an `Idempotency-Key` (the body hash is canonical since 2026-12-05, §22.1); barcode lookup; PIN sign-in per register; manager override (one action, a supervisor's PIN, audited). The client plans a throwaway prototype during its Phase 2 to settle this design: write the stores / registers / sessions / tenders model here before inventory is built, so the prototype has something to call.
+**E. POS**: designed 2026-12-06 and built from 2026-12-14: §33, its steps in §33.15, with §32 for prices.
 
 **Client-only, nothing to build here:** saved views (preferences), multi-window, deep links, copy, focus, offline (never: always online). The GL manual journal entry stays a client override until its body moves to the generic document form (§23.13 step 9).
 
@@ -2603,7 +2602,6 @@ modules/masterdata/units/        UnitsModule ("masterdata.units"), UnitOfMeasure
 ### 24.4 Known gaps and limits
 
 - **Nothing stops disabling a currency still used as the company's base currency.**
-- **No unit conversions** (box of 12 -> units): they come with `inventory/`. Exchange rates: §25.
 
 ---
 
@@ -2684,7 +2682,6 @@ BigDecimal rate = company.exchangeRate(uow, rc.companyId(), Money.currency("USD"
 - **One rate type.** No separate buy / sell / average rates, and no rate between two foreign currencies (convert through the base currency).
 - **No automatic rate download** (Bank of Canada): a scheduled job (§17) can fill the table later.
 - **Only sales uses the rates** (§28.5: posting converts at the invoice date's rate). GL and tax stay in one currency (§19.5, §22.11).
-- **Base currency and company creation by SQL only**, and `companies.base_currency_code` still isn't checked against `currencies` (§24.4).
 
 ---
 
@@ -2725,9 +2722,9 @@ After `company` in `AllModules` (it uses `CompanyApi`), which comes after `maste
 
 ### 26.4 Known gaps and limits
 
-- **No ship-to addresses, contacts or payment terms** yet; they come with the sales and AR modules.
+- **No ship-to addresses or contacts** yet.
 - **A customer a document points at can't be deleted** (since 2026-11-29): later modules register a check with `CustomersApi.addUsageCheck` at startup (sales: any live invoice, draft or posted), and `CustomerService.canDelete` asks them, so the delete is `409 RECORD_LOCKED` and `_meta.can.delete` false. Disable the customer instead. The generic code says the record is locked, not why: a `HAS_DOCUMENTS` reason would need `canDelete` to give one.
-- **No tax exemption or AR account** on the customer: each comes with the module that uses it. The credit check is sales' (§33.15 step 7a), reading the limit through `CustomersApi`; `CustomersApi.lock` locks the customer's row for it.
+- **No AR account** on the customer. The credit check is sales' (§33.15 step 7a), reading the limit through `CustomersApi`; `CustomersApi.lock` locks the customer's row for it.
 
 ---
 
@@ -2947,14 +2944,13 @@ Amounts `DECIMAL(19, 4)` (V1 convention). Lines and setup columns are FKs (custo
 ### 28.11 Known gaps and limits
 
 - **Receivables** are on the customer ledger (§33.6): open items, balances and the credit check since 7a, payments and applications since 7b1, statements and the ageing since 7b2 (§33.15 step 7). No dunning letters or finance charges; statements aren't emailed yet (the outbox, §18); the ageing reads every entry dated up to its day in one pass, fine at this size, an index or a snapshot per month if it gets slow.
-- **No ship-to address or payment terms** (the salesperson came with V34: sales staff, §33.11), and no dimensions on the entry (a store or project per invoice comes when a screen needs it).
+- **No ship-to address**, and no dimensions on the entry (a store or project per invoice comes when a screen needs it).
 - **No exports**: a place of supply outside Canada has no tax rules (`TAX_RULE_NOT_FOUND`) until zero-rated exports are seeded.
 - **No tax-included prices** (§19.1). Discounts: §32.9 step 3.
 - **Changing a draft's customer keeps its currency and place of supply** (they are only filled when empty): the client clears them, or the user corrects them.
 - **A top-level error's params aren't in the error body** (only field errors carry theirs): `SALES_SETUP_INCOMPLETE` names the missing accounts in its message only. Exposing `params` on `ApiError` would let the client point at the setup's fields.
 - **No "credit this invoice" form**: a credit note's lines are typed (or copied by the client); copying an invoice's lines into a draft credit note would be `GET /sales/invoices/{id}/credit-note`.
-- **No exchange difference for a credit note of a foreign invoice**: it converts at the invoice's rate by design (§28.7). Realised gains and losses arrive with payments (AR).
-- **A database check that fails is a 500** (Status: open gaps); it showed once, on a first draft of `chk_sales_invoices_credited`.
+- **No exchange difference for a credit note of a foreign invoice**: it converts at the invoice's rate by design (§28.7). Payments are in the base currency (§33.15 step 7); foreign-currency payments and their exchange differences come later.
 - **Posting a large invoice holds two gapless counters** (the invoice's and the entry's) until commit: posting is serialised per company. Fine at this size.
 
 ### 28.12 Posted invoices and the sales register
@@ -3347,7 +3343,6 @@ All of them are documents on the platform as built (`DocumentEndpoints`, §23.8)
 - **No cost adjustment of sales made below zero**: they keep their estimated cost; the marked entries are ready for an adjustment job.
 - **No FIFO**, no landed costs, no standard cost.
 - **No lots, serials, variants or bins**: the columns are there, nothing uses them.
-- **No alternate units** (selling by the box, stocking by the piece).
 - **Backdating doesn't recompute averages** (§30.1).
 - **Movements posted without a GL entry**: the posting date is checked against an open period only by the GL entry the caller posts; a journal that moves no value posts none, so its date isn't checked.
 - **No revaluation lines** in the journal yet: a write-down needs a value entry without a quantity, which the ledger (`quantity <> 0`) doesn't take.
@@ -4079,7 +4074,6 @@ A new company has no members. The install administrator gives its roles with `PO
 - **No register in a profile**: each has its own till account and workstation (§33.2); `store-pos` stops at the store.
 - **Bundles are Canadian** (`ca-*`), since taxes and the chart of accounts are; another country is another `xx-tax` and `xx-accounts`, then its bundles.
 - **No action copies a role's definition** to the same code in other companies; if keeping roles alike becomes tedious, one run on purpose, never a silent sync (§16.2).
-- No `apply-profiles` CLI command: the API covers it (§34.5).
 - **A profile only adds**, roles included: when a release changes a shipped role (`standard-roles`, `pos`), companies set up earlier keep theirs. Re-applying the profile skips the role, by its code.
 
 ### 34.7 Roles in profiles, and permission patterns
@@ -4393,7 +4387,6 @@ _Status: designed 2026-12-12 with the user, and built in four sessions the same 
 ### 37.7 Later, with the POS (§33.15)
 
 - **An employee changing their own PIN** at the till: moved out of 4f (2026-12-16), with the desktop's POS screens.
-- **Cheque limits per store** (the most a cheque may be without an approval): moved out of 4f (2026-12-16), to come with step 7's credit limits.
 - **The rest of §33.12's permissions**, declared by the step that checks them: `pos.giftCard.*` (step 11), `pos.customerOrder.*` and `posAdmin.customerOrder.read` (step 9).
-- Done: POS approvals with limits per POS role (4f, 2026-12-16); registers on a workstation, and sales, sessions and approvals recording the employee (4a to 4f).
+- Done: POS approvals with limits per POS role (4f, 2026-12-16); registers on a workstation, and sales, sessions and approvals recording the employee (4a to 4f); cheque limits per store (7c2, 2026-12-22).
 - Kept from the design review: `price_changes.approved_by` (V8) records who approved a price change, a workflow step unrelated to PIN approvals.
