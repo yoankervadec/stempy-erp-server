@@ -1,16 +1,24 @@
 package com.lesconstructionssapete.stempyerpserver.modules.inventory;
 
 import java.time.Clock;
+import java.time.Duration;
 
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.AddReservedOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.ConsumeReservationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindCompanyPolicyOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindDemandLinesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindDemandOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindStockKeysOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LoadAllocationOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.WriteAllocationOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.WriteDemandOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindOnHandOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindSetupIdOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindLocationsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindSitesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LinkJournalEntryOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LoadOpenEntriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LoadAvailabilityOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LoadPostingSetupOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LockJournalOperation;
@@ -38,12 +46,16 @@ import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentNum
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentType;
 import com.lesconstructionssapete.stempyerpserver.platform.numbering.DocumentTypes;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionChecker;
+import com.lesconstructionssapete.stempyerpserver.platform.scheduler.DefaultSchedule;
+import com.lesconstructionssapete.stempyerpserver.platform.scheduler.JobType;
+import com.lesconstructionssapete.stempyerpserver.platform.scheduler.Scheduler;
 import com.lesconstructionssapete.stempyerpserver.platform.security.PermissionRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.CompanySetupSteps;
 import com.lesconstructionssapete.stempyerpserver.platform.setup.EntitySetupStep;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
+import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints.Action;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordLayout;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ResourceAction;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
@@ -78,6 +90,12 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  * the POS): per product and site, on hand, reserved, available, and the ETA
  * of what isn't (§30.5, §30.6).
  *
+ * Step 9a (§33.15): reservations. Documents say what their lines want
+ * through InventoryApi.demand / release; the inventory.reservations.allocate
+ * job decides every minute what they hold; postings of a reserved line give
+ * its reservation up (Movement.reservedFor). Both listed read-only, at QUERY
+ * /inventory/demands and /inventory/reservations.
+ *
  * Depends on users (created_by / updated_by relations) and masterdata.items
  * (ItemsApi, the Product relation). Will post to the GL
  * (§30.9) and be called by sales (§30.8), so it comes after gl and before
@@ -90,6 +108,7 @@ public class InventoryModule implements ERPModule {
   static final String PRODUCT_SITE_PERMISSION = "inventory.productSite";
   static final String SETUP_PERMISSION = "inventory.setup";
   static final String JOURNAL_PERMISSION = "inventory.journal";
+  static final String RESERVATION_PERMISSION = "inventory.reservation";
   public static final String JOURNALS_PATH = "/inventory/journals";
 
   /** Offered on a draft journal to holders of inventory.journal.post. */
@@ -105,6 +124,7 @@ public class InventoryModule implements ERPModule {
   private final FindCompanyPolicyOperation findCompanyPolicy = new FindCompanyPolicyOperation(ledger);
   private InventoryApi inventory; // built in registerServices, used by registerRoutes
   private AvailabilityService availability; // idem
+  private ReservationService reservations; // built in registerServices, used by registerJobs
 
   public InventoryModule(Clock clock) {
     this.clock = Timestamps.wholeSeconds(clock);
@@ -118,13 +138,21 @@ public class InventoryModule implements ERPModule {
   @Override
   public void registerServices(ServiceRegistry serviceRegistry) {
     ItemsApi items = serviceRegistry.get(ItemsApi.class);
+    var reservationRepository = new ReservationRepository();
+    var lockBalance = new LockBalanceOperation(ledger);
     var posting = new InventoryPostingService(items, serviceRegistry.get(CompanyApi.class), clock,
-        findPostingLocations, new FindEntryCostOperation(ledger), new LockBalanceOperation(ledger),
+        findPostingLocations, new FindEntryCostOperation(ledger), lockBalance,
         new WriteMovementOperation(ledger), findCompanyPolicy, new LinkJournalEntryOperation(ledger),
-        new LoadOpenEntriesOperation(ledger));
+        new ConsumeReservationOperation(reservationRepository), new AddReservedOperation(ledger));
+    reservations = new ReservationService(serviceRegistry.get(UnitOfWorkFactory.class), items, clock,
+        findPostingLocations, new FindDemandOperation(reservationRepository),
+        new WriteDemandOperation(reservationRepository), new FindDemandLinesOperation(reservationRepository),
+        new FindStockKeysOperation(reservationRepository), lockBalance,
+        new LoadAllocationOperation(reservationRepository),
+        new WriteAllocationOperation(ledger, reservationRepository));
     availability = new AvailabilityService(serviceRegistry.get(UnitOfWorkFactory.class),
         serviceRegistry.get(PermissionChecker.class), items, new LoadAvailabilityOperation(repository));
-    inventory = new InventoryApiService(posting, availability, new FindSitesOperation(repository),
+    inventory = new InventoryApiService(posting, reservations, availability, new FindSitesOperation(repository),
         new FindLocationsOperation(repository), new LoadPostingSetupOperation(journals));
     serviceRegistry.register(InventoryApi.class, inventory);
     var inUse = new ProductInUseOperation(ledger);
@@ -142,6 +170,7 @@ public class InventoryModule implements ERPModule {
         .declareEntity(LOCATION_PERMISSION, "locations")
         .declareEntity(PRODUCT_SITE_PERMISSION, "products by site")
         .declareEntity(SETUP_PERMISSION, "the inventory posting setup")
+        .declareEntity(RESERVATION_PERMISSION, "reservations: what orders want and hold", Action.READ)
         .declareEntity(JOURNAL_PERMISSION, "inventory journals (drafts: posted ones are never changed or deleted)")
         .declare(InventoryJournalPostingService.POST_PERMISSION,
             "Post inventory journals: move their stock and record them in the general ledger")
@@ -157,7 +186,19 @@ public class InventoryModule implements ERPModule {
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
     entityRegistry.registerAll(Site.class, Location.class, ProductSite.class, InventorySetup.class,
-        InventoryCategoryAccount.class, InventoryJournal.class, InventoryJournalLine.class);
+        InventoryCategoryAccount.class, InventoryJournal.class, InventoryJournalLine.class, InventoryDemand.class,
+        InventoryReservation.class);
+  }
+
+  /** Every minute: what orders want, allocated from the stock nobody holds (§30.5). */
+  @Override
+  public void registerJobs(Scheduler scheduler, ServiceRegistry serviceRegistry) {
+    scheduler.register(JobType.of(ReservationService.ALLOCATE_JOB,
+        "Reserves stock for the order lines that want it, oldest order first",
+        reservations::allocate)
+        .withTimeout(Duration.ofMinutes(10))
+        .withScope(JobType.Scope.SYSTEM)
+        .withDefaultSchedule(DefaultSchedule.interval("Allocate reservations", "PT1M")));
   }
 
   /**
@@ -195,6 +236,10 @@ public class InventoryModule implements ERPModule {
         .section("general", 2, Location.CODE, Location.NAME, Location.SITE_ID, Location.PURPOSE,
             Location.IS_ENABLED)
         .section("stock", 2, Location.IS_SELLABLE, Location.NEGATIVE_POLICY));
+
+    // demand and reservations, read-only (§30.5)
+    crud.register(routes, "/inventory/demands", InventoryDemand.DEF, RESERVATION_PERMISSION, Action.READ);
+    crud.register(routes, "/inventory/reservations", InventoryReservation.DEF, RESERVATION_PERMISSION, Action.READ);
 
     crud.register(routes, "/inventory/product-sites", ProductSite.DEF, PRODUCT_SITE_PERMISSION);
     crud.rules(ProductSite.DEF, new ProductSiteService(items, new ProductSiteExistsOperation(repository),

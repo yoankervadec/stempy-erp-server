@@ -1,6 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.inventory;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -57,6 +58,45 @@ public interface InventoryApi {
    *         fallback cost
    */
   PostingResult post(UnitOfWork uow, RequestContext rc, PostingRequest request);
+
+  /**
+   * Sets what a document's lines want held (§30.5): every line that should
+   * hold stock, with the quantity it still wants at its location (base unit;
+   * 0, or a line left out, wants nothing). Nothing is reserved here: the
+   * allocation job ({@code inventory.reservations.allocate}, every minute)
+   * decides what each line holds, oldest order first, from the stock nobody
+   * holds. A new line, or one whose product, location or quantity changed,
+   * is PENDING until then; see {@link #demandLines}. A line wanting less, or
+   * gone, keeps what it held until the job's run.
+   *
+   * <p>The caller holds its own document's lock, so two calls for one demand
+   * don't interleave. Call it again after posting part of a line, with what
+   * it still wants. No permission is checked.
+   *
+   * <pre>
+   * inventory.demand(uow, rc, DemandRequest.of("sales.order", orderId, orderNo, orderCreatedAt)
+   *     .line(Want.of(lineId, productId, locationId, new BigDecimal("12"))));
+   * </pre>
+   *
+   * @throws com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException
+   *         {@code demandType} REQUIRED; {@code demandNo} TOO_LONG;
+   *         {@code orderedAt} REQUIRED; {@code lines} TOO_MANY;
+   *         {@code lines[i].lineId} DUPLICATE_LINE; {@code lines[i].quantity}
+   *         REQUIRED, TOO_SMALL (below zero), at most 4 decimals;
+   *         {@code lines[i].productId} NOT_FOUND, NOT_AN_INVENTORY_PRODUCT;
+   *         {@code lines[i].locationId} NOT_FOUND, LOCATION_DISABLED (a new
+   *         or changed line)
+   */
+  void demand(UnitOfWork uow, RequestContext rc, DemandRequest request);
+
+  /**
+   * The document wants nothing more: deleted, cancelled or closed. What its
+   * lines hold is freed at the allocation job's next run.
+   */
+  void release(UnitOfWork uow, RequestContext rc, String demandType, long demandId);
+
+  /** What each line of the document wants and holds now, by line id; read without locks. */
+  List<LineDemand> demandLines(UnitOfWork uow, long companyId, String demandType, long demandId);
 
   /**
    * The GL entry that carries the value of these entries (from
@@ -201,43 +241,74 @@ public interface InventoryApi {
    * @param appliesToEntryId a return: the outgoing entry (same product) it
    *                         brings back, whose unit cost it reuses
    * @param sourceLineId     the source document's line, if it has lines
+   * @param reservedFor      outgoing only: the demand line whose reservation
+   *                         at this location it takes (§30.5). That
+   *                         reservation gives up what the movement took, at
+   *                         most what it holds
    */
   record Movement(EntryType type, long productId, long locationId, BigDecimal quantity, BigDecimal unitCost,
-      Long appliesToEntryId, Long sourceLineId) {
+      Long appliesToEntryId, Long sourceLineId, DemandLine reservedFor) {
 
     public Movement {
       Objects.requireNonNull(type, "type");
     }
 
+    public Movement(EntryType type, long productId, long locationId, BigDecimal quantity, BigDecimal unitCost,
+        Long appliesToEntryId, Long sourceLineId) {
+      this(type, productId, locationId, quantity, unitCost, appliesToEntryId, sourceLineId, null);
+    }
+
     public static Movement of(EntryType type, long productId, long locationId, BigDecimal quantity) {
-      return new Movement(type, productId, locationId, quantity, null, null, null);
+      return new Movement(type, productId, locationId, quantity, null, null, null, null);
     }
 
     public Movement unitCost(BigDecimal cost) {
-      return new Movement(type, productId, locationId, quantity, cost, appliesToEntryId, sourceLineId);
+      return new Movement(type, productId, locationId, quantity, cost, appliesToEntryId, sourceLineId, reservedFor);
     }
 
     public Movement appliesTo(Long entryId) {
-      return new Movement(type, productId, locationId, quantity, unitCost, entryId, sourceLineId);
+      return new Movement(type, productId, locationId, quantity, unitCost, entryId, sourceLineId, reservedFor);
     }
 
     public Movement sourceLine(Long lineId) {
-      return new Movement(type, productId, locationId, quantity, unitCost, appliesToEntryId, lineId);
+      return new Movement(type, productId, locationId, quantity, unitCost, appliesToEntryId, lineId, reservedFor);
+    }
+
+    public Movement reservedFor(String demandType, long demandId, long lineId) {
+      return new Movement(type, productId, locationId, quantity, unitCost, appliesToEntryId, sourceLineId,
+          new DemandLine(demandType, demandId, lineId));
+    }
+  }
+
+  /** A line of a document that reserves stock (§30.5): sales.order, later transfer lines. */
+  record DemandLine(String demandType, long demandId, long lineId) {
+
+    public DemandLine {
+      Objects.requireNonNull(demandType, "demandType");
     }
   }
 
   // ---- result ----
 
   /**
-   * @param movements one per requested movement, in the request's order
-   * @param warnings  what the caller should tell the user: stock that went
-   *                  below zero at a location that warns
+   * @param movements           one per requested movement, in the request's order
+   * @param warnings            what the caller should tell the user: stock
+   *                            that went below zero at a location that warns
+   * @param reservationWarnings stock that orders held, taken by the posting:
+   *                            the allocation job's next run cuts the newest
+   *                            orders there (§30.5)
    */
-  record PostingResult(List<PostedMovement> movements, List<StockWarning> warnings) {
+  record PostingResult(List<PostedMovement> movements, List<StockWarning> warnings,
+      List<ReservationWarning> reservationWarnings) {
 
     public PostingResult {
       movements = List.copyOf(movements);
       warnings = List.copyOf(warnings);
+      reservationWarnings = List.copyOf(reservationWarnings);
+    }
+
+    public PostingResult(List<PostedMovement> movements, List<StockWarning> warnings) {
+      this(movements, warnings, List.of());
     }
   }
 
@@ -262,6 +333,16 @@ public interface InventoryApi {
    * @param onHand what is left at the location, below zero
    */
   record StockWarning(String code, int index, long productId, long locationId, BigDecimal onHand) {
+  }
+
+  /**
+   * The movement left less on hand than the orders there hold (code
+   * RESERVED_STOCK_TAKEN): it took stock they held.
+   *
+   * @param index    the movement, in the request's order
+   * @param quantity what it took of their stock, base unit
+   */
+  record ReservationWarning(String code, int index, long productId, long locationId, BigDecimal quantity) {
   }
 
   // ---- availability ----
@@ -337,5 +418,49 @@ public interface InventoryApi {
     MANUAL,
     /** Bought: the work date plus the site's purchase lead time. */
     LEAD_TIME
+  }
+
+  // ---- reservations ----
+
+  /**
+   * @param demandType the reserving module's document type (sales.order, ...)
+   * @param demandNo   its number, shown on the demand lines; null: none yet
+   * @param orderedAt  when the document was ordered: the oldest is served first
+   * @param lines      the lines that should hold stock, each once
+   */
+  record DemandRequest(String demandType, long demandId, String demandNo, Instant orderedAt, List<Want> lines) {
+
+    public DemandRequest {
+      lines = List.copyOf(Objects.requireNonNull(lines, "lines"));
+    }
+
+    public static DemandRequest of(String demandType, long demandId, String demandNo, Instant orderedAt) {
+      return new DemandRequest(demandType, demandId, demandNo, orderedAt, List.of());
+    }
+
+    public DemandRequest line(Want line) {
+      List<Want> more = new ArrayList<>(lines);
+      more.add(Objects.requireNonNull(line, "line"));
+      return new DemandRequest(demandType, demandId, demandNo, orderedAt, more);
+    }
+  }
+
+  /** @param quantity what the line still wants held, base unit, 0 or more */
+  record Want(long lineId, long productId, long locationId, BigDecimal quantity) {
+
+    public static Want of(long lineId, long productId, long locationId, BigDecimal quantity) {
+      return new Want(lineId, productId, locationId, quantity);
+    }
+  }
+
+  /**
+   * @param quantity  what it wants
+   * @param reserved  what it holds now
+   * @param backorder what it wants and doesn't hold: quantity less reserved, never below zero
+   * @param status    PENDING until the allocation job decides for it, then
+   *                  RESERVED or BACKORDERED
+   */
+  record LineDemand(long lineId, long productId, long locationId, BigDecimal quantity, BigDecimal reserved,
+      BigDecimal backorder, DemandStatus status) {
   }
 }

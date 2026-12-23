@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.inventory;
 
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryJournalRepository.CategoryAccounts;
@@ -12,18 +13,24 @@ import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.L
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 
-/** InventoryApi as published: posting (§30.4), availability (§30.5, §30.6), sites, locations and accounts. */
+/**
+ * InventoryApi as published: posting (§30.4), reservations and availability
+ * (§30.5, §30.6), sites, locations and accounts.
+ */
 class InventoryApiService implements InventoryApi {
 
   private final InventoryPostingService posting;
+  private final ReservationService reservations;
   private final AvailabilityService availability;
   private final FindSitesOperation findSites;
   private final FindLocationsOperation findLocations;
   private final LoadPostingSetupOperation loadSetup;
 
-  InventoryApiService(InventoryPostingService posting, AvailabilityService availability,
+  InventoryApiService(InventoryPostingService posting, ReservationService reservations,
+      AvailabilityService availability,
       FindSitesOperation findSites, FindLocationsOperation findLocations, LoadPostingSetupOperation loadSetup) {
     this.posting = posting;
+    this.reservations = reservations;
     this.availability = availability;
     this.findSites = findSites;
     this.findLocations = findLocations;
@@ -73,5 +80,20 @@ class InventoryApiService implements InventoryApi {
           c != null && c.cogsAccountId() != null ? c.cogsAccountId() : setup.cogsAccountId()));
     }
     return out;
+  }
+
+  @Override
+  public void demand(UnitOfWork uow, RequestContext rc, DemandRequest request) {
+    reservations.demand(uow, rc, request);
+  }
+
+  @Override
+  public void release(UnitOfWork uow, RequestContext rc, String demandType, long demandId) {
+    reservations.release(uow, rc, demandType, demandId);
+  }
+
+  @Override
+  public List<LineDemand> demandLines(UnitOfWork uow, long companyId, String demandType, long demandId) {
+    return reservations.demandLines(uow, companyId, demandType, demandId);
   }
 }

@@ -158,7 +158,7 @@ error.ZERO:
 error.NOT_INCOMING:
   fr: seul un mouvement entrant a un coût ou revient sur une écriture
 error.NOT_OUTGOING:
-  fr: seul un mouvement sortant peut être retourné
+  fr: seul un mouvement sortant le permet
 error.ANOTHER_PRODUCT:
   fr: l'écriture est celle d'un autre produit
 error.MORE_THAN_ENTRY:
@@ -167,6 +167,8 @@ error.TOO_MANY:
   fr: "au plus {max}"
 error.NEGATIVE_STOCK:
   fr: "le stock passe sous zéro ({onHand})"
+error.RESERVED_STOCK_TAKEN:
+  fr: du stock réservé pour une autre commande a été pris
 
 # ---- step 3: the setup and the journal (§30.8, §30.9) ----
 
@@ -342,3 +344,88 @@ numberSeries.value.documentType.inventory.journal:
 # ---- availability (step 4) ----
 error.DUPLICATE_PRODUCT:
   fr: le produit est demandé deux fois
+
+# ---- reservations (step 5, §33.15 step 9a) ----
+inventoryDemand:
+  en: Demand
+  fr: Besoins
+inventoryDemand.one:
+  en: Demand line
+  fr: Ligne de besoin
+inventoryDemand.field.demandType:
+  en: Document type
+  fr: Type de document
+inventoryDemand.field.demandId:
+  en: Document
+  fr: Document
+inventoryDemand.field.demandNo:
+  en: Document no.
+  fr: N° de document
+inventoryDemand.field.demandLineId:
+  en: Document line
+  fr: Ligne du document
+inventoryDemand.field.productId:
+  en: Product
+  fr: Produit
+inventoryDemand.field.locationId:
+  en: Location
+  fr: Emplacement
+inventoryDemand.field.quantity:
+  en: Wanted
+  fr: Demandé
+inventoryDemand.field.orderedAt:
+  en: Ordered at
+  fr: Commandé le
+inventoryDemand.field.status:
+  en: Status
+  fr: Statut
+inventoryDemand.field.allocatedAt:
+  en: Allocated at
+  fr: Attribué le
+enum.DemandStatus.PENDING:
+  en: Waiting
+  fr: En attente
+enum.DemandStatus.RESERVED:
+  en: Reserved
+  fr: Réservé
+enum.DemandStatus.BACKORDERED:
+  en: Backordered
+  fr: En rupture
+inventoryReservation:
+  en: Reservations
+  fr: Réservations
+inventoryReservation.one:
+  en: Reservation
+  fr: Réservation
+inventoryReservation.field.demandType:
+  en: Document type
+  fr: Type de document
+inventoryReservation.field.demandId:
+  en: Document
+  fr: Document
+inventoryReservation.field.demandLineId:
+  en: Document line
+  fr: Ligne du document
+inventoryReservation.field.productId:
+  en: Product
+  fr: Produit
+inventoryReservation.field.locationId:
+  en: Location
+  fr: Emplacement
+inventoryReservation.field.supplyType:
+  en: Supply
+  fr: Approvisionnement
+inventoryReservation.field.supplyId:
+  en: Supply id
+  fr: N° d'approvisionnement
+inventoryReservation.field.quantity:
+  en: Reserved
+  fr: Réservé
+enum.SupplyType.ON_HAND:
+  en: On hand
+  fr: En stock
+schedule.value.jobKey.inventory.reservations.allocate:
+  en: Allocate reservations
+  fr: Attribuer les réservations
+error.DUPLICATE_LINE:
+  fr: la ligne est nommée deux fois

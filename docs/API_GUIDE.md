@@ -1488,7 +1488,7 @@ What each product has at each site and, when that isn't enough, when more can be
 
 - One row per product (in the order asked) and site (by code). Quantities in the product's base unit.
 - A site holds what its **enabled, sellable** locations hold: not a defective shelf, not a disabled location. `available` is `onHand` less `reserved`; it is below zero when stock was sold below zero.
-- `reserved` and `incoming` are 0 for now: reservations and transfers come later.
+- `reserved` is what orders hold at those locations (below); `incoming` is 0 until transfers and purchasing exist.
 - `eta` is null when the quantity is available, or when nothing says when it arrives. Otherwise, from the product site at that site, from your **work date** (§3):
   - `MANUAL`: its expected restock date, until that date is past;
   - `LEAD_TIME`: bought there, the work date plus its lead time;
@@ -1505,6 +1505,34 @@ What each product has at each site and, when that isn't enough, when more can be
 Modules in the server (the POS) call `InventoryApi.availability` instead, with a quantity per product.
 
 ---
+
+### Reservations (since 2026-12-23, V35)
+
+What orders want and hold (docs/ARCHITECTURE.md §30.5). Documents say what their lines want as they are saved (sales orders from step 9b); a server job (`inventory.reservations.allocate`, every minute) decides what each line holds. Both lists are read-only, permission `inventory.reservation.read`.
+
+`QUERY /inventory/demands`, `GET /inventory/demands/{id}`: one row per document line wanting stock.
+
+| Field | Meaning |
+| --- | --- |
+| `demandType`, `demandId`, `demandNo`, `demandLineId` | the document and its line |
+| `productId`, `locationId` | what it wants, and where |
+| `quantity` | what it still wants, base unit |
+| `orderedAt` | the order's date: the oldest order is served first |
+| `status` | `PENDING` (new or changed: waiting for the job, at most a minute), `RESERVED` (holds all it wants), `BACKORDERED` (holds less, maybe nothing) |
+| `allocatedAt` | when the job last decided for it |
+
+`QUERY /inventory/reservations`, `GET /inventory/reservations/{id}`: what a line holds of one supply. A line may have several rows (later: stock on hand, a transfer, a purchase on its way).
+
+| Field | Meaning |
+| --- | --- |
+| `demandType`, `demandId`, `demandLineId` | the document's line |
+| `productId`, `locationId` | what is held, and where |
+| `supplyType`, `supplyId` | `ON_HAND` and the location's id (the only supply for now) |
+| `quantity` | what it holds, base unit |
+
+- A line's backorder is what it wants less what it holds. It gets what comes in at a later run, oldest order first; a line never takes what another holds.
+- A line wanting less, or gone, gives its stock back at the job's next run.
+- A sale that isn't for an order (cash and carry) may take stock orders hold: its answer carries a `RESERVED_STOCK_TAKEN` warning with the quantity, and the next run takes it from the newest orders.
 
 ## 13d. Pricing: price history and price changes
 

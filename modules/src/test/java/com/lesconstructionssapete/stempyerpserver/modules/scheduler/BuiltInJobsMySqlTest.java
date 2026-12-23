@@ -107,12 +107,14 @@ class BuiltInJobsMySqlTest {
   void everyBuiltInJobComesWithAScheduleOwnedBySystem() {
     long system = SystemActor.USER_ID;
     var rows = uow.executeReadOnly(u -> Jdbc.queryList(u, """
-        SELECT job_key, cron_expression, time_zone, company_id, created_by FROM scheduled_jobs ORDER BY job_key""",
+        SELECT job_key, COALESCE(cron_expression, interval_value), time_zone, company_id, created_by
+        FROM scheduled_jobs ORDER BY job_key""",
         rs -> List.of(rs.getString(1), rs.getString(2), rs.getString(3), String.valueOf(rs.getObject(4)),
             rs.getLong(5))));
     assertEquals(List.of(
         List.of("audit.prune", "0 4 * * *", "America/Toronto", "1", system),
         List.of("idempotency.prune", "15 4 * * *", "America/Toronto", "1", system),
+        List.of("inventory.reservations.allocate", "PT1M", "UTC", "1", system),
         List.of("outbox.prune", "45 3 * * *", "America/Toronto", "1", system),
         List.of("pricing.apply-price-changes", "*/15 * * * *", "America/Toronto", "1", system),
         List.of("scheduler.prune-runs", "30 3 * * *", "America/Toronto", "1", system),
