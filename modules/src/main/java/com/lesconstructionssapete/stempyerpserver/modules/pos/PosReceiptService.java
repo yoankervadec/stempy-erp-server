@@ -370,7 +370,8 @@ public class PosReceiptService {
     boolean fr = language == Language.FR;
     String header = firstText(fr ? s.headerFr() : s.headerEn(), fr ? s.headerEn() : s.headerFr());
     String footer = firstText(fr ? s.footerFr() : s.footerEn(), fr ? s.footerEn() : s.footerFr());
-    String returnPolicy = !quote && s.returnDays() > 0
+    boolean order = s.customerOrderNo() != null; // §33.15 step 9d1: nothing sold yet, nothing to bring back
+    String returnPolicy = !quote && !order && s.returnDays() > 0
         ? labels.get("returnPolicy", Map.of("days", s.returnDays())) : null;
     String number = quote ? s.quoteNo() : s.receiptNo();
     Instant at = quote ? s.quotedAt() : s.completedAt();
@@ -391,7 +392,8 @@ public class PosReceiptService {
                 s.accountPayment() == null ? null : money(s.accountPayment())),
         gift || s.taxExemptionName() == null ? null
             : new Receipt.TaxExemption(s.taxExemptionName(), s.taxExemptionNumber(), s.taxExemptionHolder()),
-        quote ? null : s.quoteNo());
+        quote ? null : s.quoteNo(), order ? new Receipt.CustomerOrder(s.customerOrderNo(), s.fulfillment(),
+            s.requestedDate(), s.fulfillment() == Fulfillment.DELIVERY ? s.deliveryAddress() : List.of()) : null);
   }
 
   private static void tax(List<Receipt.Tax> taxes, ReceiptLayout.Labels labels, String code, String number,

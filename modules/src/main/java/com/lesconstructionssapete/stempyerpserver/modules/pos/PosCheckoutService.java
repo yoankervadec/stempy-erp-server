@@ -26,6 +26,9 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionReposito
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.TillRegister;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.TillService.Till;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.CompleteCartOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.InsertCustomerOrderLinesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.InsertCustomerOrderOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartOrderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindTenderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCompletionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadKeptByTenderOperation;
@@ -97,6 +100,9 @@ public class PosCheckoutService {
   /** The receipts' document type: gapless, one counter per register. */
   public static final String RECEIPT_TYPE = "pos.receipt";
   public static final String RECEIPT_REGISTER = "REGISTER";
+  /** DocumentType key of customer order numbers (§33.15 step 9d1): a series per store. */
+  public static final String ORDER_TYPE = "pos.customer-order";
+  public static final String ORDER_STORE = "STORE";
   static final String PAY_SCOPE = "pos.cart.payment";
   static final String COMPLETE_SCOPE = "pos.cart.complete";
 
@@ -129,6 +135,9 @@ public class PosCheckoutService {
   private final LoadKeptByTenderOperation loadKept;
   private final SetPostedLinesOperation setPostedLines;
   private final CustomersApi customers;
+  private final LoadCartOrderOperation loadCartOrder;
+  private final InsertCustomerOrderOperation insertOrder;
+  private final InsertCustomerOrderLinesOperation insertOrderLines;
 
   public PosCheckoutService(UnitOfWorkFactory uowFactory, TillService tills, PosCartService carts, SalesApi sales,
       GeneralLedgerApi generalLedger, DocumentNumbers numbers, Idempotency idempotency, Clock clock,
@@ -136,7 +145,8 @@ public class PosCheckoutService {
       VoidPaymentOperation voidPayment, LoadCompletionOperation loadCompletion,
       LoadSessionAccountsOperation loadAccounts, CompleteCartOperation completeCart, TillApprovals approvals,
       LoadReturnOriginalsOperation loadOriginals, LoadKeptByTenderOperation loadKept,
-      SetPostedLinesOperation setPostedLines, CustomersApi customers) {
+      SetPostedLinesOperation setPostedLines, CustomersApi customers, LoadCartOrderOperation loadCartOrder,
+      InsertCustomerOrderOperation insertOrder, InsertCustomerOrderLinesOperation insertOrderLines) {
     this.uowFactory = uowFactory;
     this.tills = tills;
     this.carts = carts;
@@ -157,6 +167,9 @@ public class PosCheckoutService {
     this.loadKept = loadKept;
     this.setPostedLines = setPostedLines;
     this.customers = customers;
+    this.loadCartOrder = loadCartOrder;
+    this.insertOrder = insertOrder;
+    this.insertOrderLines = insertOrderLines;
   }
 
   /** An answer, and whether it replays an earlier request (Idempotent-Replayed). */
@@ -232,6 +245,7 @@ public class PosCheckoutService {
     Till till = tills.till(uow, rc, deviceKey, false);
     StoredCart cart = carts.atTheTill(uow, rc, till, id);
     PosCartService.refuseQuote(cart);
+    refuseOrder(cart);
     if (cart.lines() == 0 && !cart.isAccountPayment()) {
       throw new ConflictException("EMPTY_CART", "The cart has no lines: nothing to pay for");
     }
@@ -623,6 +637,13 @@ public class PosCheckoutService {
       CompletingCart cart = loaded.cart();
       List<StoredPayment> approved = payments(uow, rc, id).stream()
           .filter(p -> p.status() == PaymentStatus.APPROVED).toList();
+      if (stored.isOrder()) {
+        String receiptNo = completeOrder(uow, rc, register, session, stored, loaded, approved);
+        if (key != null) {
+          idempotency.complete(uow, key, receiptNo);
+        }
+        return false;
+      }
       Tendering.State state = Tendering.of(cart.total(), CheckoutViews.approved(approved));
       if (!state.settled()) {
         throw (ConflictException) new ConflictException("BALANCE_DUE", "The cart isn't paid: "
@@ -748,6 +769,99 @@ public class PosCheckoutService {
       return false;
     });
     return new Answer(carts.answer(rc, id, List.of()), replayed);
+  }
+
+  /** 409 CART_IS_ORDER: a customer order is taken, not paid, in step 9d1 (deposits come with 9d2). */
+  static void refuseOrder(StoredCart cart) {
+    if (cart.isOrder()) {
+      throw new ConflictException("CART_IS_ORDER", "The cart is a customer order: complete it to take the order");
+    }
+  }
+
+  /**
+   * An order cart completed (§33.15 step 9d1): nothing paid (409
+   * ORDER_HAS_PAYMENTS while it holds approved payments: void them), a
+   * customer other than the walk-in (409 ORDER_CUSTOMER_REQUIRED). Its
+   * receipt number, its customer order (pos.customer-order, its store's
+   * series) with the cart's amounts, then one sales order per source
+   * location (each line's, else the cart's), in the order the sources come,
+   * placed through SalesApi.placeOrder (reserved there), and the order's
+   * lines, each with its sales order line. No invoice, GL entry, ledger or
+   * register entry: nothing is sold yet. Returns the receipt number.
+   */
+  private String completeOrder(UnitOfWork uow, RequestContext rc, TillRegister register, StoredSession session,
+      StoredCart stored, LoadCompletionOperation.Output loaded, List<StoredPayment> approved) {
+    long companyId = rc.companyId();
+    long id = stored.id();
+    if (!approved.isEmpty()) {
+      throw new ConflictException("ORDER_HAS_PAYMENTS", "An order takes no payment yet: void its payments first");
+    }
+    CompletingCart cart = loaded.cart();
+    if (cart.customerId() == null || cart.customerId().equals(register.walkInCustomerId())) {
+      throw new ConflictException("ORDER_CUSTOMER_REQUIRED", "An order is a customer's: choose them first");
+    }
+    PosCustomerOrderRepository.CartOrder own = loadCartOrder.execute(uow,
+        new LoadCartOrderOperation.Input(companyId, id)).orElseThrow();
+    if (loaded.lines().stream().anyMatch(l -> l.kind() != LineKind.SALE)) {
+      throw new ConflictException("NOT_IN_AN_ORDER", "An order holds sale lines only");
+    }
+    if (cart.placeOfSupply() == null) {
+      throw new ConflictException("PLACE_OF_SUPPLY_REQUIRED", "The place of supply is needed to tax the order");
+    }
+    LocalDate date = session.businessDate();
+    Instant now = clock.instant();
+    String receiptNo = numbers.next(uow, NumberRequest.of(companyId, RECEIPT_TYPE)
+        .param(RECEIPT_REGISTER, String.valueOf(register.id())));
+    String orderNo = numbers.next(uow, NumberRequest.of(companyId, ORDER_TYPE)
+        .param(ORDER_STORE, String.valueOf(own.storeId())));
+    long orderId = insertOrder.execute(uow, new InsertCustomerOrderOperation.Input(
+        new PosCustomerOrderRepository.NewOrder(companyId, orderNo, cart.customerId(), own.storeId(), id,
+            tills.employee(rc), cart.salesStaffId(), date, own, cart.currencyId(), cart.placeOfSupply(),
+            cart.taxExemptionCode(), cart.taxExemptionNumber(), cart.taxExemptionHolder(), cart.discountPercent(),
+            cart.discountAmount(), cart.discountReasonCode(), cart.subtotal(), cart.lineDiscountTotal(),
+            cart.orderDiscountTotal(), cart.taxTotal(), cart.total(), now, rc.userId()), rc.requestId()));
+
+    // one sales order per source location, its lines in the cart's order
+    Map<Long, List<CompletingLine>> bySource = new LinkedHashMap<>();
+    for (CompletingLine l : loaded.lines()) {
+      Long source = l.locationId() != null ? l.locationId() : cart.locationId();
+      if (source == null) {
+        throw new ConflictException("LOCATION_REQUIRED", "The cart has no location to take the goods from");
+      }
+      bySource.computeIfAbsent(source, k -> new ArrayList<>()).add(l);
+    }
+    Map<Long, long[]> carried = new LinkedHashMap<>(); // cart line -> {sales order, its line}
+    for (Map.Entry<Long, List<CompletingLine>> e : bySource.entrySet()) {
+      List<SalesApi.OrderLineToPlace> toPlace = e.getValue().stream()
+          .map(l -> new SalesApi.OrderLineToPlace(l.productId(), l.description(), l.quantity(), l.unitOfMeasureId(),
+              l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.unitPrice(), l.priceOverrideReasonCode(),
+              l.discountPercent(), l.discountAmount(), l.discountReasonCode(), l.orderDiscountAmount(),
+              l.taxCategoryCode(), l.lineAmount(), l.salesStaffId()))
+          .toList();
+      SalesApi.PlacedOrder placed = sales.placeOrder(uow, rc, new SalesApi.OrderToPlace(orderId, orderNo,
+          cart.customerId(), cart.currencyId(), date, own.requestedDate(), cart.placeOfSupply(), e.getKey(),
+          cart.salesStaffId(), cart.discountPercent(), cart.discountReasonCode(), taxExemption(cart), toPlace));
+      for (int i = 0; i < e.getValue().size(); i++) {
+        carried.put(e.getValue().get(i).id(), new long[] { placed.orderId(), placed.lineIds().get(i) });
+      }
+    }
+    List<PosCustomerOrderRepository.NewLine> lines = new ArrayList<>();
+    for (CompletingLine l : loaded.lines()) {
+      long[] so = carried.get(l.id());
+      lines.add(new PosCustomerOrderRepository.NewLine(lines.size() + 1, l.productId(), l.description(),
+          l.quantity(), l.unitOfMeasureId(), l.unitQuantity(), l.stockQuantity(), l.listPrice(), l.unitPrice(),
+          l.priceOverrideReasonCode(), l.discountPercent(), l.discountAmount(), l.discountReasonCode(),
+          l.orderDiscountAmount() == null ? BigDecimal.ZERO : l.orderDiscountAmount(), l.taxCategoryCode(),
+          l.lineAmount(), l.taxAmount(), l.salesStaffId(),
+          l.locationId() != null ? l.locationId() : cart.locationId(), so[0], so[1]));
+    }
+    insertOrderLines.execute(uow, new InsertCustomerOrderLinesOperation.Input(companyId, orderId, lines, now,
+        rc.userId()));
+    BigDecimal zero = BigDecimal.ZERO;
+    completeCart.execute(uow, new CompleteCartOperation.Input(new PosCheckoutRepository.Completion(companyId, id,
+        receiptNo, date, now, tills.employee(rc), cart.customerId(), null, null, null, zero, zero, zero, null,
+        null, null, orderId, rc.userId()), rc.requestId()));
+    return receiptNo;
   }
 
   /**

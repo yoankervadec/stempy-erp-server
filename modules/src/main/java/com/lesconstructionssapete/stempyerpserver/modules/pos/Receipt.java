@@ -23,6 +23,7 @@ import java.util.List;
  * @param account     a sale on account's, or a payment on account's; null otherwise, and on a gift receipt
  * @param quoteNo     a sale's: the quote it came from (§33.15 step 9c); null otherwise. A QUOTE's own number
  *                    is its receiptNo, its date and time completedAt, who saved it the cashier
+ * @param order       the customer order the cart took (§33.15 step 9d1); null for anything else
  */
 public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String language, String currencyCode,
     Company company, Store store, String registerCode, String sessionNo, LocalDate businessDate,
@@ -30,7 +31,29 @@ public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String l
     BigDecimal discountPercent, BigDecimal discount, BigDecimal subtotal,
     List<Tax> taxes, BigDecimal total, List<Tender> tenders, BigDecimal paid, BigDecimal change,
     BigDecimal cashRounding, String header, String footer, String returnPolicy, Barcode barcode,
-    String postVoidOf, Account account, TaxExemption taxExemption, String quoteNo) {
+    String postVoidOf, Account account, TaxExemption taxExemption, String quoteNo, CustomerOrder order) {
+
+  /** Not a customer order. */
+  public Receipt(String receiptNo, ReceiptKind kind, boolean copy, String language, String currencyCode,
+      Company company, Store store, String registerCode, String sessionNo, LocalDate businessDate,
+      String completedAt, Person cashier, Person salesStaff, Party customer, List<Line> lines,
+      BigDecimal discountPercent, BigDecimal discount, BigDecimal subtotal,
+      List<Tax> taxes, BigDecimal total, List<Tender> tenders, BigDecimal paid, BigDecimal change,
+      BigDecimal cashRounding, String header, String footer, String returnPolicy, Barcode barcode,
+      String postVoidOf, Account account, TaxExemption taxExemption, String quoteNo) {
+    this(receiptNo, kind, copy, language, currencyCode, company, store, registerCode, sessionNo, businessDate,
+        completedAt, cashier, salesStaff, customer, lines, discountPercent, discount, subtotal, taxes, total,
+        tenders, paid, change, cashRounding, header, footer, returnPolicy, barcode, postVoidOf, account,
+        taxExemption, quoteNo, null);
+  }
+
+  /**
+   * A customer order (§33.15 step 9d1): its number, picked up or delivered
+   * (and where), and when the customer wants it (null: not said).
+   */
+  public record CustomerOrder(String orderNo, Fulfillment fulfillment, LocalDate requestedDate,
+      List<String> deliveryAddress) {
+  }
 
   /** Not from a quote. */
   public Receipt(String receiptNo, ReceiptKind kind, boolean copy, String language, String currencyCode,

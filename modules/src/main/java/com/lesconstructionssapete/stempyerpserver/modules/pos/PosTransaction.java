@@ -60,6 +60,37 @@ public final class PosTransaction extends StandardEntity {
   /** That save's session's business date: the quote's date. */
   public static final Field<PosTransaction, LocalDate> QUOTED_ON = DEF.date("quotedOn", "quoted_on",
       t -> t.quotedOn, (t, v) -> t.quotedOn = v).readOnly();
+  /**
+   * A customer order (§33.8, §33.15 step 9d1): the toggle. An order needs a
+   * customer (not the walk-in), holds sale lines only, each line taking its
+   * stock from a sellable location of the store's site (its locationId, else
+   * the cart's). Completed, it makes a customer order and one sales order per
+   * source location, reserved there; nothing is paid in step 9d1.
+   */
+  public static final Field<PosTransaction, Boolean> IS_ORDER = DEF.bool("isOrder", "is_order",
+      t -> t.isOrder, (t, v) -> t.isOrder = v);
+  /** An order's: picked up at the store (the default) or delivered. */
+  public static final Field<PosTransaction, Fulfillment> FULFILLMENT = DEF.enumeration("fulfillment",
+      "fulfillment", Fulfillment.class, t -> t.fulfillment, (t, v) -> t.fulfillment = v);
+  /** An order's: when the customer wants it, informative. */
+  public static final Field<PosTransaction, LocalDate> REQUESTED_DATE = DEF.date("requestedDate",
+      "requested_date", t -> t.requestedDate, (t, v) -> t.requestedDate = v);
+  /**
+   * A delivery's address: the customer's when the cart becomes a delivery
+   * without one; its province makes the place of supply.
+   */
+  public static final Field<PosTransaction, String> DELIVERY_ADDRESS_LINE1 = DEF.string("deliveryAddressLine1",
+      "delivery_address_line1", t -> t.deliveryAddressLine1, (t, v) -> t.deliveryAddressLine1 = v).maxLength(255);
+  public static final Field<PosTransaction, String> DELIVERY_ADDRESS_LINE2 = DEF.string("deliveryAddressLine2",
+      "delivery_address_line2", t -> t.deliveryAddressLine2, (t, v) -> t.deliveryAddressLine2 = v).maxLength(255);
+  public static final Field<PosTransaction, String> DELIVERY_CITY = DEF.string("deliveryCity", "delivery_city",
+      t -> t.deliveryCity, (t, v) -> t.deliveryCity = v).maxLength(100);
+  public static final Field<PosTransaction, String> DELIVERY_PROVINCE_CODE = DEF.string("deliveryProvinceCode",
+      "delivery_province_code", t -> t.deliveryProvinceCode, (t, v) -> t.deliveryProvinceCode = v).maxLength(10);
+  public static final Field<PosTransaction, String> DELIVERY_POSTAL_CODE = DEF.string("deliveryPostalCode",
+      "delivery_postal_code", t -> t.deliveryPostalCode, (t, v) -> t.deliveryPostalCode = v).maxLength(20);
+  public static final Field<PosTransaction, String> DELIVERY_COUNTRY_CODE = DEF.string("deliveryCountryCode",
+      "delivery_country_code", t -> t.deliveryCountryCode, (t, v) -> t.deliveryCountryCode = v).maxLength(2);
   /** Its receipt's number, given when it completes: gapless per register (pos.receipt). */
   public static final Field<PosTransaction, String> RECEIPT_NO = DEF.string("receiptNo", "receipt_no",
       t -> t.receiptNo, (t, v) -> t.receiptNo = v).readOnly().maxLength(50);
@@ -179,6 +210,9 @@ public final class PosTransaction extends StandardEntity {
   /** Its sales register entry (§28.12). */
   public static final Field<PosTransaction, Long> REGISTER_ENTRY_ID = DEF.integer("registerEntryId",
       "register_entry_id", t -> t.registerEntryId, (t, v) -> t.registerEntryId = v).readOnly();
+  /** The customer order its completion made (step 9d1). */
+  public static final Field<PosTransaction, Long> CUSTOMER_ORDER_ID = DEF.integer("customerOrderId",
+      "customer_order_id", t -> t.customerOrderId, (t, v) -> t.customerOrderId = v).readOnly();
   /** What the store kept: the payments less the change. */
   public static final Field<PosTransaction, BigDecimal> PAID_AMOUNT = DEF.amount("paidAmount", "paid_amount",
       t -> t.paidAmount, (t, v) -> t.paidAmount = v).readOnly();
@@ -241,6 +275,8 @@ public final class PosTransaction extends StandardEntity {
       "completedByEmployee", () -> Employee.DEF, "completed_by_employee_id");
   public static final Relation<PosTransaction, Customer> INVOICED_CUSTOMER_REL = DEF.manyToOne(
       "invoicedCustomer", () -> Customer.DEF, "invoiced_customer_id");
+  public static final Relation<PosTransaction, PosCustomerOrder> CUSTOMER_ORDER_REL = DEF.manyToOne(
+      "customerOrder", () -> PosCustomerOrder.DEF, "customer_order_id");
   public static final Relation<PosTransaction, PosPayment> PAYMENTS_REL = DEF.oneToMany("payments",
       () -> PosPayment.DEF, "transaction_id");
   public static final Relation<PosTransaction, PosReceiptPrint> RECEIPT_PRINTS_REL = DEF.oneToMany(
@@ -264,6 +300,7 @@ public final class PosTransaction extends StandardEntity {
     REGISTER_ENTRY_ID.references(() -> SalesRegisterEntry.DEF);
     STATUS.defaultValue(TransactionStatus.OPEN);
     IS_QUOTE.defaultValue(Boolean.FALSE);
+    IS_ORDER.defaultValue(Boolean.FALSE);
     DEF.titleField(RECEIPT_NO)
         .listColumns(STORE_ID, REGISTER_ID, STATUS, RECEIPT_NO, CUSTOMER_ID, OPENED_BY_EMPLOYEE_ID, TOTAL)
         .defaultSort(SortKey.desc(DEF.id()));
@@ -278,6 +315,16 @@ public final class PosTransaction extends StandardEntity {
   private Instant quotedAt;
   private Long quotedByEmployeeId;
   private LocalDate quotedOn;
+  private Boolean isOrder;
+  private Fulfillment fulfillment;
+  private LocalDate requestedDate;
+  private String deliveryAddressLine1;
+  private String deliveryAddressLine2;
+  private String deliveryCity;
+  private String deliveryProvinceCode;
+  private String deliveryPostalCode;
+  private String deliveryCountryCode;
+  private Long customerOrderId;
   private Long openedByEmployeeId;
   private Long customerId;
   private Long salesStaffId;

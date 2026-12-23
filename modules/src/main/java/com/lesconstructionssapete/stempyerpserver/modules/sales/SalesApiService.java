@@ -25,6 +25,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  */
 public class SalesApiService implements SalesApi {
 
+  private final SalesOrderService orders;
   private final RecordRegisterEntryOperation recordEntry;
   private final SalesPostingService posting;
   private final RecordLedgerEntryOperation recordLedgerEntry;
@@ -35,7 +36,9 @@ public class SalesApiService implements SalesApi {
 
   public SalesApiService(RecordRegisterEntryOperation recordEntry, SalesPostingService posting,
       RecordLedgerEntryOperation recordLedgerEntry, CustomerCreditService credit,
-      LoadPostingSetupOperation loadSetup, ApplyLedgerEntryOperation applyEntry, Clock clock) {
+      LoadPostingSetupOperation loadSetup, ApplyLedgerEntryOperation applyEntry, Clock clock,
+      SalesOrderService orders) {
+    this.orders = orders;
     this.recordEntry = recordEntry;
     this.posting = posting;
     this.recordLedgerEntry = recordLedgerEntry;
@@ -43,6 +46,11 @@ public class SalesApiService implements SalesApi {
     this.loadSetup = loadSetup;
     this.applyEntry = applyEntry;
     this.clock = clock;
+  }
+
+  @Override
+  public PlacedOrder placeOrder(UnitOfWork uow, RequestContext rc, OrderToPlace order) {
+    return orders.place(uow, rc, order);
   }
 
   @Override

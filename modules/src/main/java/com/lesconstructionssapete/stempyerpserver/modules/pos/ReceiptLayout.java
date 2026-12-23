@@ -70,6 +70,9 @@ public final class ReceiptLayout {
     if (quote) {
       w.large(labels.get("quoteTitle"));
     }
+    if (r.order() != null) {
+      w.large(labels.get("orderTitle"));
+    }
     if (r.postVoidOf() != null) {
       w.large(labels.get("postVoid"));
     }
@@ -94,6 +97,14 @@ public final class ReceiptLayout {
     w.pair(labels.get(quote ? "quote" : "receipt") + " " + r.receiptNo(), r.completedAt());
     if (r.quoteNo() != null) {
       w.left(labels.get("fromQuote", Map.of("quoteNo", r.quoteNo())));
+    }
+    if (r.order() != null) { // §33.15 step 9d1: the number the customer comes back with
+      w.left(labels.get("customerOrder", Map.of("orderNo", r.order().orderNo())));
+      w.left(labels.get(r.order().fulfillment() == Fulfillment.DELIVERY ? "orderDelivery" : "orderPickup"));
+      r.order().deliveryAddress().forEach(l -> w.left("  " + l));
+      if (r.order().requestedDate() != null) {
+        w.left(labels.get("orderRequested", Map.of("date", r.order().requestedDate().toString())));
+      }
     }
     if (r.postVoidOf() != null) {
       w.left(labels.get("postVoidOf", Map.of("receiptNo", r.postVoidOf())));
