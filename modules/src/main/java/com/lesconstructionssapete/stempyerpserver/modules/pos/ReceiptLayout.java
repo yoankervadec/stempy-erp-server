@@ -71,7 +71,7 @@ public final class ReceiptLayout {
       w.large(labels.get("quoteTitle"));
     }
     if (r.order() != null) {
-      w.large(labels.get(r.order().pickup() != null ? "pickupTitle"
+      w.large(labels.get(r.order().change() != null ? "orderChangeTitle" : r.order().pickup() != null ? "pickupTitle"
           : r.order().payment() ? "depositTitle" : "orderTitle"));
     }
     if (r.postVoidOf() != null) {
@@ -177,6 +177,19 @@ public final class ReceiptLayout {
         }
         if (r.taxExemption().holder() != null) {
           w.left("  " + labels.get("taxExemptionHolder", Map.of("holder", r.taxExemption().holder())));
+        }
+      }
+      Receipt.Change change = r.order() == null ? null : r.order().change();
+      if (change != null) { // §33.15 step 9f1: what was cancelled, where the deposits went
+        if (change.cancelled().signum() != 0) {
+          w.sides(labels.get("orderCancelled"), w.money(change.cancelled()), false);
+        }
+        if (change.refunded() != null) {
+          w.sides(labels.get("depositRefunded"), w.money(change.refunded()), false);
+        }
+        if (change.transferOrderNo() != null) {
+          w.sides(labels.get("depositTransferred", Map.of("orderNo", change.transferOrderNo())),
+              w.money(change.transferred()), false);
         }
       }
       Receipt.Pickup pickup = r.order() == null ? null : r.order().pickup();

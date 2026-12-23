@@ -62,10 +62,11 @@ public interface PricingApi {
   /**
    * What a reason code explains (docs/ARCHITECTURE.md §32.5); the POS uses the
    * last six (§33). PAST_PRICE: why a line takes the price of a past date
-   * (§33.10, step 5c).
+   * (§33.10, step 5c). ORDER_CANCEL: why lines of a customer order, or the
+   * order, are cancelled (§33.15 step 9f1).
    */
   enum ReasonKind {
-    DISCOUNT, PRICE_OVERRIDE, RETURN, PAID_OUT, NO_SALE, VOID, PRICE_ADJUSTMENT, PAST_PRICE
+    DISCOUNT, PRICE_OVERRIDE, RETURN, PAID_OUT, NO_SALE, VOID, PRICE_ADJUSTMENT, PAST_PRICE, ORDER_CANCEL
   }
 
   /**

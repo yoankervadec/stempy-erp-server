@@ -100,13 +100,15 @@ public class PosCheckoutRepository {
    * price adjustments (how many, what their PRICE_ADJUSTMENT lines gave
    * back, below zero). Step 9e: the pickups of customer orders (how many,
    * what their invoices came to, what the order's deposits paid of that),
-   * not counted as sales.
+   * not counted as sales. Step 9f1: the changes of customer orders, not
+   * sales either, and the deposits they refunded (how many, how much).
    */
   public record SessionSales(int transactions, BigDecimal total, BigDecimal changeGiven, BigDecimal cashRounding,
       int returns, BigDecimal returnsTotal, int postVoids, BigDecimal postVoidsTotal, int priceAdjustments,
       BigDecimal priceAdjustmentsTotal, int onAccount, BigDecimal onAccountTotal, int accountPayments,
       BigDecimal accountPaymentsTotal, int taxExempt, BigDecimal taxExemptTotal, int deposits,
-      BigDecimal depositsTotal, int pickups, BigDecimal pickupsTotal, BigDecimal pickupsDepositApplied) {
+      BigDecimal depositsTotal, int pickups, BigDecimal pickupsTotal, BigDecimal pickupsDepositApplied,
+      int depositRefunds, BigDecimal depositRefundsTotal) {
   }
 
   // ---- tenders and payments ----
@@ -239,9 +241,10 @@ public class PosCheckoutRepository {
   public SessionSales sessionSales(UnitOfWork uow, long companyId, long sessionId) {
     return Jdbc.queryFirst(uow, """
         SELECT COALESCE(SUM(t.account_payment IS NULL AND t.order_payment IS NULL AND t.is_order = FALSE
-                            AND t.pickup_order_id IS NULL), 0),
+                            AND t.pickup_order_id IS NULL AND t.change_order_id IS NULL), 0),
                COALESCE(SUM(CASE WHEN t.account_payment IS NULL AND t.order_payment IS NULL
-                                  AND t.is_order = FALSE AND t.pickup_order_id IS NULL THEN t.total END), 0),
+                                  AND t.is_order = FALSE AND t.pickup_order_id IS NULL
+                                  AND t.change_order_id IS NULL THEN t.total END), 0),
                COALESCE(SUM(t.change_given), 0),
                COALESCE(SUM(t.cash_rounding), 0),
                COALESCE(SUM(t.post_void_of_id IS NULL AND r.returned IS NOT NULL), 0),
@@ -256,7 +259,8 @@ public class PosCheckoutRepository {
                                  THEN t.subtotal END), 0),
                COALESCE(SUM(t.deposit_amount > 0), 0), COALESCE(SUM(t.deposit_amount), 0),
                COALESCE(SUM(t.pickup_order_id IS NOT NULL), 0), COALESCE(SUM(t.pickup_total), 0),
-               COALESCE(SUM(t.deposit_applied), 0)
+               COALESCE(SUM(t.deposit_applied), 0),
+               COALESCE(SUM(t.deposit_refund > 0), 0), COALESCE(SUM(t.deposit_refund), 0)
         FROM pos_transactions t
         LEFT JOIN (SELECT transaction_id, SUM(line_amount + tax_amount) AS returned FROM pos_transaction_lines
                    WHERE company_id = ? AND line_kind = 'RETURN' AND deleted_at IS NULL
@@ -269,7 +273,7 @@ public class PosCheckoutRepository {
             rs.getInt(5), rs.getBigDecimal(6), rs.getInt(7), rs.getBigDecimal(8), rs.getInt(9),
             rs.getBigDecimal(10), rs.getInt(11), rs.getBigDecimal(12), rs.getInt(13), rs.getBigDecimal(14),
             rs.getInt(15), rs.getBigDecimal(16), rs.getInt(17), rs.getBigDecimal(18), rs.getInt(19),
-            rs.getBigDecimal(20), rs.getBigDecimal(21)),
+            rs.getBigDecimal(20), rs.getBigDecimal(21), rs.getInt(22), rs.getBigDecimal(23)),
         companyId, companyId, companyId, sessionId).orElseThrow();
   }
 

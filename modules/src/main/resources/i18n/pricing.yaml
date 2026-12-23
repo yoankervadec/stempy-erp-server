@@ -253,6 +253,9 @@ enum.ReasonKind.PRICE_ADJUSTMENT:
 enum.ReasonKind.PAST_PRICE:
   en: Past price
   fr: Prix passé
+enum.ReasonKind.ORDER_CANCEL:
+  en: Customer order cancelled
+  fr: Annulation de commande client
 
 # ---- discount limits per role (§32.7) ----
 

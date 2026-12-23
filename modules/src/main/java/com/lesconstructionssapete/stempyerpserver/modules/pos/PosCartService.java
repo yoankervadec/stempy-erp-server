@@ -705,7 +705,8 @@ public class PosCartService {
       if (cart.isQuote()) {
         throw new ConflictException("CART_IS_QUOTE", "The cart is a quote: save the quote instead");
       }
-      if (cart.lines() == 0 && !cart.isAccountPayment() && !cart.isOrderPayment() && !cart.isPickup()) {
+      if (cart.lines() == 0 && !cart.isAccountPayment() && !cart.isOrderPayment() && !cart.isPickup()
+          && !cart.isChange()) {
         throw new ConflictException("EMPTY_CART", "The cart has no lines: void it instead");
       }
       changeStatus.execute(uow, new ChangeCartStatusOperation.Input(rc.companyId(), cart, Change.SUSPEND, null,
@@ -815,7 +816,7 @@ public class PosCartService {
       changeStatus.execute(uow, new ChangeCartStatusOperation.Input(rc.companyId(), cart, Change.VOID, null,
           null, tills.employee(rc), form.reasonCode(), form.note(), approvedBy, clock.instant(), rc.userId(),
           rc.requestId()));
-      if (cart.isPickup()) { // §33.15 step 9e: its lines back to their order
+      if (cart.isPickup() || cart.isChange()) { // §33.15 steps 9e, 9f1: its lines back to their order
         releasePickup.execute(uow, new ReleasePickupLinesOperation.Input(rc.companyId(), id, clock.instant(),
             rc.userId()));
       }

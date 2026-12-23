@@ -220,6 +220,16 @@ public class PosSessionRepository {
         .list(uow, companyId).stream().map(PosSessionRepository::tender).toList();
   }
 
+  /** The POS setup's options for the till (§33.15 step 9f1); the defaults without a setup. */
+  public record PosOptions(boolean orderChangesAnyStore) {
+  }
+
+  public PosOptions options(UnitOfWork uow, long companyId) {
+    return Select.from(PosSetup.DEF).first(uow, companyId)
+        .map(s -> new PosOptions(!Boolean.FALSE.equals(PosSetup.ORDER_CHANGES_ANY_STORE.get(s))))
+        .orElse(new PosOptions(true));
+  }
+
   public SessionAccounts accounts(UnitOfWork uow, long companyId) {
     return Select.from(PosSetup.DEF).first(uow, companyId)
         .map(s -> new SessionAccounts(PosSetup.SAFE_ACCOUNT_ID.get(s), PosSetup.OVER_SHORT_ACCOUNT_ID.get(s),

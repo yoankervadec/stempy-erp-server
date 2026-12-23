@@ -55,18 +55,21 @@ public class PosPickupService {
   public record PickupLineView(long id, long lineNo, long productId, String description, BigDecimal quantity,
       String unitCode, BigDecimal unitPrice, BigDecimal lineAmount, BigDecimal taxAmount, long sourceLocationId,
       long salesOrderId, BigDecimal reserved, boolean ready, boolean fulfilled, String invoiceNo,
-      LocalDate fulfilledOn, Long heldByCartId) {
+      LocalDate fulfilledOn, Long heldByCartId, boolean cancelled, LocalDate cancelledOn) {
   }
 
   /**
    * An order as a pickup sees it: GET /pos/carts/pickup.
    *
-   * @param depositsHeld what its deposits hold, not applied yet
-   * @param balance      what is left to pay on it
+   * @param depositsHeld    what its deposits hold: neither applied nor given back
+   * @param depositRefunded what left its deposits: refunded, or transferred (§33.15 step 9f1)
+   * @param cancelledTotal  what its cancelled lines came to, taxes in
+   * @param balance         what is left to pay on it (below zero: its deposits hold more than its open lines)
    */
   public record PickupView(long id, String orderNo, CustomerOrderStatus status, Fulfillment fulfillment,
       long storeId, PosCartService.CustomerRef customer, BigDecimal total, BigDecimal depositTotal,
-      BigDecimal depositApplied, BigDecimal depositsHeld, BigDecimal balance, List<PickupLineView> lines) {
+      BigDecimal depositApplied, BigDecimal depositsHeld, BigDecimal balance, BigDecimal cancelledTotal,
+      BigDecimal depositRefunded, List<PickupLineView> lines) {
   }
 
   private final UnitOfWorkFactory uowFactory;
@@ -122,15 +125,16 @@ public class PosPickupService {
         LineDemand d = demand.get(l.salesOrderLineId());
         out.add(new PickupLineView(l.id(), l.lineNo(), l.productId(), l.description(), l.quantity(), l.unitCode(),
             l.unitPrice(), DrawerViews.money(l.lineAmount()), DrawerViews.money(l.taxAmount()), l.sourceLocationId(),
-            l.salesOrderId(), d == null ? null : d.reserved(), !l.fulfilled() && ready(l, demand), l.fulfilled(),
-            l.invoiceNo(), l.fulfilledOn(), l.holderOpen() || l.fulfilled() ? l.pickupTransactionId() : null));
+            l.salesOrderId(), d == null ? null : d.reserved(), l.open() && ready(l, demand), l.fulfilled(),
+            l.invoiceNo(), l.fulfilledOn(), heldBy(l), l.cancelled(), l.cancelledOn()));
       }
       PosCartService.CustomerRef customer = customers.customer(uow, rc.companyId(), order.customerId())
           .map(c -> new PosCartService.CustomerRef(c.id(), c.customerNo(), c.name())).orElse(null);
       return new PickupView(order.id(), order.orderNo(), order.status(), order.fulfillment(), order.storeId(),
           customer, DrawerViews.money(order.total()), DrawerViews.money(order.depositTotal()),
           DrawerViews.money(order.depositApplied()), DrawerViews.money(order.depositsHeld()),
-          DrawerViews.money(order.balance()), out);
+          DrawerViews.money(order.balance()), DrawerViews.money(order.cancelledTotal()),
+          DrawerViews.money(order.depositRefunded()), out);
     });
   }
 
@@ -213,7 +217,7 @@ public class PosPickupService {
       List<OrderLineToFulfil> lines, List<Long> asked) {
     Map<Long, LineDemand> demand = demand(uow, companyId, lines);
     if (asked == null) {
-      List<OrderLineToFulfil> ready = lines.stream().filter(l -> !l.fulfilled() && !heldElsewhere(l, cartId)
+      List<OrderLineToFulfil> ready = lines.stream().filter(l -> l.open() && l.heldElsewhere(cartId) == null
           && ready(l, demand)).toList();
       if (ready.isEmpty()) {
         throw new ConflictException("NOTHING_READY", "No line of the order is ready to pick up");
@@ -232,7 +236,10 @@ public class PosPickupService {
       } else if (l.fulfilled()) {
         v.add(at, "LINE_FULFILLED", "line " + l.lineNo() + " was invoiced (" + l.invoiceNo() + ")",
             Validation.params("lineNo", l.lineNo(), "invoiceNo", l.invoiceNo()));
-      } else if (heldElsewhere(l, cartId)) {
+      } else if (l.cancelled()) {
+        v.add(at, "LINE_CANCELLED", "line " + l.lineNo() + " was cancelled", Validation.params("lineNo",
+            l.lineNo()));
+      } else if (l.heldElsewhere(cartId) != null) {
         v.add(at, "LINE_IN_ANOTHER_CART", "line " + l.lineNo() + " is in another cart",
             Validation.params("lineNo", l.lineNo()));
       } else if (!ready(l, demand)) {
@@ -249,8 +256,15 @@ public class PosPickupService {
     return lines.stream().filter(l -> seen.contains(l.id())).toList();
   }
 
-  private static boolean heldElsewhere(OrderLineToFulfil l, long cartId) {
-    return l.holderOpen() && l.pickupTransactionId() != null && l.pickupTransactionId() != cartId;
+  /** The cart holding the line, or that took or cancelled it; null: none. */
+  static Long heldBy(OrderLineToFulfil l) {
+    if (l.holderOpen() || l.fulfilled()) {
+      return l.pickupTransactionId();
+    }
+    if (l.changeHolderOpen() || l.cancelled()) {
+      return l.changeTransactionId();
+    }
+    return null;
   }
 
   /** Ready: its sales order line holds all it wants, or wants no stock. */
@@ -263,7 +277,7 @@ public class PosPickupService {
   Map<Long, LineDemand> demand(UnitOfWork uow, long companyId, List<OrderLineToFulfil> lines) {
     Map<Long, LineDemand> out = new HashMap<>();
     Set<Long> orders = new HashSet<>();
-    lines.stream().filter(l -> !l.fulfilled()).forEach(l -> orders.add(l.salesOrderId()));
+    lines.stream().filter(OrderLineToFulfil::open).forEach(l -> orders.add(l.salesOrderId()));
     for (long orderId : orders) {
       inventory.demandLines(uow, companyId, SalesOrderService.DOCUMENT_TYPE, orderId)
           .forEach(d -> out.put(d.lineId(), d));
@@ -303,7 +317,7 @@ public class PosPickupService {
     return out;
   }
 
-  private static Long longField(JsonNode body, String name) {
+  static Long longField(JsonNode body, String name) {
     if (body == null || !body.hasNonNull(name)) {
       return null;
     }
@@ -314,7 +328,7 @@ public class PosPickupService {
   }
 
   /** The line ids asked; null: every ready line. */
-  private static List<Long> lineIds(JsonNode body) {
+  static List<Long> lineIds(JsonNode body) {
     if (body == null || !body.hasNonNull("lineIds")) {
       return null;
     }

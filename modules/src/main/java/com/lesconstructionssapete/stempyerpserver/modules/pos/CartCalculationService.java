@@ -228,6 +228,13 @@ public class CartCalculationService implements DocumentRules {
           Money.of(pickupTotal.subtract(applied == null ? BigDecimal.ZERO : applied), c)));
       return;
     }
+    if (draft.get(PosTransaction.CHANGE_ORDER_ID.name()) instanceof Long) {
+      // a change (§33.15 step 9f1): nothing sold; due, the deposits it refunds (below zero), if any
+      BigDecimal refund = draft.decimal(PosTransaction.DEPOSIT_REFUND.name());
+      draft.currency(PosTransaction.TOTAL.name()).ifPresent(c -> draft.set(PosTransaction.TOTAL.name(),
+          Money.of(refund == null ? BigDecimal.ZERO : refund.negate(), c)));
+      return;
+    }
     Optional<SiteInfo> site = site(uow, rc, draft);
     if (draft.get(PosTransaction.CURRENCY_ID.name()) == null) {
       company.baseCurrencyId(uow, rc.companyId()).ifPresent(id -> draft.set(PosTransaction.CURRENCY_ID.name(), id));
@@ -800,6 +807,36 @@ public class CartCalculationService implements DocumentRules {
     checkOrder(uow, rc, draft, v);
     checkOrderPayment(uow, rc, draft, v);
     checkPickup(uow, rc, draft, v);
+    checkChange(uow, rc, draft, v);
+  }
+
+  /**
+   * A change of a customer order (§33.15 step 9f1), set by POST
+   * /pos/carts/{id}/order-change: a cart of its own (lines, accountPayment,
+   * depositOrderId, isOrder, isQuote: CHANGE_ALONE), its customer the
+   * order's (customerId: ORDER_OTHER_CUSTOMER).
+   */
+  private void checkChange(UnitOfWork uow, RequestContext rc, Draft draft, Validation v) {
+    if (!(draft.get(PosTransaction.CHANGE_ORDER_ID.name()) instanceof Long orderId)) {
+      return;
+    }
+    if (draft.size(LINES) > 0) {
+      v.add(LINES, "CHANGE_ALONE", "a change of an order is a cart of its own: sell in another cart");
+    }
+    for (String f : List.of(PosTransaction.ACCOUNT_PAYMENT.name(), PosTransaction.DEPOSIT_ORDER_ID.name())) {
+      if (draft.get(f) != null) {
+        v.add(f, "CHANGE_ALONE", "a change of an order is a cart of its own");
+      }
+    }
+    for (String f : List.of(PosTransaction.IS_ORDER.name(), PosTransaction.IS_QUOTE.name())) {
+      if (Boolean.TRUE.equals(draft.get(f))) {
+        v.add(f, "CHANGE_ALONE", "a change of an order is a cart of its own");
+      }
+    }
+    findOrder.execute(uow, new FindOrderToPayOperation.Input(rc.companyId(), orderId, false))
+        .filter(o -> !Long.valueOf(o.customerId()).equals(draft.get(PosTransaction.CUSTOMER_ID.name())))
+        .ifPresent(o -> v.add(PosTransaction.CUSTOMER_ID.name(), "ORDER_OTHER_CUSTOMER", "customer order "
+            + o.orderNo() + " is another customer's", Validation.params("orderNo", o.orderNo())));
   }
 
   /**

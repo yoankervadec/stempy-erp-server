@@ -1835,3 +1835,13 @@ salesOrder.action.close:
 salesOrder.action.close.confirm:
   en: "Close this order? What is not posted no longer goes out, and its reservations are released."
   fr: "Fermer cette commande ? Ce qui n'est pas comptabilisé ne sortira plus et ses réservations sont libérées."
+
+enum.LedgerEntryType.DEPOSIT_RETURN:
+  en: Deposit returned
+  fr: Acompte rendu
+salesOrderLine.field.cancelledAt:
+  en: Cancelled at
+  fr: Annulée le
+postedSalesOrderLine.field.cancelledAt:
+  en: Cancelled at
+  fr: Annulée le

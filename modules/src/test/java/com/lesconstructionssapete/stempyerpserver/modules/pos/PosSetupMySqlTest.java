@@ -141,7 +141,8 @@ class PosSetupMySqlTest {
         java.util.Map.entry("PRICE_MATCH", "PRICE_OVERRIDE"), java.util.Map.entry("WRONG_LABEL", "PRICE_OVERRIDE"),
         java.util.Map.entry("QUOTED", "PAST_PRICE"), java.util.Map.entry("MISSED_PRICE", "PAST_PRICE"),
         java.util.Map.entry("DELIVERY", "PAID_OUT"), java.util.Map.entry("SUPPLIES", "PAID_OUT"),
-        java.util.Map.entry("CHANGE", "NO_SALE"), java.util.Map.entry("DRAWER_CHECK", "NO_SALE"));
+        java.util.Map.entry("CHANGE", "NO_SALE"), java.util.Map.entry("DRAWER_CHECK", "NO_SALE"),
+        java.util.Map.entry("ORD_CUSTOMER", "ORDER_CANCEL"), java.util.Map.entry("ORD_SUPPLY", "ORDER_CANCEL"));
     expected.forEach((code, kind) -> assertEquals(kind, reasons.get(code), code + " in " + reasons));
   }
 

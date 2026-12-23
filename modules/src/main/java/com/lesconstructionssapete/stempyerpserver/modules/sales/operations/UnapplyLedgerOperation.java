@@ -128,7 +128,7 @@ public class UnapplyLedgerOperation implements Operation<UnapplyLedgerOperation.
   }
 
   private static boolean deposit(LedgerRow e) {
-    return e != null && e.type() == LedgerEntryType.DEPOSIT;
+    return e != null && e.type().isDeposit();
   }
 
   private static boolean reversal(LedgerRow e) {

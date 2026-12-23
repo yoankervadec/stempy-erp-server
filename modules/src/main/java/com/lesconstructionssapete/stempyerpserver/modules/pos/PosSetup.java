@@ -30,6 +30,18 @@ public final class PosSetup extends StandardEntity {
   public static final Field<PosSetup, Long> DEPOSITS_ACCOUNT_ID = DEF.integer("depositsAccountId",
       "deposits_account_id", s -> s.depositsAccountId, (s, v) -> s.depositsAccountId = v);
 
+  /**
+   * A customer order changed (cancelled, its deposits given back) at any
+   * store: true, the default; false, only at the store that took it
+   * (§33.15 step 9f1).
+   */
+  public static final Field<PosSetup, Boolean> ORDER_CHANGES_ANY_STORE = DEF.bool("orderChangesAnyStore",
+      "order_changes_any_store", s -> s.orderChangesAnyStore, (s, v) -> s.orderChangesAnyStore = v);
+
+  static {
+    ORDER_CHANGES_ANY_STORE.defaultValue(Boolean.TRUE);
+  }
+
   public static final Relation<PosSetup, Account> SAFE_ACCOUNT_REL = DEF.manyToOne("safeAccount",
       () -> Account.DEF, "safe_account_id");
   public static final Relation<PosSetup, Account> OVER_SHORT_ACCOUNT_REL = DEF.manyToOne("overShortAccount",
@@ -43,4 +55,5 @@ public final class PosSetup extends StandardEntity {
   private Long overShortAccountId;
   private Long roundingAccountId;
   private Long depositsAccountId;
+  private Boolean orderChangesAnyStore;
 }

@@ -96,7 +96,7 @@ public class CustomerLedgerRepository {
                COALESCE(SUM(CASE WHEN open_amount > 0 AND due_date < ? THEN open_amount END), 0),
                MIN(CASE WHEN open_amount > 0 THEN due_date END), COUNT(*)
         FROM customer_ledger_entries
-        WHERE company_id = ? AND customer_id = ? AND open_amount <> 0 AND entry_type <> 'DEPOSIT'""" + (current ? " FOR SHARE" : ""),
+        WHERE company_id = ? AND customer_id = ? AND open_amount <> 0 AND entry_type NOT IN ('DEPOSIT', 'DEPOSIT_RETURN')""" + (current ? " FOR SHARE" : ""),
         rs -> new Balance(rs.getBigDecimal(1), rs.getBigDecimal(2), rs.getObject(3, LocalDate.class), rs.getLong(4)),
         asOf, companyId, customerId).orElseThrow();
   }
@@ -156,7 +156,7 @@ public class CustomerLedgerRepository {
   /** The ids of the customer's entries open above zero ({@code positive}) or below; nothing locked. */
   public List<Long> openIds(UnitOfWork uow, long companyId, long customerId, boolean positive) {
     return Jdbc.queryList(uow, "SELECT id FROM customer_ledger_entries WHERE company_id = ? AND customer_id = ?"
-        + " AND open_amount " + (positive ? "> 0" : "< 0") + " AND entry_type <> 'DEPOSIT'",
+        + " AND open_amount " + (positive ? "> 0" : "< 0") + " AND entry_type NOT IN ('DEPOSIT', 'DEPOSIT_RETURN')",
         rs -> rs.getLong(1), companyId, customerId);
   }
 
@@ -218,7 +218,7 @@ public class CustomerLedgerRepository {
   public BigDecimal balanceBefore(UnitOfWork uow, long companyId, long customerId, LocalDate date) {
     return Jdbc.queryFirst(uow, """
         SELECT COALESCE(SUM(amount), 0) FROM customer_ledger_entries
-        WHERE company_id = ? AND customer_id = ? AND entry_date < ? AND entry_type <> 'DEPOSIT'""",
+        WHERE company_id = ? AND customer_id = ? AND entry_date < ? AND entry_type NOT IN ('DEPOSIT', 'DEPOSIT_RETURN')""",
         rs -> rs.getBigDecimal(1), companyId, customerId, date).orElseThrow();
   }
 
@@ -227,7 +227,7 @@ public class CustomerLedgerRepository {
       LocalDate to) {
     return Jdbc.queryList(uow, """
         SELECT id, entry_date, due_date, entry_type, source_no, amount FROM customer_ledger_entries
-        WHERE company_id = ? AND customer_id = ? AND entry_date BETWEEN ? AND ? AND entry_type <> 'DEPOSIT'
+        WHERE company_id = ? AND customer_id = ? AND entry_date BETWEEN ? AND ? AND entry_type NOT IN ('DEPOSIT', 'DEPOSIT_RETURN')
         ORDER BY entry_date, id""",
         rs -> new StatementLines.Entry(rs.getLong("id"), rs.getObject("entry_date", LocalDate.class),
             rs.getObject("due_date", LocalDate.class), LedgerEntryType.valueOf(rs.getString("entry_type")),
@@ -240,7 +240,7 @@ public class CustomerLedgerRepository {
     Map<Long, BigDecimal> out = new LinkedHashMap<>();
     Jdbc.queryList(uow, """
         SELECT customer_id, SUM(amount) FROM customer_ledger_entries
-        WHERE company_id = ? AND entry_date <= ? AND entry_type <> 'DEPOSIT'
+        WHERE company_id = ? AND entry_date <= ? AND entry_type NOT IN ('DEPOSIT', 'DEPOSIT_RETURN')
         GROUP BY customer_id HAVING SUM(amount) <> 0 ORDER BY customer_id""",
         rs -> Map.entry(rs.getLong(1), rs.getBigDecimal(2)), companyId, date)
         .forEach(e -> out.put(e.getKey(), e.getValue()));
@@ -301,7 +301,7 @@ public class CustomerLedgerRepository {
           FROM customer_ledger_entries e
           LEFT JOIN settled s ON s.eid = e.id
           WHERE e.company_id = ?""" + customer.replace("a.", "e.") + """
-           AND e.entry_date <= ? AND e.entry_type <> 'DEPOSIT'
+           AND e.entry_date <= ? AND e.entry_type NOT IN ('DEPOSIT', 'DEPOSIT_RETURN')
         ) o
         WHERE o.open_at <> 0
         ORDER BY o.customer_id, o.due_date, o.id""",

@@ -53,11 +53,22 @@ public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String l
    * payment true for a cart paying on the order (no lines), the deposit this
    * receipt took, the order's deposits up to it and what is left to pay on
    * the order then (all three null when no deposit was taken). Step 9e: a
-   * pickup's figures, null for any other receipt.
+   * pickup's figures, null for any other receipt. Step 9f1: a change's
+   * figures, null for any other receipt.
    */
   public record CustomerOrder(String orderNo, Fulfillment fulfillment, LocalDate requestedDate,
       List<String> deliveryAddress, boolean payment, BigDecimal deposit, BigDecimal depositsToDate,
-      BigDecimal balance, Pickup pickup) {
+      BigDecimal balance, Pickup pickup, Change change) {
+  }
+
+  /**
+   * A change of a customer order (§33.15 step 9f1): what its cancelled lines
+   * came to (taxes in), and what the order's deposits gave back: refunded
+   * (in the receipt's tenders) or transferred to another order (its number);
+   * null when nothing was.
+   */
+  public record Change(BigDecimal cancelled, BigDecimal refunded, String transferOrderNo,
+      BigDecimal transferred) {
   }
 
   /**

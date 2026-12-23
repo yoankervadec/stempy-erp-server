@@ -119,7 +119,7 @@ public final class LedgerApplications {
    * order, applied only by its invoices, §33.15 step 9e).
    */
   public static boolean settles(Open source, Open target) {
-    return source.type() != LedgerEntryType.DEPOSIT && target.type() != LedgerEntryType.DEPOSIT
+    return !source.type().isDeposit() && !target.type().isDeposit()
         && source.id() != target.id() && source.customerId() == target.customerId()
         && source.open().signum() != 0 && target.open().signum() != 0
         && source.open().signum() != target.open().signum();

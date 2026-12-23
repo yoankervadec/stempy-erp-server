@@ -10,6 +10,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi.Jo
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi.LineRequest;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCustomerOrderRepository.OrderToPay;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosSessionRepository.SessionAccounts;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.CompleteCustomerOrderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOrderToPayOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionAccountsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordFulfilmentOperation;
@@ -37,10 +38,13 @@ public class PosDeliveryService {
   private final RecordFulfilmentOperation recordFulfilment;
   private final LoadSessionAccountsOperation loadAccounts;
   private final GeneralLedgerApi generalLedger;
+  private final CompleteCustomerOrderOperation completeOrder;
   private final Clock clock;
 
   public PosDeliveryService(FindOrderToPayOperation findOrder, RecordFulfilmentOperation recordFulfilment,
-      LoadSessionAccountsOperation loadAccounts, GeneralLedgerApi generalLedger, Clock clock) {
+      LoadSessionAccountsOperation loadAccounts, GeneralLedgerApi generalLedger,
+      CompleteCustomerOrderOperation completeOrder, Clock clock) {
+    this.completeOrder = completeOrder;
     this.findOrder = findOrder;
     this.recordFulfilment = recordFulfilment;
     this.loadAccounts = loadAccounts;
@@ -77,5 +81,9 @@ public class PosDeliveryService {
     recordFulfilment.execute(uow, new RecordFulfilmentOperation.Input(e.companyId(), order.id(), order.status(),
         order.depositApplied(), List.of(new RecordFulfilmentOperation.Invoiced(e.invoiceId(), e.invoiceNo(),
             e.orderLineIds())), e.invoiceDate(), applied, null, null, clock.instant(), e.userId(), e.requestId()));
+    // done, nothing held: the order moves to the posted orders (§33.15 step 9f1)
+    findOrder.execute(uow, new FindOrderToPayOperation.Input(e.companyId(), order.id(), true)).ifPresent(o ->
+        completeOrder.execute(uow, new CompleteCustomerOrderOperation.Input(e.companyId(), o, clock.instant(),
+            e.userId(), e.requestId())));
   }
 }

@@ -34,6 +34,11 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.InsertC
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.InsertCustomerOrderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartOrderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOrderToPayOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.CompleteCustomerOrderOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.HoldChangeOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPosOptionsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadChangeOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordCancellationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.AddDepositOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOrderNoOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.HoldPickupOperation;
@@ -146,6 +151,8 @@ public class PosModule implements ERPModule {
   public static final String RECEIPT_PRINTS_PATH = "/pos/receipt-prints";
   public static final String CUSTOMER_ORDERS_PATH = "/pos/customer-orders";
   public static final String CUSTOMER_ORDER_LINES_PATH = "/pos/customer-order-lines";
+  public static final String POSTED_CUSTOMER_ORDERS_PATH = "/pos/posted-customer-orders";
+  public static final String POSTED_CUSTOMER_ORDER_LINES_PATH = "/pos/posted-customer-order-lines";
 
   private final PosSetupRepository setupRepository = new PosSetupRepository();
   private final PosSessionRepository sessionRepository = new PosSessionRepository();
@@ -210,6 +217,8 @@ public class PosModule implements ERPModule {
         .declare(PosCheckoutService.CHEQUE_OVER_LIMIT, "Take a cheque above the store's cheque limit")
         .declare(PosCheckoutService.DEPOSIT_OVERRIDE,
             "Take a customer order with a deposit below the store's minimum")
+        .declare(PosOrderChangeService.CANCEL,
+            "Cancel lines of a customer order, or the whole order, and give back its deposits")
         .declare(PosReceiptService.REPRINT, "Reprint a receipt at the till, marked COPY")
         .declareEntity(TRANSACTION, "POS transactions (carts) and their lines, in the back office", Action.READ)
         .declareEntity(CUSTOMER_ORDER, "customer orders taken at the POS and their lines, in the back office",
@@ -220,7 +229,8 @@ public class PosModule implements ERPModule {
   public void registerEntities(EntityRegistry entityRegistry) {
     entityRegistry.registerAll(PosSetup.class, TenderType.class, PosStore.class, PosRegister.class,
         PosSession.class, PosCashMovement.class, PosTransaction.class, PosTransactionLine.class, PosPayment.class,
-        PosReceiptPrint.class, PosCustomerOrder.class, PosCustomerOrderLine.class);
+        PosReceiptPrint.class, PosCustomerOrder.class, PosCustomerOrderLine.class,
+        PostedCustomerOrder.class, PostedCustomerOrderLine.class);
   }
 
   /**
@@ -263,7 +273,8 @@ public class PosModule implements ERPModule {
     // a customer order's delivery posted in the back office (§33.15 step 9e)
     PosDeliveryService deliveries = new PosDeliveryService(new FindOrderToPayOperation(customerOrderRepository),
         new RecordFulfilmentOperation(customerOrderRepository, serviceRegistry.get(AuditLog.class)),
-        new LoadSessionAccountsOperation(sessionRepository), serviceRegistry.get(GeneralLedgerApi.class), clock);
+        new LoadSessionAccountsOperation(sessionRepository), serviceRegistry.get(GeneralLedgerApi.class),
+        new CompleteCustomerOrderOperation(customerOrderRepository, serviceRegistry.get(AuditLog.class)), clock);
     eventBus.subscribe(CustomerOrderLinesPosted.class, deliveries::onPosted);
   }
 
@@ -307,7 +318,8 @@ public class PosModule implements ERPModule {
     entities.rules(PosSetup.DEF, new PosSetupService(generalLedger, new FindPosSetupIdOperation(setupRepository)));
     entities.layout(PosSetup.DEF, RecordLayout.of(PosSetup.DEF)
         .section("accounts", 2, PosSetup.SAFE_ACCOUNT_ID, PosSetup.OVER_SHORT_ACCOUNT_ID,
-            PosSetup.ROUNDING_ACCOUNT_ID, PosSetup.DEPOSITS_ACCOUNT_ID));
+            PosSetup.ROUNDING_ACCOUNT_ID, PosSetup.DEPOSITS_ACCOUNT_ID)
+        .section("customerOrders", 2, PosSetup.ORDER_CHANGES_ANY_STORE));
 
     entities.register(routes, TENDER_TYPES_PATH, TenderType.DEF, TENDER_TYPE);
     entities.rules(TenderType.DEF, new TenderTypeRules(generalLedger));
@@ -391,6 +403,10 @@ public class PosModule implements ERPModule {
         serviceRegistry.get(SalesApi.class), new FindOrderToPayOperation(customerOrderRepository),
         new FindOrderNoOperation(customerOrderRepository), new LoadOrderLinesOperation(customerOrderRepository),
         new HoldPickupOperation(customerOrderRepository, audit), clock);
+    PosOrderChangeService changes = new PosOrderChangeService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
+        carts, serviceRegistry.get(PricingApi.class), new FindOrderToPayOperation(customerOrderRepository),
+        new LoadOrderLinesOperation(customerOrderRepository), new HoldChangeOperation(customerOrderRepository, audit),
+        new LoadPosOptionsOperation(sessionRepository), clock);
     PosCheckoutService checkout = new PosCheckoutService(serviceRegistry.get(UnitOfWorkFactory.class), tills, carts,
         serviceRegistry.get(SalesApi.class), serviceRegistry.get(GeneralLedgerApi.class),
         serviceRegistry.get(DocumentNumbers.class), serviceRegistry.get(Idempotency.class), clock,
@@ -405,10 +421,13 @@ public class PosModule implements ERPModule {
         new InsertCustomerOrderLinesOperation(customerOrderRepository),
         new FindOrderToPayOperation(customerOrderRepository), new AddDepositOperation(customerOrderRepository, audit),
         pickups, new LoadOrderLinesOperation(customerOrderRepository),
-        new RecordFulfilmentOperation(customerOrderRepository, audit));
+        new RecordFulfilmentOperation(customerOrderRepository, audit), changes,
+        new LoadChangeOperation(customerOrderRepository),
+        new RecordCancellationOperation(customerOrderRepository, audit),
+        new CompleteCustomerOrderOperation(customerOrderRepository, audit));
     PosCatalogService catalog = new PosCatalogService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
         serviceRegistry.get(ItemsApi.class), clock);
-    new PosCartController(carts, checkout, catalog, pickups, serviceRegistry.get(PermissionChecker.class))
+    new PosCartController(carts, checkout, catalog, pickups, changes, serviceRegistry.get(PermissionChecker.class))
         .register(routes);
 
     entities.register(routes, TRANSACTIONS_PATH, PosTransaction.DEF, TRANSACTION, Action.READ);
@@ -425,7 +444,10 @@ public class PosModule implements ERPModule {
             PosTransaction.DELIVERY_POSTAL_CODE, PosTransaction.DELIVERY_COUNTRY_CODE,
             PosTransaction.DEPOSIT_ORDER_ID, PosTransaction.ORDER_PAYMENT, PosTransaction.DEPOSIT_AMOUNT,
             PosTransaction.DEPOSIT_APPROVED_BY_EMPLOYEE_ID, PosTransaction.PICKUP_ORDER_ID,
-            PosTransaction.PICKUP_TOTAL, PosTransaction.DEPOSIT_APPLIED)
+            PosTransaction.PICKUP_TOTAL, PosTransaction.DEPOSIT_APPLIED, PosTransaction.CHANGE_ORDER_ID,
+            PosTransaction.CHANGE_REASON_CODE, PosTransaction.CHANGE_APPROVED_BY_EMPLOYEE_ID,
+            PosTransaction.CANCELLED_TOTAL, PosTransaction.DEPOSIT_REFUND, PosTransaction.TRANSFER_ORDER_ID,
+            PosTransaction.TRANSFER_AMOUNT)
         .section("discount", 2, PosTransaction.DISCOUNT_PERCENT, PosTransaction.DISCOUNT_AMOUNT,
             PosTransaction.DISCOUNT_REASON_CODE, PosTransaction.DISCOUNT_APPROVED_BY_EMPLOYEE_ID)
         .section("totals", 2, PosTransaction.LINE_DISCOUNT_TOTAL, PosTransaction.ORDER_DISCOUNT_TOTAL,
@@ -486,8 +508,33 @@ public class PosModule implements ERPModule {
         .section("totals", 2, PosCustomerOrder.LINE_DISCOUNT_TOTAL, PosCustomerOrder.ORDER_DISCOUNT_TOTAL,
             PosCustomerOrder.SUBTOTAL, PosCustomerOrder.GST_AMOUNT, PosCustomerOrder.HST_AMOUNT,
             PosCustomerOrder.QST_AMOUNT, PosCustomerOrder.PST_AMOUNT, PosCustomerOrder.TAX_TOTAL,
-            PosCustomerOrder.TOTAL, PosCustomerOrder.DEPOSIT_TOTAL, PosCustomerOrder.DEPOSIT_APPLIED));
+            PosCustomerOrder.TOTAL, PosCustomerOrder.DEPOSIT_TOTAL, PosCustomerOrder.DEPOSIT_APPLIED,
+            PosCustomerOrder.CANCELLED_TOTAL, PosCustomerOrder.DEPOSIT_REFUNDED));
     entities.register(routes, CUSTOMER_ORDER_LINES_PATH, PosCustomerOrderLine.DEF, CUSTOMER_ORDER, Action.READ);
+
+    // done customer orders (§33.15 step 9f1): moved with their lines, read-only
+    entities.register(routes, POSTED_CUSTOMER_ORDERS_PATH, PostedCustomerOrder.DEF, CUSTOMER_ORDER, Action.READ);
+    entities.layout(PostedCustomerOrder.DEF, RecordLayout.of(PostedCustomerOrder.DEF)
+        .section("general", 2, PostedCustomerOrder.ORDER_NO, PostedCustomerOrder.STATUS,
+            PostedCustomerOrder.CUSTOMER_ID, PostedCustomerOrder.STORE_ID, PostedCustomerOrder.ORDER_DATE,
+            PostedCustomerOrder.TRANSACTION_ID, PostedCustomerOrder.TAKEN_BY_EMPLOYEE_ID,
+            PostedCustomerOrder.SALES_STAFF_ID, PostedCustomerOrder.NOTE, PostedCustomerOrder.COMPLETED_AT,
+            PostedCustomerOrder.COMPLETED_BY)
+        .section("fulfillment", 2, PostedCustomerOrder.FULFILLMENT, PostedCustomerOrder.REQUESTED_DATE,
+            PostedCustomerOrder.DELIVERY_ADDRESS_LINE1, PostedCustomerOrder.DELIVERY_ADDRESS_LINE2,
+            PostedCustomerOrder.DELIVERY_CITY, PostedCustomerOrder.DELIVERY_PROVINCE_CODE,
+            PostedCustomerOrder.DELIVERY_POSTAL_CODE, PostedCustomerOrder.DELIVERY_COUNTRY_CODE)
+        .section("tax", 2, PostedCustomerOrder.PLACE_OF_SUPPLY, PostedCustomerOrder.TAX_EXEMPTION_CODE,
+            PostedCustomerOrder.TAX_EXEMPTION_NUMBER, PostedCustomerOrder.TAX_EXEMPTION_HOLDER)
+        .section("discount", 2, PostedCustomerOrder.DISCOUNT_PERCENT, PostedCustomerOrder.DISCOUNT_AMOUNT,
+            PostedCustomerOrder.DISCOUNT_REASON_CODE)
+        .section("totals", 2, PostedCustomerOrder.LINE_DISCOUNT_TOTAL, PostedCustomerOrder.ORDER_DISCOUNT_TOTAL,
+            PostedCustomerOrder.SUBTOTAL, PostedCustomerOrder.GST_AMOUNT, PostedCustomerOrder.HST_AMOUNT,
+            PostedCustomerOrder.QST_AMOUNT, PostedCustomerOrder.PST_AMOUNT, PostedCustomerOrder.TAX_TOTAL,
+            PostedCustomerOrder.TOTAL, PostedCustomerOrder.DEPOSIT_TOTAL, PostedCustomerOrder.DEPOSIT_APPLIED,
+            PostedCustomerOrder.CANCELLED_TOTAL, PostedCustomerOrder.DEPOSIT_REFUNDED));
+    entities.register(routes, POSTED_CUSTOMER_ORDER_LINES_PATH, PostedCustomerOrderLine.DEF, CUSTOMER_ORDER,
+        Action.READ);
   }
 
   /** The codes of that kind; /meta keeps the picker to enabled ones, as for every lookup. */

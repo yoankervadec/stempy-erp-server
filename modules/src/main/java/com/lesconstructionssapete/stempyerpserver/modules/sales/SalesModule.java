@@ -14,6 +14,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pricing.ReasonCode;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyCreditOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyLedgerEntryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.ApplyDepositsOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.CancelOrderLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.LoadOpenDepositsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.FindPaymentMethodOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.operations.InsertPaymentOperation;
@@ -218,9 +219,11 @@ public class SalesModule implements ERPModule {
         new CheckOrderPostedOperation(orderRepository),
         new CompleteOrderOperation(orderRepository, serviceRegistry.get(AuditLog.class)),
         new PlaceOrderOperation(orderRepository, serviceRegistry.get(AuditLog.class)),
+        new CancelOrderLinesOperation(orderRepository, serviceRegistry.get(AuditLog.class)),
         serviceRegistry.get(EventBus.class), clock);
     serviceRegistry.register(SalesApi.class, new SalesApiService(recordEntry, posting, recordLedgerEntry, credit,
-        new LoadPostingSetupOperation(repository), new ApplyLedgerEntryOperation(ledgerRepository), clock, orders));
+        new LoadPostingSetupOperation(repository), new ApplyLedgerEntryOperation(ledgerRepository), clock, orders,
+        new ApplyDepositsOperation(ledgerRepository)));
     var hasInvoices = new CheckCustomerInvoicesOperation(repository);
     serviceRegistry.get(CustomersApi.class).addUsageCheck((uow, companyId, customerId) ->
         hasInvoices.execute(uow, new CheckCustomerInvoicesOperation.Input(companyId, customerId)));

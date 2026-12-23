@@ -112,6 +112,16 @@ public interface SalesApi {
    */
   long recordDeposit(UnitOfWork uow, RequestContext rc, Deposit deposit);
 
+  /**
+   * Money leaving a customer order's deposits (§33.15 step 9f1): a
+   * DEPOSIT_RETURN entry above zero naming the order, applied to its open
+   * deposits, the oldest first; out of the account as deposits are. The
+   * caller refunds it in tenders or records it as a deposit on another order.
+   * Returns its id. {@code deposit.amount()} above zero, at most what the
+   * order's deposits hold.
+   */
+  long recordDepositReturn(UnitOfWork uow, RequestContext rc, Deposit deposit);
+
   /** A deposit to record, in the base currency; {@code sourceId} and {@code sourceNo} the POS transaction. */
   record Deposit(long customerId, LocalDate date, RegisterSourceType sourceType, long sourceId, String sourceNo,
       BigDecimal amount, long customerOrderId) {
@@ -252,6 +262,16 @@ public interface SalesApi {
    *
    * @param orderDone the sales order's last lines: it moved to the posted orders
    */
+  /**
+   * Lines of a sales order made by a customer order cancelled with it
+   * (§33.15 step 9f1), what they reserved released; the order closed (its
+   * close reason {@code reason}) once nothing is left to post. 409
+   * ORDER_NOT_OPEN, PART_OF_A_CUSTOMER_ORDER (not a customer order's),
+   * NOT_A_LINE_OF_THE_ORDER, LINE_ALREADY_POSTED, LINE_CANCELLED. Returns
+   * whether the order is done.
+   */
+  boolean cancelOrderLines(UnitOfWork uow, RequestContext rc, long salesOrderId, List<Long> lineIds, String reason);
+
   record PostedOrderLines(PostedSale sale, BigDecimal depositApplied, boolean orderDone) {
   }
 
