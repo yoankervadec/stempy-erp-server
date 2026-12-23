@@ -30,6 +30,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Items
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.UnitInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.CartStore;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindCartStoreOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOrderToPayOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReturnOriginalsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Price;
@@ -148,10 +149,12 @@ public class CartCalculationService implements DocumentRules {
   private final FindCartStoreOperation findStore;
   private final CartDiscounts discounts;
   private final CartReturns returns;
+  private final FindOrderToPayOperation findOrder;
 
   public CartCalculationService(ItemsApi items, PricingApi pricing, TaxApi taxes, CustomersApi customers,
       StaffApi staff, InventoryApi inventory, CompanyApi company, SalesApi sales, FindCartStoreOperation findStore,
-      LoadReturnOriginalsOperation loadReturnOriginals) {
+      LoadReturnOriginalsOperation loadReturnOriginals, FindOrderToPayOperation findOrder) {
+    this.findOrder = findOrder;
     this.items = items;
     this.pricing = pricing;
     this.taxes = taxes;
@@ -235,6 +238,11 @@ public class CartCalculationService implements DocumentRules {
       }
     }
     fillOrder(uow, rc, draft, site);
+    if (draft.get(PosTransaction.DEPOSIT_ORDER_ID.name()) instanceof Long orderId
+        && draft.get(PosTransaction.CUSTOMER_ID.name()) == null) { // a deposit: the order's customer
+      findOrder.execute(uow, new FindOrderToPayOperation.Input(rc.companyId(), orderId, false))
+          .ifPresent(o -> draft.set(PosTransaction.CUSTOMER_ID.name(), o.customerId()));
+    }
     fillTaxExemption(uow, rc, draft);
     Optional<Currency> currency = draft.currency(PosTransaction.TOTAL.name());
     CartReturns.Priced returned = returns.price(uow, rc, draft);
@@ -344,9 +352,14 @@ public class CartCalculationService implements DocumentRules {
     KIND_FIELDS.forEach((kind, field) -> draft.set(field, byKind.getOrDefault(kind, zero)));
     draft.set(PosTransaction.SUBTOTAL.name(), subtotal);
     draft.set(PosTransaction.TAX_TOTAL.name(), taxTotal);
-    BigDecimal accountPayment = draft.decimal(PosTransaction.ACCOUNT_PAYMENT.name());
-    draft.set(PosTransaction.TOTAL.name(), accountPayment == null ? subtotal.plus(taxTotal)
-        : subtotal.plus(taxTotal).plus(Money.of(accountPayment, currency.get()))); // a payment on account: no lines
+    Money total = subtotal.plus(taxTotal);
+    // a payment on account (step 7d), a deposit on an order (step 9d2): no lines, the amount is the total
+    for (String f : List.of(PosTransaction.ACCOUNT_PAYMENT.name(), PosTransaction.ORDER_PAYMENT.name())) {
+      if (draft.decimal(f) != null) {
+        total = total.plus(Money.of(draft.decimal(f), currency.get()));
+      }
+    }
+    draft.set(PosTransaction.TOTAL.name(), total);
     site.ifPresent(s -> availability(uow, rc, draft, s, products));
   }
 
@@ -777,6 +790,61 @@ public class CartCalculationService implements DocumentRules {
     checkTaxExemption(uow, rc, draft, v);
     checkQuote(uow, rc, draft, v);
     checkOrder(uow, rc, draft, v);
+    checkOrderPayment(uow, rc, draft, v);
+  }
+
+  /**
+   * A deposit on an existing customer order (§33.15 step 9d2): the order
+   * (depositOrderId: NOT_FOUND) still OPEN (CUSTOMER_ORDER_NOT_OPEN), its customer the
+   * cart's (customerId: ORDER_OTHER_CUSTOMER); orderPayment above zero
+   * (MUST_BE_POSITIVE) and no more than what is left to pay on it
+   * (DEPOSIT_EXCEEDS_BALANCE, param balance), each given with the other
+   * (REQUIRED); a cart of its own (ORDER_PAYMENT_ALONE: lines, a payment on
+   * account, an order or a quote).
+   */
+  private void checkOrderPayment(UnitOfWork uow, RequestContext rc, Draft draft, Validation v) {
+    String orderField = PosTransaction.DEPOSIT_ORDER_ID.name();
+    String amountField = PosTransaction.ORDER_PAYMENT.name();
+    Object orderId = draft.get(orderField);
+    BigDecimal amount = draft.decimal(amountField);
+    if (orderId == null && amount == null) {
+      return;
+    }
+    if (orderId == null) {
+      v.add(orderField, "REQUIRED", "is required: the order the deposit is on");
+    }
+    if (amount == null) {
+      v.add(amountField, "REQUIRED", "is required: the deposit's amount");
+    } else if (amount.signum() <= 0) {
+      v.add(amountField, "MUST_BE_POSITIVE", "must be above zero");
+    }
+    if (draft.size(LINES) > 0 || draft.decimal(PosTransaction.ACCOUNT_PAYMENT.name()) != null
+        || Boolean.TRUE.equals(draft.get(PosTransaction.IS_ORDER.name()))
+        || Boolean.TRUE.equals(draft.get(PosTransaction.IS_QUOTE.name()))) {
+      v.add(amountField, "ORDER_PAYMENT_ALONE", "a deposit on an order is a cart of its own, without lines");
+    }
+    if (!(orderId instanceof Long id)) {
+      return;
+    }
+    PosCustomerOrderRepository.OrderToPay order = findOrder.execute(uow,
+        new FindOrderToPayOperation.Input(rc.companyId(), id, false)).orElse(null);
+    if (order == null) {
+      v.add(orderField, "NOT_FOUND", "no customer order " + id);
+      return;
+    }
+    if (order.status() != CustomerOrderStatus.OPEN) {
+      v.add(orderField, "CUSTOMER_ORDER_NOT_OPEN", "customer order " + order.orderNo() + " takes no more deposits",
+          Validation.params("orderNo", order.orderNo()));
+    }
+    if (!Long.valueOf(order.customerId()).equals(draft.get(PosTransaction.CUSTOMER_ID.name()))) {
+      v.add(PosTransaction.CUSTOMER_ID.name(), "ORDER_OTHER_CUSTOMER", "customer order " + order.orderNo()
+          + " is another customer's", Validation.params("orderNo", order.orderNo()));
+    }
+    if (amount != null && amount.compareTo(order.balance()) > 0) {
+      v.add(amountField, "DEPOSIT_EXCEEDS_BALANCE", "is more than the " + order.balance().toPlainString()
+          + " left to pay on customer order " + order.orderNo(),
+          Validation.params("balance", order.balance(), "orderNo", order.orderNo()));
+    }
   }
 
   /**

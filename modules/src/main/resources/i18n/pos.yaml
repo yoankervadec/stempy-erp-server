@@ -738,7 +738,7 @@ error.CREDIT_LIMIT_EXCEEDED:
 error.ACCOUNT_PAYMENT_ALONE:
   fr: "Un paiement au compte se fait seul, sans articles"
 error.NOT_ON_ACCOUNT:
-  fr: "Un paiement au compte se fait en argent, pas au compte"
+  fr: Ce paiement ne se fait pas au compte
 error.ACCOUNT_PAYMENT_RECEIPT:
   fr: "Ce reçu est un paiement au compte : seule une vente s'annule après coup"
 posTransaction.field.accountPayment:
@@ -1277,16 +1277,12 @@ posTransaction.field.deliveryPostalCode:
 posTransaction.field.deliveryCountryCode:
   en: Delivery country
   fr: Pays de livraison
-error.CART_IS_ORDER:
-  fr: "Cette transaction est une commande client : terminez-la pour prendre la commande"
 error.ORDER_CUSTOMER_REQUIRED:
   fr: "Une commande est celle d'un client : choisissez-le d'abord"
 error.NOT_IN_AN_ORDER:
   fr: Une commande ne contient que des lignes de vente
 error.NOT_WITH_A_QUOTE:
   fr: Une transaction est une soumission ou une commande, pas les deux
-error.ORDER_HAS_PAYMENTS:
-  fr: "Une commande ne prend pas encore de paiement : annulez d'abord ses paiements"
 error.PART_OF_A_CUSTOMER_ORDER:
   fr: "Cette commande fait partie d'une commande client : elle se ferme avec elle"
 receipt.orderTitle:
@@ -1304,6 +1300,50 @@ receipt.orderDelivery:
 receipt.orderRequested:
   en: "Wanted on {date}"
   fr: "Voulue le {date}"
+# ---- deposits on customer orders (§33.15 step 9d2) ----
+
+posTransaction.field.depositOrderId:
+  en: Order paid on
+  fr: Commande payée
+posTransaction.field.orderPayment:
+  en: Payment on the order
+  fr: Paiement sur la commande
+posTransaction.field.depositAmount:
+  en: Deposit
+  fr: Acompte
+posTransaction.field.depositApprovedByEmployeeId:
+  en: Deposit approved by
+  fr: Acompte approuvé par
+posCustomerOrder.field.depositTotal:
+  en: Deposits
+  fr: Acomptes
+error.DEPOSIT_BELOW_MINIMUM:
+  fr: "L'acompte de {deposit} est sous le minimum de {minimum} du magasin : prenez-en plus, ou faites approuver"
+error.ORDER_PAYMENT_ALONE:
+  fr: "Un paiement sur une commande se fait seul, sans articles"
+error.CUSTOMER_ORDER_NOT_OPEN:
+  fr: La commande client ne prend plus d'acompte
+error.ORDER_OTHER_CUSTOMER:
+  fr: La commande client est celle d'un autre client
+error.DEPOSIT_EXCEEDS_BALANCE:
+  fr: "Il ne reste que {balance} à payer sur la commande {orderNo}"
+error.ORDER_RECEIPT:
+  fr: "Ce reçu a pris une commande ou un acompte : il ne s'annule pas"
+receipt.depositTitle:
+  en: DEPOSIT
+  fr: ACOMPTE
+receipt.orderPayment:
+  en: Payment on the order
+  fr: Paiement sur la commande
+receipt.deposit:
+  en: Deposit
+  fr: Acompte
+receipt.depositsToDate:
+  en: Deposits to date
+  fr: Acomptes à ce jour
+receipt.orderBalance:
+  en: Left to pay
+  fr: Reste à payer
 numberSeries.value.documentType.pos.customer-order:
   en: POS customer orders
   fr: Commandes clients PDV

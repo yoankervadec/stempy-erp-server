@@ -1362,6 +1362,9 @@ customerLedgerEntry.factbox.appliedFrom:
 enum.LedgerEntryType.PAYMENT_REVERSAL:
   en: Payment reversal
   fr: Contrepassation de paiement
+enum.LedgerEntryType.DEPOSIT:
+  en: Deposit
+  fr: Acompte
 enum.RegisterSourceType.SALES_PAYMENT:
   en: Customer payment
   fr: Paiement de client

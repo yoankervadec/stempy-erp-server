@@ -36,7 +36,8 @@ final class CheckoutForms {
   }
 
   /** POST /pos/carts/{id}/complete {version}: optional. */
-  record Complete(Long version) {
+  /** @param approval a deposit below the store's minimum's (§33.15 step 9d2); null: none */
+  record Complete(Long version, TillApprovals.Approval approval) {
   }
 
   static Pay pay(JsonNode body) {
@@ -67,7 +68,7 @@ final class CheckoutForms {
   static Complete complete(JsonNode body) {
     JsonNode b = object(body);
     Validation v = Validation.check();
-    unknown(v, b, Set.of("version"));
+    unknown(v, b, Set.of("version", TillApprovals.FIELD));
     Long version = null;
     JsonNode n = b.get("version");
     if (n != null && !n.isNull()) {
@@ -77,8 +78,12 @@ final class CheckoutForms {
         v.add("version", "INVALID_VALUE", "must be an integer");
       }
     }
+    TillApprovals.Approval approval = TillApprovals.read(v, b);
+    if (!v.isValid() && approval != null) {
+      approval.wipe();
+    }
     v.throwIfInvalid();
-    return new Complete(version);
+    return new Complete(version, approval);
   }
 
   /** Required, at least 0, at most 2 decimals; null when refused. */

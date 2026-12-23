@@ -71,7 +71,7 @@ public final class ReceiptLayout {
       w.large(labels.get("quoteTitle"));
     }
     if (r.order() != null) {
-      w.large(labels.get("orderTitle"));
+      w.large(labels.get(r.order().payment() ? "depositTitle" : "orderTitle"));
     }
     if (r.postVoidOf() != null) {
       w.large(labels.get("postVoid"));
@@ -100,9 +100,11 @@ public final class ReceiptLayout {
     }
     if (r.order() != null) { // §33.15 step 9d1: the number the customer comes back with
       w.left(labels.get("customerOrder", Map.of("orderNo", r.order().orderNo())));
-      w.left(labels.get(r.order().fulfillment() == Fulfillment.DELIVERY ? "orderDelivery" : "orderPickup"));
-      r.order().deliveryAddress().forEach(l -> w.left("  " + l));
-      if (r.order().requestedDate() != null) {
+      if (!r.order().payment()) {
+        w.left(labels.get(r.order().fulfillment() == Fulfillment.DELIVERY ? "orderDelivery" : "orderPickup"));
+        r.order().deliveryAddress().forEach(l -> w.left("  " + l));
+      }
+      if (!r.order().payment() && r.order().requestedDate() != null) {
         w.left(labels.get("orderRequested", Map.of("date", r.order().requestedDate().toString())));
       }
     }
@@ -120,9 +122,13 @@ public final class ReceiptLayout {
     w.rule();
 
     // what
-    boolean payment = !gift && r.account() != null && r.account().payment() != null;
-    if (payment) { // a payment on account: no lines
+    boolean orderPayment = !gift && r.order() != null && r.order().payment();
+    boolean payment = !gift && r.account() != null && r.account().payment() != null || orderPayment;
+    if (payment && !orderPayment) { // a payment on account: no lines
       w.sides(labels.get("accountPayment"), w.money(r.account().payment()), false);
+    }
+    if (orderPayment) { // a deposit on a customer order (§33.15 step 9d2): no lines
+      w.sides(labels.get("orderPayment"), w.money(r.order().deposit()), false);
     }
     for (Receipt.Line l : r.lines()) {
       w.sides(l.description(), gift ? "" : w.money(l.amount()), false);
@@ -191,6 +197,12 @@ public final class ReceiptLayout {
         w.sides(labels.get("rounding"), w.money(r.cashRounding()), false);
       }
       w.rule();
+      if (r.order() != null && r.order().deposit() != null) { // §33.15 step 9d2: where the order stands
+        w.sides(labels.get("deposit"), w.money(r.order().deposit()), false);
+        w.sides(labels.get("depositsToDate"), w.money(r.order().depositsToDate()), false);
+        w.sides(labels.get("orderBalance"), w.money(r.order().balance()), true);
+        w.rule();
+      }
       if (r.account() != null) { // on account: what is owed now; a charge's due date and the customer's signature
         if (r.account().dueDate() != null) {
           w.sides(labels.get("accountDue"), r.account().dueDate().toString(), false);

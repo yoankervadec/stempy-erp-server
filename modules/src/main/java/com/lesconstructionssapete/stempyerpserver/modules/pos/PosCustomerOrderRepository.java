@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
+import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.query.Insert;
 import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
@@ -41,6 +42,38 @@ public class PosCustomerOrderRepository {
       String priceOverrideReasonCode, BigDecimal discountPercent, BigDecimal discountAmount,
       String discountReasonCode, BigDecimal orderDiscountAmount, String taxCategoryCode, BigDecimal lineAmount,
       BigDecimal taxAmount, Long salesStaffId, long sourceLocationId, long salesOrderId, long salesOrderLineId) {
+  }
+
+  /** A customer order as a deposit on it needs it (§33.15 step 9d2). */
+  public record OrderToPay(long id, String orderNo, CustomerOrderStatus status, long customerId, BigDecimal total,
+      BigDecimal depositTotal) {
+
+    /** What is left to pay on it: its total less its deposits. */
+    public BigDecimal balance() {
+      return total.subtract(depositTotal);
+    }
+  }
+
+  /** A live customer order of the company; lock: FOR UPDATE, so two deposits on it run one after the other. */
+  public Optional<OrderToPay> orderToPay(UnitOfWork uow, long companyId, long orderId, boolean lock) {
+    return Jdbc.queryFirst(uow, """
+        SELECT id, order_no, status, customer_id, total, deposit_total FROM pos_customer_orders
+        WHERE company_id = ? AND id = ? AND deleted_at IS NULL""" + (lock ? " FOR UPDATE" : ""),
+        rs -> new OrderToPay(rs.getLong("id"), rs.getString("order_no"),
+            CustomerOrderStatus.valueOf(rs.getString("status")), rs.getLong("customer_id"),
+            rs.getBigDecimal("total"), rs.getBigDecimal("deposit_total")),
+        companyId, orderId);
+  }
+
+  /** A deposit added to the order's total of deposits; the caller holds the order's lock. */
+  public void addDeposit(UnitOfWork uow, long companyId, long orderId, BigDecimal amount, Instant at, long userId) {
+    int n = Jdbc.update(uow, """
+        UPDATE pos_customer_orders SET deposit_total = deposit_total + ?, version = version + 1, updated_at = ?,
+          updated_by = ?
+        WHERE company_id = ? AND id = ? AND deleted_at IS NULL""", amount, at, userId, companyId, orderId);
+    if (n != 1) {
+      throw new IllegalStateException("Customer order " + orderId + " is gone");
+    }
   }
 
   public Optional<CartOrder> cartOrder(UnitOfWork uow, long companyId, long transactionId) {

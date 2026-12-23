@@ -33,6 +33,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCom
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.InsertCustomerOrderLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.InsertCustomerOrderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartOrderOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOrderToPayOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.AddDepositOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCountedTendersOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPaymentsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReceiptOperation;
@@ -199,6 +201,8 @@ public class PosModule implements ERPModule {
         .declare(PosCheckoutService.ACCOUNT_OVER_LIMIT,
             "Charge a sale to the account of a customer without one, or beyond their credit limit")
         .declare(PosCheckoutService.CHEQUE_OVER_LIMIT, "Take a cheque above the store's cheque limit")
+        .declare(PosCheckoutService.DEPOSIT_OVERRIDE,
+            "Take a customer order with a deposit below the store's minimum")
         .declare(PosReceiptService.REPRINT, "Reprint a receipt at the till, marked COPY")
         .declareEntity(TRANSACTION, "POS transactions (carts) and their lines, in the back office", Action.READ)
         .declareEntity(CUSTOMER_ORDER, "customer orders taken at the POS and their lines, in the back office",
@@ -348,7 +352,7 @@ public class PosModule implements ERPModule {
         serviceRegistry.get(CustomersApi.class), serviceRegistry.get(StaffApi.class),
         serviceRegistry.get(InventoryApi.class), serviceRegistry.get(CompanyApi.class),
         serviceRegistry.get(SalesApi.class), new FindCartStoreOperation(cartRepository),
-        new LoadReturnOriginalsOperation(returnRepository));
+        new LoadReturnOriginalsOperation(returnRepository), new FindOrderToPayOperation(customerOrderRepository));
     Document cart = Document.of(PosTransaction.DEF).collection(PosTransaction.LINES_REL).rules(rules);
     PosCartService carts = new PosCartService(serviceRegistry.get(UnitOfWorkFactory.class),
         serviceRegistry.get(DocumentEndpoints.class), cart, tills, serviceRegistry.get(ItemsApi.class),
@@ -376,7 +380,8 @@ public class PosModule implements ERPModule {
         new SetPostedLinesOperation(returnRepository), serviceRegistry.get(CustomersApi.class),
         new LoadCartOrderOperation(customerOrderRepository),
         new InsertCustomerOrderOperation(customerOrderRepository, audit),
-        new InsertCustomerOrderLinesOperation(customerOrderRepository));
+        new InsertCustomerOrderLinesOperation(customerOrderRepository),
+        new FindOrderToPayOperation(customerOrderRepository), new AddDepositOperation(customerOrderRepository, audit));
     PosCatalogService catalog = new PosCatalogService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
         serviceRegistry.get(ItemsApi.class), clock);
     new PosCartController(carts, checkout, catalog, serviceRegistry.get(PermissionChecker.class)).register(routes);
@@ -392,7 +397,9 @@ public class PosModule implements ERPModule {
         .section("order", 2, PosTransaction.IS_ORDER, PosTransaction.CUSTOMER_ORDER_ID, PosTransaction.FULFILLMENT,
             PosTransaction.REQUESTED_DATE, PosTransaction.DELIVERY_ADDRESS_LINE1,
             PosTransaction.DELIVERY_ADDRESS_LINE2, PosTransaction.DELIVERY_CITY, PosTransaction.DELIVERY_PROVINCE_CODE,
-            PosTransaction.DELIVERY_POSTAL_CODE, PosTransaction.DELIVERY_COUNTRY_CODE)
+            PosTransaction.DELIVERY_POSTAL_CODE, PosTransaction.DELIVERY_COUNTRY_CODE,
+            PosTransaction.DEPOSIT_ORDER_ID, PosTransaction.ORDER_PAYMENT, PosTransaction.DEPOSIT_AMOUNT,
+            PosTransaction.DEPOSIT_APPROVED_BY_EMPLOYEE_ID)
         .section("discount", 2, PosTransaction.DISCOUNT_PERCENT, PosTransaction.DISCOUNT_AMOUNT,
             PosTransaction.DISCOUNT_REASON_CODE, PosTransaction.DISCOUNT_APPROVED_BY_EMPLOYEE_ID)
         .section("totals", 2, PosTransaction.LINE_DISCOUNT_TOTAL, PosTransaction.ORDER_DISCOUNT_TOTAL,
@@ -453,7 +460,7 @@ public class PosModule implements ERPModule {
         .section("totals", 2, PosCustomerOrder.LINE_DISCOUNT_TOTAL, PosCustomerOrder.ORDER_DISCOUNT_TOTAL,
             PosCustomerOrder.SUBTOTAL, PosCustomerOrder.GST_AMOUNT, PosCustomerOrder.HST_AMOUNT,
             PosCustomerOrder.QST_AMOUNT, PosCustomerOrder.PST_AMOUNT, PosCustomerOrder.TAX_TOTAL,
-            PosCustomerOrder.TOTAL));
+            PosCustomerOrder.TOTAL, PosCustomerOrder.DEPOSIT_TOTAL));
     entities.register(routes, CUSTOMER_ORDER_LINES_PATH, PosCustomerOrderLine.DEF, CUSTOMER_ORDER, Action.READ);
   }
 

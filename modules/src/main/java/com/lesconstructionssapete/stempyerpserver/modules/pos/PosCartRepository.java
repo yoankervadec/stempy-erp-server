@@ -36,7 +36,13 @@ public class PosCartRepository {
   public record StoredCart(long id, long version, long storeId, long registerId, long sessionId,
       TransactionStatus status, long openedByEmployeeId, Long customerId, long currencyId, String note,
       BigDecimal total, Instant suspendedAt, Long suspendedByEmployeeId, int lines, Long postVoidOfId,
-      BigDecimal accountPayment, boolean isQuote, String quoteNo, boolean isOrder) {
+      BigDecimal accountPayment, boolean isQuote, String quoteNo, boolean isOrder, Long depositOrderId,
+      BigDecimal orderPayment) {
+
+    /** A cart paying on an existing customer order (§33.15 step 9d2): no lines, its total the deposit. */
+    public boolean isOrderPayment() {
+      return depositOrderId != null;
+    }
 
     /** A payment on account: a cart without lines that is still something to pay. */
     public boolean isAccountPayment() {
@@ -78,7 +84,7 @@ public class PosCartRepository {
   private static final String CART_COLUMNS = """
       t.id, t.version, t.store_id, t.register_id, t.session_id, t.status, t.opened_by_employee_id, t.customer_id,
       t.currency_id, t.note, t.total, t.suspended_at, t.suspended_by_employee_id, t.post_void_of_id,
-      t.account_payment, t.is_quote, t.quote_no, t.is_order, (SELECT COUNT(*) FROM pos_transaction_lines l
+      t.account_payment, t.is_quote, t.quote_no, t.is_order, t.deposit_order_id, t.order_payment, (SELECT COUNT(*) FROM pos_transaction_lines l
        WHERE l.company_id = t.company_id AND l.transaction_id = t.id AND l.deleted_at IS NULL) AS line_count""";
 
   /** The register's OPEN cart; lock: FOR UPDATE. */
@@ -319,6 +325,7 @@ public class PosCartRepository {
         rs.getBigDecimal("total"), Timestamps.read(rs, "suspended_at"),
         rs.getObject("suspended_by_employee_id", Long.class), rs.getInt("line_count"),
         rs.getObject("post_void_of_id", Long.class), rs.getBigDecimal("account_payment"),
-        rs.getBoolean("is_quote"), rs.getString("quote_no"), rs.getBoolean("is_order"));
+        rs.getBoolean("is_quote"), rs.getString("quote_no"), rs.getBoolean("is_order"),
+        rs.getObject("deposit_order_id", Long.class), rs.getBigDecimal("order_payment"));
   }
 }
