@@ -63,10 +63,12 @@ final class DrawerViews {
    * adjustments (what those lines gave back, below zero). Step 7d: the
    * carts with something on account and what they charged to it (less
    * what returns gave back to it), and the payments on account, which are
-   * not sales: counted in neither transactions nor total.
+   * not sales: counted in neither transactions nor total. Step 8b: the
+   * carts with a tax exemption and their amount before tax (what was sold
+   * without the exempted taxes).
    */
   record Sales(int transactions, BigDecimal total, BigDecimal changeGiven, BigDecimal cashRounding, Count returns,
-      Count postVoids, Count priceAdjustments, Count onAccount, Count accountPayments) {
+      Count postVoids, Count priceAdjustments, Count onAccount, Count accountPayments, Count taxExempt) {
   }
 
   /** How many, and their amount. */
@@ -83,7 +85,8 @@ final class DrawerViews {
   record Takings(Sales sales, Map<Long, BigDecimal> byTender, BigDecimal cash) {
 
     static final Takings NONE = new Takings(new Sales(0, BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2),
-        BigDecimal.ZERO.setScale(2), Count.NONE, Count.NONE, Count.NONE, Count.NONE, Count.NONE), Map.of(),
+        BigDecimal.ZERO.setScale(2), Count.NONE, Count.NONE, Count.NONE, Count.NONE, Count.NONE,
+        Count.NONE), Map.of(),
         BigDecimal.ZERO.setScale(2));
 
     BigDecimal of(long tenderTypeId) {
@@ -156,7 +159,8 @@ final class DrawerViews {
         money(sales.cashRounding()), new Count(sales.returns(), money(sales.returnsTotal())),
         new Count(sales.postVoids(), money(sales.postVoidsTotal())), new Count(sales.priceAdjustments(),
             money(sales.priceAdjustmentsTotal())), new Count(sales.onAccount(), money(sales.onAccountTotal())),
-        new Count(sales.accountPayments(), money(sales.accountPaymentsTotal()))), Map.copyOf(amounts),
+        new Count(sales.accountPayments(), money(sales.accountPaymentsTotal())),
+        new Count(sales.taxExempt(), money(sales.taxExemptTotal()))), Map.copyOf(amounts),
         money(cash.subtract(sales.changeGiven())));
   }
 

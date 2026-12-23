@@ -60,6 +60,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pricing.ReasonCode;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesApi;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffApi;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxExemptionType;
 import com.lesconstructionssapete.stempyerpserver.modules.users.UsersApi;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
@@ -380,6 +381,9 @@ public class PosModule implements ERPModule {
     entities.register(routes, TRANSACTION_LINES_PATH, PosTransactionLine.DEF, TRANSACTION, Action.READ);
     // the reason pickers of the till's discounts and overrides (§32.5): enabled codes of their kind
     reasonLookup(entities, PosTransaction.DEF, PosTransaction.DISCOUNT_REASON_CODE, ReasonKind.DISCOUNT);
+    // the cart's exemption picks among the enabled tax exemption types (§19.7)
+    entities.lookup(PosTransaction.DEF, PosTransaction.TAX_EXEMPTION_CODE, () -> TaxExemptionType.DEF,
+        TaxExemptionType.CODE.name(), Map.of());
     reasonLookup(entities, PosTransactionLine.DEF, PosTransactionLine.DISCOUNT_REASON_CODE, ReasonKind.DISCOUNT);
     reasonLookup(entities, PosTransactionLine.DEF, PosTransactionLine.PRICE_OVERRIDE_REASON_CODE,
         ReasonKind.PRICE_OVERRIDE);

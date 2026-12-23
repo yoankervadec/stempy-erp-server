@@ -27,7 +27,8 @@ final class CartForms {
 
   /** What a new cart may say: the rest is the till's. */
   static final Set<String> START_FIELDS = Set.of("customerId", "salesStaffId", "note", "discountPercent",
-      "discountAmount", "discountReasonCode", "lines", "accountPayment", TillApprovals.FIELD);
+      "discountAmount", "discountReasonCode", "lines", "accountPayment", "taxExemptionCode", "taxExemptionNumber",
+      "taxExemptionHolder", TillApprovals.FIELD);
 
   private static final ObjectMapper JSON = JsonMapperFactory.newObjectMapper();
 

@@ -748,6 +748,29 @@ receipt.accountPayment:
   en: Payment on account
   fr: Paiement au compte
 
+# ---- tax exemptions at the till (§19.7, §33.15 step 8b) ----
+
+error.NO_TAX_TO_EXEMPT:
+  fr: "Un paiement au compte n'a pas de taxes à exempter"
+posTransaction.field.taxExemptionCode:
+  en: Tax exemption
+  fr: Exemption de taxe
+posTransaction.field.taxExemptionNumber:
+  en: Certificate number
+  fr: Numéro du certificat
+posTransaction.field.taxExemptionHolder:
+  en: Certificate holder
+  fr: Détenteur du certificat
+receipt.taxExemption:
+  en: "Tax exempt: {name}"
+  fr: "Exempté de taxe : {name}"
+receipt.taxExemptionNumber:
+  en: "No. {number}"
+  fr: "No {number}"
+receipt.taxExemptionHolder:
+  en: "Holder: {holder}"
+  fr: "Détenteur : {holder}"
+
 # ---- receipts and the electronic journal (§33.15 step 4e) ----
 
 enum.ReceiptKind.RECEIPT:

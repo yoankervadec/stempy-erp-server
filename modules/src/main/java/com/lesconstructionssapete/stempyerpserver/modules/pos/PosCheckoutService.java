@@ -948,7 +948,13 @@ public class PosCheckoutService {
     return new SalesApi.Sale(date, customerId, cart.currencyId(), cart.placeOfSupply(), cart.locationId(),
         receiptNo, cart.salesStaffId(), cart.discountPercent(), cart.discountAmount(), cart.discountReasonCode(),
         cart.lineDiscountTotal(), cart.orderDiscountTotal(), subtotal, taxTotal, subtotal.add(taxTotal), out,
-        dueDate);
+        dueDate, taxExemption(cart));
+  }
+
+  /** The cart's tax exemption, for its invoice and its credit notes without a receipt (§19.7); null: none. */
+  private static SalesApi.TaxExemption taxExemption(CompletingCart cart) {
+    return cart.taxExemptionCode() == null ? null
+        : new SalesApi.TaxExemption(cart.taxExemptionCode(), cart.taxExemptionNumber(), cart.taxExemptionHolder());
   }
 
   /**
@@ -979,7 +985,7 @@ public class PosCheckoutService {
       }
       PostedSale credit = sales.postReturn(uow, rc, new SalesApi.Sale(date, customerId, cart.currencyId(),
           cart.placeOfSupply(), g.getKey(), receiptNo, cart.salesStaffId(), null, null, null, BigDecimal.ZERO,
-          BigDecimal.ZERO, subtotal, taxTotal, subtotal.add(taxTotal), credited));
+          BigDecimal.ZERO, subtotal, taxTotal, subtotal.add(taxTotal), credited, null, taxExemption(cart)));
       mapPosted(g.getValue(), credit, postedLines);
       out.add(credit);
     }

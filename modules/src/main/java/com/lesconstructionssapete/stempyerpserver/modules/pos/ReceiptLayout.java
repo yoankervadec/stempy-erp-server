@@ -145,6 +145,15 @@ public final class ReceiptLayout {
         String name = t.registrationNo() == null ? t.label() : t.label() + " " + t.registrationNo();
         w.sides(name, w.money(t.amount()), false);
       }
+      if (r.taxExemption() != null) { // the exempted taxes are simply absent: say why
+        w.left(labels.get("taxExemption", Map.of("name", r.taxExemption().name())));
+        if (r.taxExemption().number() != null) {
+          w.left("  " + labels.get("taxExemptionNumber", Map.of("number", r.taxExemption().number())));
+        }
+        if (r.taxExemption().holder() != null) {
+          w.left("  " + labels.get("taxExemptionHolder", Map.of("holder", r.taxExemption().holder())));
+        }
+      }
       w.largeSides(labels.get("total"), w.money(r.total()));
       for (Receipt.Tender t : r.tenders()) {
         w.sides(t.name(), w.money(t.amount()), false);

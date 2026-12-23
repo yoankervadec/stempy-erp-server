@@ -28,7 +28,20 @@ public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String l
     BigDecimal discountPercent, BigDecimal discount, BigDecimal subtotal,
     List<Tax> taxes, BigDecimal total, List<Tender> tenders, BigDecimal paid, BigDecimal change,
     BigDecimal cashRounding, String header, String footer, String returnPolicy, Barcode barcode,
-    String postVoidOf, Account account) {
+    String postVoidOf, Account account, TaxExemption taxExemption) {
+
+  /** Without a tax exemption. */
+  public Receipt(String receiptNo, ReceiptKind kind, boolean copy, String language, String currencyCode,
+      Company company, Store store, String registerCode, String sessionNo, LocalDate businessDate,
+      String completedAt, Person cashier, Person salesStaff, Party customer, List<Line> lines,
+      BigDecimal discountPercent, BigDecimal discount, BigDecimal subtotal,
+      List<Tax> taxes, BigDecimal total, List<Tender> tenders, BigDecimal paid, BigDecimal change,
+      BigDecimal cashRounding, String header, String footer, String returnPolicy, Barcode barcode,
+      String postVoidOf, Account account) {
+    this(receiptNo, kind, copy, language, currencyCode, company, store, registerCode, sessionNo, businessDate,
+        completedAt, cashier, salesStaff, customer, lines, discountPercent, discount, subtotal, taxes, total,
+        tenders, paid, change, cashRounding, header, footer, returnPolicy, barcode, postVoidOf, account, null);
+  }
 
   /** Without a sale on account. */
   public Receipt(String receiptNo, ReceiptKind kind, boolean copy, String language, String currencyCode,
@@ -40,7 +53,14 @@ public record Receipt(String receiptNo, ReceiptKind kind, boolean copy, String l
       String postVoidOf) {
     this(receiptNo, kind, copy, language, currencyCode, company, store, registerCode, sessionNo, businessDate,
         completedAt, cashier, salesStaff, customer, lines, discountPercent, discount, subtotal, taxes, total,
-        tenders, paid, change, cashRounding, header, footer, returnPolicy, barcode, postVoidOf, null);
+        tenders, paid, change, cashRounding, header, footer, returnPolicy, barcode, postVoidOf, null, null);
+  }
+
+  /**
+   * The sale's tax exemption (§19.7): its type's name, the certificate's
+   * number and whose it is (null: the customer's).
+   */
+  public record TaxExemption(String name, String number, String holder) {
   }
 
   /**

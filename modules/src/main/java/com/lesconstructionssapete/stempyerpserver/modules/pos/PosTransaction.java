@@ -62,6 +62,19 @@ public final class PosTransaction extends StandardEntity {
   /** The store's province, as the tax rules name it: "CA-QC". */
   public static final Field<PosTransaction, String> PLACE_OF_SUPPLY = DEF.string("placeOfSupply",
       "place_of_supply", t -> t.placeOfSupply, (t, v) -> t.placeOfSupply = v).readOnly().maxLength(10);
+  /**
+   * The cart's tax exemption (§19.7, §33.15 step 8b): a tax exemption type's
+   * code, its kinds of tax not charged. A new cart, or one given a customer,
+   * takes the customer's while it holds; the cashier may set or clear it.
+   */
+  public static final Field<PosTransaction, String> TAX_EXEMPTION_CODE = DEF.string("taxExemptionCode",
+      "tax_exemption_code", t -> t.taxExemptionCode, (t, v) -> t.taxExemptionCode = v).maxLength(20);
+  /** The certificate's number: required when its type says so. */
+  public static final Field<PosTransaction, String> TAX_EXEMPTION_NUMBER = DEF.string("taxExemptionNumber",
+      "tax_exemption_number", t -> t.taxExemptionNumber, (t, v) -> t.taxExemptionNumber = v).maxLength(50);
+  /** Whose certificate it is: required without a customer (a walk-in); null: the customer. */
+  public static final Field<PosTransaction, String> TAX_EXEMPTION_HOLDER = DEF.string("taxExemptionHolder",
+      "tax_exemption_holder", t -> t.taxExemptionHolder, (t, v) -> t.taxExemptionHolder = v).maxLength(255);
   /** Where its stock leaves from: the store's default location. */
   public static final Field<PosTransaction, Long> LOCATION_ID = DEF.integer("locationId", "location_id",
       t -> t.locationId, (t, v) -> t.locationId = v).readOnly();
@@ -244,6 +257,9 @@ public final class PosTransaction extends StandardEntity {
   private Long salesStaffId;
   private Long currencyId;
   private String placeOfSupply;
+  private String taxExemptionCode;
+  private String taxExemptionNumber;
+  private String taxExemptionHolder;
   private Long locationId;
   private String note;
   private BigDecimal discountPercent;
