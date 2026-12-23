@@ -67,6 +67,11 @@ public final class PostedSalesOrder extends StandardEntity {
       i -> i.salesStaffId, (i, v) -> i.salesStaffId = v).readOnly();
   public static final Field<PostedSalesOrder, String> NOTES = DEF.string("notes", "notes", i -> i.notes,
       (i, v) -> i.notes = v).maxLength(2000).readOnly();
+  /** The customer order that made it (§33.15 step 9d1); null for a back-office order. */
+  public static final Field<PostedSalesOrder, Long> CUSTOMER_ORDER_ID = DEF.integer("customerOrderId",
+      "customer_order_id", i -> i.customerOrderId, (i, v) -> i.customerOrderId = v).readOnly();
+  public static final Field<PostedSalesOrder, String> CUSTOMER_ORDER_NO = DEF.string("customerOrderNo",
+      "customer_order_no", i -> i.customerOrderNo, (i, v) -> i.customerOrderNo = v).readOnly().maxLength(50);
 
   /** The order's discount, a percentage of the lines' amounts or an amount: one or the other (§32.5). */
   public static final Field<PostedSalesOrder, BigDecimal> DISCOUNT_PERCENT = DEF.percent("discountPercent",
@@ -146,6 +151,8 @@ public final class PostedSalesOrder extends StandardEntity {
   private String customerReference;
   private Long salesStaffId;
   private String notes;
+  private Long customerOrderId;
+  private String customerOrderNo;
   private BigDecimal discountPercent;
   private BigDecimal discountAmount;
   private String discountReasonCode;

@@ -1025,3 +1025,285 @@ receipt.quoteTerms:
 numberSeries.value.documentType.pos.quote:
   en: POS quotes
   fr: Soumissions PDV
+posCustomerOrder:
+  en: Customer orders
+  fr: Commandes clients
+posCustomerOrder.one:
+  en: Customer order
+  fr: Commande client
+posCustomerOrder.section.general:
+  en: General
+  fr: Général
+posCustomerOrder.section.fulfillment:
+  en: Pickup or delivery
+  fr: Cueillette ou livraison
+posCustomerOrder.section.tax:
+  en: Taxes
+  fr: Taxes
+posCustomerOrder.section.discount:
+  en: Discount
+  fr: Remise
+posCustomerOrder.section.totals:
+  en: Totals
+  fr: Totaux
+posCustomerOrder.field.orderNo:
+  en: Order no.
+  fr: No de commande
+posCustomerOrder.field.status:
+  en: Status
+  fr: Statut
+posCustomerOrder.field.customerId:
+  en: Customer
+  fr: Client
+posCustomerOrder.field.storeId:
+  en: Store
+  fr: Magasin
+posCustomerOrder.field.transactionId:
+  en: Transaction
+  fr: Transaction
+posCustomerOrder.field.takenByEmployeeId:
+  en: Taken by
+  fr: Prise par
+posCustomerOrder.field.salesStaffId:
+  en: Sales staff
+  fr: Vendeur
+posCustomerOrder.field.orderDate:
+  en: Order date
+  fr: Date de la commande
+posCustomerOrder.field.fulfillment:
+  en: Fulfillment
+  fr: Livraison
+posCustomerOrder.field.requestedDate:
+  en: Requested date
+  fr: Date demandée
+posCustomerOrder.field.deliveryAddressLine1:
+  en: Delivery address
+  fr: Adresse de livraison
+posCustomerOrder.field.deliveryAddressLine2:
+  en: Delivery address (line 2)
+  fr: Adresse de livraison (ligne 2)
+posCustomerOrder.field.deliveryCity:
+  en: Delivery city
+  fr: Ville de livraison
+posCustomerOrder.field.deliveryProvinceCode:
+  en: Delivery province
+  fr: Province de livraison
+posCustomerOrder.field.deliveryPostalCode:
+  en: Delivery postal code
+  fr: Code postal de livraison
+posCustomerOrder.field.deliveryCountryCode:
+  en: Delivery country
+  fr: Pays de livraison
+posCustomerOrder.field.currencyId:
+  en: Currency
+  fr: Devise
+posCustomerOrder.field.placeOfSupply:
+  en: Place of supply
+  fr: Lieu de fourniture
+posCustomerOrder.field.taxExemptionCode:
+  en: Tax exemption
+  fr: Exemption de taxes
+posCustomerOrder.field.taxExemptionNumber:
+  en: Exemption number
+  fr: No d'exemption
+posCustomerOrder.field.taxExemptionHolder:
+  en: Exemption holder
+  fr: Titulaire de l'exemption
+posCustomerOrder.field.note:
+  en: Note
+  fr: Note
+posCustomerOrder.field.discountPercent:
+  en: Discount (%)
+  fr: Remise (%)
+posCustomerOrder.field.discountAmount:
+  en: Discount amount
+  fr: Montant de la remise
+posCustomerOrder.field.discountReasonCode:
+  en: Discount reason
+  fr: Motif de la remise
+posCustomerOrder.field.subtotal:
+  en: Subtotal
+  fr: Sous-total
+posCustomerOrder.field.lineDiscountTotal:
+  en: Line discounts
+  fr: Remises sur les lignes
+posCustomerOrder.field.orderDiscountTotal:
+  en: Order discount
+  fr: Remise sur la commande
+posCustomerOrder.field.gstAmount:
+  en: GST
+  fr: TPS
+posCustomerOrder.field.hstAmount:
+  en: HST
+  fr: TVH
+posCustomerOrder.field.qstAmount:
+  en: QST
+  fr: TVQ
+posCustomerOrder.field.pstAmount:
+  en: PST
+  fr: TVP
+posCustomerOrder.field.taxTotal:
+  en: Taxes
+  fr: Taxes
+posCustomerOrder.field.total:
+  en: Total
+  fr: Total
+posCustomerOrderLine:
+  en: Customer order lines
+  fr: Lignes de commande client
+posCustomerOrderLine.one:
+  en: Customer order line
+  fr: Ligne de commande client
+posCustomerOrderLine.field.orderId:
+  en: Customer order
+  fr: Commande client
+posCustomerOrderLine.field.lineNo:
+  en: Line
+  fr: Ligne
+posCustomerOrderLine.field.productId:
+  en: Product
+  fr: Produit
+posCustomerOrderLine.field.description:
+  en: Description
+  fr: Description
+posCustomerOrderLine.field.quantity:
+  en: Quantity
+  fr: Quantité
+posCustomerOrderLine.field.unitOfMeasureId:
+  en: Unit
+  fr: Unité
+posCustomerOrderLine.field.unitQuantity:
+  en: Unit quantity
+  fr: Quantité de l'unité
+posCustomerOrderLine.field.stockQuantity:
+  en: Stock quantity
+  fr: Quantité en stock
+posCustomerOrderLine.field.listPrice:
+  en: List price
+  fr: Prix courant
+posCustomerOrderLine.field.unitPrice:
+  en: Unit price
+  fr: Prix unitaire
+posCustomerOrderLine.field.priceOverrideReasonCode:
+  en: Price override reason
+  fr: Motif du changement de prix
+posCustomerOrderLine.field.discountPercent:
+  en: Discount (%)
+  fr: Remise (%)
+posCustomerOrderLine.field.discountAmount:
+  en: Discount amount
+  fr: Montant de la remise
+posCustomerOrderLine.field.discountReasonCode:
+  en: Discount reason
+  fr: Motif de la remise
+posCustomerOrderLine.field.orderDiscountAmount:
+  en: Share of the order discount
+  fr: Part de la remise sur la commande
+posCustomerOrderLine.field.taxCategoryCode:
+  en: Tax category
+  fr: Catégorie de taxes
+posCustomerOrderLine.field.lineAmount:
+  en: Amount
+  fr: Montant
+posCustomerOrderLine.field.taxAmount:
+  en: Taxes
+  fr: Taxes
+posCustomerOrderLine.field.salesStaffId:
+  en: Sales staff
+  fr: Vendeur
+posCustomerOrderLine.field.sourceLocationId:
+  en: Source location
+  fr: Emplacement d'origine
+posCustomerOrderLine.field.salesOrderId:
+  en: Sales order
+  fr: Commande de vente
+posCustomerOrderLine.field.salesOrderLineId:
+  en: Sales order line
+  fr: Ligne de commande de vente
+enum.CustomerOrderStatus.OPEN:
+  en: Open
+  fr: Ouverte
+enum.CustomerOrderStatus.PARTLY_READY:
+  en: Partly ready
+  fr: Partiellement prête
+enum.CustomerOrderStatus.READY:
+  en: Ready
+  fr: Prête
+enum.CustomerOrderStatus.PARTLY_FULFILLED:
+  en: Partly fulfilled
+  fr: Partiellement livrée
+enum.CustomerOrderStatus.FULFILLED:
+  en: Fulfilled
+  fr: Livrée
+enum.CustomerOrderStatus.CANCELLED:
+  en: Cancelled
+  fr: Annulée
+enum.Fulfillment.PICKUP:
+  en: Pickup at the store
+  fr: Cueillette au magasin
+enum.Fulfillment.DELIVERY:
+  en: Delivery
+  fr: Livraison
+posTransaction.section.order:
+  en: Customer order
+  fr: Commande client
+posTransaction.field.isOrder:
+  en: Customer order
+  fr: Commande client
+posTransaction.field.customerOrderId:
+  en: Customer order
+  fr: Commande client
+posTransaction.field.fulfillment:
+  en: Fulfillment
+  fr: Livraison
+posTransaction.field.requestedDate:
+  en: Requested date
+  fr: Date demandée
+posTransaction.field.deliveryAddressLine1:
+  en: Delivery address
+  fr: Adresse de livraison
+posTransaction.field.deliveryAddressLine2:
+  en: Delivery address (line 2)
+  fr: Adresse de livraison (ligne 2)
+posTransaction.field.deliveryCity:
+  en: Delivery city
+  fr: Ville de livraison
+posTransaction.field.deliveryProvinceCode:
+  en: Delivery province
+  fr: Province de livraison
+posTransaction.field.deliveryPostalCode:
+  en: Delivery postal code
+  fr: Code postal de livraison
+posTransaction.field.deliveryCountryCode:
+  en: Delivery country
+  fr: Pays de livraison
+error.CART_IS_ORDER:
+  fr: "Cette transaction est une commande client : terminez-la pour prendre la commande"
+error.ORDER_CUSTOMER_REQUIRED:
+  fr: "Une commande est celle d'un client : choisissez-le d'abord"
+error.NOT_IN_AN_ORDER:
+  fr: Une commande ne contient que des lignes de vente
+error.NOT_WITH_A_QUOTE:
+  fr: Une transaction est une soumission ou une commande, pas les deux
+error.ORDER_HAS_PAYMENTS:
+  fr: "Une commande ne prend pas encore de paiement : annulez d'abord ses paiements"
+error.PART_OF_A_CUSTOMER_ORDER:
+  fr: "Cette commande fait partie d'une commande client : elle se ferme avec elle"
+receipt.orderTitle:
+  en: CUSTOMER ORDER
+  fr: COMMANDE CLIENT
+receipt.customerOrder:
+  en: "Customer order {orderNo}"
+  fr: "Commande client {orderNo}"
+receipt.orderPickup:
+  en: Pickup at the store
+  fr: Cueillette au magasin
+receipt.orderDelivery:
+  en: "Delivery to:"
+  fr: "Livraison au :"
+receipt.orderRequested:
+  en: "Wanted on {date}"
+  fr: "Voulue le {date}"
+numberSeries.value.documentType.pos.customer-order:
+  en: POS customer orders
+  fr: Commandes clients PDV

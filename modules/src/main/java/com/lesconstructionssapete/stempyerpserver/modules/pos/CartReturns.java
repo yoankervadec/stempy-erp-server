@@ -62,7 +62,9 @@ import com.lesconstructionssapete.stempyerpserver.shared.UnitConversion;
  * SALE line of a completed transaction that was posted (NOT_RETURNABLE); no
  * more than remains of it (RETURN_EXCEEDS_SOLD, params remaining, lineNo); a
  * location newly named enabled and of the store's site (NOT_FOUND,
- * LOCATION_DISABLED, LOCATION_OF_ANOTHER_SITE), on a RETURN line only; no
+ * LOCATION_DISABLED, LOCATION_OF_ANOTHER_SITE), on a RETURN line, or on a
+ * SALE line of an order (its source, §33.15 step 9d1: sellable too,
+ * LOCATION_NOT_SELLABLE); no
  * discount, override or reason code on it (NOT_APPLICABLE). Sales and returns
  * share a cart (an exchange, step 5b): the cart's discount is the sale
  * lines', so a cart of returns only takes none (NOT_APPLICABLE). A
@@ -311,6 +313,8 @@ final class CartReturns {
     boolean returns = false;
     Set<Long> adjusted = new LinkedHashSet<>();
     Map<String, Long> newLocations = new LinkedHashMap<>();
+    Map<String, Long> newSources = new LinkedHashMap<>();
+    boolean order = Boolean.TRUE.equals(draft.get(PosTransaction.IS_ORDER.name()));
     for (int i = 0; i < draft.size(LINES); i++) {
       String at = LINES + "[" + i + "].";
       boolean isCredit = isCredit(draft, i);
@@ -322,9 +326,12 @@ final class CartReturns {
         if (returnOf != null) {
           v.add(at + PosTransactionLine.RETURN_OF_LINE_ID.name(), "NOT_APPLICABLE", "only a return brings a line back");
         }
-        if (location != null) {
+        if (location != null && !order) {
           v.add(at + PosTransactionLine.LOCATION_ID.name(), "NOT_APPLICABLE",
               "a sale takes its goods from the cart's location");
+        } else if (location instanceof Long id
+            && !id.equals(draft.stored(LINES, i, PosTransactionLine.LOCATION_ID.name()))) {
+          newSources.put(at + PosTransactionLine.LOCATION_ID.name(), id); // an order's source (step 9d1)
         }
         continue;
       }
@@ -378,7 +385,8 @@ final class CartReturns {
         }
       }
     }
-    checkLocations(uow, rc, site, newLocations, v);
+    checkLocations(uow, rc, site, newLocations, false, v);
+    checkLocations(uow, rc, site, newSources, true, v);
   }
 
   /**
@@ -424,7 +432,7 @@ final class CartReturns {
   }
 
   private void checkLocations(UnitOfWork uow, RequestContext rc, SiteInfo site, Map<String, Long> named,
-      Validation v) {
+      boolean sellable, Validation v) {
     if (named.isEmpty()) {
       return;
     }
@@ -439,6 +447,9 @@ final class CartReturns {
             Validation.params("code", l.code(), "siteCode", site.code()));
       } else if (!l.isEnabled()) {
         v.add(at, "LOCATION_DISABLED", "location " + l.code() + " is disabled",
+            Validation.params("code", l.code()));
+      } else if (sellable && !l.isSellable()) {
+        v.add(at, "LOCATION_NOT_SELLABLE", "location " + l.code() + " doesn't sell",
             Validation.params("code", l.code()));
       }
     });

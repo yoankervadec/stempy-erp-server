@@ -67,17 +67,30 @@ public class PosCheckoutRepository {
   /**
    * What completing writes on the cart.
    *
+   * @param registerEntryId its sales register entry; null for an order, which posts nothing (§33.15 step 9d1)
+   * @param customerOrderId the customer order an order cart made; null for anything else
    * @param onAccount what went on the customer's account, null for nothing; with it, the invoice's due date and
    *                  the customer's balance just after (§33.15 step 7c1)
    */
   public record Completion(long companyId, long id, String receiptNo, LocalDate businessDate, Instant at,
-      long employeeId, long invoicedCustomerId, Long invoiceId, Long journalEntryId, long registerEntryId,
+      long employeeId, long invoicedCustomerId, Long invoiceId, Long journalEntryId, Long registerEntryId,
       BigDecimal paidAmount, BigDecimal changeGiven, BigDecimal cashRounding, BigDecimal onAccount,
-      LocalDate accountDueDate, BigDecimal accountBalance, long userId) {
+      LocalDate accountDueDate, BigDecimal accountBalance, Long customerOrderId, long userId) {
+
+    /** A sale or a payment on account: no customer order. */
+    public Completion(long companyId, long id, String receiptNo, LocalDate businessDate, Instant at,
+        long employeeId, long invoicedCustomerId, Long invoiceId, Long journalEntryId, Long registerEntryId,
+        BigDecimal paidAmount, BigDecimal changeGiven, BigDecimal cashRounding, BigDecimal onAccount,
+        LocalDate accountDueDate, BigDecimal accountBalance, long userId) {
+      this(companyId, id, receiptNo, businessDate, at, employeeId, invoicedCustomerId, invoiceId, journalEntryId,
+          registerEntryId, paidAmount, changeGiven, cashRounding, onAccount, accountDueDate, accountBalance, null,
+          userId);
+    }
   }
 
   /**
-   * A drawer session's completed carts: how many, their total, the change
+   * A drawer session's completed carts, customer orders left out (nothing
+   * paid, §33.15 step 9d1): how many, their total, the change
    * and the cash rounding; of them, those that brought goods back other than
    * post-voids (returns, exchanges: how many, what their RETURN lines gave
    * back, below zero), the post-voids (how many, their total) and those with
@@ -188,6 +201,7 @@ public class PosCheckoutRepository {
         .set(PosTransaction.ON_ACCOUNT_AMOUNT, c.onAccount())
         .set(PosTransaction.ACCOUNT_DUE_DATE, c.accountDueDate())
         .set(PosTransaction.ACCOUNT_BALANCE, c.accountBalance())
+        .set(PosTransaction.CUSTOMER_ORDER_ID, c.customerOrderId())
         .where(PosTransaction.DEF.id().eq(c.id()))
         .where(PosTransaction.STATUS.eq(TransactionStatus.OPEN))
         .run(uow, new WriteContext(c.companyId(), c.userId(), c.at()));
@@ -236,7 +250,7 @@ public class PosCheckoutRepository {
         LEFT JOIN (SELECT transaction_id, SUM(line_amount + tax_amount) AS adjusted FROM pos_transaction_lines
                    WHERE company_id = ? AND line_kind = 'PRICE_ADJUSTMENT' AND deleted_at IS NULL
                    GROUP BY transaction_id) a ON a.transaction_id = t.id
-        WHERE t.company_id = ? AND t.session_id = ? AND t.status = 'COMPLETED'""",
+        WHERE t.company_id = ? AND t.session_id = ? AND t.status = 'COMPLETED' AND t.is_order = FALSE""",
         rs -> new SessionSales(rs.getInt(1), rs.getBigDecimal(2), rs.getBigDecimal(3), rs.getBigDecimal(4),
             rs.getInt(5), rs.getBigDecimal(6), rs.getInt(7), rs.getBigDecimal(8), rs.getInt(9),
             rs.getBigDecimal(10), rs.getInt(11), rs.getBigDecimal(12), rs.getInt(13), rs.getBigDecimal(14),

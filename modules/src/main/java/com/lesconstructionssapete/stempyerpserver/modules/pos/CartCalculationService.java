@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -44,6 +45,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.tax.TaxApi.TaxResult;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ConflictException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.FieldError;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentRules;
@@ -117,7 +119,8 @@ import com.lesconstructionssapete.stempyerpserver.shared.UnitConversion;
  * POS role, and records an approval (CartLimits). A quote (isQuote) needs a
  * customer other than the store's walk-in (customerId:
  * QUOTE_CUSTOMER_REQUIRED) and holds sale lines only (lines[i].lineKind,
- * accountPayment: NOT_IN_A_QUOTE).
+ * accountPayment: NOT_IN_A_QUOTE). An order (isOrder, §33.15 step 9d1): see
+ * fillOrder and checkOrder.
  *
  * <p>
  * Only an OPEN cart changes: anything else is locked.
@@ -231,6 +234,7 @@ public class CartCalculationService implements DocumentRules {
         draft.set(PosTransaction.SALES_STAFF_ID.name(), draft.get(PosTransaction.OPENED_BY_EMPLOYEE_ID.name()));
       }
     }
+    fillOrder(uow, rc, draft, site);
     fillTaxExemption(uow, rc, draft);
     Optional<Currency> currency = draft.currency(PosTransaction.TOTAL.name());
     CartReturns.Priced returned = returns.price(uow, rc, draft);
@@ -344,6 +348,74 @@ public class CartCalculationService implements DocumentRules {
     draft.set(PosTransaction.TOTAL.name(), accountPayment == null ? subtotal.plus(taxTotal)
         : subtotal.plus(taxTotal).plus(Money.of(accountPayment, currency.get()))); // a payment on account: no lines
     site.ifPresent(s -> availability(uow, rc, draft, s, products));
+  }
+
+  /** The header fields only an order takes (§33.15 step 9d1). */
+  static final List<String> ORDER_FIELDS = List.of(PosTransaction.FULFILLMENT.name(),
+      PosTransaction.REQUESTED_DATE.name(), PosTransaction.DELIVERY_ADDRESS_LINE1.name(),
+      PosTransaction.DELIVERY_ADDRESS_LINE2.name(), PosTransaction.DELIVERY_CITY.name(),
+      PosTransaction.DELIVERY_PROVINCE_CODE.name(), PosTransaction.DELIVERY_POSTAL_CODE.name(),
+      PosTransaction.DELIVERY_COUNTRY_CODE.name());
+  private static final List<String> ADDRESS_FIELDS = ORDER_FIELDS.subList(2, ORDER_FIELDS.size());
+
+  /**
+   * An order's (§33.15 step 9d1): picked up unless delivered; a delivery
+   * without an address takes its customer's; a delivery is supplied where it
+   * goes (its province), anything else at the store. Switched back to a sale,
+   * the cart drops what only an order takes, its sale lines' sources
+   * included, unless this request gives them (validate then refuses them).
+   */
+  private void fillOrder(UnitOfWork uow, RequestContext rc, Draft draft, Optional<SiteInfo> site) {
+    boolean order = Boolean.TRUE.equals(draft.get(PosTransaction.IS_ORDER.name()));
+    String place = site.map(SiteInfo::placeOfSupply).orElse(null);
+    if (!order) {
+      for (String f : ORDER_FIELDS) {
+        if (draft.get(f) != null && Objects.equals(draft.get(f), draft.stored(f))) {
+          draft.set(f, (Object) null);
+        }
+      }
+      for (int i = 0; i < draft.size(LINES); i++) {
+        Object location = draft.get(LINES, i, PosTransactionLine.LOCATION_ID.name());
+        if (!CartReturns.isCredit(draft, i) && location != null
+            && location.equals(draft.stored(LINES, i, PosTransactionLine.LOCATION_ID.name()))) {
+          draft.set(LINES, i, PosTransactionLine.LOCATION_ID.name(), (Object) null);
+        }
+      }
+    } else {
+      if (draft.get(PosTransaction.FULFILLMENT.name()) == null) {
+        draft.set(PosTransaction.FULFILLMENT.name(), Fulfillment.PICKUP);
+      }
+      if (isDelivery(draft)) {
+        boolean noAddress = ADDRESS_FIELDS.stream().allMatch(f -> draft.get(f) == null);
+        if (noAddress && draft.get(PosTransaction.CUSTOMER_ID.name()) instanceof Long customerId) {
+          customers.customer(uow, rc.companyId(), customerId).ifPresent(c -> {
+            draft.set(PosTransaction.DELIVERY_ADDRESS_LINE1.name(), c.addressLine1());
+            draft.set(PosTransaction.DELIVERY_ADDRESS_LINE2.name(), c.addressLine2());
+            draft.set(PosTransaction.DELIVERY_CITY.name(), c.city());
+            draft.set(PosTransaction.DELIVERY_PROVINCE_CODE.name(), c.provinceCode());
+            draft.set(PosTransaction.DELIVERY_POSTAL_CODE.name(), c.postalCode());
+            draft.set(PosTransaction.DELIVERY_COUNTRY_CODE.name(), c.countryCode());
+          });
+        }
+        place = deliveryPlace(draft);
+      }
+    }
+    if (site.isPresent() || order) {
+      draft.set(PosTransaction.PLACE_OF_SUPPLY.name(), place);
+    }
+  }
+
+  static boolean isDelivery(Draft draft) {
+    Object f = draft.get(PosTransaction.FULFILLMENT.name());
+    return f == Fulfillment.DELIVERY || Fulfillment.DELIVERY.name().equals(f);
+  }
+
+  /** Where a delivery is supplied: "CA-" and its province in Canada (no country: Canada); else none. */
+  static String deliveryPlace(Draft draft) {
+    Object province = draft.get(PosTransaction.DELIVERY_PROVINCE_CODE.name());
+    Object country = draft.get(PosTransaction.DELIVERY_COUNTRY_CODE.name());
+    return province instanceof String p && !p.isBlank() && (country == null || "CA".equals(country))
+        ? "CA-" + p.strip().toUpperCase(Locale.ROOT) : null;
   }
 
   /**
@@ -704,6 +776,56 @@ public class CartCalculationService implements DocumentRules {
     checkAccountPayment(uow, rc, draft, v);
     checkTaxExemption(uow, rc, draft, v);
     checkQuote(uow, rc, draft, v);
+    checkOrder(uow, rc, draft, v);
+  }
+
+  /**
+   * An order (§33.15 step 9d1): not a quote too (isOrder: NOT_WITH_A_QUOTE);
+   * a customer's, other than the store's walk-in (customerId:
+   * ORDER_CUSTOMER_REQUIRED); of sale lines only (lines[i].lineKind,
+   * accountPayment: NOT_IN_AN_ORDER); a delivery with its address
+   * (deliveryAddressLine1, deliveryCity, deliveryProvinceCode,
+   * deliveryPostalCode: REQUIRED). What only an order takes, given to a sale:
+   * NOT_APPLICABLE.
+   */
+  private void checkOrder(UnitOfWork uow, RequestContext rc, Draft draft, Validation v) {
+    if (!Boolean.TRUE.equals(draft.get(PosTransaction.IS_ORDER.name()))) {
+      for (String f : ORDER_FIELDS) {
+        if (draft.get(f) != null) {
+          v.add(f, "NOT_APPLICABLE", "only an order takes it");
+        }
+      }
+      return;
+    }
+    if (Boolean.TRUE.equals(draft.get(PosTransaction.IS_QUOTE.name()))) {
+      v.add(PosTransaction.IS_ORDER.name(), "NOT_WITH_A_QUOTE", "a cart is a quote or an order, not both");
+    }
+    Object customer = draft.get(PosTransaction.CUSTOMER_ID.name());
+    Long walkIn = draft.get(PosTransaction.STORE_ID.name()) instanceof Long storeId
+        ? findStore.execute(uow, new FindCartStoreOperation.Input(rc.companyId(), storeId))
+            .map(PosCartRepository.CartStore::walkInCustomerId).orElse(null)
+        : null;
+    if (!(customer instanceof Long id) || id.equals(walkIn)) {
+      v.add(PosTransaction.CUSTOMER_ID.name(), "ORDER_CUSTOMER_REQUIRED", "an order is a customer's: choose them "
+          + "first");
+    }
+    if (draft.decimal(PosTransaction.ACCOUNT_PAYMENT.name()) != null) {
+      v.add(PosTransaction.ACCOUNT_PAYMENT.name(), "NOT_IN_AN_ORDER", "an order holds sale lines only");
+    }
+    for (int i = 0; i < draft.size(LINES); i++) {
+      if (CartReturns.isCredit(draft, i)) {
+        v.add(LINES + "[" + i + "]." + PosTransactionLine.LINE_KIND.name(), "NOT_IN_AN_ORDER",
+            "an order holds sale lines only");
+      }
+    }
+    if (isDelivery(draft)) {
+      for (Field<PosTransaction, String> f : List.of(PosTransaction.DELIVERY_ADDRESS_LINE1,
+          PosTransaction.DELIVERY_CITY, PosTransaction.DELIVERY_PROVINCE_CODE, PosTransaction.DELIVERY_POSTAL_CODE)) {
+        if (!hasText(draft.get(f.name()))) {
+          v.add(f.name(), "REQUIRED", "is required to deliver");
+        }
+      }
+    }
   }
 
   /**

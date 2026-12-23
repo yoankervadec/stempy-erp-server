@@ -1489,6 +1489,12 @@ salesOrder.field.salesStaffId:
 salesOrder.field.notes:
   en: Notes
   fr: Notes
+salesOrder.field.customerOrderId:
+  en: Customer order
+  fr: Commande client
+salesOrder.field.customerOrderNo:
+  en: Customer order no.
+  fr: No de commande client
 salesOrder.field.discountPercent:
   en: Discount %
   fr: Remise %
@@ -1680,6 +1686,12 @@ postedSalesOrder.field.salesStaffId:
 postedSalesOrder.field.notes:
   en: Notes
   fr: Notes
+postedSalesOrder.field.customerOrderId:
+  en: Customer order
+  fr: Commande client
+postedSalesOrder.field.customerOrderNo:
+  en: Customer order no.
+  fr: No de commande client
 postedSalesOrder.field.discountPercent:
   en: Discount %
   fr: Remise %

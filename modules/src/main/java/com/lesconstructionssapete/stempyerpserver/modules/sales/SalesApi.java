@@ -170,6 +170,45 @@ public interface SalesApi {
   PostedSale postReturn(UnitOfWork uow, RequestContext rc, Sale sale);
 
   /**
+   * A sales order made by a customer order at the register (§33.8, §33.15
+   * step 9d1), written as given: its number from the sales.order series, its
+   * lines with the cart's prices, discounts and shares of the cart's
+   * discount, taxed here on its date at its place of supply (each order
+   * rounds its own taxes, so orders split from one cart may differ from it
+   * by a cent). It reserves at once, as a saved order does (§30.5). The back
+   * office then reads and posts it but doesn't change, delete or close it.
+   * 409 PLACE_OF_SUPPLY_REQUIRED without a place of supply.
+   */
+  PlacedOrder placeOrder(UnitOfWork uow, RequestContext rc, OrderToPlace order);
+
+  /**
+   * @param discountPercent the cart's discount as a percentage, or null; given as an amount, the order's is
+   *                        the sum of its lines' shares
+   */
+  record OrderToPlace(long customerOrderId, String customerOrderNo, long customerId, long currencyId,
+      LocalDate orderDate, LocalDate requestedDate, String placeOfSupply, long locationId, Long salesStaffId,
+      BigDecimal discountPercent, String discountReasonCode, TaxExemption taxExemption,
+      List<OrderLineToPlace> lines) {
+
+    public OrderToPlace {
+      lines = List.copyOf(lines);
+    }
+  }
+
+  /** A line as the cart priced it: lineAmount after its own discount and its share of the cart's. */
+  record OrderLineToPlace(long productId, String description, BigDecimal quantity, long unitOfMeasureId,
+      BigDecimal unitQuantity, BigDecimal stockQuantity, BigDecimal listPrice, BigDecimal unitPrice,
+      String priceOverrideReasonCode, BigDecimal discountPercent, BigDecimal discountAmount,
+      String discountReasonCode, BigDecimal orderDiscountAmount, String taxCategoryCode, BigDecimal lineAmount,
+      Long salesStaffId) {
+  }
+
+  /** The order written: its id and number, its lines' ids in the order given, its totals. */
+  record PlacedOrder(long orderId, String orderNo, List<Long> lineIds, BigDecimal subtotal, BigDecimal taxTotal,
+      BigDecimal total) {
+  }
+
+  /**
    * A sale to invoice and post. Amounts in the currency's; the lines as
    * priced by the caller, with their discounts already taken off and the
    * document's discount spread over them (§32.5), the taxes recalculated at

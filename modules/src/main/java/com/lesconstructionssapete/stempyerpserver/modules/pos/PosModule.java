@@ -30,6 +30,9 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ListSus
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLimitStateOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCompletionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.InsertCustomerOrderLinesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.InsertCustomerOrderOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCartOrderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCountedTendersOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPaymentsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReceiptOperation;
@@ -122,6 +125,7 @@ public class PosModule implements ERPModule {
   static final String STORE = "posAdmin.store";
   static final String REGISTER = "posAdmin.register";
   static final String TRANSACTION = "posAdmin.transaction";
+  static final String CUSTOMER_ORDER = "posAdmin.customerOrder";
   public static final String SETUP_PATH = "/pos/setup";
   public static final String TENDER_TYPES_PATH = "/pos/tender-types";
   public static final String STORES_PATH = "/pos/stores";
@@ -131,6 +135,8 @@ public class PosModule implements ERPModule {
   public static final String TRANSACTION_LINES_PATH = "/pos/transaction-lines";
   public static final String PAYMENTS_PATH = "/pos/payments";
   public static final String RECEIPT_PRINTS_PATH = "/pos/receipt-prints";
+  public static final String CUSTOMER_ORDERS_PATH = "/pos/customer-orders";
+  public static final String CUSTOMER_ORDER_LINES_PATH = "/pos/customer-order-lines";
 
   private final PosSetupRepository setupRepository = new PosSetupRepository();
   private final PosSessionRepository sessionRepository = new PosSessionRepository();
@@ -138,6 +144,7 @@ public class PosModule implements ERPModule {
   private final PosCheckoutRepository checkoutRepository = new PosCheckoutRepository();
   private final PosReceiptRepository receiptRepository = new PosReceiptRepository();
   private final PosReturnRepository returnRepository = new PosReturnRepository();
+  private final PosCustomerOrderRepository customerOrderRepository = new PosCustomerOrderRepository();
 
   private final LoginThrottle tillThrottle;
   private final Clock clock;
@@ -193,14 +200,16 @@ public class PosModule implements ERPModule {
             "Charge a sale to the account of a customer without one, or beyond their credit limit")
         .declare(PosCheckoutService.CHEQUE_OVER_LIMIT, "Take a cheque above the store's cheque limit")
         .declare(PosReceiptService.REPRINT, "Reprint a receipt at the till, marked COPY")
-        .declareEntity(TRANSACTION, "POS transactions (carts) and their lines, in the back office", Action.READ);
+        .declareEntity(TRANSACTION, "POS transactions (carts) and their lines, in the back office", Action.READ)
+        .declareEntity(CUSTOMER_ORDER, "customer orders taken at the POS and their lines, in the back office",
+            Action.READ);
   }
 
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
     entityRegistry.registerAll(PosSetup.class, TenderType.class, PosStore.class, PosRegister.class,
         PosSession.class, PosCashMovement.class, PosTransaction.class, PosTransactionLine.class, PosPayment.class,
-        PosReceiptPrint.class);
+        PosReceiptPrint.class, PosCustomerOrder.class, PosCustomerOrderLine.class);
   }
 
   /**
@@ -217,6 +226,10 @@ public class PosModule implements ERPModule {
     documentTypes.register(DocumentType.of(PosCartService.QUOTE_TYPE, "POS quotes")
         .withParameters(PosCartService.QUOTE_STORE)
         .withDefaultSeries("QT", "Q{" + PosCartService.QUOTE_STORE + ":4}{SEQ:6}", Mode.GAPS_ALLOWED));
+    // customer orders (§33.15 step 9d1): per store, the store's id padded in front ("0003000042")
+    documentTypes.register(DocumentType.of(PosCheckoutService.ORDER_TYPE, "POS customer orders")
+        .withParameters(PosCheckoutService.ORDER_STORE)
+        .withDefaultSeries("CO", "{" + PosCheckoutService.ORDER_STORE + ":4}{SEQ:6}", Mode.GAPS_ALLOWED));
   }
 
   /**
@@ -360,7 +373,10 @@ public class PosModule implements ERPModule {
         new LoadCompletionOperation(checkoutRepository), new LoadSessionAccountsOperation(sessionRepository),
         new CompleteCartOperation(checkoutRepository, audit), approvals,
         new LoadReturnOriginalsOperation(returnRepository), new LoadKeptByTenderOperation(returnRepository),
-        new SetPostedLinesOperation(returnRepository), serviceRegistry.get(CustomersApi.class));
+        new SetPostedLinesOperation(returnRepository), serviceRegistry.get(CustomersApi.class),
+        new LoadCartOrderOperation(customerOrderRepository),
+        new InsertCustomerOrderOperation(customerOrderRepository, audit),
+        new InsertCustomerOrderLinesOperation(customerOrderRepository));
     PosCatalogService catalog = new PosCatalogService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
         serviceRegistry.get(ItemsApi.class), clock);
     new PosCartController(carts, checkout, catalog, serviceRegistry.get(PermissionChecker.class)).register(routes);
@@ -373,6 +389,10 @@ public class PosModule implements ERPModule {
             PosTransaction.SALES_STAFF_ID, PosTransaction.NOTE)
         .section("quote", 2, PosTransaction.IS_QUOTE, PosTransaction.QUOTE_NO, PosTransaction.QUOTED_ON,
             PosTransaction.QUOTED_AT, PosTransaction.QUOTED_BY_EMPLOYEE_ID)
+        .section("order", 2, PosTransaction.IS_ORDER, PosTransaction.CUSTOMER_ORDER_ID, PosTransaction.FULFILLMENT,
+            PosTransaction.REQUESTED_DATE, PosTransaction.DELIVERY_ADDRESS_LINE1,
+            PosTransaction.DELIVERY_ADDRESS_LINE2, PosTransaction.DELIVERY_CITY, PosTransaction.DELIVERY_PROVINCE_CODE,
+            PosTransaction.DELIVERY_POSTAL_CODE, PosTransaction.DELIVERY_COUNTRY_CODE)
         .section("discount", 2, PosTransaction.DISCOUNT_PERCENT, PosTransaction.DISCOUNT_AMOUNT,
             PosTransaction.DISCOUNT_REASON_CODE, PosTransaction.DISCOUNT_APPROVED_BY_EMPLOYEE_ID)
         .section("totals", 2, PosTransaction.LINE_DISCOUNT_TOTAL, PosTransaction.ORDER_DISCOUNT_TOTAL,
@@ -415,6 +435,26 @@ public class PosModule implements ERPModule {
         new FindReceiptForReturnOperation(returnRepository), new FindReturnDaysOperation(returnRepository)),
         serviceRegistry.get(PermissionChecker.class)).register(routes);
     entities.register(routes, RECEIPT_PRINTS_PATH, PosReceiptPrint.DEF, TRANSACTION, Action.READ);
+
+    // customer orders (§33.15 step 9d1): taken at the till, read-only in the back office
+    entities.register(routes, CUSTOMER_ORDERS_PATH, PosCustomerOrder.DEF, CUSTOMER_ORDER, Action.READ);
+    entities.layout(PosCustomerOrder.DEF, RecordLayout.of(PosCustomerOrder.DEF)
+        .section("general", 2, PosCustomerOrder.ORDER_NO, PosCustomerOrder.STATUS, PosCustomerOrder.CUSTOMER_ID,
+            PosCustomerOrder.STORE_ID, PosCustomerOrder.ORDER_DATE, PosCustomerOrder.TRANSACTION_ID,
+            PosCustomerOrder.TAKEN_BY_EMPLOYEE_ID, PosCustomerOrder.SALES_STAFF_ID, PosCustomerOrder.NOTE)
+        .section("fulfillment", 2, PosCustomerOrder.FULFILLMENT, PosCustomerOrder.REQUESTED_DATE,
+            PosCustomerOrder.DELIVERY_ADDRESS_LINE1, PosCustomerOrder.DELIVERY_ADDRESS_LINE2,
+            PosCustomerOrder.DELIVERY_CITY, PosCustomerOrder.DELIVERY_PROVINCE_CODE,
+            PosCustomerOrder.DELIVERY_POSTAL_CODE, PosCustomerOrder.DELIVERY_COUNTRY_CODE)
+        .section("tax", 2, PosCustomerOrder.PLACE_OF_SUPPLY, PosCustomerOrder.TAX_EXEMPTION_CODE,
+            PosCustomerOrder.TAX_EXEMPTION_NUMBER, PosCustomerOrder.TAX_EXEMPTION_HOLDER)
+        .section("discount", 2, PosCustomerOrder.DISCOUNT_PERCENT, PosCustomerOrder.DISCOUNT_AMOUNT,
+            PosCustomerOrder.DISCOUNT_REASON_CODE)
+        .section("totals", 2, PosCustomerOrder.LINE_DISCOUNT_TOTAL, PosCustomerOrder.ORDER_DISCOUNT_TOTAL,
+            PosCustomerOrder.SUBTOTAL, PosCustomerOrder.GST_AMOUNT, PosCustomerOrder.HST_AMOUNT,
+            PosCustomerOrder.QST_AMOUNT, PosCustomerOrder.PST_AMOUNT, PosCustomerOrder.TAX_TOTAL,
+            PosCustomerOrder.TOTAL));
+    entities.register(routes, CUSTOMER_ORDER_LINES_PATH, PosCustomerOrderLine.DEF, CUSTOMER_ORDER, Action.READ);
   }
 
   /** The codes of that kind; /meta keeps the picker to enabled ones, as for every lookup. */

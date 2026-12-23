@@ -2188,6 +2188,27 @@ Docs/ARCHITECTURE.md §33.8 and §33.15 step 9c (since 2026-12-23, V39). A quote
 - **The printout**: `print.kind` `QUOTE`, never a copy (print it as often as needed, no `pos.receipt.reprint`); "QUOTE" at the top, the quote's number and date, who saved it, the customer, the lines, discounts, taxes and total, "Prices of {date}, held. Taxes as of the sale." No tenders, no return policy; the barcode is the quote's number. `{"gift": true}` is `409 NOT_COMPLETED`. The back office's preview (`GET /pos/transactions/{id}/receipt`) shows it too.
 - **Back office**: `/pos/transactions` shows quotes (`status` `QUOTE`) with a "Quote" section; history `QUOTED`.
 
+## 13v. POS customer orders
+
+Docs/ARCHITECTURE.md §33.8 and §33.15 step 9d1 (since 2026-12-23, V40). A customer order is the cart itself, marked with a toggle: completed without payment, it becomes a customer order (what the customer sees, its own number per store) and one sales order per source location (what the back office prepares and posts, reserved at once). Deposits come with step 9d2. No permission beyond `pos.sale.make`.
+
+| Route | Body | Answer |
+| --- | --- | --- |
+| `PATCH /pos/carts/{id}` | `{version, isOrder, fulfillment, requestedDate, deliveryAddressLine1, deliveryAddressLine2, deliveryCity, deliveryProvinceCode, deliveryPostalCode, deliveryCountryCode, lines: [{id, locationId}]}` (also in `POST /pos/carts`) | `{cart, checkout, warnings}` |
+| `POST /pos/carts/{id}/complete` | `{version}`, optional | the cart `COMPLETED`, with `customerOrderId` |
+| `POST /pos/carts/{id}/receipts` | `{language, columns}` | the order's printout (§13n) |
+| `GET /pos/customer-orders`, `/{id}`, `QUERY` | | the customer orders (`posAdmin.customerOrder.read`) |
+| `GET /pos/customer-order-lines`, `QUERY` | | their lines (filter on `orderId`) |
+
+- **The cart's fields**: `isOrder`; `fulfillment` `PICKUP` (the default once `isOrder`) or `DELIVERY`; `requestedDate` (informative); the `delivery*` address; `customerOrderId` once completed. A sale line's `locationId` is where its stock comes from (null: the cart's `locationId`, the store's default).
+- **While `isOrder` is true**: a customer other than the store's walk-in (`422 customerId: ORDER_CUSTOMER_REQUIRED`), not a quote too (`422 isOrder: NOT_WITH_A_QUOTE`), sale lines only (`422 lines[i].lineKind` or `accountPayment: NOT_IN_AN_ORDER`). A line's `locationId` must be a location of the store's site (`LOCATION_OF_ANOTHER_SITE`), enabled (`LOCATION_DISABLED`) and sellable (`LOCATION_NOT_SELLABLE`). Paying is `409 CART_IS_ORDER`; suspending works as for a sale.
+- **Delivery**: a cart switched to `DELIVERY` with no address takes the customer's; it needs `deliveryAddressLine1`, `deliveryCity`, `deliveryProvinceCode` and `deliveryPostalCode` (`422 REQUIRED`). Its `placeOfSupply` is `CA-` and the delivery province, so its taxes are the destination's (a pickup is taxed at the store). No country, or `CA`: Canada; elsewhere there is no place of supply and taxes can't be computed (`PLACE_OF_SUPPLY_REQUIRED`).
+- **Switched back to a sale** (`isOrder: false`): the order fields and the lines' sources are dropped. Sent to a sale, they are `422 NOT_APPLICABLE`.
+- **Completing**: `409 ORDER_HAS_PAYMENTS` (void them first), `ORDER_CUSTOMER_REQUIRED`, `EMPTY_CART`, `PLACE_OF_SUPPLY_REQUIRED`. The cart takes a receipt number, then the customer order (`orderNo`: the store's id on 4 digits + 6 digits, `0003000042`), then a sales order per source location, in the order the sources come. Nothing is invoiced, paid or posted: no `invoiceId`, `journalEntryId` or `registerEntryId`, and the drawer's X and Z reports leave the cart out.
+- **The customer order**: `orderNo`, `status` (`OPEN`; the other statuses come with steps 9e and 9f), `customerId`, `storeId` (its pickup store), `transactionId`, `takenByEmployeeId`, `salesStaffId`, `orderDate` (the session's business date), `fulfillment`, `requestedDate`, the delivery address (a delivery's only), `placeOfSupply`, the tax exemption, `note`, the cart's discount and totals. Its lines: the cart line's product, quantity, unit, prices, discounts and amounts, `sourceLocationId`, `salesOrderId`, `salesOrderLineId`. History `CREATED`.
+- **Its sales orders** (`/sales/orders`): `customerOrderId` and `customerOrderNo` set, the cart's prices and discounts, taxed on their own (their totals may differ from the customer order's by a cent when there are several), `locationId` the source, reserved at once. The back office reads and posts them (`POST /sales/orders/{id}/post`, a delivery); they are read-only (`_meta` says so) and closing one is `409 PART_OF_A_CUSTOMER_ORDER`.
+- **The printout**: "CUSTOMER ORDER" at the top, the receipt's number, "Customer order {orderNo}", "Pickup at the store" or "Delivery to:" and the address, "Wanted on {date}", the customer, the lines, discounts, taxes and total. No tenders, no return policy.
+
 ## 14. Optional: a second user and company, to test permissions
 
 Create the second company as an install administrator (§12b), or with the CLI as in the README's "First startup". Its `ADMINISTRATOR` role comes from the `base` profile (roles are per company):

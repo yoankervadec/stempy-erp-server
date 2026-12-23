@@ -47,7 +47,10 @@ public final class PosTransactionLine extends StandardEntity {
    */
   public static final Field<PosTransactionLine, Long> RETURN_OF_LINE_ID = DEF.integer("returnOfLineId",
       "return_of_line_id", l -> l.returnOfLineId, (l, v) -> l.returnOfLineId = v).immutable();
-  /** A RETURN's: the location of the store's site its goods go back to; none: the cart's (the store's default). */
+  /**
+   * A RETURN's: the location of the store's site its goods go back to. A SALE line of an order's (step
+   * 9d1): the sellable location of the store's site its stock comes from. None: the cart's (the store's default).
+   */
   public static final Field<PosTransactionLine, Long> LOCATION_ID = DEF.integer("locationId", "location_id",
       l -> l.locationId, (l, v) -> l.locationId = v);
   public static final Field<PosTransactionLine, Long> PRODUCT_ID = DEF.integer("productId", "product_id",

@@ -7,7 +7,22 @@ keeps it).
 
 ---
 
-## 2026-12-23 (latest): quotes at the till (step 9c)
+## 2026-12-23 (latest): customer orders at the till (step 9d1)
+
+POS step 9d1. Full contract in API_GUIDE §13v; design in ARCHITECTURE §33.8 and §33.15 step 9d1.
+
+- **An "Order" toggle on the cart**: `PATCH /pos/carts/{id} {"version", "isOrder": true}`. It needs a customer (not
+  the walk-in) and sale lines only, and can't be on with "Quote". While it is on, hide Pay (`409 CART_IS_ORDER`) and
+  show **Take order**: `POST /pos/carts/{id}/complete`, nothing to pay (deposits come with 9d2).
+- **Pickup or delivery**: `fulfillment` `PICKUP` (default) or `DELIVERY`, a `requestedDate`, and for a delivery the
+  `delivery*` address (prefilled from the customer). A delivery is taxed at its province: the totals change.
+- **A source per line**: a line's `locationId`, a sellable location of the store's site (`InventoryApi` locations of
+  the site); none: the store's default. Show the availability there if you have it.
+- **After completion**: the cart has `customerOrderId`; print with the receipts route (it shows the order number,
+  pickup or delivery). The back office has `/pos/customer-orders` (read-only, `posAdmin.customerOrder.read`) and the
+  sales orders it made show `customerOrderNo` and are read-only.
+
+## 2026-12-23: quotes at the till (step 9c)
 
 POS step 9c. Full contract in API_GUIDE §13u; design in ARCHITECTURE §33.8 and §33.15 step 9c.
 
