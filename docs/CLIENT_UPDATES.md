@@ -7,7 +7,20 @@ keeps it).
 
 ---
 
-## 2026-12-22 (latest): tax exemptions at the till (step 8b)
+## 2026-12-23 (latest): reservations (step 9a)
+
+POS step 9a, the first part of customer orders. Full contract in API_GUIDE §13c ("Reservations"); design in
+ARCHITECTURE §30.5 and §33.15 step 9a.
+
+- **Two read-only lists** (permission `inventory.reservation.read`), on the generic list and record screens:
+  `/inventory/demands` (what each order line wants, and its status: `PENDING` shown as "waiting", `RESERVED`,
+  `BACKORDERED`) and `/inventory/reservations` (what each line holds). The client writes nothing here: documents
+  say what they want as they are saved, from step 9b, and a server job allocates every minute.
+- **Availability** (`/inventory/availability`, the cart's warnings): `reserved` is now real, so `available` drops as
+  orders hold stock. The response shape doesn't change.
+- **A new warning, `RESERVED_STOCK_TAKEN`**, comes with step 9b's postings. Nothing to build yet.
+
+## 2026-12-22: tax exemptions at the till (step 8b)
 
 POS step 8b, on top of 8a below. Full contract in API_GUIDE §13t (and §13l, §13n, §13k); design in ARCHITECTURE
 §19.7 and §33.15 step 8b.

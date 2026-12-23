@@ -76,7 +76,8 @@
       "!sales.paymentMethod.create", "!sales.paymentMethod.update", "!sales.paymentMethod.delete",
       "staff.commissionPlan.**", "staff.employee.read", "tax.exemptionType.read",
       "masterdata.product.read", "masterdata.productBarcode.read", "pricing.price.read",
-      "pricing.reasonCode.read", "pricing.discountLimit.read", "inventory.availability.read"
+      "pricing.reasonCode.read", "pricing.discountLimit.read", "inventory.availability.read",
+      "inventory.reservation.read"
     ]
   },
   {
@@ -115,7 +116,7 @@
     "permissions": [
       "inventory.journal.*", "!inventory.journal.post", "!inventory.journal.delete",
       "inventory.availability.read", "inventory.site.read", "inventory.location.read", "inventory.productSite.read",
-      "masterdata.product.read", "masterdata.productBarcode.read", "masterdata.productCategory.read",
+      "inventory.reservation.read", "masterdata.product.read", "masterdata.productBarcode.read", "masterdata.productCategory.read",
       "masterdata.unitOfMeasure.read"
     ]
   },
@@ -131,7 +132,7 @@
       "posAdmin.**", "!posAdmin.setup.create", "!posAdmin.setup.update", "!posAdmin.setup.delete",
       "!posAdmin.tenderType.create", "!posAdmin.tenderType.update", "!posAdmin.tenderType.delete",
       "inventory.site.read", "inventory.location.read", "inventory.availability.read", "inventory.journal.read",
-      "masterdata.product.read", "masterdata.customer.read", "pricing.price.read", "pricing.reasonCode.read",
+      "inventory.reservation.read", "masterdata.product.read", "masterdata.customer.read", "pricing.price.read", "pricing.reasonCode.read",
       "pricing.discountLimit.read", "sales.invoice.read", "sales.register.read", "sales.commission.read",
       "sales.customerLedger.read"
     ]

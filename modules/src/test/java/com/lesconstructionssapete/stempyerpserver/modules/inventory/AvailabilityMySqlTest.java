@@ -129,9 +129,9 @@ class AvailabilityMySqlTest {
     seed.productsInBaseUnitAndCurrency(); // the 1s above are placeholders
     seed.st().execute(
         """
-            INSERT INTO inventory_balances (company_id, product_id, location_id, on_hand, reserved, open_entry_ids, value, average_cost, version, updated_at, created_at, created_by)
-            VALUES (2, 1, 1, 10, 0, JSON_ARRAY(), 100, 10, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 2), (2, 1, 2, 3, 1, JSON_ARRAY(), 30, 10, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 2), (2, 1, 3, 1, 0, JSON_ARRAY(), 10, 10, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 2), (2, 1, 4, 5, 0, JSON_ARRAY(), 50, 10, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 2),
-              (2, 1, 5, 4, 0, JSON_ARRAY(), 40, 10, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 2), (2, 2, 1, 1, 0, JSON_ARRAY(), 2, 2, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 2), (2, 3, 6, -2, 0, JSON_ARRAY(), -20, 10, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 2)""");
+            INSERT INTO inventory_balances (company_id, product_id, location_id, on_hand, reserved, value, average_cost, version, updated_at, created_at, created_by)
+            VALUES (2, 1, 1, 10, 0, 100, 10, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 2), (2, 1, 2, 3, 1, 30, 10, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 2), (2, 1, 3, 1, 0, 10, 10, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 2), (2, 1, 4, 5, 0, 50, 10, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 2),
+              (2, 1, 5, 4, 0, 40, 10, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 2), (2, 2, 1, 1, 0, 2, 2, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 2), (2, 3, 6, -2, 0, -20, 10, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 2)""");
     seed.st().execute(
         """
             INSERT INTO product_sites (company_id, product_id, site_id, replenishment, replenished_from_site_id,

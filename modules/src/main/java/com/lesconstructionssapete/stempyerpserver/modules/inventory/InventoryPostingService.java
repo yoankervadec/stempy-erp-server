@@ -20,15 +20,17 @@ import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.PostedMovement;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.PostingRequest;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.PostingResult;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.ReservationWarning;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi.StockWarning;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.LedgerRepository.BalanceRow;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.LedgerRepository.EntryCost;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.LedgerRepository.LocationRow;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.AddReservedOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.ConsumeReservationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindCompanyPolicyOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindEntryCostOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindPostingLocationsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LinkJournalEntryOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LoadOpenEntriesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LockBalanceOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.WriteMovementOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
@@ -53,9 +55,10 @@ import com.lesconstructionssapete.stempyerpserver.shared.Money;
  * order;</li>
  * <li>every movement costed in the request's order (Costing), the negative
  * stock policy checked: nothing is written before all of them pass;</li>
- * <li>the entries written in order, each applied to the entries still open
- * at its (product, location), oldest first (EntryApplication, §30.4), with
- * their value entries and the balances.</li>
+ * <li>the entries, their value entries and the balances written; a
+ * movement for a reserved line (Movement.reservedFor) gives up that line's
+ * reservation there, and one leaving less on hand than the orders hold is a
+ * RESERVED_STOCK_TAKEN warning (§30.5).</li>
  * </ol>
  */
 public class InventoryPostingService {
@@ -74,13 +77,14 @@ public class InventoryPostingService {
   private final WriteMovementOperation writeMovement;
   private final FindCompanyPolicyOperation findCompanyPolicy;
   private final LinkJournalEntryOperation linkJournalEntry;
-  private final LoadOpenEntriesOperation loadOpenEntries;
+  private final ConsumeReservationOperation consumeReservation;
+  private final AddReservedOperation addReserved;
 
   public InventoryPostingService(ItemsApi items, CompanyApi company, Clock clock,
       FindPostingLocationsOperation findLocations, FindEntryCostOperation findEntryCost,
       LockBalanceOperation lockBalance, WriteMovementOperation writeMovement,
       FindCompanyPolicyOperation findCompanyPolicy, LinkJournalEntryOperation linkJournalEntry,
-      LoadOpenEntriesOperation loadOpenEntries) {
+      ConsumeReservationOperation consumeReservation, AddReservedOperation addReserved) {
     this.items = items;
     this.company = company;
     this.clock = clock;
@@ -90,7 +94,8 @@ public class InventoryPostingService {
     this.writeMovement = writeMovement;
     this.findCompanyPolicy = findCompanyPolicy;
     this.linkJournalEntry = linkJournalEntry;
-    this.loadOpenEntries = loadOpenEntries;
+    this.consumeReservation = consumeReservation;
+    this.addReserved = addReserved;
   }
 
   /** InventoryApi.recordJournalEntry. */
@@ -207,30 +212,54 @@ public class InventoryPostingService {
       costed.add(new Costed(m, quantity, r, rows.get(k).id()));
     }
 
-    // the entries still open at each (product, location): the ids on its locked balance, the rows locked by id
-    Map<Key, List<EntryApplication.Open>> open = new HashMap<>();
-    for (Key k : keys) {
-      open.put(k, loadOpenEntries.execute(uow, new LoadOpenEntriesOperation.Input(rows.get(k).openEntryIds())));
-    }
-
     Instant now = clock.instant();
     List<PostedMovement> posted = new ArrayList<>();
-    for (Costed c : costed) {
+    // what the orders hold at each (product, location), followed as reserved lines give theirs up (§30.5)
+    Map<Key, BigDecimal> reserved = new HashMap<>();
+    Map<Key, BigDecimal> onHand = new HashMap<>();
+    keys.forEach(k -> {
+      reserved.put(k, rows.get(k).reserved());
+      onHand.put(k, rows.get(k).onHand());
+    });
+    List<ReservationWarning> taken = new ArrayList<>();
+    for (int i = 0; i < costed.size(); i++) {
+      Costed c = costed.get(i);
       Movement m = c.movement();
       Costing.Result r = c.result();
       Key k = new Key(m.productId(), m.locationId());
-      EntryApplication.Result applied = EntryApplication.apply(open.get(k), c.quantity());
-      WriteMovementOperation.Output written = writeMovement.execute(uow, new WriteMovementOperation.Input(companyId,
-          m.productId(), m.locationId(), m.type(), c.quantity(), request.postingDate(), request.sourceType(),
+      BigDecimal shortBefore = shortOf(reserved.get(k), onHand.get(k));
+      if (m.reservedFor() != null) {
+        BigDecimal given = consumeReservation.execute(uow, new ConsumeReservationOperation.Input(companyId,
+            new Allocation.Key(m.reservedFor().demandType(), m.reservedFor().demandId(), m.reservedFor().lineId()),
+            m.locationId(), c.quantity().negate(), now, rc.userId()));
+        reserved.put(k, reserved.get(k).subtract(given));
+      }
+      long entryId = writeMovement.execute(uow, new WriteMovementOperation.Input(companyId, m.productId(),
+          m.locationId(), m.type(), c.quantity(), request.postingDate(), request.sourceType(),
           request.sourceId(), request.sourceNo(), m.sourceLineId(), m.appliesToEntryId(), r.whileNegative(),
-          r.direct(), r.adjustment(), open.get(k), applied, c.balanceId(), r.after().onHand(), r.after().value(),
+          r.direct(), r.adjustment(), c.balanceId(), r.after().onHand(), r.after().value(),
           r.after().averageCost(), now, rc.userId()));
-      long entryId = written.entryId();
-      open.put(k, written.open());
+      onHand.put(k, r.after().onHand());
+      BigDecimal more = shortOf(reserved.get(k), onHand.get(k)).subtract(shortBefore);
+      if (more.signum() > 0) {
+        taken.add(new ReservationWarning("RESERVED_STOCK_TAKEN", i, m.productId(), m.locationId(),
+            more.stripTrailingZeros()));
+      }
       posted.add(new PostedMovement(entryId, m.productId(), m.locationId(), c.quantity(), r.direct(),
           r.adjustment(), r.whileNegative()));
     }
-    return new PostingResult(posted, warnings);
+    for (Key k : keys) {
+      BigDecimal given = rows.get(k).reserved().subtract(reserved.get(k));
+      if (given.signum() != 0) {
+        addReserved.execute(uow, new AddReservedOperation.Input(rows.get(k).id(), given.negate(), now));
+      }
+    }
+    return new PostingResult(posted, warnings, taken);
+  }
+
+  /** How much of what the orders hold isn't on hand. */
+  private static BigDecimal shortOf(BigDecimal reserved, BigDecimal onHand) {
+    return reserved.subtract(onHand.max(BigDecimal.ZERO)).max(BigDecimal.ZERO);
   }
 
   /**
@@ -331,6 +360,12 @@ public class InventoryPostingService {
       }
       if (m.appliesToEntryId() != null && !incoming) {
         v.add(at + "appliesToEntryId", "NOT_INCOMING", "only incoming stock brings an entry back");
+      }
+      if (m.reservedFor() != null) {
+        if (incoming) {
+          v.add(at + "reservedFor", "NOT_OUTGOING", "only outgoing stock takes a reservation");
+        }
+        v.maxLength(at + "reservedFor.demandType", m.reservedFor().demandType(), 100);
       }
     }
   }
