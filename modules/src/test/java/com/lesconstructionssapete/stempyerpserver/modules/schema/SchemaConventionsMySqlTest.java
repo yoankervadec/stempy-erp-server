@@ -97,7 +97,7 @@ class SchemaConventionsMySqlTest {
       "inventory_journals", "inventory_setup", "pos_cash_movements", "pos_session_counts", "pos_sessions",
       "pos_transaction_lines", "pos_transactions",
       "pos_setup", "price_change_lines", "price_changes", "product_units",
-      "sales_invoice_lines", "sales_invoices", "sales_setup");
+      "sales_invoice_lines", "sales_invoices", "sales_order_lines", "sales_orders", "sales_setup");
 
   /** Today's violations: rule -> tables. */
   static final Map<String, Set<String>> ALLOWED = Map.of();

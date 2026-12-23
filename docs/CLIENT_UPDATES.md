@@ -7,7 +7,20 @@ keeps it).
 
 ---
 
-## 2026-12-23 (latest): reservations (step 9a)
+## 2026-12-23 (latest): back-office sales orders (step 9b1)
+
+POS step 9b1. Full contract in API_GUIDE §13 ("Sales orders"); design in ARCHITECTURE §33.8 and §33.15 step 9b.
+
+- **A new document, `/sales/orders`** (permission `sales.salesOrder.*`), on the generic document screens: the same
+  header and line fields as a sales invoice (pricing, discounts, taxes, tax exemption, sales staff), plus `orderNo`
+  (read only, `SO-000001`, given at the first save), `orderDate` (today when left out), `requestedDate`, and a required
+  `locationId` (the setup's default on a new order). No due date, no credit notes.
+- **Reservations per line**: `GET /sales/orders/{id}/reservations` gives each inventory line's `reserved`,
+  `backorder` and `status` (`PENDING` shown as "waiting" for up to a minute after a save, then `RESERVED` or
+  `BACKORDERED`). Refresh it after a save rather than expecting the answer in the save's response.
+- Posting and closing an order come with 9b2 and 9b3.
+
+## 2026-12-23: reservations (step 9a)
 
 POS step 9a, the first part of customer orders. Full contract in API_GUIDE §13c ("Reservations"); design in
 ARCHITECTURE §30.5 and §33.15 step 9a.

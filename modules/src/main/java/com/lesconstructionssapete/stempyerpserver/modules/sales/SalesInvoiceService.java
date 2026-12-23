@@ -124,11 +124,31 @@ public class SalesInvoiceService implements DocumentRules {
   private final FindDefaultPaymentDaysOperation findDefaultPaymentDays;
   private final LoadCreditedLinesOperation loadCreditedLines;
   private final LoadCreditOriginalsOperation loadOriginals;
+  /** The header's date field: the invoice date, or a sales order's date (SalesOrderService). */
+  private final String dateField;
+  /** False for a sales order: no due date, no credit note. */
+  private final boolean invoice;
 
   public SalesInvoiceService(CustomersApi customers, ItemsApi items, PricingApi pricing, TaxApi taxes,
       CompanyApi company, FindInvoiceOperation findInvoice, StaffApi staff, InventoryApi inventory,
       FindDefaultLocationOperation findDefaultLocation, FindDefaultPaymentDaysOperation findDefaultPaymentDays,
       LoadCreditedLinesOperation loadCreditedLines, LoadCreditOriginalsOperation loadOriginals) {
+    this(customers, items, pricing, taxes, company, findInvoice, staff, inventory, findDefaultLocation,
+        findDefaultPaymentDays, loadCreditedLines, loadOriginals, SalesInvoice.INVOICE_DATE.name(), true);
+  }
+
+  /**
+   * For a document priced as an invoice is (a sales order, §33.8): its header
+   * and lines name their fields as an invoice's, but its date
+   * {@code dateField}; without {@code invoice}, no due date.
+   */
+  protected SalesInvoiceService(CustomersApi customers, ItemsApi items, PricingApi pricing, TaxApi taxes,
+      CompanyApi company, FindInvoiceOperation findInvoice, StaffApi staff, InventoryApi inventory,
+      FindDefaultLocationOperation findDefaultLocation, FindDefaultPaymentDaysOperation findDefaultPaymentDays,
+      LoadCreditedLinesOperation loadCreditedLines, LoadCreditOriginalsOperation loadOriginals, String dateField,
+      boolean invoice) {
+    this.dateField = dateField;
+    this.invoice = invoice;
     this.customers = customers;
     this.items = items;
     this.pricing = pricing;
@@ -153,7 +173,7 @@ public class SalesInvoiceService implements DocumentRules {
   @Override
   public Map<String, Object> defaults(UnitOfWork uow, RequestContext rc) {
     Map<String, Object> out = new HashMap<>();
-    out.put(SalesInvoice.INVOICE_DATE.name(), rc.workDate());
+    out.put(dateField, rc.workDate());
     findDefaultLocation.execute(uow, rc.companyId())
         .ifPresent(id -> out.put(SalesInvoice.LOCATION_ID.name(), id));
     staff.ownEmployee(uow, rc.companyId(), rc.userId())
@@ -221,7 +241,7 @@ public class SalesInvoiceService implements DocumentRules {
     }
     Map<Long, ProductInfo> products = products(uow, rc, draft);
     // a line's default price is the product's on the invoice's date (§32.3)
-    LocalDate priceDate = draft.get(SalesInvoice.INVOICE_DATE.name()) instanceof LocalDate d ? d : rc.workDate();
+    LocalDate priceDate = draft.get(dateField) instanceof LocalDate d ? d : rc.workDate();
     Map<Long, Price> prices = products.isEmpty() ? Map.of()
         : pricing.prices(uow, rc.companyId(), products.keySet(), priceDate);
     Map<Long, ProductUnits> units = products.isEmpty() ? Map.of()
@@ -295,7 +315,7 @@ public class SalesInvoiceService implements DocumentRules {
     Money taxTotal = Money.zero(currency.get());
     // a credit note of an invoice is taxed as the invoice was: at its date
     LocalDate taxDate = credited.map(PostingInvoice::invoiceDate)
-        .orElse(draft.get(SalesInvoice.INVOICE_DATE.name()) instanceof LocalDate d ? d : null);
+        .orElse(draft.get(dateField) instanceof LocalDate d ? d : null);
     Optional<TaxResult> computed = taxes(uow, rc.companyId(), draft, currency.get(), taxLines, taxDate);
     // a credited line keeps the taxes of the line it credits (§19's snapshot), pro
     // rata
@@ -527,7 +547,7 @@ public class SalesInvoiceService implements DocumentRules {
    * customer's payment days, else the sales setup's, else 30 (§33.15 step 7).
    */
   private void fillDueDate(UnitOfWork uow, RequestContext rc, Draft draft, Optional<CustomerInfo> customer) {
-    if (draft.get(SalesInvoice.DUE_DATE.name()) != null
+    if (!invoice || draft.get(SalesInvoice.DUE_DATE.name()) != null
         || !(draft.get(SalesInvoice.INVOICE_DATE.name()) instanceof LocalDate date)) {
       return;
     }
@@ -561,7 +581,7 @@ public class SalesInvoiceService implements DocumentRules {
     if (!fill) {
       return;
     }
-    LocalDate date = draft.get(SalesInvoice.INVOICE_DATE.name()) instanceof LocalDate d ? d : rc.workDate();
+    LocalDate date = draft.get(dateField) instanceof LocalDate d ? d : rc.workDate();
     Optional<CustomersApi.TaxExemptionOnFile> onFile = customer.flatMap(c -> c.taxExemptionOn(date))
         .filter(e -> taxes.exemption(uow, rc.companyId(), e.code()).filter(TaxApi.Exemption::enabled).isPresent());
     if (onFile.isEmpty() && draft.id().isEmpty()) {
@@ -732,7 +752,7 @@ public class SalesInvoiceService implements DocumentRules {
           + " in full can be credited", Validation.params("invoiceNo", String.valueOf(id)));
     }
     if (draft.size(LINES) == 0) {
-      v.add(LINES, "NO_LINES", "an invoice needs at least one line");
+      v.add(LINES, "NO_LINES", "the document needs at least one line");
     }
     if (draft.get(SalesInvoice.INVOICE_DATE.name()) instanceof LocalDate invoiceDate
         && draft.get(SalesInvoice.DUE_DATE.name()) instanceof LocalDate dueDate && dueDate.isBefore(invoiceDate)) {

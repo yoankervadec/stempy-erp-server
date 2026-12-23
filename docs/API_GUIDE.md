@@ -1380,6 +1380,15 @@ Both read the customer ledger (permission `sales.customerLedger.read`), in the b
 
 ---
 
+### Sales orders (since 2026-12-23, V36)
+
+Back-office sales orders (docs/ARCHITECTURE.md §33.8, §33.15 step 9b): a customer, **one source location**, lines priced as an invoice's. Permission prefix `sales.salesOrder` (`.read`, `.create`, `.update`, `.delete`). The generic document routes (§23.8 of the architecture) under `/sales/orders`: `QUERY`, `GET /new`, `GET /{id}`, `POST`, `PATCH /{id}`, `POST /calculate`, `POST /{id}/calculate`, `DELETE /{id}?version=N`, `GET /{id}/history`.
+
+- **Fields as an invoice's** (header and lines, same names and same rules: §13 above), except: `orderNo` (read only, `SO-000001`, taken when the order is first saved: a calculation or a refused save takes none; series `SO` of document type `sales.order`, gaps allowed), `orderDate` (left out on a new order: the work date; its prices and taxes are that day's), `requestedDate` (optional, informative), `locationId` (**required**; a new order takes the sales setup's default location; newly named, it must be enabled and sellable), `status` (`OPEN`). No `kind`, `dueDate`, credited invoice or credited lines, no `returnToStock`, `priceDate`.
+- **Reserved when saved**: each save says what the order's inventory lines want at its location, in the stock unit (quantity x `stockQuantity` / `unitQuantity`); deleting the order releases them. The job decides within a minute (§13c "Reservations"); services and lines without a product reserve nothing. The order's place in the queue is when it was taken, so changing it keeps its place.
+- `GET /sales/orders/{id}/reservations` (`sales.salesOrder.read`): `{"lines": [{lineId, productId, locationId, quantity, reserved, backorder, status}]}`, one per inventory line in line order, quantities in the stock unit, `status` `PENDING` (show "waiting": saved since the job's last run), `RESERVED` or `BACKORDERED`. 404 `NOT_FOUND` for an order that is gone.
+- Posting (an invoice per posting, each line whole) and closing come with steps 9b2 and 9b3.
+
 ## 13b. Inventory: setup and journals
 
 Opening balances and stock corrections (docs/ARCHITECTURE.md §30.8, §30.9): an **inventory journal** is saved as a draft, then **posted**, which numbers it, moves the stock and records its value in the general ledger. Run Products, Sites and locations (§5) and General ledger (a fiscal year) first.

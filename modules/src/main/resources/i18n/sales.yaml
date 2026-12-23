@@ -306,7 +306,7 @@ error.WRONG_ACCOUNT_TYPE:
 error.NOT_A_CONTROL_ACCOUNT:
   fr: "Le compte {accountNo} accepte les écritures manuelles : les comptes clients ne pourraient pas être conciliés"
 error.NO_LINES:
-  fr: Une facture compte au moins une ligne
+  fr: Le document compte au moins une ligne
 error.DUE_BEFORE_INVOICE:
   fr: La date d'échéance précède la date de facture
 error.CUSTOMER_DISABLED:
@@ -1433,3 +1433,171 @@ report.salesTaxExemptions.column.exemptionNumber:
 report.salesTaxExemptions.column.baseSubtotal:
   en: Amount before tax
   fr: Montant avant taxes
+
+# Back-office sales orders (§33.8, §33.15 step 9b)
+salesOrder:
+  en: Sales orders
+  fr: Commandes de vente
+salesOrder.one:
+  en: Sales order
+  fr: Commande de vente
+salesOrder.field.orderNo:
+  en: Order no.
+  fr: No de commande
+salesOrder.field.orderDate:
+  en: Order date
+  fr: Date de commande
+salesOrder.field.requestedDate:
+  en: Requested date
+  fr: Date demandée
+salesOrder.field.locationId:
+  en: Location
+  fr: Emplacement
+salesOrder.field.orderDiscountTotal:
+  en: Order discount
+  fr: Remise sur la commande
+salesOrder.section.discount:
+  en: Order discount
+  fr: Remise sur la commande
+salesOrder.field.status:
+  en: Status
+  fr: État
+salesOrder.field.customerId:
+  en: Customer
+  fr: Client
+salesOrder.field.currencyId:
+  en: Currency
+  fr: Devise
+salesOrder.field.placeOfSupply:
+  en: Place of supply
+  fr: Lieu de fourniture
+salesOrder.field.taxExemptionCode:
+  en: Tax exemption
+  fr: Exemption de taxe
+salesOrder.field.taxExemptionNumber:
+  en: Certificate number
+  fr: Numéro du certificat
+salesOrder.field.taxExemptionHolder:
+  en: Certificate holder
+  fr: Détenteur du certificat
+salesOrder.field.customerReference:
+  en: Customer reference
+  fr: Référence du client
+salesOrder.field.salesStaffId:
+  en: Sales staff
+  fr: Représentant
+salesOrder.field.notes:
+  en: Notes
+  fr: Notes
+salesOrder.field.discountPercent:
+  en: Discount %
+  fr: Remise %
+salesOrder.field.discountAmount:
+  en: Discount amount
+  fr: Montant de remise
+salesOrder.field.discountReasonCode:
+  en: Discount reason
+  fr: Motif de la remise
+salesOrder.field.subtotal:
+  en: Subtotal
+  fr: Sous-total
+salesOrder.field.lineDiscountTotal:
+  en: Line discounts
+  fr: Remises sur les lignes
+salesOrder.field.gstAmount:
+  en: GST
+  fr: TPS
+salesOrder.field.hstAmount:
+  en: HST
+  fr: TVH
+salesOrder.field.qstAmount:
+  en: QST
+  fr: TVQ
+salesOrder.field.pstAmount:
+  en: PST
+  fr: TVP
+salesOrder.field.taxTotal:
+  en: Taxes
+  fr: Taxes
+salesOrder.field.total:
+  en: Total
+  fr: Total
+salesOrder.section.notes:
+  en: Notes
+  fr: Notes
+salesOrder.section.taxExemption:
+  en: Tax exemption
+  fr: Exemption de taxe
+salesOrder.collection.lines:
+  en: Lines
+  fr: Lignes
+enum.SalesOrderStatus.OPEN:
+  en: Open
+  fr: Ouverte
+numberSeries.value.documentType.sales.order:
+  en: Sales orders
+  fr: Commandes de vente
+
+salesOrderLine:
+  en: Sales order lines
+  fr: Lignes de commande de vente
+salesOrderLine.one:
+  en: Sales order line
+  fr: Ligne de commande de vente
+salesOrderLine.field.orderId:
+  en: Order
+  fr: Commande
+salesOrderLine.field.orderDiscountAmount:
+  en: Share of the order discount
+  fr: Part de la remise sur la commande
+salesOrderLine.field.lineNo:
+  en: Line
+  fr: Ligne
+salesOrderLine.field.productId:
+  en: Product
+  fr: Produit
+salesOrderLine.field.description:
+  en: Description
+  fr: Description
+salesOrderLine.field.quantity:
+  en: Quantity
+  fr: Quantité
+salesOrderLine.field.unitOfMeasureId:
+  en: Unit
+  fr: Unité
+salesOrderLine.field.unitQuantity:
+  en: Unit quantity
+  fr: Quantité de l'unité
+salesOrderLine.field.stockQuantity:
+  en: Stock quantity
+  fr: Quantité en stock
+salesOrderLine.field.listPrice:
+  en: List price
+  fr: Prix courant
+salesOrderLine.field.unitPrice:
+  en: Unit price
+  fr: Prix unitaire
+salesOrderLine.field.priceOverrideReasonCode:
+  en: Price change reason
+  fr: Motif du changement de prix
+salesOrderLine.field.discountPercent:
+  en: Discount %
+  fr: Remise %
+salesOrderLine.field.discountAmount:
+  en: Discount
+  fr: Remise
+salesOrderLine.field.discountReasonCode:
+  en: Discount reason
+  fr: Motif de la remise
+salesOrderLine.field.taxCategoryCode:
+  en: Tax category
+  fr: Catégorie de taxe
+salesOrderLine.field.lineAmount:
+  en: Amount
+  fr: Montant
+salesOrderLine.field.taxAmount:
+  en: Taxes
+  fr: Taxes
+salesOrderLine.field.salesStaffId:
+  en: Sales staff
+  fr: Représentant
