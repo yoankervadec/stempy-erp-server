@@ -137,6 +137,7 @@ class PosTillSetupMySqlTest {
     assertEquals("500.00", settings.get("chequeLimit").asText());
     assertEquals(0, new BigDecimal("25").compareTo(new BigDecimal(settings.get("minimumDepositPercent").asText())));
     assertTrue(settings.get("orderChangesAnyStore").asBoolean());
+    assertEquals("NONE", settings.get("cardTerminal").asText(), "standalone unless the server says otherwise");
 
     assertEquals(List.of("CASH", "DEBIT", "VISA", "MC", "CHEQUE"),
         codes(setup.get("tenderTypes")).stream().filter(List.of("CASH", "DEBIT", "VISA", "MC", "CHEQUE")::contains)

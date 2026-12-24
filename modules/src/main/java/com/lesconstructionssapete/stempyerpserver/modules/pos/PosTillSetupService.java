@@ -51,11 +51,14 @@ public class PosTillSetupService {
   private final LoadPosOptionsOperation loadOptions;
   private final FindReturnDaysOperation findReturnDays;
   private final FindPriceAdjustmentDaysOperation findAdjustmentDays;
+  private final CardTerminalMode cardTerminal;
 
   public PosTillSetupService(UnitOfWorkFactory uowFactory, TillService tills, CompanyApi company, PricingApi pricing,
       StaffApi staff, TaxApi taxes, InventoryApi inventory, CustomersApi customers,
       ListTillTendersOperation listTenders, LoadPosOptionsOperation loadOptions,
-      FindReturnDaysOperation findReturnDays, FindPriceAdjustmentDaysOperation findAdjustmentDays) {
+      FindReturnDaysOperation findReturnDays, FindPriceAdjustmentDaysOperation findAdjustmentDays,
+      CardTerminalMode cardTerminal) {
+    this.cardTerminal = cardTerminal;
     this.uowFactory = uowFactory;
     this.tills = tills;
     this.company = company;
@@ -95,9 +98,10 @@ public class PosTillSetupService {
    *
    * @param chequeLimit           null: none
    * @param minimumDepositPercent of a customer order's total
+   * @param cardTerminal          NONE: the cashier records a card's approval; else the server gets it
    */
   public record Settings(int returnDays, int priceAdjustmentDays, BigDecimal chequeLimit,
-      BigDecimal minimumDepositPercent, boolean orderChangesAnyStore) {
+      BigDecimal minimumDepositPercent, boolean orderChangesAnyStore, CardTerminalMode cardTerminal) {
   }
 
   public record ReasonView(String code, String name, ReasonKind kind) {
@@ -132,7 +136,8 @@ public class PosTillSetupService {
     return new Settings(
         findReturnDays.execute(uow, new FindReturnDaysOperation.Input(companyId, r.storeId())).orElse(0),
         findAdjustmentDays.execute(uow, new FindPriceAdjustmentDaysOperation.Input(companyId, r.storeId())).orElse(0),
-        DrawerViews.money(r.chequeLimit()), r.minimumDepositPercent(), options.orderChangesAnyStore());
+        DrawerViews.money(r.chequeLimit()), r.minimumDepositPercent(), options.orderChangesAnyStore(),
+        cardTerminal);
   }
 
   /**

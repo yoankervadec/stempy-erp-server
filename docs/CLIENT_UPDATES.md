@@ -7,7 +7,28 @@ keeps it).
 
 ---
 
-## 2026-12-23 (latest): prices, categories and stock in the product list
+## 2026-12-24 (latest): card payments on a mock terminal
+
+Client ask "Card payments on the terminal (Moneris)", against a mock. Contract in API_GUIDE §13m and §13z.
+
+- **`settings.cardTerminal`** in `GET /pos/till-setup`: `NONE` (as before, `reference` and `cardLast4` required) or
+  `MOCK`, the server's setting. Worth a "test mode" mark on the payment screen: nobody is charged.
+- **With `MOCK`, send `{tenderTypeId, amount}` alone** for a card, refunds included: drop `MOCK_CARD`. `reference` and
+  `cardLast4` from the till are then `422 NOT_APPLICABLE`.
+- **The payment comes back `PENDING`**: show "waiting for the terminal" with a Cancel button, and read
+  `GET /pos/carts/{id}/payments/{paymentId}` about every second until it is `APPROVED`, `DECLINED`, `TIMED_OUT` (show
+  `terminalMessage`) or `CANCELLED`. Every answer is the cart's, as today.
+- **`POST /pos/carts/{id}/payments/{paymentId}/cancel`**; `409 PAYMENT_NOT_PENDING` when the terminal was faster.
+- **`409 PAYMENT_PENDING`** on anything else done to the cart meanwhile. A till that restarts finds the pending payment
+  in `GET /pos/carts/current`: go back to waiting.
+- **`409 VOID_REFUSED`**: the terminal wouldn't void; the payment stays approved.
+- **To try each case**, pay part of a cart with exactly `1.01` (declined), `1.02` (no answer, 30 seconds) or `1.03`
+  (approved, its void refused). Anything else is approved after 5 seconds.
+- **Payment `status`** has four new values: don't list the ones that failed as money taken.
+- **Still to come, with the real terminal**: which card was read, a register without a terminal or with one that is
+  down. Keep the ask for those.
+
+## 2026-12-23: prices, categories and stock in the product list
 
 Client ask "Product list at the till". Contract in API_GUIDE §13l (the catalog) and §13z (`POST /pos/availability`).
 

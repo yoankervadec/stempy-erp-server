@@ -29,6 +29,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.CartLimits.CartSta
 import com.lesconstructionssapete.stempyerpserver.modules.pos.CartLimits.Subject;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.CartLine;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.StoredCart;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCheckoutRepository.StoredPayment;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.SuspendedCart;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReturnRepository.OriginalLine;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReturnRepository.PastPriceLine;
@@ -1364,14 +1365,27 @@ public class PosCartService {
     return cart;
   }
 
-  /** 409 CART_HAS_PAYMENTS (param count) once a payment is taken: the cart is what was paid for. */
+  /**
+   * 409 CART_HAS_PAYMENTS (param count) once a payment is taken: the cart is
+   * what was paid for; PAYMENT_PENDING while one is on the terminal.
+   */
   private void refusePayments(UnitOfWork uow, RequestContext rc, StoredCart cart) {
-    long approved = loadPayments.execute(uow, new LoadPaymentsOperation.Input(rc.companyId(), cart.id())).stream()
-        .filter(p -> p.status() == PaymentStatus.APPROVED).count();
+    List<StoredPayment> payments = loadPayments.execute(uow, new LoadPaymentsOperation.Input(rc.companyId(),
+        cart.id()));
+    refusePending(payments);
+    long approved = payments.stream().filter(p -> p.status() == PaymentStatus.APPROVED).count();
     if (approved > 0) {
       throw (ConflictException) new ConflictException("CART_HAS_PAYMENTS", "The cart has " + approved
           + " payment(s): void them before changing, suspending or voiding it").param("count", approved);
     }
+  }
+
+  /** 409 PAYMENT_PENDING (param paymentId) while the card terminal has a payment of the cart. */
+  static void refusePending(List<StoredPayment> payments) {
+    payments.stream().filter(p -> p.status() == PaymentStatus.PENDING).findFirst().ifPresent(p -> {
+      throw (ConflictException) new ConflictException("PAYMENT_PENDING", "A card payment is on the terminal: wait "
+          + "for it, or cancel it").param("paymentId", p.id());
+    });
   }
 
   private static void onThisRegister(Till till, StoredCart cart) {

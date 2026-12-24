@@ -144,6 +144,14 @@ public class PosCartController {
       RequestContext rc = require(ctx);
       reply(ctx, checkout.pay(rc, deviceKey(ctx), id(ctx), body(ctx), ctx.header(IdempotencyKey.HEADER)));
     });
+    routes.get(one + "/payments/{paymentId}", ctx -> {
+      RequestContext rc = require(ctx);
+      ctx.json(checkout.payment(rc, deviceKey(ctx), id(ctx), paymentId(ctx)));
+    });
+    routes.post(one + "/payments/{paymentId}/cancel", ctx -> {
+      RequestContext rc = require(ctx);
+      ctx.json(checkout.cancelPayment(rc, deviceKey(ctx), id(ctx), paymentId(ctx)));
+    });
     routes.post(one + "/payments/{paymentId}/void", ctx -> {
       RequestContext rc = require(ctx);
       ctx.json(checkout.voidPayment(rc, deviceKey(ctx), id(ctx), paymentId(ctx)));

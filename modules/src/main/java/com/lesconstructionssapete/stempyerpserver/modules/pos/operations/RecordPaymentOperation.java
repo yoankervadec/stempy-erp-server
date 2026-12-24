@@ -4,7 +4,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.PaymentStatus;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCheckoutRepository;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCheckoutRepository.NewPayment;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosPayment;
@@ -14,7 +13,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
 
 /**
- * Writes a payment taken for a cart the caller locked and checked
+ * Writes a payment taken for a cart, or sent to the card terminal (PENDING), the caller locked and checked
  * (docs/ARCHITECTURE.md §33.5), numbered after the cart's others, audited
  * CREATED on the payment. Returns its id.
  */
@@ -39,7 +38,7 @@ public class RecordPaymentOperation implements Operation<RecordPaymentOperation.
     changes.put(PosPayment.TRANSACTION_ID.name(), new FieldChange(null, String.valueOf(p.transactionId())));
     changes.put(PosPayment.TENDER_TYPE_ID.name(), new FieldChange(null, String.valueOf(p.tenderTypeId())));
     changes.put(PosPayment.AMOUNT.name(), new FieldChange(null, p.amount().toPlainString()));
-    changes.put(PosPayment.STATUS.name(), new FieldChange(null, PaymentStatus.APPROVED.name()));
+    changes.put(PosPayment.STATUS.name(), new FieldChange(null, p.status().name()));
     audit.record(uow, new AuditEntry(PosPayment.DEF.name(), id, p.companyId(), "CREATED", p.userId(),
         in.requestId(), p.at(), changes));
     return id;
