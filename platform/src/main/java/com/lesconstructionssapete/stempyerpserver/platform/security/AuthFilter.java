@@ -15,6 +15,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.Unauthenticated
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SessionAuthenticator.Pos;
 import com.lesconstructionssapete.stempyerpserver.platform.security.SessionAuthenticator.Principal;
+import com.lesconstructionssapete.stempyerpserver.platform.security.SessionAuthenticator.Till;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContexts;
 
@@ -61,12 +62,23 @@ import io.javalin.http.Context;
  * COMPANY_ACCESS_DENIED. It holds the account's back-office permissions (none
  * without a membership: 403 COMPANY_ACCESS_DENIED, as for an account session)
  * plus the employee's POS permissions.
+ *
+ * A till's account session (§37.8: a store account's, once an employee signed
+ * in with it) is checked the same way: the account must still be allowed at
+ * that till (EmployeeAccess.tillAllowed), else the session is ended and the
+ * answer is 401 SESSION_INVALID; and its X-Device-Key must find that
+ * workstation, else 403 DEVICE_NOT_PAIRED. Only GET /auth/session and
+ * POST /auth/logout answer without the key: a client restoring its kept token
+ * doesn't know the company yet, and so not which key to send. Its company is
+ * the till's.
  */
 public final class AuthFilter {
 
   public static final String HEADER = "Authorization";
   public static final String COMPANY_HEADER = "X-Company-Id";
   private static final String SCHEME = "Bearer ";
+  /** What a till's account session may do without its device key: say whose it is, and end. */
+  private static final Set<String> WITHOUT_KEY = Set.of("GET /auth/session", "POST /auth/logout");
 
   private final SessionAuthenticator authenticator;
   private final CompanyAccess access;
@@ -104,6 +116,11 @@ public final class AuthFilter {
     }
     Principal p = authenticator.authenticate(token.get())
         .orElseThrow(AuthFilter::sessionInvalid);
+    if (p.till() != null) {
+      checkTill(ctx, token.get(), p);
+      RequestContexts.setCaller(ctx, p.userId(), () -> resolveBound(ctx, p, p.till().companyId()));
+      return;
+    }
     if (p.pos() == null) {
       RequestContexts.setCaller(ctx, p.userId(), () -> resolve(ctx, p.userId(), p.workDate()));
       return;
@@ -119,23 +136,48 @@ public final class AuthFilter {
       throw sessionInvalid();
     }
     Set<String> posPermissions = allowed.get();
+    requireKeyOf(ctx, pos.companyId(), pos.workstationId());
+    RequestContexts.setPosCaller(ctx, p.userId(), () -> resolvePos(ctx, p, posPermissions));
+  }
+
+  /** A till's account session: still allowed there, and from that computer. */
+  private void checkTill(Context ctx, String token, Principal p) {
+    Till till = p.till();
+    if (employees == null) {
+      throw sessionInvalid();
+    }
+    if (!employees.tillAllowed(p.userId(), till.companyId(), till.workstationId())) {
+      authenticator.endTillSession(token);
+      throw sessionInvalid();
+    }
+    if (!WITHOUT_KEY.contains(ctx.method() + " " + ctx.path())) {
+      requireKeyOf(ctx, till.companyId(), till.workstationId());
+    }
+  }
+
+  /** 403 DEVICE_NOT_PAIRED unless the request's X-Device-Key is this workstation's. */
+  private void requireKeyOf(Context ctx, long companyId, long workstationId) {
     String deviceKey = DeviceKeys.fromRequest(ctx).orElse(null);
     if (workstations == null || deviceKey == null
-        || !workstations.workstationId(pos.companyId(), deviceKey).equals(Optional.of(pos.workstationId()))) {
+        || !workstations.workstationId(companyId, deviceKey).equals(Optional.of(workstationId))) {
       throw new ForbiddenException("DEVICE_NOT_PAIRED",
-          "A POS session works only on its own workstation: send its X-Device-Key");
+          "This session works only on its own workstation: send its X-Device-Key");
     }
-    RequestContexts.setPosCaller(ctx, p.userId(), () -> resolvePos(ctx, p, posPermissions));
+  }
+
+  /** A session bound to a company: that one only, with the account's permissions there. */
+  private RequestContext resolveBound(Context ctx, Principal p, long companyId) {
+    if (requestedCompany(ctx).filter(id -> id != companyId).isPresent()) {
+      throw new ForbiddenException("COMPANY_ACCESS_DENIED",
+          "A till's session works only in the company it was opened in (" + companyId + ")");
+    }
+    return resolve(ctx, p.userId(), p.workDate(), companyId);
   }
 
   /** A POS session: its own company only, with the account's permissions there plus the employee's. */
   private RequestContext resolvePos(Context ctx, Principal p, Set<String> posPermissions) {
     long companyId = p.pos().companyId();
-    if (requestedCompany(ctx).filter(id -> id != companyId).isPresent()) {
-      throw new ForbiddenException("COMPANY_ACCESS_DENIED",
-          "A POS session works only in the company it was opened in (" + companyId + ")");
-    }
-    RequestContext rc = resolve(ctx, p.userId(), p.workDate(), companyId);
+    RequestContext rc = resolveBound(ctx, p, companyId);
     Set<String> permissions = new HashSet<>(rc.permissions());
     permissions.addAll(posPermissions);
     return new RequestContext(rc.requestId(), rc.userId(), companyId, permissions, rc.language(),

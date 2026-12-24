@@ -21,4 +21,12 @@ public interface EmployeeAccess {
    * @param userId the store account the POS session belongs to
    */
   Optional<Set<String>> posPermissions(long userId, long companyId, long employeeId, long workstationId);
+
+  /**
+   * Whether the store account may still work at this till; false ends its
+   * session there (§37.8): the workstation is disabled, gone or in no store,
+   * or the account is no longer that store's enabled store account or may no
+   * longer work in the company. Runs in a transaction of its own.
+   */
+  boolean tillAllowed(long userId, long companyId, long workstationId);
 }

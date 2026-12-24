@@ -428,6 +428,7 @@ Opaque, server-side sessions (not JWT), chosen so sessions can be revoked instan
 - Every request: `AuthFilter` -> `SessionAuthenticator.authenticate(token)` (an indexed lookup; `last_seen_at` touched at most once a minute).
 - A session ends after `auth.session.idleTimeout` of inactivity or `auth.session.maxLifetime` after login, on logout, or when the password is changed.
 - Failed logins are throttled per user + client IP (`auth.login.maxFailures` within `auth.login.lockout`).
+- A **store account's session on a till** (2026-12-23, §37.8) lasts `auth.tillSession.maxLifetime` (90 days) from the first employee's sign-in with it, without an idle timeout, and works only with that workstation's `X-Device-Key`.
 - A **POS session** (2026-12-12, §37.6) is a second row under an account session: an employee signed in at one workstation. It ends after `auth.posSession.idleTimeout` (30 minutes), and no later than the account session; logging the account out ends it too.
 - A password hash made with a weaker setting than today's (`PasswordHasher.needsRehash`: fewer iterations) is replaced at the next successful login, in the transaction that creates the session (2026-12-11). The new hash is computed before it, like the check. It goes into the same `user_credentials` row (same password, same creator; not audited), and only if that row still holds the old hash, so a password changed meanwhile wins. Raising the iteration count therefore upgrades each account as it logs in.
 
@@ -4433,3 +4434,15 @@ _Status: designed 2026-12-12 with the user, and built in four sessions the same 
 - **The rest of §33.12's permissions**, declared by the step that checks them: `pos.giftCard.*` (step 11), `pos.customerOrder.*` and `posAdmin.customerOrder.read` (step 9).
 - Done: POS approvals with limits per POS role (4f, 2026-12-16); registers on a workstation, and sales, sessions and approvals recording the employee (4a to 4f); cheque limits per store (7c2, 2026-12-22).
 - Kept from the design review: `price_changes.approved_by` (V8) records who approved a price change, a workflow step unrelated to PIN approvals.
+
+### 37.8 The store account's session on a till
+
+Client ask, done 2026-12-23, no migration. A till's account session idled out overnight (8 hours), so someone had to type the store password every morning, which cashiers shouldn't hold.
+
+- **Decided with the user:** the session is extended at the first successful PIN sign-in, not at the login: for 90 days (`auth.tillSession.maxLifetime`), tied to the workstation, its token useless without that workstation's `X-Device-Key`. The client asked for it at the login, but sends no key there; a PIN also proves that an employee of the store is at that till.
+- **Bound, not flagged:** `OpenPosSessionOperation` writes `pos_company_id` and `workstation_id` on the account session's own row (`SessionRepository.bindToTill`), columns only POS sessions used. Without a `parent_session_id` or an `employee_id` it stays an account session. `isTill` says it, and only such a session has no idle timeout, in the check and in the housekeeping. With a setting shorter than what the session has left, it keeps its end. The end is fixed: later sign-ins don't move it, so the password is asked for again at least every 90 days.
+- **Checked on every request (`AuthFilter`)**, as a POS session is: `EmployeeAccess.tillAllowed` (the workstation enabled, in the store of that enabled store account, the membership active), else the session and its POS sessions are ended (`SessionAuthenticator.endTillSession`) with `401 SESSION_INVALID`; then the key, else `403 DEVICE_NOT_PAIRED`, which ends nothing. Then the company, which is the till's.
+- **Without the key**, only `GET /auth/session` and `POST /auth/logout`: the client restores its kept token before it knows the company, and so which key to send. A copied token can therefore still read the account's name and its companies, and log the till out; nothing else.
+- **Pairing again or unpairing** ends it with the workstation's POS sessions (`UsersApi.endPosSessionsAt`, whose rows it now matches).
+- A disabled workstation or store account ends the session at its next request, not at the moment of the change; undone before any request, nothing was lost.
+- Tests: `PosSignInMySqlTest`.

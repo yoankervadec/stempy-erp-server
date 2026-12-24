@@ -18,7 +18,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
  * chosen per request. A POS session (docs/ARCHITECTURE.md §37.6) is a row
  * under an account session (parent_session_id, same user_id) that also names
  * a company, an employee and a workstation; it lives only while its parent
- * does, and ends with it.
+ * does, and ends with it. An account session bound to a till (§37.8) names
+ * the company and the workstation but no employee and no parent: it has no
+ * idle timeout, and works only on that workstation.
  *
  * Every time comparison uses an instant bound from Java (never NOW() in SQL),
  * so the rules don't depend on the MySQL session time zone.
@@ -37,7 +39,11 @@ public class SessionRepository {
   /**
    * @param workDate the session's work date (§23.15 C13); null: today
    * @param parentId the account session of a POS session; null for an
-   *                 account session, and so are the three after it
+   *                 account session
+   * @param posCompanyId the company of a POS session or of a till's account
+   *                 session, and workstationId likewise; null for another
+   *                 account session
+   * @param employeeId a POS session's only
    * @param parentLastSeenAt when the parent was last used; null without one
    */
   public record ActiveSession(long id, long userId, Instant lastSeenAt, LocalDate workDate, Long parentId,
@@ -46,6 +52,11 @@ public class SessionRepository {
     public boolean isPos() {
       return parentId != null;
     }
+
+    /** An account session bound to a till. */
+    public boolean isTill() {
+      return parentId == null && workstationId != null;
+    }
   }
 
   /** An unrevoked POS session, as GET /pos/session shows it. */
@@ -53,11 +64,19 @@ public class SessionRepository {
   }
 
   /** A live account session, as a POS session is opened under it. */
-  public record AccountSession(long id, long userId, Instant expiresAt) {
+  public record AccountSession(long id, long userId, Instant expiresAt, Long workstationId) {
   }
 
-  /** Dead: revoked, past its lifetime, or idle since the cutoff (the POS one for a POS session). */
-  private static final String DEAD = "(%1$s.revoked_at IS NOT NULL OR %1$s.expires_at <= ? OR %1$s.last_seen_at <= ?)";
+  /** How long an unrevoked session can last; till: an account session bound to a till, which never idles out. */
+  public record SessionEnd(Instant expiresAt, boolean till) {
+  }
+
+  /** An account session bound to a till: it has no idle timeout. */
+  private static final String TILL = "(%1$s.parent_session_id IS NULL AND %1$s.workstation_id IS NOT NULL)";
+
+  /** Dead: revoked, past its lifetime, or idle since the cutoff (the POS one for a POS session; none for a till's). */
+  private static final String DEAD = "(%1$s.revoked_at IS NOT NULL OR %1$s.expires_at <= ? OR (%1$s.last_seen_at <= ?"
+      + " AND NOT " + TILL + "))";
 
   public void insert(UnitOfWork uow, NewSession s) {
     Jdbc.update(uow, """
@@ -96,10 +115,11 @@ public class SessionRepository {
         WHERE s.token_hash = ?
           AND s.revoked_at IS NULL
           AND s.expires_at > ?
-          AND s.last_seen_at > IF(s.parent_session_id IS NULL, ?, ?)
+          AND (s.last_seen_at > IF(s.parent_session_id IS NULL, ?, ?) OR %s)
           AND u.is_enabled = TRUE AND u.deleted_at IS NULL
           AND (s.parent_session_id IS NULL
-            OR (p.revoked_at IS NULL AND p.expires_at > ? AND p.last_seen_at > ?))""",
+            OR (p.revoked_at IS NULL AND p.expires_at > ? AND (p.last_seen_at > ? OR %s)))"""
+            .formatted(TILL.formatted("s"), TILL.formatted("p")),
         rs -> new ActiveSession(rs.getLong("id"), rs.getLong("user_id"), Timestamps.read(rs, "last_seen_at"),
             rs.getObject("work_date", LocalDate.class), rs.getObject("parent_session_id", Long.class),
             rs.getObject("pos_company_id", Long.class), rs.getObject("employee_id", Long.class),
@@ -111,19 +131,27 @@ public class SessionRepository {
   public Optional<AccountSession> findLiveAccountSessionForUpdate(UnitOfWork uow, byte[] tokenHash, Instant now,
       Instant idleCutoff) {
     return Jdbc.queryFirst(uow, """
-        SELECT id, user_id, expires_at FROM user_sessions
+        SELECT id, user_id, expires_at, workstation_id FROM user_sessions
         WHERE token_hash = ? AND parent_session_id IS NULL
-          AND revoked_at IS NULL AND expires_at > ? AND last_seen_at > ?
+          AND revoked_at IS NULL AND expires_at > ? AND (last_seen_at > ? OR workstation_id IS NOT NULL)
         FOR UPDATE""",
-        rs -> new AccountSession(rs.getLong("id"), rs.getLong("user_id"), Timestamps.read(rs, "expires_at")),
+        rs -> new AccountSession(rs.getLong("id"), rs.getLong("user_id"), Timestamps.read(rs, "expires_at"),
+            rs.getObject("workstation_id", Long.class)),
         tokenHash, now, idleCutoff);
   }
 
-  /** expires_at of the unrevoked session with this token, if any. */
-  public Optional<Instant> findExpiresAt(UnitOfWork uow, byte[] tokenHash) {
+  /** Binds an account session to a till: this company's workstation, until {@code expiresAt} (§37.8). */
+  public void bindToTill(UnitOfWork uow, long sessionId, long companyId, long workstationId, Instant expiresAt) {
+    Jdbc.update(uow, "UPDATE user_sessions SET pos_company_id = ?, workstation_id = ?, expires_at = ?"
+        + " WHERE id = ? AND parent_session_id IS NULL", companyId, workstationId, expiresAt, sessionId);
+  }
+
+  /** How long the unrevoked session with this token can last, if any. */
+  public Optional<SessionEnd> findEnd(UnitOfWork uow, byte[] tokenHash) {
     return Jdbc.queryFirst(uow,
-        "SELECT expires_at FROM user_sessions WHERE token_hash = ? AND revoked_at IS NULL",
-        rs -> Timestamps.read(rs, "expires_at"), tokenHash);
+        "SELECT expires_at, " + TILL.formatted("user_sessions") + " AS till FROM user_sessions"
+            + " WHERE token_hash = ? AND revoked_at IS NULL",
+        rs -> new SessionEnd(Timestamps.read(rs, "expires_at"), rs.getBoolean("till")), tokenHash);
   }
 
   /** The unrevoked POS session with this token; empty for an account session's or an unknown token. */
@@ -174,8 +202,8 @@ public class SessionRepository {
         + " WHERE token_hash = ? AND parent_session_id IS NOT NULL AND revoked_at IS NULL", now, tokenHash);
   }
 
-  /** Ends the live POS sessions opened on these workstations of the company. */
-  public int revokePosSessionsAt(UnitOfWork uow, long companyId, Collection<Long> workstationIds, Instant now) {
+  /** Ends the live sessions on these workstations of the company: the POS ones, and the account ones bound there. */
+  public int revokeSessionsAt(UnitOfWork uow, long companyId, Collection<Long> workstationIds, Instant now) {
     List<Object> params = new ArrayList<>();
     params.add(now);
     params.add(companyId);

@@ -12,7 +12,8 @@ import java.util.Optional;
  * request (see AuthFilter), and permissions depend on that company
  * (CompanyAccess). A POS session (docs/ARCHITECTURE.md §37.6) also names an
  * employee signed in at one workstation of one company, under the account's
- * session.
+ * session. A store account's session bound to a till (§37.8) names the
+ * workstation it works on, and works only there.
  */
 public interface SessionAuthenticator {
 
@@ -35,20 +36,34 @@ public interface SessionAuthenticator {
   }
 
   /**
+   * Ends the till's account session with this token and its POS sessions, in a
+   * transaction of its own: the AuthFilter calls it when the account may no
+   * longer work at that till (§37.8). The default does nothing, as above.
+   */
+  default void endTillSession(String token) {
+  }
+
+  /**
    * @param workDate the session's work date (§23.15 C13); null: it follows
    *                 the company's today
    * @param pos      what a POS session is bound to; null for an account
    *                 session
+   * @param till     the till an account session is bound to; null for any
+   *                 other session
    */
-  record Principal(long userId, LocalDate workDate, Pos pos) {
+  record Principal(long userId, LocalDate workDate, Pos pos, Till till) {
 
     public Principal(long userId) {
-      this(userId, null, null);
+      this(userId, null, null, null);
     }
 
     public Principal(long userId, LocalDate workDate) {
-      this(userId, workDate, null);
+      this(userId, workDate, null, null);
     }
+  }
+
+  /** The company and workstation a store account's session is bound to (§37.8). */
+  record Till(long companyId, long workstationId) {
   }
 
   /** A POS session's company, employee and workstation: it works only there, as them, on that computer. */

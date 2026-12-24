@@ -93,7 +93,8 @@ public class WorkstationService implements RecordRules, DevicesApi, WorkstationK
    * POST {path}/{id}/pair {version, installId, host, platform, clientVersion},
    * run on the computer being paired: a new key for it. 404 for a row the
    * company doesn't have, 409 VERSION_CONFLICT for a stale version. The POS
-   * sessions opened on the rows whose key changed end (§37.6).
+   * sessions opened on the rows whose key changed end (§37.6), and the store
+   * account's sessions bound to them (§37.8).
    */
   public PairResult pair(RequestContext rc, long id, JsonNode body) {
     permissions.require(rc, PAIR);
@@ -139,7 +140,7 @@ public class WorkstationService implements RecordRules, DevicesApi, WorkstationK
 
   /**
    * POST {path}/{id}/unpair: drops the row's key, from any computer, and ends
-   * the POS sessions opened on it (§37.6). 409 NOT_PAIRED when it has none.
+   * the sessions opened on it, as pair does. 409 NOT_PAIRED when it has none.
    */
   public void unpair(RequestContext rc, long id) {
     permissions.require(rc, PAIR);

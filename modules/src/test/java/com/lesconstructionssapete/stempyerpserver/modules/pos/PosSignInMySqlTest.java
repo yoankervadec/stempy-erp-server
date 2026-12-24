@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -159,6 +160,7 @@ class PosSignInMySqlTest {
     assertCode(403, "POS_SESSION", stack.send("POST", "/pos/sign-in", body("R-1", PIN), pos, ACME,
         Map.of(DeviceKeys.HEADER, till.key())));
     assertCode(403, "NOT_A_STORE_ACCOUNT", signIn(stack.login("HQ", PASSWORD), till.key(), "R-1", PIN));
+    account = stack.login("STORE1", PASSWORD); // no one signed in with it: bound to no till
     assertCode(403, "DEVICE_NOT_PAIRED", signIn(account, null, "R-1", PIN));
     assertCode(403, "DEVICE_NOT_PAIRED", signIn(account, "not-a-key", "R-1", PIN));
     assertCode(403, "STORE_MISMATCH", signIn(account, till(null).key(), "R-1", PIN));
@@ -204,7 +206,7 @@ class PosSignInMySqlTest {
 
     Set<String> held = permissions(ok(200, pos("GET", "/auth/me", pos, till.key())));
     assertEquals(Set.of(BACK_OFFICE, PosService.SIGN_IN), held);
-    Set<String> accountHolds = permissions(ok(200, send("GET", "/auth/me", null, account)));
+    Set<String> accountHolds = permissions(ok(200, pos("GET", "/auth/me", account, till.key())));
     assertEquals(Set.of(BACK_OFFICE), accountHolds, "an account session never holds a POS permission");
     ok(200, pos("GET", "/meta", pos, till.key()));
 
@@ -304,14 +306,19 @@ class PosSignInMySqlTest {
     String pos = token(signIn(account, till.key(), "K-1", PIN));
     ok(200, send("POST", WORKSTATIONS + "/" + till.id() + "/unpair", null, admin));
     assertEnded(pos);
-    ok(200, send("GET", "/auth/me", null, account)); // the account session stays
+    assertEnded(account); // bound to this till (§37.8)
+    assertCode(401, "SESSION_INVALID", send("GET", "/auth/session", null, account));
 
-    // paired again (to another computer, say): a POS token from before doesn't follow it there
+    // paired again (to another computer, say): no token from before follows it there
     String key = pair(till.id(), till.code());
+    account = stack.login("STORE1", PASSWORD);
+    String notOnATill = stack.login("STORE1", PASSWORD);
     pos = token(signIn(account, key, "K-1", PIN));
     String newKey = pair(till.id(), till.code());
     assertEnded(pos);
+    assertEnded(account);
     assertCode(401, "SESSION_INVALID", pos("GET", "/auth/me", pos, newKey));
+    ok(200, send("GET", "/auth/me", null, notOnATill)); // no one signed in with it: an ordinary session
   }
 
   // ---- restoring a kept POS token ----
@@ -337,7 +344,7 @@ class PosSignInMySqlTest {
     assertEquals("STORE", session.get("store").get("code").asText());
     assertEquals(ACME, session.get("companyId").asLong());
 
-    assertCode(404, "NO_POS_SESSION", send("GET", "/pos/session", null, account));
+    assertCode(404, "NO_POS_SESSION", pos("GET", "/pos/session", account, till.key()));
     assertCode(403, "DEVICE_NOT_PAIRED", pos("GET", "/pos/session", pos, null));
   }
 
@@ -350,7 +357,7 @@ class PosSignInMySqlTest {
     String pos = token(signIn(account, till.key(), "I-1", PIN));
     sql("UPDATE user_sessions SET last_seen_at = UTC_TIMESTAMP() - INTERVAL 31 MINUTE WHERE id = ?", sessionId(pos));
     assertCode(401, "SESSION_INVALID", pos("GET", "/auth/me", pos, till.key()), "idle past the POS timeout");
-    ok(200, send("GET", "/auth/me", null, account));
+    ok(200, pos("GET", "/auth/me", account, till.key()));
 
     // using the POS keeps the account signed in
     pos = token(signIn(account, till.key(), "I-1", PIN));
@@ -360,9 +367,9 @@ class PosSignInMySqlTest {
     assertEquals(1L, count("SELECT COUNT(*) FROM user_sessions WHERE id = ?"
         + " AND last_seen_at > UTC_TIMESTAMP() - INTERVAL 1 MINUTE", sessionId(account)));
 
-    // the account session idle, then past its lifetime
-    sql("UPDATE user_sessions SET last_seen_at = UTC_TIMESTAMP() - INTERVAL 9 HOUR WHERE id = ?", sessionId(account));
-    assertCode(401, "SESSION_INVALID", pos("GET", "/auth/me", pos, till.key()), "its account session idle");
+    // the account session doesn't idle out on a till; past its lifetime, both end
+    sql("UPDATE user_sessions SET last_seen_at = UTC_TIMESTAMP() - INTERVAL 9 DAY WHERE id = ?", sessionId(account));
+    ok(200, pos("GET", "/auth/me", pos, till.key()));
 
     account = stack.login("STORE1", PASSWORD);
     pos = token(signIn(account, till.key(), "I-1", PIN));
@@ -379,18 +386,18 @@ class PosSignInMySqlTest {
     String pos = token(signIn(account, till.key(), "O-1", PIN));
     assertEquals(204, pos("POST", "/pos/sign-out", pos, till.key()).statusCode());
     assertCode(401, "SESSION_INVALID", pos("GET", "/auth/me", pos, till.key()), "signed out");
-    ok(200, send("GET", "/auth/me", null, account));
+    ok(200, pos("GET", "/auth/me", account, till.key()));
 
     pos = token(signIn(account, till.key(), "O-1", PIN));
     assertEquals(204, pos("POST", "/auth/logout", pos, till.key()).statusCode());
     assertCode(401, "SESSION_INVALID", pos("GET", "/auth/me", pos, till.key()), "logged out of the POS");
-    ok(200, send("GET", "/auth/me", null, account));
+    ok(200, pos("GET", "/auth/me", account, till.key()));
 
     // the account's sign-out ends its POS session, and keeps the account
     pos = token(signIn(account, till.key(), "O-1", PIN));
-    assertEquals(204, send("POST", "/pos/sign-out", null, account).statusCode());
+    assertEquals(204, pos("POST", "/pos/sign-out", account, till.key()).statusCode());
     assertCode(401, "SESSION_INVALID", pos("GET", "/auth/me", pos, till.key()), "the account signed the POS out");
-    ok(200, send("GET", "/auth/me", null, account));
+    ok(200, pos("GET", "/auth/me", account, till.key()));
 
     // a new sign-in replaces the one before ("switch cashier")
     String first = token(signIn(account, till.key(), "O-1", PIN));
@@ -410,10 +417,90 @@ class PosSignInMySqlTest {
     String account = stack.login("STORE1", PASSWORD);
     String pos = token(signIn(account, till.key(), "D-1", PIN));
     long parent = sessionId(account), child = sessionId(pos);
-    // the account session idle: it and its POS session are dead, though the POS one was just used
-    sql("UPDATE user_sessions SET last_seen_at = UTC_TIMESTAMP() - INTERVAL 9 HOUR WHERE id = ?", parent);
+    // long unused, a till's account session is kept, by the login's housekeeping and the job's
+    sql("UPDATE user_sessions SET last_seen_at = UTC_TIMESTAMP() - INTERVAL 30 DAY WHERE id = ?", parent);
+    stack.login("STORE1", PASSWORD);
+    assertEquals(2L, count("SELECT COUNT(*) FROM user_sessions WHERE id IN (?, ?)", parent, child));
+    // the account session past its lifetime: it and its POS session are dead, though the POS one was just used
+    sql("UPDATE user_sessions SET expires_at = UTC_TIMESTAMP() - INTERVAL 1 SECOND WHERE id = ?", parent);
     stack.login("STORE1", PASSWORD);
     assertEquals(0L, count("SELECT COUNT(*) FROM user_sessions WHERE id IN (?, ?)", parent, child));
+  }
+
+  // ---- the store account's session on a till (§37.8) ----
+
+  @Test
+  void theFirstSignInBindsTheAccountsSessionToTheTillForNinetyDays() throws Exception {
+    employee("B-1", cashier, PIN);
+    Till till = till(store), other = till(store);
+    String account = stack.login("STORE1", PASSWORD);
+
+    // before anyone signs in: an ordinary session, from anywhere, which idles out; a wrong PIN changes nothing
+    assertEquals(28800, ok(200, send("GET", "/auth/session", null, account)).get("idleTimeoutSeconds").asLong());
+    assertCode(401, "INVALID_CREDENTIALS", signIn(account, till.key(), "B-1", "9999"));
+    ok(200, send("GET", "/auth/me", null, account));
+
+    JsonNode signedIn = ok(200, signIn(account, till.key(), "B-1", PIN));
+    // at launch the client doesn't know its company, and so sends no key: it may still ask whose session this is
+    JsonNode session = ok(200, stack.send("GET", "/auth/session", null, account, null, Map.of()));
+    assertTrue(session.get("idleTimeoutSeconds").isNull(), session.toString());
+    Instant ends = Instant.parse(session.get("expiresAt").asText());
+    assertEquals(ends, Instant.parse(signedIn.get("expiresAt").asText()), "the POS session's too");
+    long days = Duration.between(Instant.now(), ends.plusSeconds(60)).toDays();
+    assertEquals(90, days);
+
+    // the token alone is worth nothing elsewhere, and trying doesn't end it
+    assertCode(403, "DEVICE_NOT_PAIRED", send("GET", "/auth/me", null, account));
+    assertCode(403, "DEVICE_NOT_PAIRED", pos("GET", "/meta", account, other.key()));
+    assertCode(403, "DEVICE_NOT_PAIRED", signIn(account, other.key(), "B-1", PIN));
+    assertCode(403, "DEVICE_NOT_PAIRED", send("POST", "/auth/me/password", "{}", account));
+    ok(200, pos("GET", "/auth/me", account, till.key()));
+    // nor in another company, though the account works there too
+    assertCode(403, "COMPANY_ACCESS_DENIED", stack.send("GET", "/auth/me", null, account, OTHER,
+        Map.of(DeviceKeys.HEADER, till.key())));
+    assertEquals(ACME, ok(200, stack.send("GET", "/auth/me", null, account, null,
+        Map.of(DeviceKeys.HEADER, till.key()))).get("company").get("id").asLong());
+
+    // the next cashier doesn't push the end back
+    sql("UPDATE user_sessions SET expires_at = UTC_TIMESTAMP() + INTERVAL 3 DAY WHERE id = ?", sessionId(account));
+    ok(200, signIn(account, till.key(), "B-1", PIN));
+    assertEquals(1L, count("SELECT COUNT(*) FROM user_sessions WHERE id = ?"
+        + " AND expires_at < UTC_TIMESTAMP() + INTERVAL 4 DAY", sessionId(account)));
+
+    // the client signs out without a key too
+    assertEquals(204, stack.send("POST", "/auth/logout", null, account, null, Map.of()).statusCode());
+    assertEnded(account);
+  }
+
+  @Test
+  void theTillsSessionEndsWithTheTillOrTheAccountsPlaceThere() throws Exception {
+    employee("B-2", cashier, PIN);
+    // each cause, and what undoes it: the session doesn't come back
+    Till disabled = till(store), moved = till(store), left = till(store), out = till(store);
+    record Cause(Till till, String sql, String undo, Object[] params) {
+    }
+    for (Cause c : List.of(
+        new Cause(disabled, "UPDATE workstations SET is_enabled = FALSE WHERE id = ?",
+            "UPDATE workstations SET is_enabled = TRUE WHERE id = ?", new Object[] {disabled.id()}),
+        new Cause(moved, "UPDATE workstations SET site_id = " + store2 + " WHERE id = ?",
+            "UPDATE workstations SET site_id = " + store + " WHERE id = ?", new Object[] {moved.id()}),
+        new Cause(left, "UPDATE pos_store_accounts SET is_enabled = FALSE WHERE user_id = ?",
+            "UPDATE pos_store_accounts SET is_enabled = TRUE WHERE user_id = ?", new Object[] {U2}),
+        new Cause(out, "UPDATE user_companies SET is_enabled = FALSE WHERE user_id = ? AND company_id = ?",
+            "UPDATE user_companies SET is_enabled = TRUE WHERE user_id = ? AND company_id = ?",
+            new Object[] {U2, ACME}))) {
+      String account = stack.login("STORE1", PASSWORD);
+      String pos = token(signIn(account, c.till().key(), "B-2", PIN));
+      sql(c.sql(), c.params());
+      try {
+        assertCode(401, "SESSION_INVALID", pos("GET", "/auth/session", account, c.till().key()), c.sql());
+        assertEnded(account);
+        assertEnded(pos);
+      } finally {
+        sql(c.undo(), c.params());
+      }
+      assertCode(401, "SESSION_INVALID", pos("GET", "/auth/me", account, c.till().key()), "undone: " + c.sql());
+    }
   }
 
   // ---- throttles ----
@@ -430,7 +517,7 @@ class PosSignInMySqlTest {
       }
     }
     assertCode(429, "LOGIN_RATE_LIMITED", signIn(account, till.key(), "T-1", PIN));
-    ok(200, signIn(account, till(store).key(), "T-1", PIN));
+    ok(200, signIn(stack.login("STORE1", PASSWORD), till(store).key(), "T-1", PIN)); // another till
   }
 
   @Test
@@ -485,10 +572,10 @@ class PosSignInMySqlTest {
         .formatted(version, UUID.randomUUID(), host), admin)).get("deviceKey").asText();
   }
 
-  /** The POS session's row is revoked, not only refused: undoing the cause won't bring it back. */
+  /** The session's row is revoked, not only refused: undoing the cause won't bring it back. */
   private static void assertEnded(String pos) {
     assertEquals(1L, count("SELECT COUNT(*) FROM user_sessions WHERE token_hash = UNHEX(SHA2(?, 256))"
-        + " AND revoked_at IS NOT NULL", pos), "the POS session is revoked");
+        + " AND revoked_at IS NOT NULL", pos), "the session is revoked");
   }
 
   private static String body(String employeeNo, String pin) {
