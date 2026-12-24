@@ -13,7 +13,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.lesconstructionssapete.stempyerpserver.modules.devices.DevicesApi.ReceiptPrinter;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi.JournalEntryRequest;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.DrawerViews.DrawerState;
@@ -39,6 +41,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSes
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionOperation.SessionData;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.OpenSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordCashMovementOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordDrawerKickOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Reason;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.ReasonKind;
@@ -52,6 +55,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoun
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.Idempotency;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.IdempotencyKey;
+import com.lesconstructionssapete.stempyerpserver.platform.i18n.Language;
+import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
+import com.lesconstructionssapete.stempyerpserver.platform.pdf.CompanyHeaders;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
 
 /**
@@ -82,6 +88,8 @@ public class PosDrawerService {
   private final StaffApi staff;
   private final TillApprovals approvals;
   private final Idempotency idempotency;
+  private final CompanyHeaders companies;
+  private final Messages messages;
   private final Clock clock;
   private final FindLastClosedSessionOperation findLastClosed;
   private final OpenSessionOperation openSession;
@@ -94,15 +102,18 @@ public class PosDrawerService {
   private final FindMovementOperation findMovement;
   private final FindCartOperation findCart;
   private final ChangeCartStatusOperation changeCartStatus;
+  private final RecordDrawerKickOperation recordKick;
 
   public PosDrawerService(UnitOfWorkFactory uowFactory, TillService tills, GeneralLedgerApi generalLedger,
-      PricingApi pricing, StaffApi staff, Idempotency idempotency, Clock clock,
+      PricingApi pricing, StaffApi staff, CompanyHeaders companies, Messages messages, Idempotency idempotency,
+      Clock clock,
       FindLastClosedSessionOperation findLastClosed,
       OpenSessionOperation openSession, RecordCashMovementOperation recordMovement,
       LinkJournalEntryOperation linkEntry, LoadCountedTendersOperation loadCountedTenders,
       LoadSessionAccountsOperation loadAccounts, CloseSessionOperation closeSession,
       LoadSessionOperation loadSession, FindMovementOperation findMovement, FindCartOperation findCart,
-      ChangeCartStatusOperation changeCartStatus, LoadSessionSalesOperation loadSales, TillApprovals approvals) {
+      ChangeCartStatusOperation changeCartStatus, LoadSessionSalesOperation loadSales, RecordDrawerKickOperation recordKick,
+      TillApprovals approvals) {
     this.uowFactory = uowFactory;
     this.approvals = approvals;
     this.loadSales = loadSales;
@@ -110,6 +121,9 @@ public class PosDrawerService {
     this.generalLedger = generalLedger;
     this.pricing = pricing;
     this.staff = staff;
+    this.companies = companies;
+    this.messages = messages;
+    this.recordKick = recordKick;
     this.idempotency = idempotency;
     this.clock = clock;
     this.findLastClosed = findLastClosed;
@@ -129,7 +143,21 @@ public class PosDrawerService {
    * A movement and whether it replays an earlier request with the same
    * Idempotency-Key.
    */
-  record Recorded(MovementView movement, boolean replayed) {
+  record Recorded(Printed<MovementView> movement, boolean replayed) {
+  }
+
+  /** An answer with what the till's printer takes for it, side by side in the JSON. */
+  record Printed<T>(@JsonUnwrapped T answer, @JsonUnwrapped Print print) {
+  }
+
+  /**
+   * What goes to the till's printer, as a receipt's (§33.14).
+   *
+   * @param layout  the slip, to preview it; null when the job only opens the drawer
+   * @param printer the workstation's receipt printer; null without one
+   * @param escpos  the job, base64; null when there is nothing to send (no slip, no drawer wired)
+   */
+  record Print(ReceiptLayout.Layout layout, ReceiptPrinter printer, String escpos) {
   }
 
   // ---- the till ----
@@ -154,9 +182,10 @@ public class PosDrawerService {
    * without a cash drawer opens with no float (422 openingFloat:
    * NO_CASH_DRAWER). A float other than what the last session left posts the
    * difference between the till and the safe. A drawer the workstation
-   * doesn't drive is a warning (CASH_DRAWER_NOT_WIRED).
+   * doesn't drive is a warning (CASH_DRAWER_NOT_WIRED); one it drives opens,
+   * to put the float in (escpos).
    */
-  DrawerState open(RequestContext rc, String deviceKey, JsonNode body) {
+  Printed<DrawerState> open(RequestContext rc, String deviceKey, JsonNode body) {
     DrawerForms.Open form = DrawerForms.open(body);
     return uowFactory.execute(uow -> {
       Till till = till(uow, rc, deviceKey, true);
@@ -209,19 +238,22 @@ public class PosDrawerService {
             + till.workstation().code() + " has no cash drawer set up: open it by hand",
             Validation.params("code", till.workstation().code())));
       }
-      return state(uow, rc, till, tills.findOpenSession(uow, rc, register, false), warnings);
+      return new Printed<>(state(uow, rc, till, tills.findOpenSession(uow, rc, register, false), warnings),
+          kick(till));
     });
   }
 
   /**
    * POST /pos/drawer/drops, /paid-ins, /paid-outs, /no-sales: a movement of
    * the open session (409 NO_OPEN_SESSION), on a register with a drawer (409
-   * NO_CASH_DRAWER). A paid out names an enabled PAID_OUT reason code and a
-   * postable account, a paid in a postable account other than the till, a no
-   * sale an enabled NO_SALE reason code (422 UNKNOWN_REASON_CODE,
-   * INVALID_REFERENCE, HEADING_ACCOUNT, ACCOUNT_DISABLED, TILL_ACCOUNT). Each
-   * but a no sale posts its entry at once. With an Idempotency-Key, a retry
-   * of the same request answers the first movement instead of a second one.
+   * NO_CASH_DRAWER). A paid in, a paid out and a no sale name an enabled reason
+   * code of their kind (422 reasonCode: UNKNOWN_REASON_CODE); the first two
+   * post to the reason's account (§33.15 step 9h), all of it on reasonCode:
+   * REASON_WITHOUT_ACCOUNT, HEADING_ACCOUNT, ACCOUNT_DISABLED, TILL_ACCOUNT.
+   * Each but a no sale posts its entry at once. The answer has the print: the
+   * drawer's kick, and a slip to sign but for a no sale. With an
+   * Idempotency-Key, a retry of the same request answers the first movement
+   * and its print instead of a second one.
    * A paid out needs pos.cash.paidOut and a no sale pos.cash.noSale, or an
    * approval by an employee whose POS role gives it (TillApprovals, §33.15
    * step 4f), recorded on the movement; the PIN is no part of the key's hash.
@@ -244,13 +276,13 @@ public class PosDrawerService {
   private Recorded movement(RequestContext rc, String deviceKey, CashMovementKind kind, DrawerForms.Movement form,
       IdempotencyKey key, String hash) {
     return uowFactory.execute(uow -> {
+      Till till = till(uow, rc, deviceKey, false);
       if (key != null) {
         Optional<String> done = idempotency.begin(uow, key, hash);
         if (done.isPresent()) {
-          return new Recorded(movementView(uow, rc, Long.parseLong(done.get())), true);
+          return new Recorded(printed(uow, rc, till, movementView(uow, rc, Long.parseLong(done.get()))), true);
         }
       }
-      Till till = till(uow, rc, deviceKey, false);
       Long approvedBy = switch (kind) {
         case PAID_OUT -> approvals.requireOrApprove(uow, rc, till, PosDrawerController.PAID_OUT, form.approval());
         case NO_SALE -> approvals.requireOrApprove(uow, rc, till, PosDrawerController.NO_SALE, form.approval());
@@ -262,19 +294,23 @@ public class PosDrawerService {
         throw new ConflictException("NO_CASH_DRAWER", "Register " + register.code() + " has no cash drawer");
       }
       Validation v = Validation.check();
-      if (form.reasonCode() != null) {
-        ReasonKind wanted = kind == CashMovementKind.PAID_OUT ? ReasonKind.PAID_OUT : ReasonKind.NO_SALE;
+      Long reasonAccount = null;
+      if (kind != CashMovementKind.DROP) {
+        ReasonKind wanted = ReasonKind.valueOf(kind.name());
         Reason reason = pricing.reasons(uow, rc.companyId(), Set.of(form.reasonCode())).get(form.reasonCode());
         if (reason == null || !reason.isEnabled() || reason.kind() != wanted) {
           v.add("reasonCode", "UNKNOWN_REASON_CODE", "no enabled " + wanted + " reason code " + form.reasonCode(),
               Validation.params("code", form.reasonCode(), "kind", wanted.name()));
-        }
-      }
-      if (form.accountId() != null) {
-        if (form.accountId().equals(register.cashAccountId())) {
-          v.add("accountId", "TILL_ACCOUNT", "is the register's till account");
-        } else {
-          PosAccounts.checkPostable(generalLedger, uow, rc.companyId(), "accountId", form.accountId(), true, v);
+        } else if (kind != CashMovementKind.NO_SALE) {
+          reasonAccount = reason.glAccountId();
+          if (reasonAccount == null) {
+            v.add("reasonCode", "REASON_WITHOUT_ACCOUNT", "reason code " + reason.code()
+                + " has no account to post to: set it in the back office", Validation.params("code", reason.code()));
+          } else if (reasonAccount.equals(register.cashAccountId())) {
+            v.add("reasonCode", "TILL_ACCOUNT", "its account is the register's till account");
+          } else {
+            PosAccounts.checkPostable(generalLedger, uow, rc.companyId(), "reasonCode", reasonAccount, true, v);
+          }
         }
       }
       v.throwIfInvalid();
@@ -283,13 +319,13 @@ public class PosDrawerService {
         requireAccounts(register, accounts, kind == CashMovementKind.DROP, false);
       }
       StoredMovement movement = recordMovement.execute(uow, new RecordCashMovementOperation.Input(rc.companyId(),
-          session.id(), kind, kind == CashMovementKind.NO_SALE ? zero() : form.amount(), form.accountId(),
+          session.id(), kind, kind == CashMovementKind.NO_SALE ? zero() : form.amount(), reasonAccount,
           form.reasonCode(), form.note(), employee(rc), approvedBy, clock.instant(), rc.userId()));
       String no = SessionJournal.movementNo(SessionJournal.sessionNo(register.code(), session.sessionNo()),
           movement.movementNo());
       Optional<JournalEntryRequest> entry = SessionJournal.movement(rc.today(), movement.id(), no, kind,
           movement.amount(), Objects.requireNonNullElse(register.cashAccountId(), 0L),
-          kind == CashMovementKind.DROP ? accounts.safeAccountId() : form.accountId());
+          kind == CashMovementKind.DROP ? accounts.safeAccountId() : reasonAccount);
       if (entry.isPresent()) {
         long entryId = post(uow, rc, register, entry.get());
         linkEntry.execute(uow, new LinkJournalEntryOperation.Input(rc.companyId(),
@@ -298,7 +334,7 @@ public class PosDrawerService {
       if (key != null) {
         idempotency.complete(uow, key, String.valueOf(movement.id()));
       }
-      return new Recorded(movementView(uow, rc, movement.id()), false);
+      return new Recorded(printed(uow, rc, till, movementView(uow, rc, movement.id())), false);
     });
   }
 
@@ -326,18 +362,41 @@ public class PosDrawerService {
 
   /**
    * GET /pos/drawer/x-report: the open session so far (409 NO_OPEN_SESSION).
-   * Changes nothing.
+   * Changes nothing. With its print.
    */
-  Report xReport(RequestContext rc, String deviceKey) {
+  Printed<Report> xReport(RequestContext rc, String deviceKey) {
     return uowFactory.execute(uow -> {
       Till till = till(uow, rc, deviceKey, false);
-      return report(uow, rc, openSession(uow, rc, till.register(), false).id());
+      return printed(uow, rc, till, report(uow, rc, openSession(uow, rc, till.register(), false).id()));
+    });
+  }
+
+  /**
+   * POST /pos/drawer/close/kick: opens the drawer to count it before the
+   * close (409 NO_OPEN_SESSION, NO_CASH_DRAWER). Recorded in the session's
+   * history when the workstation drives the drawer; escpos is null when it
+   * doesn't, the drawer being opened by hand.
+   */
+  Print kickForCount(RequestContext rc, String deviceKey) {
+    return uowFactory.execute(uow -> {
+      Till till = till(uow, rc, deviceKey, false);
+      TillRegister register = till.register();
+      StoredSession session = openSession(uow, rc, register, false);
+      if (!register.hasCashDrawer()) {
+        throw new ConflictException("NO_CASH_DRAWER", "Register " + register.code() + " has no cash drawer");
+      }
+      Print kick = kick(till);
+      if (kick.escpos() != null) {
+        recordKick.execute(uow, new RecordDrawerKickOperation.Input(rc.companyId(), session.id(), employee(rc),
+            clock.instant(), rc.userId(), rc.requestId()));
+      }
+      return kick;
     });
   }
 
   /**
    * POST /pos/drawer/close {counts, closingFloat}: the blind count, then the
-   * Z report. One count per enabled counted tender type, cash only with a
+   * Z report and its print. One count per enabled counted tender type, cash only with a
    * drawer (422 counts: COUNT_MISSING, counts[i].tenderTypeId: NOT_COUNTED);
    * closingFloat, what stays in the drawer, is required with a drawer and at
    * most the cash counted (MORE_THAN_COUNTED). Posts each tender's over or
@@ -346,7 +405,7 @@ public class PosDrawerService {
    * completed, suspended or voided first (409 OPEN_CART, param id); an open
    * cart without lines is voided by the close.
    */
-  Report close(RequestContext rc, String deviceKey, JsonNode body) {
+  Printed<Report> close(RequestContext rc, String deviceKey, JsonNode body) {
     DrawerForms.Close form = DrawerForms.close(body);
     return uowFactory.execute(uow -> {
       Till till = till(uow, rc, deviceKey, false);
@@ -430,22 +489,22 @@ public class PosDrawerService {
       closeSession.execute(uow, new CloseSessionOperation.Input(rc.companyId(), session.id(), clock.instant(),
           employee(rc), counts, cash ? expectedCash : null, cash ? cashCounted : null,
           cash ? cashCounted.subtract(expectedCash) : null, cash ? closingFloat : null, entryId, rc.userId()));
-      return report(uow, rc, session.id());
+      return printed(uow, rc, till, report(uow, rc, session.id()));
     });
   }
 
   /**
-   * GET /pos/drawer/last-report: the register's last Z report, to print again
+   * GET /pos/drawer/last-report: the register's last Z report and its print, to print again
    * (404 NO_CLOSED_SESSION).
    */
-  Report lastReport(RequestContext rc, String deviceKey) {
+  Printed<Report> lastReport(RequestContext rc, String deviceKey) {
     return uowFactory.execute(uow -> {
       Till till = till(uow, rc, deviceKey, false);
       StoredSession last = findLastClosed.execute(uow, new FindLastClosedSessionOperation.Input(rc.companyId(),
           till.register().id())).orElseThrow(
               () -> new ResourceNotFoundException("NO_CLOSED_SESSION",
                   "This register has no closed session yet"));
-      return report(uow, rc, last.id());
+      return printed(uow, rc, till, report(uow, rc, last.id()));
     });
   }
 
@@ -456,6 +515,51 @@ public class PosDrawerService {
    */
   Report report(RequestContext rc, long sessionId) {
     return uowFactory.executeReadOnly(uow -> report(uow, rc, sessionId));
+  }
+
+  // ---- the prints ----
+
+  /** The job that only opens the drawer: none without a drawer on the register, or wired to the workstation. */
+  private static Print kick(Till till) {
+    return new Print(null, till.workstation().receiptPrinter(), opensDrawer(till) ? ReceiptEscPos.kick() : null);
+  }
+
+  private static boolean opensDrawer(Till till) {
+    return till.register().hasCashDrawer() && till.workstation().cashDrawerWired();
+  }
+
+  /** A movement with its print: the kick, and a slip to sign but for a no sale. */
+  private Printed<MovementView> printed(UnitOfWork uow, RequestContext rc, Till till, MovementView m) {
+    if (m.kind() == CashMovementKind.NO_SALE) {
+      return new Printed<>(m, kick(till));
+    }
+    String reason = null;
+    if (m.reasonCode() != null) {
+      Reason r = pricing.reasons(uow, rc.companyId(), Set.of(m.reasonCode())).get(m.reasonCode());
+      reason = r == null ? m.reasonCode() : r.name();
+    }
+    return new Printed<>(m, print(till, DrawerSlips.movement(m, DrawerViews.register(till.register()),
+        DrawerViews.store(till.register()), reason, paper(uow, rc, till)), opensDrawer(till)));
+  }
+
+  /** A report with its print; it never opens the drawer. */
+  private Printed<Report> printed(UnitOfWork uow, RequestContext rc, Till till, Report report) {
+    return new Printed<>(report, print(till, DrawerSlips.report(report, clock.instant(), paper(uow, rc, till)),
+        false));
+  }
+
+  private static Print print(Till till, ReceiptLayout.Layout layout, boolean kick) {
+    return new Print(layout, till.workstation().receiptPrinter(), ReceiptEscPos.of(layout, kick));
+  }
+
+  /** In the request's language, as wide as the workstation's printer. */
+  private DrawerSlips.Paper paper(UnitOfWork uow, RequestContext rc, Till till) {
+    Language language = rc.language();
+    Integer columns = till.workstation().receiptColumns();
+    return new DrawerSlips.Paper(companies.find(uow, rc.companyId()).map(CompanyHeaders.Header::name).orElse(null),
+        rc.companyZone(), (key, params) -> messages.text(language, "slip." + key, params).orElse(key),
+        ",".equals(ReceiptLayout.decimalMark(language.code())),
+        columns != null ? columns : ReceiptLayout.DEFAULT_COLUMNS);
   }
 
   // ---- helpers ----

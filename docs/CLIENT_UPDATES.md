@@ -7,7 +7,24 @@ keeps it).
 
 ---
 
-## 2026-12-23 (latest): what a till reads, without back-office permissions
+## 2026-12-23 (latest): paid in and out by reason, the drawer's kick, slips and printed reports
+
+Client asks "Paid in and paid out" and "Drawer kick and slips". Contract in API_GUIDE §13k, §13e and §13n.
+
+- **Breaking**: `POST /pos/drawer/paid-ins` and `/paid-outs` no longer take `accountId` (`422 UNKNOWN_FIELD`). Both need
+  `reasonCode`, of the new kind `PAID_IN` or of `PAID_OUT`; the account is the reason's.
+- **`REASON_WITHOUT_ACCOUNT`** on `reasonCode`: the back office has not set the reason's account yet. The shipped
+  `ADD_CHANGE`, `DELIVERY` and `SUPPLIES` start that way. Show the message; the till can't fix it.
+- **`layout`, `printer`, `escpos`** beside the fields of the answers of `/pos/drawer/open`, `/drops`, `/paid-ins`,
+  `/paid-outs`, `/no-sales`, `/x-report`, `/close` and `/last-report`. Send `escpos` through `printer.print` when it isn't
+  null. `layout` is null when the job only opens the drawer (`/open`, `/no-sales`): there is nothing to preview.
+- **No separate print route** for the X and Z reports: the job is in the report's answer. Send it when the cashier asks.
+- **`POST /pos/drawer/close/kick`** (`pos.session.close`): opens the drawer for the closing count. Call it when the count
+  screen opens, not on each redraw: each call is recorded.
+- **A receipt opens the drawer** for any payment whose tender type has `opensDrawer`: cheques now do too, not cash alone.
+- **`/meta`**: `reasonCode` has `glAccountId`.
+
+## 2026-12-23: what a till reads, without back-office permissions
 
 Client asks "What a till needs", "Drawer movements", "Small texts", "Who is a store account" and "Store account title".
 Contract in API_GUIDE §13z, §13k and §4.

@@ -42,9 +42,13 @@ final class DrawerForms {
   record Open(Count openingFloat) {
   }
 
-  /** POST /pos/drawer/drops, /paid-ins, /paid-outs, /no-sales. */
-  /** @param approval a paid out's or no sale's approval (§33.15 step 4f); null: none */
-  record Movement(BigDecimal amount, Long accountId, String reasonCode, String note,
+  /**
+   * POST /pos/drawer/drops, /paid-ins, /paid-outs, /no-sales.
+   *
+   * @param reasonCode null on a drop only
+   * @param approval   a paid out's or no sale's approval (§33.15 step 4f); null: none
+   */
+  record Movement(BigDecimal amount, String reasonCode, String note,
       TillApprovals.Approval approval) {
   }
 
@@ -70,8 +74,8 @@ final class DrawerForms {
     Validation v = Validation.check();
     Set<String> fields = switch (kind) {
       case DROP -> Set.of("amount", "note");
-      case PAID_IN -> Set.of("amount", "accountId", "note");
-      case PAID_OUT -> Set.of("amount", "accountId", "reasonCode", "note", TillApprovals.FIELD);
+      case PAID_IN -> Set.of("amount", "reasonCode", "note");
+      case PAID_OUT -> Set.of("amount", "reasonCode", "note", TillApprovals.FIELD);
       case NO_SALE -> Set.of("reasonCode", "note", TillApprovals.FIELD);
     };
     unknown(v, b, "", fields);
@@ -83,13 +87,8 @@ final class DrawerForms {
         v.add("amount", "MUST_BE_POSITIVE", "must be above zero");
       }
     }
-    Long accountId = null;
-    if (kind == CashMovementKind.PAID_IN || kind == CashMovementKind.PAID_OUT) {
-      accountId = id(v, "accountId", b.get("accountId"));
-      v.required("accountId", accountId);
-    }
     String reason = null;
-    if (kind == CashMovementKind.PAID_OUT || kind == CashMovementKind.NO_SALE) {
+    if (kind != CashMovementKind.DROP) {
       reason = text(v, "reasonCode", b.get("reasonCode"));
       v.required("reasonCode", reason).maxLength("reasonCode", reason, 20);
     }
@@ -100,7 +99,7 @@ final class DrawerForms {
       approval.wipe();
     }
     v.throwIfInvalid();
-    return new Movement(amount, accountId, reason, note == null || note.isBlank() ? null : note.strip(), approval);
+    return new Movement(amount, reason, note == null || note.isBlank() ? null : note.strip(), approval);
   }
 
   static Close close(JsonNode body) {

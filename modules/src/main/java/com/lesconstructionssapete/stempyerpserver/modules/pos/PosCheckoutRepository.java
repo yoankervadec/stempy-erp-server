@@ -29,11 +29,11 @@ public class PosCheckoutRepository {
       boolean isLive, boolean mayRefund) {
   }
 
-  /** A payment of a cart, with its tender type. */
+  /** A payment of a cart, with its tender type (opensDrawer: as the tender type says now). */
   public record StoredPayment(long id, int paymentNo, long tenderTypeId, String tenderCode, String tenderName,
       TenderKind kind, Long glAccountId, BigDecimal amount, String reference, String bank, String cardLast4,
       PaymentStatus status, long employeeId, Instant createdAt, Instant voidedAt, Long voidedByEmployeeId,
-      Long approvedByEmployeeId) {
+      Long approvedByEmployeeId, boolean opensDrawer) {
   }
 
   /**
@@ -128,7 +128,7 @@ public class PosCheckoutRepository {
     return Jdbc.queryList(uow, """
         SELECT p.id, p.payment_no, p.tender_type_id, t.code, t.name, t.kind, t.gl_account_id, p.amount, p.reference,
                p.bank, p.card_last4, p.status, p.employee_id, p.created_at, p.voided_at, p.voided_by_employee_id,
-               p.approved_by_employee_id
+               p.approved_by_employee_id, t.opens_drawer
         FROM pos_payments p JOIN tender_types t ON t.company_id = p.company_id AND t.id = p.tender_type_id
         WHERE p.company_id = ? AND p.transaction_id = ? ORDER BY p.payment_no""",
         PosCheckoutRepository::payment, companyId, transactionId);
@@ -287,6 +287,7 @@ public class PosCheckoutRepository {
         rs.getObject("gl_account_id", Long.class), rs.getBigDecimal("amount"), rs.getString("reference"),
         rs.getString("bank"), rs.getString("card_last4"), PaymentStatus.valueOf(rs.getString("status")),
         rs.getLong("employee_id"), Timestamps.read(rs, "created_at"), Timestamps.read(rs, "voided_at"),
-        rs.getObject("voided_by_employee_id", Long.class), rs.getObject("approved_by_employee_id", Long.class));
+        rs.getObject("voided_by_employee_id", Long.class), rs.getObject("approved_by_employee_id", Long.class),
+        rs.getBoolean("opens_drawer"));
   }
 }

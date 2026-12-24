@@ -297,8 +297,9 @@ public class PosReceiptService {
    * The print answer: {print, receipt, layout, printer, escpos}. printer is
    * where the till's bytes go (the workstation's queue or address), null
    * without one; escpos the whole job, base64. The job kicks the cash drawer
-   * on an original receipt with a cash tender, when a drawer is wired to the
-   * printer: a copy or a gift receipt never opens it.
+   * on an original receipt with a payment whose tender type opens the drawer
+   * (cash and cheques unless changed), when a drawer is wired to the printer:
+   * a copy or a gift receipt never opens it.
    */
   private Map<String, Object> answer(UnitOfWork uow, RequestContext rc, LoadReceiptOperation.Output loaded,
       PrintView print, Till till, int columns) {
@@ -306,7 +307,8 @@ public class PosReceiptService {
     Receipt receipt = receipt(uow, rc, loaded, print.kind(), print.copy(), language);
     ReceiptLayout.Layout layout = ReceiptLayout.of(receipt, labels(language), columns);
     boolean kick = till.workstation().cashDrawerWired() && print.kind() == ReceiptKind.RECEIPT && !print.copy()
-        && receipt.tenders().stream().anyMatch(t -> t.kind() == TenderKind.CASH);
+        && loadPayments.execute(uow, new LoadPaymentsOperation.Input(rc.companyId(), loaded.source().id())).stream()
+            .anyMatch(p -> p.status() == PaymentStatus.APPROVED && p.opensDrawer());
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("print", print);
     out.put("receipt", receipt);

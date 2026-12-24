@@ -20,17 +20,20 @@ import io.javalin.http.Context;
  * workstation's:
  *
  * GET  /pos/drawer                 pos.sale.make        the register, its open session, the float left
- * POST /pos/drawer/open            pos.session.open     {openingFloat} -> 200 the drawer
+ * POST /pos/drawer/open            pos.session.open     {openingFloat} -> 200 the drawer, and its kick
  * POST /pos/drawer/drops           pos.cash.drop        {amount, note} -> 201 the movement
- * POST /pos/drawer/paid-ins        pos.cash.paidIn      {amount, accountId, note}
- * POST /pos/drawer/paid-outs       pos.cash.paidOut     {amount, accountId, reasonCode, note, approval}
+ * POST /pos/drawer/paid-ins        pos.cash.paidIn      {amount, reasonCode, note}
+ * POST /pos/drawer/paid-outs       pos.cash.paidOut     {amount, reasonCode, note, approval}
  * POST /pos/drawer/no-sales        pos.cash.noSale      {reasonCode, note, approval}
  *      (the four: Idempotency-Key optional; a replay answers 201 with Idempotent-Replayed: true)
  *      (a paid out and a no sale: or an approval, TillApprovals; the route checks pos.sale.make first)
+ *      (each answers its print too: the drawer's kick, and a slip to sign but for a no sale)
  * GET  /pos/drawer/x-report        pos.report.read      the open session so far
  * GET  /pos/drawer/movements       pos.sale.make        the open session's movements, no totals -> {data}
+ * POST /pos/drawer/close/kick      pos.session.close    opens the drawer for the count -> {layout, printer, escpos}
  * POST /pos/drawer/close           pos.session.close    {counts, closingFloat} -> 200 the Z report
  * GET  /pos/drawer/last-report     pos.report.read      the last Z report, to print again
+ *      (the three reports carry their print: layout, printer, escpos)
  *
  * In the back office: GET /pos/sessions/{id}/report (posAdmin.session.read),
  * any session's X or Z report. The permission is checked first, before the
@@ -81,6 +84,10 @@ public class PosDrawerController {
     routes.get(DRAWER_PATH + "/x-report", ctx -> {
       RequestContext rc = require(ctx, REPORT);
       ctx.json(service.xReport(rc, deviceKey(ctx)));
+    });
+    routes.post(DRAWER_PATH + "/close/kick", ctx -> {
+      RequestContext rc = require(ctx, CLOSE);
+      ctx.json(service.kickForCount(rc, deviceKey(ctx)));
     });
     routes.post(DRAWER_PATH + "/close", ctx -> {
       RequestContext rc = require(ctx, CLOSE);

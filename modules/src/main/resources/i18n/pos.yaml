@@ -352,6 +352,143 @@ error.TILL_ACCOUNT:
 error.CASH_DRAWER_NOT_WIRED:
   fr: "Le poste {code} n'a pas de tiroir-caisse configuré : ouvrez-le à la main"
 
+# ---- the drawer's slips and reports on paper (§33.15 step 9h) ----
+
+audit.action.DRAWER_KICKED:
+  en: Drawer opened for the count
+  fr: Tiroir ouvert pour le décompte
+error.REASON_WITHOUT_ACCOUNT:
+  fr: "Le motif {code} n'a pas de compte : indiquez-le dans les codes de motif"
+slip.drop:
+  en: "CASH DROP"
+  fr: "DÉPÔT AU COFFRE"
+slip.paidIn:
+  en: "PAID IN"
+  fr: "ENTRÉE DE FONDS"
+slip.paidOut:
+  en: "PAID OUT"
+  fr: "SORTIE DE FONDS"
+slip.xReport:
+  en: "X REPORT"
+  fr: "RAPPORT X"
+slip.zReport:
+  en: "Z REPORT"
+  fr: "RAPPORT Z"
+slip.movement:
+  en: "No.:"
+  fr: "No :"
+slip.session:
+  en: "Session:"
+  fr: "Session :"
+slip.register:
+  en: "Register:"
+  fr: "Caisse :"
+slip.cashier:
+  en: "Cashier:"
+  fr: "Caissier :"
+slip.approvedBy:
+  en: "Approved by:"
+  fr: "Approuvé par :"
+slip.reason:
+  en: "Reason:"
+  fr: "Motif :"
+slip.note:
+  en: "Note:"
+  fr: "Note :"
+slip.amount:
+  en: "AMOUNT"
+  fr: "MONTANT"
+slip.signature:
+  en: "Signature:"
+  fr: "Signature :"
+slip.businessDate:
+  en: "Date:"
+  fr: "Date :"
+slip.opened:
+  en: "Opened:"
+  fr: "Ouverte :"
+slip.closed:
+  en: "Closed:"
+  fr: "Fermée :"
+slip.printed:
+  en: "Printed:"
+  fr: "Imprimé :"
+slip.sales:
+  en: "Sales"
+  fr: "Ventes"
+slip.returns:
+  en: "Of which returns"
+  fr: "Dont retours"
+slip.postVoids:
+  en: "Of which post-voids"
+  fr: "Dont annulations"
+slip.priceAdjustments:
+  en: "Of which price adjustments"
+  fr: "Dont ajustements de prix"
+slip.taxExempt:
+  en: "Tax exempt, before tax"
+  fr: "Exemptées, avant taxes"
+slip.onAccount:
+  en: "Charged to accounts"
+  fr: "Porté aux comptes"
+slip.accountPayments:
+  en: "Payments on account"
+  fr: "Paiements au compte"
+slip.deposits:
+  en: "Deposits taken"
+  fr: "Acomptes reçus"
+slip.depositRefunds:
+  en: "Deposits refunded"
+  fr: "Acomptes remboursés"
+slip.pickups:
+  en: "Pickups"
+  fr: "Cueillettes"
+slip.depositApplied:
+  en: "Paid by deposits"
+  fr: "Payé par acomptes"
+slip.changeGiven:
+  en: "Change given"
+  fr: "Monnaie rendue"
+slip.cashRounding:
+  en: "Cash rounding"
+  fr: "Arrondi"
+slip.paidIns:
+  en: "Paid in"
+  fr: "Entrées de fonds"
+slip.paidOuts:
+  en: "Paid out"
+  fr: "Sorties de fonds"
+slip.drops:
+  en: "Drops to the safe"
+  fr: "Dépôts au coffre"
+slip.noSales:
+  en: "No sales"
+  fr: "Ouvertures sans vente"
+slip.expected:
+  en: "Expected"
+  fr: "Attendu"
+slip.counted:
+  en: "Counted"
+  fr: "Compté"
+slip.overShort:
+  en: "Over / short"
+  fr: "Écart"
+slip.openingFloat:
+  en: "Opening float"
+  fr: "Fonds d'ouverture"
+slip.cashExpected:
+  en: "Cash expected"
+  fr: "Comptant attendu"
+slip.cashCounted:
+  en: "Cash counted"
+  fr: "Comptant compté"
+slip.closingFloat:
+  en: "Left in the drawer"
+  fr: "Laissé dans le tiroir"
+slip.cashToSafe:
+  en: "To the safe"
+  fr: "Au coffre"
+
 # ---- the cart (§33.15 step 4c) ----
 
 enum.TransactionStatus.OPEN:

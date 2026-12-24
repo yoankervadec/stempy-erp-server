@@ -226,6 +226,9 @@ reasonCode.field.name:
 reasonCode.field.kind:
   en: Used for
   fr: Utilisé pour
+reasonCode.field.glAccountId:
+  en: Account
+  fr: Compte
 reasonCode.field.isEnabled:
   en: Enabled
   fr: Actif
@@ -238,6 +241,9 @@ enum.ReasonKind.PRICE_OVERRIDE:
 enum.ReasonKind.RETURN:
   en: Return
   fr: Retour
+enum.ReasonKind.PAID_IN:
+  en: Paid in
+  fr: Encaissement
 enum.ReasonKind.PAID_OUT:
   en: Paid out
   fr: Décaissement
@@ -256,6 +262,9 @@ enum.ReasonKind.PAST_PRICE:
 enum.ReasonKind.ORDER_CANCEL:
   en: Customer order cancelled
   fr: Annulation de commande client
+
+error.REASON_TAKES_NO_ACCOUNT:
+  fr: "Seul un motif d'encaissement ou de décaissement a un compte : laissez ce champ vide"
 
 # ---- discount limits per role (§32.7) ----
 

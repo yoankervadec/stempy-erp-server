@@ -140,10 +140,37 @@ class PosSetupMySqlTest {
         java.util.Map.entry("CONTRACTOR", "DISCOUNT"), java.util.Map.entry("GOODWILL", "DISCOUNT"),
         java.util.Map.entry("PRICE_MATCH", "PRICE_OVERRIDE"), java.util.Map.entry("WRONG_LABEL", "PRICE_OVERRIDE"),
         java.util.Map.entry("QUOTED", "PAST_PRICE"), java.util.Map.entry("MISSED_PRICE", "PAST_PRICE"),
+        java.util.Map.entry("ADD_CHANGE", "PAID_IN"),
         java.util.Map.entry("DELIVERY", "PAID_OUT"), java.util.Map.entry("SUPPLIES", "PAID_OUT"),
         java.util.Map.entry("CHANGE", "NO_SALE"), java.util.Map.entry("DRAWER_CHECK", "NO_SALE"),
         java.util.Map.entry("ORD_CUSTOMER", "ORDER_CANCEL"), java.util.Map.entry("ORD_SUPPLY", "ORDER_CANCEL"));
     expected.forEach((code, kind) -> assertEquals(kind, reasons.get(code), code + " in " + reasons));
+  }
+
+  @Test
+  void onlyAPaidInOrPaidOutReasonHasAnAccount() throws Exception {
+    String reasons = "/pricing/reason-codes";
+    String body = "{\"code\": \"%s\", \"name\": \"R\", \"kind\": \"%s\", \"glAccountId\": %d}";
+    long expense = account("5100");
+    assertEquals(List.of("glAccountId:REASON_TAKES_NO_ACCOUNT"), errors(send("POST", reasons,
+        body.formatted("RA", "NO_SALE", expense), admin)));
+    long closed = account("1098", "{\"accountNo\": \"1098\", \"name\": \"Closed\", \"accountType\": \"ASSET\","
+        + " \"isEnabled\": false}");
+    assertEquals(List.of("glAccountId:ACCOUNT_DISABLED"), errors(send("POST", reasons,
+        body.formatted("RA", "PAID_IN", closed), admin)));
+    long heading = account("1097", "{\"accountNo\": \"1097\", \"name\": \"Heading\", \"accountType\": \"ASSET\","
+        + " \"isHeading\": true}");
+    assertEquals(List.of("glAccountId:HEADING_ACCOUNT"), errors(send("POST", reasons,
+        body.formatted("RA", "PAID_OUT", heading), admin)));
+
+    // a kind that takes none needs the account cleared first
+    JsonNode reason = ok(201, send("POST", reasons, body.formatted("RA", "PAID_OUT", expense), admin));
+    assertEquals(expense, reason.get("glAccountId").asLong());
+    String path = reasons + "/" + id(reason);
+    assertEquals(List.of("glAccountId:REASON_TAKES_NO_ACCOUNT"), errors(send("PATCH", path,
+        "{\"version\": %d, \"kind\": \"VOID\"}".formatted(reason.get("version").asLong()), admin)));
+    ok(200, send("PATCH", path, "{\"version\": %d, \"kind\": \"VOID\", \"glAccountId\": null}"
+        .formatted(reason.get("version").asLong()), admin));
   }
 
   @Test

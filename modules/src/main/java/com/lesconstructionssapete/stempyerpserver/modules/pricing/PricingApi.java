@@ -47,8 +47,12 @@ public interface PricingApi {
   /** The company's enabled reason codes, by kind then code: what the till's pickers offer (§33.15 step 9g). */
   List<Reason> enabledReasons(UnitOfWork uow, long companyId);
 
-  /** A reason code (§32.5). */
-  record Reason(String code, String name, ReasonKind kind, boolean isEnabled) {
+  /**
+   * A reason code (§32.5).
+   *
+   * @param glAccountId what a PAID_IN or PAID_OUT movement posts to; null: not set, or another kind
+   */
+  record Reason(String code, String name, ReasonKind kind, boolean isEnabled, Long glAccountId) {
   }
 
   /**
@@ -65,12 +69,14 @@ public interface PricingApi {
 
   /**
    * What a reason code explains (docs/ARCHITECTURE.md §32.5); the POS uses the
-   * last six (§33). PAST_PRICE: why a line takes the price of a past date
+   * last seven (§33). PAST_PRICE: why a line takes the price of a past date
    * (§33.10, step 5c). ORDER_CANCEL: why lines of a customer order, or the
-   * order, are cancelled (§33.15 step 9f1).
+   * order, are cancelled (§33.15 step 9f1). PAID_IN, PAID_OUT: why cash goes in
+   * or out of a drawer, and the account it posts to (step 9h).
    */
   enum ReasonKind {
-    DISCOUNT, PRICE_OVERRIDE, RETURN, PAID_OUT, NO_SALE, VOID, PRICE_ADJUSTMENT, PAST_PRICE, ORDER_CANCEL
+    DISCOUNT, PRICE_OVERRIDE, RETURN, PAID_OUT, NO_SALE, VOID, PRICE_ADJUSTMENT, PAST_PRICE, ORDER_CANCEL,
+    PAID_IN
   }
 
   /**

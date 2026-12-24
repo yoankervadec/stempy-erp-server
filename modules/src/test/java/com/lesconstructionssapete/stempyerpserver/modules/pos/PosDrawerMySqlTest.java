@@ -83,10 +83,14 @@ class PosDrawerMySqlTest {
     ok(201, send("POST", DevicesModule.STORE_ACCOUNTS_PATH, "{\"userId\": %d, \"siteId\": %d}".formatted(U2, SITE),
         admin));
     for (String[] r : List.of(new String[] {"PAYOUT", "PAID_OUT"}, new String[] {"NOSALE", "NO_SALE"},
-        new String[] {"DISC", "DISCOUNT"})) {
+        new String[] {"DISC", "DISCOUNT"}, new String[] {"BARE", "PAID_OUT"}, new String[] {"FLOAT", "PAID_IN"},
+        new String[] {"TILLIN", "PAID_IN"})) {
       ok(201, send("POST", "/pricing/reason-codes", "{\"code\": \"%s\", \"name\": \"%s\", \"kind\": \"%s\"}"
           .formatted(r[0], r[0], r[1]), admin));
     }
+    reasonAccount("PAYOUT", expense);
+    reasonAccount("FLOAT", safe);
+    reasonAccount("TILLIN", till);
   }
 
   @AfterAll
@@ -141,11 +145,12 @@ class PosDrawerMySqlTest {
     assertEquals(t.registerCode() + "-1/1", drop.get("movementNo").asText());
     assertEntry(drop.get("journalEntryId").asLong(), Map.of(safe, "100.00"), Map.of(till, "100.00"));
     JsonNode paidOut = ok(201, pos("POST", DRAWER + "/paid-outs", t, """
-        {"amount": 20, "accountId": %d, "reasonCode": "PAYOUT", "note": "Coffee"}""".formatted(expense)));
+        {"amount": 20, "reasonCode": "PAYOUT", "note": "Coffee"}"""));
     assertEntry(paidOut.get("journalEntryId").asLong(), Map.of(expense, "20.00"), Map.of(till, "20.00"));
     assertEquals("Coffee", paidOut.get("note").asText());
     JsonNode paidIn = ok(201, pos("POST", DRAWER + "/paid-ins", t, """
-        {"amount": "10.00", "accountId": %d}""".formatted(safe)));
+        {"amount": "10.00", "reasonCode": "FLOAT"}"""));
+    assertEquals(safe, paidIn.get("accountId").asLong(), "the reason's");
     assertEntry(paidIn.get("journalEntryId").asLong(), Map.of(till, "10.00"), Map.of(safe, "10.00"));
     JsonNode noSale = ok(201, pos("POST", DRAWER + "/no-sales", t, "{\"reasonCode\": \"NOSALE\"}"));
     assertTrue(noSale.get("journalEntryId").isNull());
@@ -231,13 +236,27 @@ class PosDrawerMySqlTest {
 
     assertEquals(List.of("amount:REQUIRED"), errors(pos("POST", DRAWER + "/drops", t, "{}")));
     assertEquals(List.of("amount:MUST_BE_POSITIVE"), errors(pos("POST", DRAWER + "/drops", t, "{\"amount\": 0}")));
-    assertEquals(List.of("accountId:REQUIRED", "amount:REQUIRED", "reasonCode:REQUIRED"),
-        errors(pos("POST", DRAWER + "/paid-outs", t, "{}")));
-    assertEquals(List.of("accountId:TILL_ACCOUNT", "reasonCode:UNKNOWN_REASON_CODE"),
-        errors(pos("POST", DRAWER + "/paid-outs", t, """
-            {"amount": 5, "accountId": %d, "reasonCode": "DISC"}""".formatted(till))));
-    assertEquals(List.of("accountId:INVALID_REFERENCE"), errors(pos("POST", DRAWER + "/paid-ins", t,
-        "{\"amount\": 5, \"accountId\": 999999}")));
+    for (String path : List.of("/paid-outs", "/paid-ins")) {
+      assertEquals(List.of("amount:REQUIRED", "reasonCode:REQUIRED"), errors(pos("POST", DRAWER + path, t, "{}")));
+    }
+    assertEquals(List.of("reasonCode:UNKNOWN_REASON_CODE"), errors(pos("POST", DRAWER + "/paid-outs", t,
+        "{\"amount\": 5, \"reasonCode\": \"DISC\"}")));
+    assertEquals(List.of("reasonCode:UNKNOWN_REASON_CODE"), errors(pos("POST", DRAWER + "/paid-ins", t,
+        "{\"amount\": 5, \"reasonCode\": \"PAYOUT\"}")), "a paid out's");
+    // the account is the reason's, never the till's to name
+    assertEquals(List.of("accountId:UNKNOWN_FIELD"), errors(pos("POST", DRAWER + "/paid-outs", t,
+        "{\"amount\": 5, \"reasonCode\": \"PAYOUT\", \"accountId\": %d}".formatted(expense))));
+    assertEquals(List.of("reasonCode:REASON_WITHOUT_ACCOUNT"), errors(pos("POST", DRAWER + "/paid-outs", t,
+        "{\"amount\": 5, \"reasonCode\": \"BARE\"}")));
+    assertEquals(List.of("reasonCode:TILL_ACCOUNT"), errors(pos("POST", DRAWER + "/paid-ins", t,
+        "{\"amount\": 5, \"reasonCode\": \"TILLIN\"}")));
+    sql("UPDATE gl_accounts SET is_enabled = FALSE WHERE id = ?", expense);
+    try {
+      assertEquals(List.of("reasonCode:ACCOUNT_DISABLED"), errors(pos("POST", DRAWER + "/paid-outs", t,
+          "{\"amount\": 5, \"reasonCode\": \"PAYOUT\"}")));
+    } finally {
+      sql("UPDATE gl_accounts SET is_enabled = TRUE WHERE id = ?", expense);
+    }
     assertEquals(List.of("reasonCode:UNKNOWN_REASON_CODE"), errors(pos("POST", DRAWER + "/no-sales", t,
         "{\"reasonCode\": \"PAYOUT\"}")));
     assertEquals(List.of("amount:UNKNOWN_FIELD"), errors(pos("POST", DRAWER + "/no-sales", t,
@@ -314,7 +333,8 @@ class PosDrawerMySqlTest {
     JsonNode answer = ok(200, pos("GET", DRAWER + "/movements", t, null));
     assertEquals(1, answer.size(), "the movements and nothing added up: " + answer);
     assertEquals(2, answer.get("data").size());
-    assertEquals(drop, answer.get("data").get(0), "as the drop answered");
+    ((com.fasterxml.jackson.databind.node.ObjectNode) drop).remove(List.of("layout", "printer", "escpos"));
+    assertEquals(drop, answer.get("data").get(0), "as the drop answered, without its print");
     assertEquals("NO_SALE", answer.get("data").get(1).get("kind").asText());
   }
 
@@ -364,6 +384,81 @@ class PosDrawerMySqlTest {
     sql("UPDATE workstations SET cash_drawer = 'NONE' WHERE id = ?", t.workstationId());
     JsonNode opened = ok(200, pos("POST", DRAWER + "/open", t, null));
     assertEquals("CASH_DRAWER_NOT_WIRED", opened.get("warnings").get(0).get("code").asText());
+
+    // nothing opens it: a no sale has nothing to print, a drop's slip still prints
+    assertTrue(opened.get("escpos").isNull());
+    assertTrue(ok(201, pos("POST", DRAWER + "/no-sales", t, "{\"reasonCode\": \"NOSALE\"}")).get("escpos").isNull());
+    JsonNode drop = ok(201, pos("POST", DRAWER + "/drops", t, "{\"amount\": 1}"));
+    assertTrue(job(drop).endsWith(CUT) && !job(drop).contains(KICK));
+    long sessionId = opened.get("session").get("id").asLong();
+    assertTrue(ok(200, pos("POST", DRAWER + "/close/kick", t, null)).get("escpos").isNull());
+    assertEquals(0L, kicksRecorded(sessionId), "nothing opened");
+  }
+
+  // ---- the kick, the slips and the printed reports ----
+
+  @Test
+  void theDrawerOpensAndEachMovementHasItsSlipToSign() throws Exception {
+    Till t = till(true, supervisor);
+    sql("UPDATE workstations SET receipt_printer_width = 'MM_58' WHERE id = ?", t.workstationId());
+    assertCode(409, "NO_OPEN_SESSION", pos("POST", DRAWER + "/close/kick", t, null));
+    JsonNode opened = ok(200, pos("POST", DRAWER + "/open", t, "{\"openingFloat\": {\"amount\": 100}}"));
+    assertKickAlone(opened);
+    assertFalse(ok(200, pos("GET", DRAWER, t, null)).has("escpos"), "reading the drawer opens nothing");
+    assertKickAlone(ok(201, pos("POST", DRAWER + "/no-sales", t, "{\"reasonCode\": \"NOSALE\"}")));
+
+    String key = UUID.randomUUID().toString();
+    String body = "{\"amount\": \"12.50\", \"reasonCode\": \"PAYOUT\", \"note\": \"Café\"}";
+    JsonNode out = ok(201, pos("POST", DRAWER + "/paid-outs", t, body, key));
+    String plain = out.get("layout").get("plain").asText();
+    assertEquals(32, out.get("layout").get("columns").asInt());
+    for (String line : List.of("S O R T I E   D E   F O N D S", "No : " + t.registerCode() + "-1/2",
+        "Caissier : " + t.employeeNo(), "Motif : PAYOUT", "Note : Café", "1 2 , 5 0", "Signature : ____")) {
+      assertTrue(plain.contains(line), line + " in\n" + plain);
+    }
+    assertTrue(job(out).contains(KICK) && job(out).endsWith(CUT));
+    assertTrue(out.has("printer"));
+    // a retry answers the same job: the first answer may never have reached the till
+    JsonNode again = ok(201, pos("POST", DRAWER + "/paid-outs", t, body, key));
+    assertEquals(out, again);
+    for (String[] m : List.of(new String[] {"/drops", "{\"amount\": 5}", "D É P Ô T"},
+        new String[] {"/paid-ins", "{\"amount\": 5, \"reasonCode\": \"FLOAT\"}", "E N T R É E"})) {
+      JsonNode slip = ok(201, pos("POST", DRAWER + m[0], t, m[1]));
+      assertTrue(slip.get("layout").get("plain").asText().contains(m[2]), slip.toString());
+      assertTrue(job(slip).contains(KICK) && job(slip).endsWith(CUT));
+    }
+
+    // the X report on paper, which doesn't open the drawer
+    JsonNode x = ok(200, pos("GET", DRAWER + "/x-report", t, null));
+    String xPlain = x.get("layout").get("plain").asText();
+    assertTrue(xPlain.contains("R A P P O R T   X") && xPlain.contains("Sorties de fonds (1)")
+        && xPlain.contains("Ouvertures sans vente") && !xPlain.contains("Signature"), xPlain);
+    assertFalse(job(x).contains(KICK));
+
+    // the drawer opened for the count is in the session's history; then the Z report, to sign
+    long sessionId = opened.get("session").get("id").asLong();
+    assertKickAlone(ok(200, pos("POST", DRAWER + "/close/kick", t, null)));
+    assertEquals(1L, kicksRecorded(sessionId));
+    JsonNode z = ok(200, pos("POST", DRAWER + "/close", t, close("87.00", "50.00")));
+    String zPlain = z.get("layout").get("plain").asText();
+    for (String line : List.of("R A P P O R T   Z", "-0,50", "Laissé dans le tiroir", "37,00", "Signature : ____")) {
+      assertTrue(zPlain.contains(line), line + " in\n" + zPlain);
+    }
+    assertFalse(job(z).contains(KICK));
+    JsonNode last = ok(200, pos("GET", DRAWER + "/last-report", t, null));
+    assertEquals(z.get("cashCounted"), last.get("cashCounted"));
+    assertTrue(last.get("layout").get("plain").asText().contains("R A P P O R T   Z"));
+  }
+
+  @Test
+  void onlyWhoClosesOpensTheDrawerForTheCount() throws Exception {
+    Till t = till(true, supervisor);
+    ok(200, pos("POST", DRAWER + "/open", t, null));
+    sql("UPDATE employees SET pos_role_id = ? WHERE employee_no = ?", cashier, t.employeeNo());
+    assertCode(403, "PERMISSION_DENIED", pos("POST", DRAWER + "/close/kick", t, null));
+    Till tablet = till(false, supervisor);
+    assertTrue(ok(200, pos("POST", DRAWER + "/open", tablet, null)).get("escpos").isNull());
+    assertCode(409, "NO_CASH_DRAWER", pos("POST", DRAWER + "/close/kick", tablet, null));
   }
 
   // ---- the back office ----
@@ -431,6 +526,29 @@ class PosDrawerMySqlTest {
         {"employeeNo": "%s", "pin": "%s"}""".formatted(employeeNo, PIN), account, ACME,
         Map.of(DeviceKeys.HEADER, key))).get("token").asText();
     return new Till(workstation, key, id(register), code, token, employeeNo);
+  }
+
+  /** ESC p 0 25 250: the drawer's pulse; GS V 66 0: the cut. */
+  private static final String KICK = "\u001Bp\u0000\u0019\u00FA", CUT = "\u001DVB\u0000";
+
+  private static String job(JsonNode answer) {
+    return new String(java.util.Base64.getDecoder().decode(answer.get("escpos").asText()),
+        java.nio.charset.StandardCharsets.ISO_8859_1);
+  }
+
+  /** The drawer opens and no paper comes out. */
+  private static void assertKickAlone(JsonNode answer) {
+    assertTrue(answer.get("layout").isNull(), answer.toString());
+    assertTrue(job(answer).endsWith(KICK), "nothing after the pulse");
+  }
+
+  private static long kicksRecorded(long sessionId) {
+    return ((Number) row("SELECT COUNT(*) FROM audit_log WHERE entity = 'posSession' AND entity_id = ?"
+        + " AND action = 'DRAWER_KICKED'", sessionId)).longValue();
+  }
+
+  private static void reasonAccount(String code, long account) throws Exception {
+    sql("UPDATE reason_codes SET gl_account_id = ? WHERE company_id = ? AND code = ?", account, ACME, code);
   }
 
   /** Every counted tender at 0 but cash; closingFloat null: left out. */

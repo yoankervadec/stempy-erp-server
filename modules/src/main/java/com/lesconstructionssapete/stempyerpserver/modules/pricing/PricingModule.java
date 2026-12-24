@@ -6,6 +6,7 @@ import java.time.Duration;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ProductCategory;
 import com.lesconstructionssapete.stempyerpserver.platform.web.ActionParam;
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
+import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Product;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindConflictsOperation;
@@ -207,6 +208,7 @@ public class PricingModule implements ERPModule {
 
     // reason codes (§32.5) and the discount limits per role (§32.7)
     crud.register(routes, "/pricing/reason-codes", ReasonCode.DEF, REASON_PERMISSION);
+    crud.rules(ReasonCode.DEF, new ReasonCodeRules(serviceRegistry.get(GeneralLedgerApi.class)));
     crud.register(routes, "/pricing/discount-limits", DiscountLimit.DEF, LIMIT_PERMISSION);
 
     // price changes (§32.4): drafts, then approve, cancel
