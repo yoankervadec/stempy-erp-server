@@ -4,6 +4,9 @@ import java.time.Clock;
 import java.util.Map;
 import java.util.Objects;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.lesconstructionssapete.stempyerpserver.modules.company.CompanyApi;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.DevicesApi;
 import com.lesconstructionssapete.stempyerpserver.modules.gl.GeneralLedgerApi;
@@ -75,6 +78,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordR
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RegisterHasSessionsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SetCartApproversOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SearchJournalOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SettleCardPaymentOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.VoidPaymentOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.ReasonKind;
@@ -138,6 +142,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  */
 public class PosModule implements ERPModule {
 
+  private static final Logger LOGGER = LoggerFactory.getLogger(PosModule.class);
+
   /** A till locks after this many failed sign-ins in the lockout window, whoever they were for. */
   public static final int TILL_MAX_FAILURES = 20;
 
@@ -171,6 +177,7 @@ public class PosModule implements ERPModule {
 
   private final LoginThrottle tillThrottle;
   private final Clock clock;
+  private final CardTerminalMode cardTerminal;
   private PosService service; // built in registerServices, used by registerRoutes
   private PosDrawerService drawer; // likewise
   private TillService tills; // likewise
@@ -180,8 +187,10 @@ public class PosModule implements ERPModule {
    * @param tillThrottle failed sign-ins per workstation (TILL_MAX_FAILURES in
    *                     the login lockout window); each staff ID is also
    *                     throttled by StaffApi.checkPin
+   * @param cardTerminal how cards are taken at every till (pos.cardTerminal)
    */
-  public PosModule(LoginThrottle tillThrottle, Clock clock) {
+  public PosModule(LoginThrottle tillThrottle, Clock clock, CardTerminalMode cardTerminal) {
+    this.cardTerminal = Objects.requireNonNull(cardTerminal, "cardTerminal");
     this.tillThrottle = Objects.requireNonNull(tillThrottle, "tillThrottle");
     this.clock = Timestamps.wholeSeconds(clock);
   }
@@ -314,6 +323,17 @@ public class PosModule implements ERPModule {
         walkIn.execute(uow, new CheckWalkInCustomerOperation.Input(companyId, customerId)));
   }
 
+  /** Null: standalone. */
+  private CardTerminal cardTerminal() {
+    return switch (cardTerminal) {
+      case NONE -> null;
+      case MOCK -> {
+        LOGGER.warn("{}=MOCK: card payments are approved without charging anyone", CardTerminalMode.KEY);
+        yield new MockCardTerminal();
+      }
+    };
+  }
+
   @Override
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
     new PosController(service).register(routes);
@@ -323,7 +343,8 @@ public class PosModule implements ERPModule {
         serviceRegistry.get(StaffApi.class), serviceRegistry.get(TaxApi.class),
         serviceRegistry.get(InventoryApi.class), serviceRegistry.get(CustomersApi.class),
         new ListTillTendersOperation(sessionRepository), new LoadPosOptionsOperation(sessionRepository),
-        new FindReturnDaysOperation(returnRepository), new FindPriceAdjustmentDaysOperation(returnRepository)),
+        new FindReturnDaysOperation(returnRepository), new FindPriceAdjustmentDaysOperation(returnRepository),
+        cardTerminal),
         new PosAvailabilityService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
             serviceRegistry.get(ItemsApi.class), serviceRegistry.get(InventoryApi.class)),
         serviceRegistry.get(PermissionChecker.class)).register(routes);
@@ -444,7 +465,8 @@ public class PosModule implements ERPModule {
         new LoadChangeOperation(customerOrderRepository),
         new RecordCancellationOperation(customerOrderRepository, audit),
         new CompleteCustomerOrderOperation(customerOrderRepository, audit),
-        new AddCustomerOrderLinesOperation(customerOrderRepository, audit));
+        new AddCustomerOrderLinesOperation(customerOrderRepository, audit), cardTerminal(),
+        new SettleCardPaymentOperation(checkoutRepository, audit));
     PosCatalogService catalog = new PosCatalogService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
         serviceRegistry.get(ItemsApi.class), serviceRegistry.get(PricingApi.class),
         serviceRegistry.get(CompanyApi.class), clock);

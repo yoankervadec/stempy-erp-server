@@ -120,12 +120,18 @@ public final class MySqlTestStack implements AutoCloseable {
   /** As start(...), with test-only modules (e.g. an event recorder) after the real ones. */
   public static MySqlTestStack start(Class<?> testClass, AuthSettings auth, Seeder seeder, List<ERPModule> extra)
       throws SQLException {
+    return start(testClass, auth, seeder, extra, Settings.empty());
+  }
+
+  /** As start(...), with other settings the modules read (e.g. pos.cardTerminal). */
+  public static MySqlTestStack start(Class<?> testClass, AuthSettings auth, Seeder seeder, List<ERPModule> extra,
+      Settings settings) throws SQLException {
     DatabaseConfig db = config(testClass);
     assumeReachable(testClass, db);
     resetDatabase(db);
 
     // The same startup as Main, apart from the hasher and the auth settings.
-    List<ERPModule> modules = new ArrayList<>(AllModules.create(authSettings(auth), FAST_HASHER));
+    List<ERPModule> modules = new ArrayList<>(AllModules.create(authSettings(auth).overriddenBy(settings), FAST_HASHER));
     modules.addAll(extra);
     var host = new ModuleHost(modules);
     host.configurePdf(PdfSettings.from(pdfSettings()));

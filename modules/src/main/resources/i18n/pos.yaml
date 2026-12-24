@@ -796,6 +796,18 @@ numberSeries.value.documentType.pos.receipt:
 enum.PaymentStatus.APPROVED:
   en: Approved
   fr: Approuvé
+enum.PaymentStatus.PENDING:
+  en: On the terminal
+  fr: Sur le terminal
+enum.PaymentStatus.DECLINED:
+  en: Declined
+  fr: Refusé
+enum.PaymentStatus.CANCELLED:
+  en: Cancelled
+  fr: Abandonné
+enum.PaymentStatus.TIMED_OUT:
+  en: No answer
+  fr: Sans réponse
 enum.PaymentStatus.VOIDED:
   en: Voided
   fr: Annulé
@@ -830,6 +842,9 @@ posPayment.field.cardLast4:
 posPayment.field.status:
   en: Status
   fr: Statut
+posPayment.field.terminalMessage:
+  en: Terminal message
+  fr: Message du terminal
 posPayment.field.employeeId:
   en: Taken by
   fr: Reçu par
@@ -840,6 +855,12 @@ posPayment.field.voidedByEmployeeId:
   en: Voided by
   fr: Annulé par
 
+error.PAYMENT_PENDING:
+  fr: "Un paiement par carte est sur le terminal : attendez-le ou annulez-le"
+error.PAYMENT_NOT_PENDING:
+  fr: "Le terminal a déjà répondu pour ce paiement"
+error.VOID_REFUSED:
+  fr: "Le terminal a refusé d'annuler le paiement : il reste approuvé"
 error.ALREADY_PAID:
   fr: "Cette transaction est payée : terminez-la"
 error.BALANCE_DUE:

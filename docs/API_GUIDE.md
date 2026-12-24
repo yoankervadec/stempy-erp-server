@@ -1993,15 +1993,20 @@ Paying and completing a cart (docs/ARCHITECTURE.md §33.5, §33.13, §33.15 step
 | `POST /pos/carts/{id}/payments` | `{tenderTypeId, amount, reference, bank, cardLast4}` | `200 {cart, checkout, warnings}` |
 | `POST /pos/carts/{id}/payments/{paymentId}/void` | | `200 {cart, checkout, warnings}` |
 | `POST /pos/carts/{id}/complete` | `{version}`, optional | `200 {cart, checkout, warnings}` |
+| `GET /pos/carts/{id}/payments/{paymentId}` | | `200 {cart, checkout, warnings}` |
+| `POST /pos/carts/{id}/payments/{paymentId}/cancel` | | `200 {cart, checkout, warnings}` |
 
-- **`checkout`**, on every cart answer: `{total, paid, balance, cashDue, change, cashRounding, settled, payments}`. `balance` is what is left to pay exactly, `cashDue` what is left in cash, rounded to $0.05; `change` and `cashRounding` are set once cash settles the cart. A payment: `{id, paymentNo, tenderType: {id, code, name, kind}, amount, reference, bank, cardLast4, status ("APPROVED" | "VOIDED"), employeeId, createdAt, voidedAt}`. Nothing is stored but the payments: `checkout` is worked out from the approved ones each time.
+- **`checkout`**, on every cart answer: `{total, paid, balance, cashDue, change, cashRounding, settled, payments}`. `balance` is what is left to pay exactly, `cashDue` what is left in cash, rounded to $0.05; `change` and `cashRounding` are set once cash settles the cart. A payment: `{id, paymentNo, tenderType: {id, code, name, kind}, amount, reference, bank, cardLast4, status ("PENDING" | "APPROVED" | "DECLINED" | "CANCELLED" | "TIMED_OUT" | "VOIDED"), terminalMessage, employeeId, createdAt, voidedAt}`. Nothing is stored but the payments: `checkout` is worked out from the approved ones each time.
 - **Paying**: `amount` above 0 (`MUST_BE_POSITIVE`; negative is `TOO_SMALL`), at most 2 decimals, at most 1,000,000.00. Only cash gives change: any other tender above `balance` is `422 amount: CHANGE_NOT_ALLOWED` (`params.balance`). By kind:
   - **Cash**: in whole nickels (`NOT_WHOLE_NICKELS`, `params.multiple`), on a register with a drawer (`tenderTypeId: NO_CASH_DRAWER`). When the cash covers `cashDue` the cart is settled, `change` is the excess and `cashRounding` the rounding (positive when rounded up). A cash payment of 0 settles a balance that rounds to 0 (under 3 cents).
   - **Cheque**: `reference` (its number) and `bank` required. Above the store's `chequeLimit` (§13j): `422 amount: CHEQUE_LIMIT_EXCEEDED` (`params.limit`), unless the cashier holds `pos.cheque.overLimit` or sends the payment again with an `approval` (§13o) of an employee who does; the approver is recorded on the payment. Refunds are never limited.
   - **Card** (standalone: the amount is typed on the terminal): `reference` (the approval code) and `cardLast4` (exactly 4 digits, `INVALID_VALUE`) required.
+  - **Card, when `settings.cardTerminal` (§13z) isn't `NONE`**: send `{tenderTypeId, amount}` alone, for a refund too (`reference` and `cardLast4` are `NOT_APPLICABLE`). The payment comes back `PENDING`: see "A card on the terminal" below.
   - **On account**: to the cart's customer, within their credit limit (§13s); `reference` (their purchase order) optional.
   - A field the tender doesn't take is `NOT_APPLICABLE`. `tenderTypeId`: `INVALID_REFERENCE`, `DISABLED`, `TENDER_NOT_SUPPORTED` (gift cards and store credit, later).
   - `409 EMPTY_CART`, `ALREADY_PAID` (complete it). With an `Idempotency-Key`, a retry takes nothing more and answers the cart as it is (`Idempotent-Replayed: true`).
+- **A card on the terminal** (`settings.cardTerminal` not `NONE`): read `GET .../payments/{paymentId}` about every second until its `status` isn't `PENDING`. `APPROVED` has its `reference` and `cardLast4`; `DECLINED` and `TIMED_OUT` say why in `terminalMessage` (the terminal's words, not translated) and count for nothing: pay again. `POST .../cancel` calls a pending one off (`CANCELLED`; `409 PAYMENT_NOT_PENDING`, `params.status`, when the terminal answered first). While one is pending, paying, completing, changing, suspending or voiding the cart is `409 PAYMENT_PENDING` (`params.paymentId`). After a restart, `GET /pos/carts/current` still has it: go on reading it. A void the terminal refuses is `409 VOID_REFUSED`: the payment stays approved.
+  - **`MOCK`** (the only terminal yet, for development) charges nobody: approved after 5 seconds, `reference` `MOCK-` and 6 digits, `cardLast4` `0000`. Exact amounts, paid or refunded, answer otherwise: `1.01` declined, `1.02` never answered (`TIMED_OUT` after 30 seconds), `1.03` approved but its void refused.
 - **Voiding a payment** (void a card one on the terminal too): `404 NOT_FOUND`, `409 PAYMENT_NOT_APPROVED` (`params.status`). The voided payment stays in `payments`.
 - **Completing**: `409 BALANCE_DUE` (`params.balance`, `cashDue`) until `settled`; `VERSION_CONFLICT` when `version` is given and stale; `EMPTY_CART`. Then, in one transaction:
   - the **receipt number**, gapless per register: `cart.receiptNo`, `0007-000123` (the register's id, then its sequence);
@@ -2308,7 +2313,7 @@ Everything a till needs to work, with a POS session's token, its workstation's `
 {
   "store": { "id": 1, "code": "MTL", "name": "Montreal", "siteId": 10, "walkInCustomerId": 3 },
   "currency": { "id": 1, "code": "CAD" },
-  "settings": { "returnDays": 30, "priceAdjustmentDays": 14, "chequeLimit": "500.00", "minimumDepositPercent": "25.00", "orderChangesAnyStore": true },
+  "settings": { "returnDays": 30, "priceAdjustmentDays": 14, "chequeLimit": "500.00", "minimumDepositPercent": "25.00", "orderChangesAnyStore": true, "cardTerminal": "NONE" },
   "tenderTypes": [ { "id": 1, "code": "CASH", "name": "Comptant", "kind": "CASH", "isCounted": true, "givesChange": true, "mayRefund": true, "sortOrder": 10 } ],
   "reasonCodes": [ { "code": "DAMAGED", "name": "Damaged", "kind": "DISCOUNT" } ],
   "salesStaff": [ { "id": 7, "employeeNo": "E007", "name": "Marie Roy" } ],
@@ -2319,7 +2324,7 @@ Everything a till needs to work, with a POS session's token, its workstation's `
 
 - **Read it at each sign-in**, sending back the last answer's `ETag` as `If-None-Match`: `304` without a body when nothing changed.
 - Only what is enabled: `tenderTypes` in their buttons' order (every kind; `GIFT_CARD` and `STORE_CREDIT` are still refused, `TENDER_NOT_SUPPORTED`, §13m), `reasonCodes` by kind then code, `salesStaff` who may work at the store, by name (`salesStaffId`), `taxExemptions` by code (`taxExemptionCode`, §13t), `sellableLocations` of the store's site by code (an order line's `locationId`, §13v).
-- `currency` is every cart's. `chequeLimit` null: no limit.
+- `currency` is every cart's. `chequeLimit` null: no limit. `cardTerminal`: `NONE`, the cashier records a card's approval code and last 4 digits; `MOCK`, the server plays the terminal, charging nobody (§13m). It is the server's `pos.cardTerminal` setting, the same at every till.
 - `409 NOT_A_REGISTER` on a workstation without a register, as the drawer's routes (§13k).
 
 ### `GET /pos/customers?search=&limit=`

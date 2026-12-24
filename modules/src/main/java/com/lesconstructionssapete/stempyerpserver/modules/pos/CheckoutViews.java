@@ -20,7 +20,8 @@ final class CheckoutViews {
   }
 
   record PaymentView(long id, int paymentNo, TenderRef tenderType, BigDecimal amount, String reference, String bank,
-      String cardLast4, PaymentStatus status, long employeeId, Instant createdAt, Instant voidedAt) {
+      String cardLast4, PaymentStatus status, String terminalMessage, long employeeId, Instant createdAt,
+      Instant voidedAt) {
   }
 
   /**
@@ -42,7 +43,8 @@ final class CheckoutViews {
     Tendering.State s = Tendering.of(total, approved(payments));
     List<PaymentView> views = payments.stream().map(p -> new PaymentView(p.id(), p.paymentNo(),
         new TenderRef(p.tenderTypeId(), p.tenderCode(), p.tenderName(), p.kind()), DrawerViews.money(p.amount()),
-        p.reference(), p.bank(), p.cardLast4(), p.status(), p.employeeId(), p.createdAt(), p.voidedAt())).toList();
+        p.reference(), p.bank(), p.cardLast4(), p.status(), p.terminalMessage(), p.employeeId(),
+        p.createdAt(), p.voidedAt())).toList();
     return new Checkout(s.total(), s.paid(), s.balance(), s.cashDue(), s.change(), s.cashRounding(), s.settled(),
         views);
   }

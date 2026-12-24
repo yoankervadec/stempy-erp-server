@@ -32,7 +32,8 @@ public class PosCheckoutRepository {
   /** A payment of a cart, with its tender type (opensDrawer: as the tender type says now). */
   public record StoredPayment(long id, int paymentNo, long tenderTypeId, String tenderCode, String tenderName,
       TenderKind kind, Long glAccountId, BigDecimal amount, String reference, String bank, String cardLast4,
-      PaymentStatus status, long employeeId, Instant createdAt, Instant voidedAt, Long voidedByEmployeeId,
+      PaymentStatus status, String terminalMessage, long employeeId, Instant createdAt,
+      Instant voidedAt, Long voidedByEmployeeId,
       Long approvedByEmployeeId, boolean opensDrawer) {
   }
 
@@ -43,8 +44,8 @@ public class PosCheckoutRepository {
    *                             to an account beyond its limit (pos.account.overLimit); null: none
    */
   public record NewPayment(long companyId, long transactionId, long tenderTypeId, BigDecimal amount,
-      String reference, String bank, String cardLast4, long employeeId, Long approvedByEmployeeId, Instant at,
-      long userId) {
+      String reference, String bank, String cardLast4, PaymentStatus status, long employeeId,
+      Long approvedByEmployeeId, Instant at, long userId) {
   }
 
   /** A cart's header as completing it reads it. */
@@ -127,8 +128,8 @@ public class PosCheckoutRepository {
   public List<StoredPayment> payments(UnitOfWork uow, long companyId, long transactionId) {
     return Jdbc.queryList(uow, """
         SELECT p.id, p.payment_no, p.tender_type_id, t.code, t.name, t.kind, t.gl_account_id, p.amount, p.reference,
-               p.bank, p.card_last4, p.status, p.employee_id, p.created_at, p.voided_at, p.voided_by_employee_id,
-               p.approved_by_employee_id, t.opens_drawer
+               p.bank, p.card_last4, p.status, p.terminal_message, p.employee_id, p.created_at, p.voided_at,
+               p.voided_by_employee_id, p.approved_by_employee_id, t.opens_drawer
         FROM pos_payments p JOIN tender_types t ON t.company_id = p.company_id AND t.id = p.tender_type_id
         WHERE p.company_id = ? AND p.transaction_id = ? ORDER BY p.payment_no""",
         PosCheckoutRepository::payment, companyId, transactionId);
@@ -142,9 +143,23 @@ public class PosCheckoutRepository {
         INSERT INTO pos_payments (company_id, version, transaction_id, payment_no, tender_type_id, amount, reference,
           bank, card_last4, status, employee_id, approved_by_employee_id, voided_at, voided_by_employee_id,
           created_at, created_by, updated_at, updated_by)
-        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, 'APPROVED', ?, ?, NULL, NULL, ?, ?, ?, ?)""",
+        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)""",
         p.companyId(), p.transactionId(), no, p.tenderTypeId(), p.amount(), p.reference(), p.bank(),
-        p.cardLast4(), p.employeeId(), p.approvedByEmployeeId(), p.at(), p.userId(), p.at(), p.userId());
+        p.cardLast4(), p.status().name(), p.employeeId(), p.approvedByEmployeeId(), p.at(), p.userId(),
+        p.at(), p.userId());
+  }
+
+  /** PENDING to what the terminal, or the till, made of it; 0 when it wasn't pending. */
+  public int settleCard(UnitOfWork uow, long companyId, long id, PaymentStatus status, String reference,
+      String cardLast4, String message, Instant at, long userId) {
+    return Update.of(PosPayment.DEF)
+        .set(PosPayment.STATUS, status)
+        .set(PosPayment.REFERENCE, reference)
+        .set(PosPayment.CARD_LAST4, cardLast4)
+        .set(PosPayment.TERMINAL_MESSAGE, message)
+        .where(PosPayment.DEF.id().eq(id))
+        .where(PosPayment.STATUS.eq(PaymentStatus.PENDING))
+        .run(uow, new WriteContext(companyId, userId, at));
   }
 
   /** APPROVED to VOIDED; 0 when it wasn't approved. */
@@ -286,6 +301,7 @@ public class PosCheckoutRepository {
         rs.getString("code"), rs.getString("name"), TenderKind.valueOf(rs.getString("kind")),
         rs.getObject("gl_account_id", Long.class), rs.getBigDecimal("amount"), rs.getString("reference"),
         rs.getString("bank"), rs.getString("card_last4"), PaymentStatus.valueOf(rs.getString("status")),
+        rs.getString("terminal_message"),
         rs.getLong("employee_id"), Timestamps.read(rs, "created_at"), Timestamps.read(rs, "voided_at"),
         rs.getObject("voided_by_employee_id", Long.class), rs.getObject("approved_by_employee_id", Long.class),
         rs.getBoolean("opens_drawer"));

@@ -49,6 +49,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReturnRepositor
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPaymentsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionAccountsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordPaymentOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SettleCardPaymentOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.VoidPaymentOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesApi.RegisterLinkKind;
 import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesApi.RegisterSourceType;
@@ -76,8 +77,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
  * <ul>
  * <li><b>Pay</b>: a payment as it is taken, in cash, by cheque (number and
  * bank) or by card (standalone: the terminal's approval code and the last 4
- * digits). Non-cash tenders pay exactly; cash in whole nickels, rounded and
- * given change when it settles the cart (Tendering).</li>
+ * digits; with a CardTerminal, the server gets both from it). Non-cash tenders
+ * pay exactly; cash in whole nickels, rounded and given change when it settles
+ * the cart (Tendering).</li>
  * <li><b>Void a payment</b> before the cart completes (a card's on the
  * terminal too).</li>
  * <li><b>Complete</b>, once paid, in one transaction: the receipt number
@@ -161,8 +163,11 @@ public class PosCheckoutService {
   private final RecordCancellationOperation recordCancellation;
   private final CompleteCustomerOrderOperation completeOrder;
   private final AddCustomerOrderLinesOperation addOrderLines;
+  private final CardTerminal cardTerminal;
+  private final SettleCardPaymentOperation settleCard;
 
-  public PosCheckoutService(UnitOfWorkFactory uowFactory, TillService tills, PosCartService carts, SalesApi sales,
+  /** @param cardTerminal null: cards are standalone, the cashier records the approval */
+  PosCheckoutService(UnitOfWorkFactory uowFactory, TillService tills, PosCartService carts, SalesApi sales,
       GeneralLedgerApi generalLedger, DocumentNumbers numbers, Idempotency idempotency, Clock clock,
       FindTenderOperation findTender, LoadPaymentsOperation loadPayments, RecordPaymentOperation recordPayment,
       VoidPaymentOperation voidPayment, LoadCompletionOperation loadCompletion,
@@ -173,7 +178,10 @@ public class PosCheckoutService {
       FindOrderToPayOperation findOrderToPay, AddDepositOperation addDeposit, PosPickupService pickups,
       LoadOrderLinesOperation loadOrderLines, RecordFulfilmentOperation recordFulfilment,
       PosOrderChangeService changes, LoadChangeOperation loadChange, RecordCancellationOperation recordCancellation,
-      CompleteCustomerOrderOperation completeOrder, AddCustomerOrderLinesOperation addOrderLines) {
+      CompleteCustomerOrderOperation completeOrder, AddCustomerOrderLinesOperation addOrderLines,
+      CardTerminal cardTerminal, SettleCardPaymentOperation settleCard) {
+    this.settleCard = settleCard;
+    this.cardTerminal = cardTerminal;
     this.addOrderLines = addOrderLines;
     this.uowFactory = uowFactory;
     this.tills = tills;
@@ -222,7 +230,9 @@ public class PosCheckoutService {
    * amount MUST_BE_POSITIVE, NOT_WHOLE_NICKELS (cash), CHANGE_NOT_ALLOWED
    * (a non-cash tender above what is left, param balance); reference and
    * bank REQUIRED for a cheque, reference and cardLast4 for a card
-   * (cardLast4 INVALID_VALUE unless 4 digits); a field the tender doesn't
+   * (cardLast4 INVALID_VALUE unless 4 digits), both NOT_APPLICABLE with a
+   * card terminal, which gives them: the payment is then PENDING until it
+   * answers (409 PAYMENT_PENDING for another one meanwhile); a field the tender doesn't
    * take NOT_APPLICABLE. 409 EMPTY_CART, ALREADY_PAID, CART_NOT_OPEN,
    * CART_OF_ANOTHER_REGISTER. With an Idempotency-Key, a retry answers the
    * cart as it is now, taking nothing.
@@ -262,6 +272,7 @@ public class PosCheckoutService {
     IdempotencyKey key = IdempotencyKey.fromHeader(rc.companyId(), rc.userId(), PAY_SCOPE + "." + id,
         idempotencyHeader);
     String hash = Idempotency.hash(TillApprovals.withoutApproval(body));
+    refresh(rc, deviceKey, id);
     boolean replayed = uowFactory.execute(uow -> {
       try {
         return pay(uow, rc, deviceKey, id, form, key, hash);
@@ -288,6 +299,7 @@ public class PosCheckoutService {
     }
     Tender tender = checkTender(uow, rc, till.register(), form);
     List<StoredPayment> payments = payments(uow, rc, id);
+    PosCartService.refusePending(payments);
     Tendering.State state = Tendering.of(cart.total(), CheckoutViews.approved(payments));
     if (state.settled()) {
       throw new ConflictException("ALREADY_PAID", "The cart is paid: complete it");
@@ -328,9 +340,12 @@ public class PosCheckoutService {
         : onAccount ? accountApprover(uow, rc, till, cart.customerId(), onAccount(payments).add(form.amount()),
             form.approval())
         : tender.kind() == TenderKind.CHEQUE ? chequeApprover(uow, rc, till, form) : null;
+    // the terminal answers later: refresh
+    boolean toTerminal = tender.kind() == TenderKind.CARD && cardTerminal != null;
     long paymentId = recordPayment.execute(uow, new RecordPaymentOperation.Input(
         new PosCheckoutRepository.NewPayment(rc.companyId(), id, tender.id(),
             refund ? form.amount().negate() : form.amount(), form.reference(), form.bank(), form.cardLast4(),
+            toTerminal ? PaymentStatus.PENDING : PaymentStatus.APPROVED,
             tills.employee(rc), approvedBy, clock.instant(), rc.userId()), rc.requestId()));
     if (key != null) {
       idempotency.complete(uow, key, String.valueOf(paymentId));
@@ -567,11 +582,12 @@ public class PosCheckoutService {
           notApplicable(v, "cardLast4", form.cardLast4());
         }
         case CARD -> {
-          v.required("reference", form.reference());
-          if (form.cardLast4() == null) {
-            v.required("cardLast4", null);
-          } else if (!LAST4.matcher(form.cardLast4()).matches()) {
-            v.add("cardLast4", "INVALID_VALUE", "must be the card's last 4 digits");
+          if (cardTerminal != null) {
+            notApplicable(v, "reference", form.reference());
+            notApplicable(v, "cardLast4", form.cardLast4());
+          } else {
+            v.required("reference", form.reference());
+            requireLast4(v, form.cardLast4());
           }
           notApplicable(v, "bank", form.bank());
         }
@@ -588,6 +604,14 @@ public class PosCheckoutService {
     return tender;
   }
 
+  private static void requireLast4(Validation v, String last4) {
+    if (last4 == null) {
+      v.required("cardLast4", null);
+    } else if (!LAST4.matcher(last4).matches()) {
+      v.add("cardLast4", "INVALID_VALUE", "must be the card's last 4 digits");
+    }
+  }
+
   private static void notApplicable(Validation v, String field, String value) {
     if (value != null) {
       v.add(field, "NOT_APPLICABLE", "this tender type doesn't take it");
@@ -600,23 +624,96 @@ public class PosCheckoutService {
    * POST /pos/carts/{id}/payments/{paymentId}/void: an approved payment of
    * the register's open cart taken back (404 NOT_FOUND for another cart's;
    * 409 PAYMENT_NOT_APPROVED, param status). A card payment is voided on the
-   * terminal too.
+   * terminal too: by the cashier when standalone, else by the server (409
+   * VOID_REFUSED when the terminal refuses: the payment stays approved).
    */
   public Map<String, Object> voidPayment(RequestContext rc, String deviceKey, long id, long paymentId) {
+    refresh(rc, deviceKey, id);
     uowFactory.execute(uow -> {
       Till till = tills.till(uow, rc, deviceKey, false);
       carts.atTheTill(uow, rc, till, id);
-      StoredPayment payment = payments(uow, rc, id).stream().filter(p -> p.id() == paymentId).findFirst()
-          .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "Payment " + paymentId + " not found"));
+      StoredPayment payment = payment(uow, rc, id, paymentId);
       if (payment.status() != PaymentStatus.APPROVED) {
         throw (ConflictException) new ConflictException("PAYMENT_NOT_APPROVED", "The payment is "
             + payment.status()).param("status", payment.status().name());
+      }
+      if (cardTerminal != null && payment.kind() == TenderKind.CARD
+          && !cardTerminal.voidPayment(payment.amount())) {
+        throw new ConflictException("VOID_REFUSED", "The terminal refused to void the payment: it stays approved");
       }
       voidPayment.execute(uow, new VoidPaymentOperation.Input(rc.companyId(), paymentId, tills.employee(rc),
           clock.instant(), rc.userId(), rc.requestId()));
       return null;
     });
     return carts.answer(rc, id, List.of());
+  }
+
+  // ---- a payment on the card terminal ----
+
+  /**
+   * GET /pos/carts/{id}/payments/{paymentId}: the cart's answer, the terminal
+   * asked first for a pending payment (404 NOT_FOUND for another cart's).
+   * Any status but PENDING is final, but for a void.
+   */
+  public Map<String, Object> payment(RequestContext rc, String deviceKey, long id, long paymentId) {
+    refresh(rc, deviceKey, id);
+    Map<String, Object> answer = carts.get(rc, deviceKey, id);
+    uowFactory.executeReadOnly(uow -> payment(uow, rc, id, paymentId));
+    return answer;
+  }
+
+  /**
+   * POST /pos/carts/{id}/payments/{paymentId}/cancel: a payment the terminal
+   * hasn't answered, called off (404 NOT_FOUND; 409 PAYMENT_NOT_PENDING,
+   * param status, when it answered first).
+   */
+  public Map<String, Object> cancelPayment(RequestContext rc, String deviceKey, long id, long paymentId) {
+    refresh(rc, deviceKey, id);
+    uowFactory.execute(uow -> {
+      Till till = tills.till(uow, rc, deviceKey, false);
+      carts.atTheTill(uow, rc, till, id);
+      StoredPayment payment = payment(uow, rc, id, paymentId);
+      if (payment.status() != PaymentStatus.PENDING) {
+        throw (ConflictException) new ConflictException("PAYMENT_NOT_PENDING", "The payment is "
+            + payment.status()).param("status", payment.status().name());
+      }
+      settleCard.execute(uow, new SettleCardPaymentOperation.Input(rc.companyId(), paymentId,
+          PaymentStatus.CANCELLED, null, null, null, clock.instant(), rc.userId(), rc.requestId()));
+      return null;
+    });
+    return carts.answer(rc, id, List.of());
+  }
+
+  /**
+   * Settles the cart's pending payment if the terminal has answered, in a
+   * transaction of its own: what it answered stays, whatever becomes of the
+   * request.
+   */
+  private void refresh(RequestContext rc, String deviceKey, long id) {
+    if (cardTerminal == null || uowFactory.executeReadOnly(uow -> pending(uow, rc, id)).isEmpty()) {
+      return;
+    }
+    uowFactory.execute(uow -> {
+      carts.atTheTill(uow, rc, tills.till(uow, rc, deviceKey, false), id);
+      for (StoredPayment p : pending(uow, rc, id)) { // read again, the cart locked
+        Instant now = clock.instant();
+        CardTerminal.Answer a = cardTerminal.answer(p.amount(), p.createdAt(), now);
+        if (a.status() != PaymentStatus.PENDING) {
+          settleCard.execute(uow, new SettleCardPaymentOperation.Input(rc.companyId(), p.id(), a.status(),
+              a.reference(), a.cardLast4(), a.message(), now, rc.userId(), rc.requestId()));
+        }
+      }
+      return null;
+    });
+  }
+
+  private List<StoredPayment> pending(UnitOfWork uow, RequestContext rc, long id) {
+    return payments(uow, rc, id).stream().filter(p -> p.status() == PaymentStatus.PENDING).toList();
+  }
+
+  private StoredPayment payment(UnitOfWork uow, RequestContext rc, long id, long paymentId) {
+    return payments(uow, rc, id).stream().filter(p -> p.id() == paymentId).findFirst()
+        .orElseThrow(() -> new ResourceNotFoundException("NOT_FOUND", "Payment " + paymentId + " not found"));
   }
 
   // ---- complete ----
@@ -662,6 +759,7 @@ public class PosCheckoutService {
     IdempotencyKey key = IdempotencyKey.fromHeader(rc.companyId(), rc.userId(), COMPLETE_SCOPE + "." + id,
         idempotencyHeader);
     String hash = Idempotency.hash(TillApprovals.withoutApproval(body));
+    refresh(rc, deviceKey, id);
     try {
       return complete(rc, deviceKey, id, form, key, hash);
     } finally {
@@ -683,6 +781,7 @@ public class PosCheckoutService {
       StoredSession session = tills.openSession(uow, rc, register, false);
       StoredCart stored = carts.atTheTill(uow, rc, till, id);
       PosCartService.refuseQuote(stored);
+      PosCartService.refusePending(payments(uow, rc, id));
       if (form.version() != null && form.version() != stored.version()) {
         throw new ConflictException("VERSION_CONFLICT", "The cart changed since it was read");
       }

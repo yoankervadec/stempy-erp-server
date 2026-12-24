@@ -45,6 +45,9 @@ public final class PosPayment extends StandardEntity {
       p -> p.cardLast4, (p, v) -> p.cardLast4 = v).readOnly().maxLength(4);
   public static final Field<PosPayment, PaymentStatus> STATUS = DEF.enumeration("status", "status",
       PaymentStatus.class, p -> p.status, (p, v) -> p.status = v).readOnly();
+  /** Why the card terminal didn't take it, in its own words. */
+  public static final Field<PosPayment, String> TERMINAL_MESSAGE = DEF.string("terminalMessage",
+      "terminal_message", p -> p.terminalMessage, (p, v) -> p.terminalMessage = v).readOnly().maxLength(100);
   /** Who took it. */
   public static final Field<PosPayment, Long> EMPLOYEE_ID = DEF.integer("employeeId", "employee_id",
       p -> p.employeeId, (p, v) -> p.employeeId = v).readOnly();
@@ -82,6 +85,7 @@ public final class PosPayment extends StandardEntity {
   private String bank;
   private String cardLast4;
   private PaymentStatus status;
+  private String terminalMessage;
   private Long employeeId;
   private Long approvedByEmployeeId;
   private Instant voidedAt;
