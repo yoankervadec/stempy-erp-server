@@ -16,7 +16,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.SessionToken
  * Opens a POS session (docs/ARCHITECTURE.md §37.6) under a live account
  * session, and returns its token, which exists in clear only in this return
  * value. It expires with its parent, and replaces the parent's other POS
- * sessions: one employee at a time on a till.
+ * sessions: one employee at a time on a till. The first one opened under an
+ * account session binds that session to the till (§37.8): it no longer idles
+ * out, lasts AuthSettings.tillLifetime from now, and works only there.
  */
 public class OpenPosSessionOperation implements Operation<OpenPosSessionOperation.Input, PosSession> {
 
@@ -42,10 +44,16 @@ public class OpenPosSessionOperation implements Operation<OpenPosSessionOperatio
     AccountSession parent = sessions.findLiveAccountSessionForUpdate(uow, SessionTokens.hash(in.accountToken()),
         in.now(), in.now().minus(settings.idleTimeout()))
         .orElseThrow(() -> new UnauthenticatedException("SESSION_INVALID", "The session is invalid or has expired"));
+    Instant expiresAt = parent.expiresAt();
+    if (parent.workstationId() == null) {
+      Instant tillEnd = in.now().plus(settings.tillLifetime());
+      expiresAt = tillEnd.isAfter(expiresAt) ? tillEnd : expiresAt;
+      sessions.bindToTill(uow, parent.id(), in.companyId(), in.workstationId(), expiresAt);
+    }
     sessions.revokePosSessionsOf(uow, parent.id(), in.now());
     String token = SessionTokens.newToken();
     sessions.insertPos(uow, new NewPosSession(parent.id(), parent.userId(), SessionTokens.hash(token), in.now(),
-        parent.expiresAt(), in.companyId(), in.employeeId(), in.workstationId(), in.clientIp(), in.userAgent()));
-    return new PosSession(token, parent.expiresAt(), settings.posIdleTimeout().toSeconds());
+        expiresAt, in.companyId(), in.employeeId(), in.workstationId(), in.clientIp(), in.userAgent()));
+    return new PosSession(token, expiresAt, settings.posIdleTimeout().toSeconds());
   }
 }

@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.TreeSet;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.lesconstructionssapete.stempyerpserver.modules.users.SessionRepository.SessionEnd;
 import com.lesconstructionssapete.stempyerpserver.modules.users.UserAccountRepository.Credential;
 import com.lesconstructionssapete.stempyerpserver.modules.users.UserAccountRepository.LoginCandidate;
 import com.lesconstructionssapete.stempyerpserver.modules.users.dto.CompanySummary;
@@ -178,9 +179,10 @@ public class AuthService {
    *
    * @param token the caller's session
    * @param pos   whether it is a POS session: its idle timeout is the POS one
+   *              (a till's account session has none, §37.8)
    */
   public SessionResponse session(long userId, String token, boolean pos) {
-    record Loaded(Optional<UserProfile> user, Optional<Instant> expiresAt, UserCompanies companies,
+    record Loaded(Optional<UserProfile> user, Optional<SessionEnd> end, UserCompanies companies,
         Language language) {
     }
     Loaded loaded = uowFactory.executeReadOnly(uow -> {
@@ -190,11 +192,13 @@ public class AuthService {
           resolveLanguage.execute(uow, new ResolveLanguageOperation.Input(userId, companies.defaultCompanyId()))
               .orElse(Language.DEFAULT));
     });
-    if (loaded.user().isEmpty() || loaded.expiresAt().isEmpty()) { // ended since the filter looked
+    if (loaded.user().isEmpty() || loaded.end().isEmpty()) { // ended since the filter looked
       throw new UnauthenticatedException("SESSION_INVALID", "The session is invalid or has expired");
     }
-    return new SessionResponse(loaded.expiresAt().get(),
-        (pos ? settings.posIdleTimeout() : settings.idleTimeout()).toSeconds(), loaded.user().get(),
+    SessionEnd end = loaded.end().get();
+    Long idleSeconds = end.till() ? null
+        : Long.valueOf((pos ? settings.posIdleTimeout() : settings.idleTimeout()).toSeconds());
+    return new SessionResponse(end.expiresAt(), idleSeconds, loaded.user().get(),
         loaded.companies().companies(), loaded.companies().defaultCompanyId(), loaded.language().code());
   }
 

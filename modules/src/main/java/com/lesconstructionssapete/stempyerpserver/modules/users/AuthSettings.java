@@ -20,9 +20,14 @@ import com.lesconstructionssapete.stempyerpserver.platform.config.Settings;
  * @param posIdleTimeout  a POS session unused for this long ends
  *                        (docs/ARCHITECTURE.md §37.6); at most idleTimeout,
  *                        so it ends no later than its account session
+ * @param tillLifetime    how long a store account's session lasts from the
+ *                        first employee's sign-in with it on a till (§37.8),
+ *                        used or not: it has no idle timeout
  */
 public record AuthSettings(Duration idleTimeout, Duration maxLifetime, int maxFailedLogins, Duration lockout,
-    Duration permissionCacheTtl, Duration posIdleTimeout) {
+    Duration permissionCacheTtl, Duration posIdleTimeout, Duration tillLifetime) {
+
+  public static final Duration DEFAULT_TILL_LIFETIME = Duration.ofDays(90);
 
   /** The POS idle timeout: 30 minutes, or the account's if that is shorter. */
   public static final Duration DEFAULT_POS_IDLE_TIMEOUT = Duration.ofMinutes(30);
@@ -32,7 +37,7 @@ public record AuthSettings(Duration idleTimeout, Duration maxLifetime, int maxFa
       Duration permissionCacheTtl) {
     this(idleTimeout, maxLifetime, maxFailedLogins, lockout, permissionCacheTtl,
         idleTimeout == null || idleTimeout.compareTo(DEFAULT_POS_IDLE_TIMEOUT) >= 0 ? DEFAULT_POS_IDLE_TIMEOUT
-            : idleTimeout);
+            : idleTimeout, DEFAULT_TILL_LIFETIME);
   }
 
   public AuthSettings {
@@ -50,6 +55,10 @@ public record AuthSettings(Duration idleTimeout, Duration maxLifetime, int maxFa
     if (posIdleTimeout.isNegative() || posIdleTimeout.isZero() || posIdleTimeout.compareTo(idleTimeout) > 0) {
       throw new IllegalArgumentException("need 0 < posIdleTimeout <= idleTimeout");
     }
+    Objects.requireNonNull(tillLifetime, "tillLifetime");
+    if (tillLifetime.isNegative() || tillLifetime.isZero()) {
+      throw new IllegalArgumentException("tillLifetime must be > 0");
+    }
     if (maxFailedLogins < 1) {
       throw new IllegalArgumentException("maxFailedLogins must be >= 1");
     }
@@ -65,7 +74,8 @@ public record AuthSettings(Duration idleTimeout, Duration maxLifetime, int maxFa
         s.getDuration("auth.login.lockout", d.lockout()),
         s.getDuration("auth.permissions.cacheTtl", d.permissionCacheTtl()),
         s.getDuration("auth.posSession.idleTimeout",
-            idle.compareTo(DEFAULT_POS_IDLE_TIMEOUT) >= 0 ? DEFAULT_POS_IDLE_TIMEOUT : idle));
+            idle.compareTo(DEFAULT_POS_IDLE_TIMEOUT) >= 0 ? DEFAULT_POS_IDLE_TIMEOUT : idle),
+        s.getDuration("auth.tillSession.maxLifetime", d.tillLifetime()));
   }
 
   /**

@@ -7,7 +7,22 @@ keeps it).
 
 ---
 
-## 2026-12-23 (latest): paid in and out by reason, the drawer's kick, slips and printed reports
+## 2026-12-23 (latest): the store account stays signed in on a till
+
+Client ask "Store account session on a till". Contract in API_GUIDE §13i ("The store account's session on a till") and §4.
+
+- **At the first PIN sign-in**, not at the login, the account's session becomes the till's: 90 days, no idle timeout.
+  "Stay signed in" works as it is; no `X-Device-Key` is needed at `POST /auth/login`.
+- **`idleTimeoutSeconds` can be null** in `GET /auth/session` (none): `bridge.ts` types it `number`. `expiresAt` says when
+  the store password will next be needed, there and in the sign-in's answer.
+- **From then on the account's token needs the till's `X-Device-Key`** on every route but `GET /auth/session` and
+  `POST /auth/logout`, else `403 DEVICE_NOT_PAIRED`; so that code no longer comes from the POS routes only. The client
+  already sends the key whenever a company is chosen.
+- **It works in the till's company only**: `403 COMPANY_ACCESS_DENIED` in another. Don't offer the company switch there.
+- **It ends with the pairing**: unpairing, pairing again or disabling the workstation answers `401 SESSION_INVALID`, as
+  does disabling the store account.
+
+## 2026-12-23: paid in and out by reason, the drawer's kick, slips and printed reports
 
 Client asks "Paid in and paid out" and "Drawer kick and slips". Contract in API_GUIDE §13k, §13e and §13n.
 

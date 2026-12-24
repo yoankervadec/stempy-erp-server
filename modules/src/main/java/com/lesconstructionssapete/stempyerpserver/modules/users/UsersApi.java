@@ -29,7 +29,8 @@ public interface UsersApi {
    * Opens a POS session under the live account session with this token
    * (docs/ARCHITECTURE.md §37.6), in the caller's transaction: it expires
    * with the account session, and replaces the account session's other POS
-   * sessions. The caller checked everything else (the store account, the
+   * sessions. The first one binds the account session to the workstation,
+   * for AuthSettings.tillLifetime and without an idle timeout (§37.8). The caller checked everything else (the store account, the
    * workstation, the employee's PIN).
    *
    * @throws com.lesconstructionssapete.stempyerpserver.platform.error.UnauthenticatedException
@@ -46,8 +47,8 @@ public interface UsersApi {
 
   /**
    * Ends the live POS sessions opened on these workstations of the company,
-   * in the caller's transaction: devices calls it when a workstation's key
-   * changes (paired again, or unpaired), so no POS session follows the
+   * and the account sessions bound to them (§37.8), in the caller's transaction: devices calls it when a workstation's key
+   * changes (paired again, or unpaired), so no session follows the
    * workstation to another computer.
    */
   void endPosSessionsAt(UnitOfWork uow, long companyId, Collection<Long> workstationIds);

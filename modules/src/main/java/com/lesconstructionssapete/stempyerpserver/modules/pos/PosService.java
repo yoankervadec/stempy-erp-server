@@ -75,6 +75,7 @@ public class PosService implements EmployeeAccess {
    *
    * On success: a POS session (UsersApi.openPosSession, replacing the
    * account session's earlier one), POS_SIGNED_IN on the employee's history.
+   * The first one binds the account's session to this till (§37.8).
    *
    * @param accountToken the store account's session token
    * @param deviceKey    X-Device-Key as sent, or null
@@ -166,16 +167,27 @@ public class PosService implements EmployeeAccess {
   @Override
   public Optional<Set<String>> posPermissions(long userId, long companyId, long employeeId, long workstationId) {
     return uowFactory.executeReadOnly(uow -> {
-      Optional<Long> store = devices.workstationById(uow, companyId, workstationId)
-          .filter(PairedWorkstation::isEnabled).map(PairedWorkstation::siteId);
-      if (store.isEmpty() || devices.storeAccount(uow, companyId, userId)
-          .filter(a -> a.isEnabled() && a.siteId() == store.get()).isEmpty()
-          || !users.isActiveMember(uow, companyId, userId)) {
+      Optional<Long> store = tillStore(uow, userId, companyId, workstationId);
+      if (store.isEmpty()) {
         return Optional.<Set<String>>empty();
       }
       Set<String> permissions = staff.posPermissions(uow, companyId, employeeId, store.get());
       return permissions.contains(SIGN_IN) ? Optional.of(permissions) : Optional.<Set<String>>empty();
     });
+  }
+
+  @Override
+  public boolean tillAllowed(long userId, long companyId, long workstationId) {
+    return uowFactory.executeReadOnly(uow -> tillStore(uow, userId, companyId, workstationId).isPresent());
+  }
+
+  /** The workstation's store, when this account may work there: empty for the reasons of posPermissions. */
+  private Optional<Long> tillStore(UnitOfWork uow, long userId, long companyId, long workstationId) {
+    return devices.workstationById(uow, companyId, workstationId)
+        .filter(PairedWorkstation::isEnabled).map(PairedWorkstation::siteId)
+        .filter(store -> devices.storeAccount(uow, companyId, userId)
+            .filter(a -> a.isEnabled() && a.siteId() == store).isPresent()
+            && users.isActiveMember(uow, companyId, userId));
   }
 
   private static PosSignIn.SignedInEmployee signedIn(PosEmployee e) {

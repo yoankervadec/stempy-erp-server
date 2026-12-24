@@ -8,8 +8,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.SessionRepositor
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
 /**
- * Ends the live POS sessions opened on these workstations of a company
- * (docs/ARCHITECTURE.md §37.6): their key changed, so no session opened
+ * Ends the live POS sessions opened on these workstations of a company, and
+ * the account sessions bound to them (docs/ARCHITECTURE.md §37.6, §37.8): their key changed, so no session opened
  * before may follow the workstation to another computer. Returns how many
  * ended.
  */
@@ -28,6 +28,6 @@ public class EndWorkstationPosSessionsOperation
   @Override
   public Integer execute(UnitOfWork uow, Input in) {
     return in.workstationIds().isEmpty() ? 0
-        : sessions.revokePosSessionsAt(uow, in.companyId(), in.workstationIds(), in.now());
+        : sessions.revokeSessionsAt(uow, in.companyId(), in.workstationIds(), in.now());
   }
 }

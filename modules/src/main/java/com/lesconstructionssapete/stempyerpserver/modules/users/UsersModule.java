@@ -194,7 +194,7 @@ public class UsersModule implements ERPModule {
 
     serviceRegistry.register(SessionAuthenticator.class,
         new SessionService(uowFactory, new ResolveSessionOperation(sessions, settings),
-            new RevokePosSessionOperation(sessions), clock));
+            new RevokePosSessionOperation(sessions), new RevokeSessionOperation(sessions), clock));
     serviceRegistry.register(CompanyAccess.class, companyAccess);
     serviceRegistry.register(UsersApi.class, new UsersApiService(authService, authorization,
         new FindRoleGrantsOperation(accounts), new CheckActiveMemberOperation(accounts),

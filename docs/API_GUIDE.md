@@ -144,7 +144,8 @@ For a client that kept its token across a restart ("Stay signed in"): the `POST 
 }
 ```
 
-- Same fields and shapes as the login's. `expiresAt` is the session's, unchanged since the login; like any request, this one counts as use for the idle timeout.
+- Same fields and shapes as the login's. `expiresAt` is the session's, unchanged since the login (but for a till's, below); like any request, this one counts as use for the idle timeout.
+- **A store account's session on a till** (§13i) has `idleTimeoutSeconds` null: it never idles out, and `expiresAt` is when the store password will next be asked for. This route and `POST /auth/logout` are the only ones it may call without its `X-Device-Key`.
 - `companies` is the list as it is now: a company added since the sign-in (§12b) shows without signing in again.
 - An ended session is `401 SESSION_INVALID`, no token `401 UNAUTHENTICATED`: show the sign-in form and drop the kept token.
 
@@ -1831,7 +1832,7 @@ X-Device-Key: Qm9...
 }
 ```
 
-- The token is shown only here (`Cache-Control: no-store`). Keep the account's token too: the POS session runs under it.
+- The token is shown only here (`Cache-Control: no-store`). Keep the account's token too: the POS session runs under it, and so ends with it (`expiresAt`).
 - `employeeNo` is matched case aside. Each sign-in on the same account session replaces the POS session before it.
 - Audited as `POS_SIGNED_IN` on the employee, with the workstation.
 - `employee.limits` (since 4f) are the POS role's (§13f, §13o): ask for an approval before sending what is above them. `unlimited` for a role with `allPermissions`.
@@ -1849,6 +1850,15 @@ Refused, in this order:
 | 20 failures on this workstation, or 5 for this staff ID on any workstation, in 15 minutes | `429 LOGIN_RATE_LIMITED` |
 | An unknown or disabled employee, no PIN or a wrong one, not allowed at this store, or no POS role giving `pos.sale.make` | `401 INVALID_CREDENTIALS` (nothing says which) |
 
+### The store account's session on a till
+
+Since 2026-12-23, the first successful sign-in with an account session binds that session to the workstation, so the store password isn't asked for every morning:
+
+- It lasts 90 days from that sign-in (`auth.tillSession.maxLifetime`), used or not: no idle timeout. Later sign-ins don't push the end back. Read `expiresAt` in the sign-in's answer or in `GET /auth/session`. Before the first sign-in it is an ordinary session (8 hours idle, 7 days at most).
+- Its token then works **only with that workstation's `X-Device-Key`**, on every route: `403 DEVICE_NOT_PAIRED` without it or with another's (the session stays: send the right key). Only `GET /auth/session` and `POST /auth/logout` do without, so a client can restore a kept token before it knows the company.
+- Its company is the till's: another `X-Company-Id` is `403 COMPANY_ACCESS_DENIED`.
+- It ends (`401 SESSION_INVALID`, show the sign-in form) when the workstation is paired again, unpaired, disabled, or moved to another store; when the store account is disabled or moved, or the user loses access to the company; and like any session, at logout, when the user is disabled or their password is set. An ended session stays ended.
+
 ### Requests with a POS token
 
 Send the POS token as `Authorization: Bearer`, **with the same `X-Device-Key`**, on every request:
@@ -1857,7 +1867,7 @@ Send the POS token as `Authorization: Bearer`, **with the same `X-Device-Key`**,
 - Its company is the session's; another `X-Company-Id` is `403 COMPANY_ACCESS_DENIED`.
 - Without the key, or with another computer's: `403 DEVICE_NOT_PAIRED`. The session stays: send the right key.
 - It ends (`401 SESSION_INVALID`, sign the employee in again) after 30 minutes without use, when the account session ends, at sign-out, and as soon as the employee may no longer sign in there: disabled, POS role gone, disabled or no longer giving `pos.sale.make`, no longer at that store; or the workstation disabled or moved, the store account disabled, the account's access to the company disabled. An ended session stays ended: undoing the cause doesn't bring it back. Using it keeps the account session alive.
-- Pairing the workstation again, or unpairing it (§13h), ends the POS sessions opened on it: a POS token never follows a workstation to another computer.
+- Pairing the workstation again, or unpairing it (§13h), ends the POS sessions opened on it and the store account's session there: no token ever follows a workstation to another computer.
 
 ### `GET /pos/session`
 

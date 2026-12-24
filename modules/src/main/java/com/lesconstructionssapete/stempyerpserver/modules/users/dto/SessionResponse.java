@@ -8,7 +8,10 @@ import java.util.List;
  * that kept its token across a restart ("Stay signed in"). Same fields, same
  * shapes as {@link LoginResponse}, computed now: a company added since the
  * sign-in is listed.
+ *
+ * @param idleTimeoutSeconds null for a till's account session, which has none
+ *                           (docs/ARCHITECTURE.md §37.8)
  */
-public record SessionResponse(Instant expiresAt, long idleTimeoutSeconds, UserProfile user,
+public record SessionResponse(Instant expiresAt, Long idleTimeoutSeconds, UserProfile user,
     List<CompanySummary> companies, Long defaultCompanyId, String language) {
 }
