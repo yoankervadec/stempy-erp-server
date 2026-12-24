@@ -7,19 +7,7 @@ keeps it).
 
 ---
 
-## 2026-12-23 (latest): discount limits and approvals at the till
-
-Client asks "Approved discount refused on a scan" and "Approval on scans". Contract in API_GUIDE §13l and §13o.
-
-- **Fixed**: a discount in percent is compared as given, so an approved 20 % no longer comes back as
-  `APPROVAL_REQUIRED` when the cents round up; one in dollars may be what the limit rounds to. Lines, the cart and
-  back-office invoices alike.
-- **Fixed**: in an exchange, the cart's discount is counted on the sale lines only, not on the total less the returns.
-- **`approval` on `POST /pos/carts/{id}/scans` and `/resume`**, as on the `PATCH`. Both can answer `422
-  APPROVAL_REQUIRED` when a price dropped since the discount was approved: ask for the supervisor and send the same
-  request again. A refused resume leaves the cart suspended.
-
-## 2026-12-23: editing customer orders (step 9f2)
+## 2026-12-23 (latest): editing customer orders (step 9f2)
 
 POS step 9f2. Full contract in API_GUIDE §13y ("Editing an open order"); design in ARCHITECTURE §33.15 step 9f2.
 
@@ -155,19 +143,6 @@ POS step 9b1. Full contract in API_GUIDE §13 ("Sales orders"); design in ARCHIT
   `backorder` and `status` (`PENDING` shown as "waiting" for up to a minute after a save, then `RESERVED` or
   `BACKORDERED`). Refresh it after a save rather than expecting the answer in the save's response.
 
-## 2026-12-23: reservations (step 9a)
-
-POS step 9a, the first part of customer orders. Full contract in API_GUIDE §13c ("Reservations"); design in
-ARCHITECTURE §30.5 and §33.15 step 9a.
-
-- **Two read-only lists** (permission `inventory.reservation.read`), on the generic list and record screens:
-  `/inventory/demands` (what each order line wants, and its status: `PENDING` shown as "waiting", `RESERVED`,
-  `BACKORDERED`) and `/inventory/reservations` (what each line holds). The client writes nothing here: documents
-  say what they want as they are saved, from step 9b, and a server job allocates every minute.
-- **Availability** (`/inventory/availability`, the cart's warnings): `reserved` is now real, so `available` drops as
-  orders hold stock. The response shape doesn't change.
-- **A new warning, `RESERVED_STOCK_TAKEN`**, comes with step 9b's postings. Nothing to build yet.
-
 ## 2026-12-22: tax exemptions at the till (step 8b)
 
 POS step 8b, on top of 8a below. Full contract in API_GUIDE §13t (and §13l, §13n, §13k); design in ARCHITECTURE
@@ -185,20 +160,6 @@ POS step 8b, on top of 8a below. Full contract in API_GUIDE §13t (and §13l, §
   `{name, number, holder}`.
 - **X and Z reports**: `sales.taxExempt {transactions, total}` (total before tax) is new; print it under the sales if
   the report screen lists them.
-
-## 2026-12-22: tax exemptions in the back office (step 8a)
-
-POS step 8a. Full contract in API_GUIDE §13g ("Tax exemptions"); design in ARCHITECTURE §19.7 and §33.15 step 8a.
-
-- **A new resource** `/tax/exemption-types` (generic screens from `/meta`): code, name, the four taxes it takes off,
-  whether a certificate number is required. The `ca-tax` profile seeds `FIRST_NATIONS` and `EXPORT`.
-- **Customers** have a "Tax exemption" section: type (a picker), certificate number, expiry date.
-- **Invoices and credit notes** have a "Tax exemption" section: type, number, holder. A draft fills it from the
-  customer by itself and recalculates the taxes as usual; nothing to do in the client beyond showing the fields.
-  Posting errors to show on their fields: `taxExemptionNumber: REQUIRED`, `taxExemptionCode: TAX_EXEMPTION_DISABLED`,
-  `TAX_EXEMPTION_EXPIRED`, `CREDIT_EXEMPTION_MISMATCH`.
-- **A new report** `salesTaxExemptions` (from `/meta`, generic report screen): the period's exempt documents, each
-  row opening its posted invoice.
 
 ## 2026-12-22: payments on account at the till (step 7d)
 
@@ -269,25 +230,10 @@ POS step 7c1. Full contract in API_GUIDE §13s (and §13j, §13m, §13n); design
   otherwise). The store may print two copies, one for the customer to sign and keep at the counter: the second is
   a COPY, which needs `pos.receipt.reprint` or an approval as today.
 
-## 2026-12-22: receipt printing, the server writes the bytes
+## 2026-12-22: receipt printing, setting up the Mac
 
-The first printer is here: an Epson TM-T88V on USB to the Mac. Full contract in API_GUIDE §13n and §13h; design in
-ARCHITECTURE §33.14. **This replaces the printing plan of 2026-12-16 below**: the app no longer turns
-`layout.elements` into ESC/POS, encodes accents or decides on the drawer. It is a pipe.
+The client prints (API_GUIDE §13n and §13h); what stays here is the setup of a computer with an Epson TM-T88V on USB.
 
-- **The print answer** (`POST /pos/carts/{id}/receipts`) now carries `escpos` (the whole job, base64) and
-  `printer` (`{queue, address}`, one of them set, or null). Decode `escpos` and send the bytes as they are:
-  - `printer.queue`: in the main process, `spawn('lp', ['-d', queue, '-o', 'raw'])` and write the bytes to its stdin
-    (never through a shell: the queue name is data). Exit code 0 means queued; anything else, show `stderr` and
-    offer to retry with the same `Idempotency-Key` (the same print, no copy).
-  - `printer.address`: open a TCP socket to `host:port`, write the bytes, close it.
-  - `null`: no printer on this workstation, show `layout.plain` in a monospace preview as today.
-  - The drawer opens from the bytes when the server says so; the app does nothing for it.
-- **A "Test printer" button** on the workstation's own screen (or in the app's settings once paired):
-  `POST /devices/workstations/current/test-print` answers `{printer, columns, plain, escpos}`, sent the same way.
-  The ruler on the paper must fit on one line; if it wraps, the workstation's `receiptPrinterWidth` is wrong.
-- **Workstation fields**: `receiptPrinterQueue` (new, the queue's name on that Mac, never with an address) and the
-  width `MM_80_512` (80 mm, 42 columns: the TM-T88V). Both come through `/meta` like the others.
 - **Setting up the Mac, once** (for the setup notes, not the app): a print queue whose driver is never used.
   macOS 26 refuses to create a raw queue (`lpadmin -m raw`: "Raw queues are no longer supported on
   macOS"), so the queue takes any driver that ships with macOS; the app sends its jobs with `-o raw`, which
@@ -418,28 +364,6 @@ POS step 6b. Full contract in API_GUIDE §13l (cart, scans, catalog), §13q (ret
 - **Back-office invoices and credit notes**: a product line takes the sales unit when it names none, may name any
   sellable unit (same refusals), and is priced through the price unit; a line crediting an invoice line keeps that
   line's unit (`UNIT_AS_SOLD`).
-
-## 2026-12-18: units with conversions, master data (step 6a)
-
-Not a roadmap ask: the master data units are counted in, for every module (ARCHITECTURE §33.17, §33.15 step 6a;
-API_GUIDE §5). Lines don't use it yet: the POS and back-office sales lines take it at 6b, inventory journals and price
-changes at 6c, so nothing changes on a cart or an invoice today.
-
-- **Units of measure** gain `decimals` (0 to 4, default 0): how many decimals a quantity in the unit may have.
-- **Products are documents now**: same routes and bodies as before, plus `GET /masterdata/products/new`,
-  `POST .../calculate`, and a `units` collection read and written with the product (`/meta` declares it editable,
-  like an employee's stores). A line is a unit and its ratio to the stock unit: `unitOfMeasureId`, `unitQuantity`,
-  `stockQuantity` ("16 FBM = 3 UN"), `isSellable`, `isPurchasable`. Errors on `units[i].unitOfMeasureId`:
-  `STOCK_UNIT`, `DUPLICATE_UNIT`; on `units`: `UNIT_IN_USE` (with `barcode`). An update event's `fields` now lists
-  only what really changed.
-- **Two new product fields**, in a new "Units" section with the stock unit (`unitOfMeasureId`, now labelled "Stock
-  unit"): `salesUnitId` and `priceUnitId` (in "Pricing"), each the stock unit when left out, refused with
-  `NOT_A_PRODUCT_UNIT` or `NOT_SELLABLE`. `priceUnitId` is chosen on create and then always in `_meta.locked`;
-  `unitOfMeasureId` joins `type` there once the product has moved stock. A new product priced per board foot needs
-  its FBM line in the same `POST`, which the document form already does.
-- **Barcodes** gain `unitOfMeasureId` (null: the sales unit), in the product's barcodes collection too; `quantity` is
-  now "Quantity per scan" of that unit. `GET /masterdata/products/lookup` answers `unitOfMeasureId` (the barcode's,
-  else the sales unit).
 
 ## 2026-12-17: price adjustments and past prices
 
@@ -637,36 +561,6 @@ the POS session's token and the `X-Device-Key`:
 - A warning `CASH_DRAWER_NOT_WIRED` on open: the workstation has no drawer wired, open it by hand.
 - Back office: `posSession` at `/pos/sessions` and `posCashMovement` at `/pos/cash-movements` (generic read-only
   screens, `posAdmin.session.read`), with a "Report" action calling `GET /pos/sessions/{id}/report`.
-
-## 2026-12-14: POS setup screens
-
-POS step 4a. Full contract in API_GUIDE §13j, design in ARCHITECTURE §33.15 step 4a. Four new resources, all generic
-entity screens with their layouts in `/meta`, nothing custom:
-
-- **`posSetup`** at `/pos/setup`: one record per company (open the existing one, like the sales setup).
-- **`tenderType`** at `/pos/tender-types`: list sorted by `sortOrder`; `kind` is fixed after create.
-- **`posStore`** at `/pos/stores` and **`posRegister`** at `/pos/registers`. A register's `workstationId` would be
-  easier as a lookup filtered to the store's site; today the server answers `WORKSTATION_OF_ANOTHER_STORE`.
-- Permissions are `posAdmin.*` (user roles), not `pos.*` (POS roles): a navigation group "POS setup" in the back
-  office.
-- The `pos` setup profile now appears in the create-company and apply-profiles screens (it pulls in `ca-accounts`).
-
-## 2026-12-14: sales invoices move stock
-
-Inventory step 6. Full contract in API_GUIDE §13 (Drafts, Posting, Credit notes), design in ARCHITECTURE §30.11 step 6.
-Nothing to change for the client to keep working: every new field is in `/meta` and the layouts already. What to
-check on the invoice screen:
-
-- **`locationId`** on the invoice header (section `general`): where its stock leaves from, a credit note's where it
-  comes back to. A new invoice gets the sales setup's new **`defaultLocationId`** (setup section `stock`); a new credit
-  note of an invoice gets the invoice's. Warning `locationId: LOCATION_REQUIRED` while an inventory line has none.
-- **Credit note lines**: `creditedLineId` (a lookup among the credited invoice's lines would help: today it is a plain
-  id field) and `returnToStock` (checkbox, default checked; unchecked credits money only). Naming `creditedLineId`
-  fills the product, description, unit, tax category and price on `calculate`. Warning `RETURN_EXCEEDS_SOLD` on the
-  quantity.
-- **Posted lines** show `costAmount` (only with `masterdata.product.field.cost.read`) and `inventoryEntryId`.
-- New refusals when posting: `422` on `locationId` and `lines[i].quantity`, `409 INVENTORY_SETUP_INCOMPLETE`,
-  `409 INSUFFICIENT_STOCK`, `409 NO_COST`; shown like the other posting refusals.
 
 ## 2026-12-11: creating companies
 
