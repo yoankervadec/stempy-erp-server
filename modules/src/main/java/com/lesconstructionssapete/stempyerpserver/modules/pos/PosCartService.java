@@ -347,7 +347,7 @@ public class PosCartService {
   }
 
   /**
-   * POST /pos/carts/{id}/scans {"scans": [{code, quantity}]}: what the till
+   * POST /pos/carts/{id}/scans {"scans": [{code, quantity}], approval}: what the till
    * scanned since its last write, in one request (scan coalescing, §33.17).
    * Each code is a barcode (its quantity multiplies the scan's) or a product
    * number. A scan of a product already on a line of the same unit with no
@@ -359,13 +359,25 @@ public class PosCartService {
    * scans[i].quantity: TOO_MANY_DECIMALS, more decimals than the unit
    * allows) and the others are added. No version: scans add to whatever the cart is.
    * With an Idempotency-Key, a retry answers the cart as it is now and the
-   * first request's refusals, adding nothing.
+   * first request's refusals, adding nothing. An approval, as on a PATCH:
+   * a price that dropped since can make a discount already on the cart ask
+   * for one (422 APPROVAL_REQUIRED, nothing added).
    */
   public Scanned scan(RequestContext rc, String deviceKey, long id, JsonNode body, String idempotencyHeader) {
-    List<CartForms.Scan> scans = CartForms.scans(body);
+    CartForms.Scans form = CartForms.scans(body);
+    try {
+      return scan(rc, deviceKey, id, form, Idempotency.hash(TillApprovals.withoutApproval(body)), idempotencyHeader);
+    } finally {
+      if (form.approval() != null) {
+        form.approval().wipe();
+      }
+    }
+  }
+
+  private Scanned scan(RequestContext rc, String deviceKey, long id, CartForms.Scans form, String hash,
+      String idempotencyHeader) {
     IdempotencyKey key = IdempotencyKey.fromHeader(rc.companyId(), rc.userId(), SCAN_SCOPE + "." + id,
         idempotencyHeader);
-    String hash = Idempotency.hash(body);
     record Result(List<FieldError> rejected, List<FieldError> warnings, boolean replayed) {
     }
     Result result = uowFactory.execute(uow -> {
@@ -378,12 +390,12 @@ public class PosCartService {
       Till till = tills.till(uow, rc, deviceKey, false);
       StoredCart cart = editable(uow, rc, till, id);
       List<FieldError> rejected = new ArrayList<>();
-      List<Map<String, Object>> lines = merge(uow, rc, cart, scans, rejected);
+      List<Map<String, Object>> lines = merge(uow, rc, cart, form.scans(), rejected);
       List<FieldError> warnings = List.of();
       if (lines != null) {
         CartState before = state(uow, rc, id);
         warnings = documents.update(uow, rc, document, id, body(cart.version(), lines));
-        checkApprovals(uow, rc, till, id, null, before, null);
+        checkApprovals(uow, rc, till, id, null, before, form.approval());
       }
       if (key != null) {
         idempotency.complete(uow, key, writeErrors(rejected));
@@ -740,13 +752,27 @@ public class PosCartService {
   }
 
   /**
-   * POST /pos/carts/{id}/resume: a suspended cart of the store, or a saved
+   * POST /pos/carts/{id}/resume {approval}: a suspended cart of the store, or a saved
    * quote of any store (§33.15 step 9c: it moves to this one), becomes the
    * till's register's open cart, in its open session (409 NO_OPEN_SESSION,
    * CART_ALREADY_OPEN, CART_NOT_SUSPENDED), priced again at today's prices,
-   * but for a quote's quoted lines.
+   * but for a quote's quoted lines. A price that dropped since can make a
+   * discount ask for an approval again: 422 APPROVAL_REQUIRED, the cart
+   * still suspended, until the request comes with one.
    */
-  public Map<String, Object> resume(RequestContext rc, String deviceKey, long id) {
+  public Map<String, Object> resume(RequestContext rc, String deviceKey, long id, JsonNode body) {
+    TillApprovals.Approval approval = CartForms.resume(body);
+    try {
+      return resume(rc, deviceKey, id, approval);
+    } finally {
+      if (approval != null) {
+        approval.wipe();
+      }
+    }
+  }
+
+  private Map<String, Object> resume(RequestContext rc, String deviceKey, long id,
+      TillApprovals.Approval approval) {
     List<FieldError> warnings = uowFactory.execute(uow -> {
       Till till = tills.till(uow, rc, deviceKey, true);
       long sessionId = tills.openSession(uow, rc, till.register(), false).id();
@@ -768,7 +794,7 @@ public class PosCartService {
       }
       CartState before = state(uow, rc, id);
       List<FieldError> w = documents.update(uow, rc, document, id, body(resumed.version(), lines));
-      checkApprovals(uow, rc, till, id, null, before, null); // what was saved stays: an override at a higher list price too
+      checkApprovals(uow, rc, till, id, null, before, approval); // what was saved stays: an override at a higher list price too
       return w;
     });
     return answer(rc, id, warnings);

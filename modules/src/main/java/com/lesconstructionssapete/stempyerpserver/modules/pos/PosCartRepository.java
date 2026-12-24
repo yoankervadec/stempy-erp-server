@@ -252,13 +252,14 @@ public class PosCartRepository {
             PosTransactionLine.QUANTITY.get(l), PosTransactionLine.LIST_PRICE.get(l),
             PosTransactionLine.UNIT_PRICE.get(l), PosTransactionLine.DISCOUNT_PERCENT.get(l),
             PosTransactionLine.LINE_AMOUNT.get(l), PosTransactionLine.ORDER_DISCOUNT_AMOUNT.get(l),
-            PosTransactionLine.APPROVED_BY_EMPLOYEE_ID.get(l), PosTransactionLine.PRICE_DATE.get(l) != null))
+            PosTransactionLine.APPROVED_BY_EMPLOYEE_ID.get(l), PosTransactionLine.PRICE_DATE.get(l) != null,
+            PosTransactionLine.REPLACES_ORDER_LINE_ID.get(l) != null))
         .toList();
     return Jdbc.queryFirst(uow, """
-        SELECT c.code, t.subtotal, t.order_discount_total, t.discount_percent, t.discount_approved_by_employee_id
+        SELECT c.code, t.order_discount_total, t.discount_percent, t.discount_approved_by_employee_id
         FROM pos_transactions t JOIN currencies c ON c.company_id = t.company_id AND c.id = t.currency_id
         WHERE t.company_id = ? AND t.id = ? AND t.deleted_at IS NULL""",
-        rs -> new CartLimits.CartState(rs.getString("code"), rs.getBigDecimal("subtotal"),
+        rs -> new CartLimits.CartState(rs.getString("code"),
             rs.getBigDecimal("order_discount_total"), rs.getBigDecimal("discount_percent"),
             rs.getObject("discount_approved_by_employee_id", Long.class), lines),
         companyId, id);

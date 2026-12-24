@@ -24,8 +24,10 @@ import com.lesconstructionssapete.stempyerpserver.shared.UnitConversion;
  * percent below it, negative above), and, when discounted or overridden, a
  * net unit price below the product's unit cost (BELOW_COST; a line at a past
  * price is checked too, at its list price: §33.10, step 5c); the cart asks
- * for its discount (DOCUMENT_DISCOUNT, in percent of the lines' amounts after
- * their own discounts). As in the back office (§32.9 step 3), what was saved
+ * for its discount (DOCUMENT_DISCOUNT, in percent of the sale lines' amounts
+ * after their own discounts: what is brought back doesn't count). A discount
+ * given as a percentage is compared as given, one given as an amount up to
+ * its rounding (Discounts.Taken). As in the back office (§32.9 step 3), what was saved
  * stays while it doesn't grow: a line of the same product at a unit price no
  * lower and a discount no larger in percent (so more units at the same
  * percentage keep it), the cart's discount no larger in percent. A kept
@@ -43,21 +45,38 @@ public final class CartLimits {
 
   /**
    * A line as saved: its id, product, unit and its conversion to the stock
-   * unit, prices, discount and amounts, who approved it, and whether its
-   * list price is a past one (§33.10).
+   * unit, prices, discount and amounts, who approved it, whether its list
+   * price is a past one (§33.10), and whether it replaces an order's line:
+   * the cart's discount isn't spread over it (§33.15 step 9f2).
    */
   public record LineState(long id, long productId, long unitOfMeasureId, UnitConversion conversion,
       BigDecimal quantity, BigDecimal listPrice, BigDecimal unitPrice, BigDecimal discountPercent,
-      BigDecimal lineAmount, BigDecimal orderDiscountAmount, Long approvedByEmployeeId, boolean pastPrice) {
+      BigDecimal lineAmount, BigDecimal orderDiscountAmount, Long approvedByEmployeeId, boolean pastPrice,
+      boolean replacement) {
   }
 
   /** The cart as saved, in its currency (the base one). */
-  public record CartState(String currencyCode, BigDecimal subtotal, BigDecimal orderDiscountTotal,
-      BigDecimal discountPercent, Long discountApprovedByEmployeeId, List<LineState> lines) {
+  public record CartState(String currencyCode, BigDecimal orderDiscountTotal, BigDecimal discountPercent,
+      Long discountApprovedByEmployeeId, List<LineState> lines) {
   }
 
-  /** One thing asked: its kind, its value (a percentage; the net unit price for BELOW_COST) and its field. */
-  record Ask(Limits.Kind kind, BigDecimal value, String path) {
+  /**
+   * One thing asked: its kind, its value (a percentage; the net unit price
+   * for BELOW_COST), its field, and the discount it is (null: not one).
+   */
+  record Ask(Limits.Kind kind, BigDecimal value, String path, Discounts.Taken discount) {
+
+    Ask(Limits.Kind kind, BigDecimal value, String path) {
+      this(kind, value, path, null);
+    }
+
+    static Ask of(Limits.Kind kind, Discounts.Taken discount, String path) {
+      return new Ask(kind, discount.percent(), path, discount);
+    }
+
+    boolean coveredBy(Limits limits) {
+      return limits.covers(kind, value) || discount != null && discount.within(limits.limit(kind));
+    }
   }
 
   /**
@@ -72,7 +91,7 @@ public final class CartLimits {
 
     /** What these limits don't cover. */
     List<Ask> beyond(Limits limits) {
-      return asks.stream().filter(a -> !limits.covers(a.kind(), a.value())).toList();
+      return asks.stream().filter(a -> !a.coveredBy(limits)).toList();
     }
   }
 
@@ -93,11 +112,11 @@ public final class CartLimits {
       LineState l = after.lines().get(i);
       String at = CartCalculationService.LINES + "[" + i + "].";
       List<Ask> asks = new ArrayList<>();
-      BigDecimal gross = gross(after.currencyCode(), l);
-      BigDecimal net = l.lineAmount().add(l.orderDiscountAmount());
-      boolean discounted = gross.signum() > 0 && net.compareTo(gross) < 0;
+      Discounts.Taken own = lineDiscount(after.currencyCode(), l);
+      BigDecimal net = own.base().minus(own.off()).amount();
+      boolean discounted = own.base().isPositive() && own.off().isPositive();
       if (discounted) {
-        asks.add(new Ask(Limits.Kind.LINE_DISCOUNT, Discounts.percent(gross.subtract(net), gross),
+        asks.add(Ask.of(Limits.Kind.LINE_DISCOUNT, own,
             at + (l.discountPercent() != null ? PosTransactionLine.DISCOUNT_PERCENT.name()
                 : PosTransactionLine.DISCOUNT_AMOUNT.name())));
       }
@@ -120,12 +139,12 @@ public final class CartLimits {
       out.add(new Subject(l.id(), asks, kept, was == null ? null : was.approvedByEmployeeId()));
     }
     List<Ask> cart = new ArrayList<>();
-    BigDecimal percent = documentPercent(after);
-    if (percent.signum() > 0) {
-      cart.add(new Ask(Limits.Kind.DOCUMENT_DISCOUNT, percent, after.discountPercent() != null
+    Discounts.Taken discount = cartDiscount(after);
+    if (discount.off().isPositive()) {
+      cart.add(Ask.of(Limits.Kind.DOCUMENT_DISCOUNT, discount, after.discountPercent() != null
           ? PosTransaction.DISCOUNT_PERCENT.name() : PosTransaction.DISCOUNT_AMOUNT.name()));
     }
-    boolean kept = before != null && percent.compareTo(documentPercent(before)) <= 0;
+    boolean kept = before != null && discount.noMoreThan(cartDiscount(before));
     out.add(new Subject(null, cart, kept, before == null ? null : before.discountApprovedByEmployeeId()));
     return out;
   }
@@ -150,21 +169,25 @@ public final class CartLimits {
         || now.unitPrice().compareTo(was.unitPrice()) < 0) {
       return false;
     }
-    // the line's own discount: lineAmount + its share of the cart's discount is the line after it
-    BigDecimal gross = gross(currencyCode, was);
-    BigDecimal before = Discounts.percent(gross.subtract(was.lineAmount().add(was.orderDiscountAmount())), gross);
+    Discounts.Taken before = lineDiscount(currencyCode, was);
     return asks.stream().filter(a -> a.kind() == Limits.Kind.LINE_DISCOUNT)
-        .allMatch(a -> a.value().compareTo(before) <= 0);
+        .allMatch(a -> a.discount().noMoreThan(before));
   }
 
-  /** quantity x unit price, rounded to the currency. */
-  private static BigDecimal gross(String currencyCode, LineState l) {
-    return Money.of(l.unitPrice(), Currency.getInstance(currencyCode)).times(l.quantity()).rounded().amount();
+  /** The line's own discount, off quantity x unit price: lineAmount + its share of the cart's is what is left. */
+  private static Discounts.Taken lineDiscount(String currencyCode, LineState l) {
+    Currency currency = Currency.getInstance(currencyCode);
+    Money gross = Money.of(l.unitPrice(), currency).times(l.quantity()).rounded();
+    Money net = Money.of(l.lineAmount().add(l.orderDiscountAmount()), currency);
+    return new Discounts.Taken(gross.minus(net), gross, l.discountPercent());
   }
 
-  /** The cart's discount in percent of the lines before it (the subtotal is after it). */
-  private static BigDecimal documentPercent(CartState c) {
-    return Discounts.percent(c.orderDiscountTotal(), c.subtotal().add(c.orderDiscountTotal()));
+  /** The cart's discount, off the sale lines it is spread over (as CartCalculationService does). */
+  private static Discounts.Taken cartDiscount(CartState c) {
+    Currency currency = Currency.getInstance(c.currencyCode());
+    Money base = Discounts.positiveTotal(Money.zero(currency), c.lines().stream().filter(l -> !l.replacement())
+        .map(l -> Money.of(l.lineAmount().add(l.orderDiscountAmount()), currency)).toList());
+    return new Discounts.Taken(Money.of(c.orderDiscountTotal(), currency), base, c.discountPercent());
   }
 
   /** How far below the list price the unit price is, in percent (negative: above it). */

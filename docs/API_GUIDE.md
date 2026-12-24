@@ -1944,9 +1944,9 @@ The cart at the till (docs/ARCHITECTURE.md §33.4, §33.15 step 4c, §33.17). Li
 | `GET /pos/carts/quotes` | | the company's saved quotes (§13u) |
 | `GET /pos/carts/{id}` | | `{cart, warnings}`, any cart of the store |
 | `PATCH /pos/carts/{id}` | the document, with `version`; `approval` (§13o) | `{cart, warnings}` |
-| `POST /pos/carts/{id}/scans` | `{scans: [{code, quantity}]}` | `{cart, warnings, rejected}` |
+| `POST /pos/carts/{id}/scans` | `{scans: [{code, quantity}], approval}` (§13o) | `{cart, warnings, rejected}` |
 | `POST /pos/carts/{id}/suspend` | `{note, version}`, optional | `{cart, warnings}` |
-| `POST /pos/carts/{id}/resume` | | `{cart, warnings}` |
+| `POST /pos/carts/{id}/resume` | `{approval}`, optional (§13o) | `{cart, warnings}` |
 | `POST /pos/carts/{id}/void` | `{reasonCode, note, version, approval}` | `{cart, warnings}` |
 | `GET /pos/catalog?cursor=` | | a catalog page |
 
@@ -2032,8 +2032,10 @@ PATCH /pos/carts/42
 
 - A line: `discountPercent` **or** `discountAmount` (for the line) with `discountReasonCode` (an enabled `DISCOUNT` reason code); a `unitPrice` other than `listPrice` with `priceOverrideReasonCode` (an enabled `PRICE_OVERRIDE` one). The cart: `discountPercent` or `discountAmount` with `discountReasonCode`, spread over the lines (`orderDiscountAmount` on each). `lineAmount` is after both; `lineDiscountTotal` and `orderDiscountTotal` say what came off; `subtotal` and the taxes are on what is left. Refusals: `DISCOUNT_PERCENT_AND_AMOUNT`, `NOTHING_TO_DISCOUNT`, `DISCOUNT_EXCEEDS_AMOUNT`, `REQUIRED`, `UNKNOWN_REASON_CODE`.
 - **A price override stays** while its line has `priceOverrideReasonCode`, through scans and a resume that reprice the cart; set the reason to null and the line follows the list price again. A `unitPrice` equal to the list price clears the reason.
-- **Limits**: the cashier's POS role's (§13f). Above them the save is refused, nothing kept: `422 APPROVAL_REQUIRED` on each field that asks too much (`lines[i].discountPercent` or `discountAmount`, `lines[i].unitPrice` for a price below the list or a net price below cost, `discountPercent` or `discountAmount` for the cart), with `params` `what` (`LINE_DISCOUNT`, `PRICE_OVERRIDE`, `DOCUMENT_DISCOUNT`, `BELOW_COST`), `value` and `limit` in percent (no figures for `BELOW_COST`: the cost is never told). A line's discount is counted in percent of quantity x unit price, the cart's in percent of the lines after their own discounts.
+- **Limits**: the cashier's POS role's (§13f). Above them the save is refused, nothing kept: `422 APPROVAL_REQUIRED` on each field that asks too much (`lines[i].discountPercent` or `discountAmount`, `lines[i].unitPrice` for a price below the list or a net price below cost, `discountPercent` or `discountAmount` for the cart), with `params` `what` (`LINE_DISCOUNT`, `PRICE_OVERRIDE`, `DOCUMENT_DISCOUNT`, `BELOW_COST`), `value` and `limit` in percent (no figures for `BELOW_COST`: the cost is never told). A line's discount is counted in percent of quantity x unit price, the cart's in percent of the sale lines after their own discounts (what is brought back doesn't count). A discount given in percent is compared as given, whatever the cents round to; one given as an amount may be what the limit's percentage rounds to.
 - **With an approval**, the approver's limits are checked instead: what they don't cover is `APPROVAL_REQUIRED` with their limits, plus `approval: APPROVER_LIMIT_EXCEEDED` (`params.employeeNo`). Approving limits takes `pos.sale.make`.
+- **A price that dropped** since a discount was approved makes it ask again, on the next scan or when a held cart is resumed: both take an `approval` as the `PATCH` does. Refused, nothing changes: the scan isn't added, the cart stays suspended.
+- **A percentage in place of an amount** is a new discount, checked again.
 - **What was approved stays** while it doesn't grow: a line of the same product at a unit price no lower and a discount no larger in percent (more units at the same percentage keep it), the cart's discount no larger in percent. It keeps its approver; more is asked again. A line or cart discount within the cashier's own limits clears the approver.
 - **Completing** posts the discounts and overrides with their reason codes on the invoice (§13m), as a back-office invoice does.
 

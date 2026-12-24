@@ -105,6 +105,13 @@ class PosApprovalsMySqlTest {
          "locationId": %d, "quantity": "100", "unitCost": "6.00"}]}""".formatted(LocalDate.now(), plank, YARD),
         admin)));
     ok(200, send("POST", "/inventory/journals/" + journal + "/post", null, admin));
+    for (String[] p : List.of(new String[] {"R-1", "468.74"}, new String[] {"R-2", "12.99"},
+        new String[] {"R-3", "20.00"})) {
+      ok(201, send("POST", "/masterdata/products", """
+          {"productNo": "%s", "name": "%s", "type": "SERVICE", "unitAmount": "%s", "currencyId": %d,
+           "unitOfMeasureId": %d, "productCategoryId": %d, "isEnabled": true}"""
+          .formatted(p[0], p[0], p[1], cad, unit, category), admin));
+    }
   }
 
   @AfterAll
@@ -301,6 +308,88 @@ class PosApprovalsMySqlTest {
     assertFalse(row.get("discountsApproved").asBoolean());
   }
 
+  @Test
+  void anApprovedPercentageStaysWhateverTheCentsRoundTo() throws Exception {
+    Till boss = openTill();
+    Till t = signIn(boss, clerk);
+    long id = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
+    JsonNode cart = scan(t, id, "R-1");
+    cart = ok(200, patch(t, cart, "\"discountPercent\": 20, \"discountReasonCode\": \"DISC\", "
+        + approval(boss, PIN))).get("cart");
+    assertAmount("93.75", cart.get("orderDiscountTotal"));
+    // 96.35 of 481.73 is a hair more than 93.75 of 468.74: still 20 %
+    cart = scan(t, id, "R-2");
+    assertAmount("96.35", cart.get("orderDiscountTotal"));
+    assertEquals(boss.employeeId(), cart.get("discountApprovedByEmployeeId").asLong());
+    // the clerk's own 5 % is 24.09 of 481.73, 5.0007 %: within the limit, as a percentage or an amount
+    ok(200, pos("POST", CARTS + "/" + id + "/suspend", t, null));
+    id = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
+    scan(t, id, "R-1");
+    cart = scan(t, id, "R-2");
+    cart = ok(200, patch(t, cart, "\"discountPercent\": 5, \"discountReasonCode\": \"DISC\"")).get("cart");
+    assertTrue(cart.get("discountApprovedByEmployeeId").isNull());
+    cart = ok(200, patch(t, cart, "\"discountPercent\": null, \"discountAmount\": \"24.09\"")).get("cart");
+    assertEquals(List.of("discountAmount:APPROVAL_REQUIRED"), errors(patch(t, cart,
+        "\"discountAmount\": \"24.10\"")));
+  }
+
+  @Test
+  void whatIsBroughtBackDoesntCountInTheCartsDiscount() throws Exception {
+    Till boss = openTill();
+    long id = id(ok(201, pos("POST", CARTS, boss, "{}")).get("cart"));
+    JsonNode cart = scan(boss, id, "R-3");
+    // more brought back than sold: the cart's subtotal is below zero
+    cart = ok(200, pos("POST", CARTS + "/" + id + "/returns", boss,
+        "{\"lines\": [{\"code\": \"R-1\", \"quantity\": 1}]}")).get("cart");
+    Till t = signIn(boss, clerk);
+    cart = ok(200, patch(t, cart, "\"discountAmount\": \"1.00\", \"discountReasonCode\": \"DISC\"")).get("cart");
+    assertAmount("1.00", cart.get("orderDiscountTotal"));
+    HttpResponse<String> refused = patch(t, cart, "\"discountAmount\": \"10.00\"");
+    assertEquals(List.of("discountAmount:APPROVAL_REQUIRED"), errors(refused));
+    assertAmount("50.00", MySqlTestStack.json(refused).get("errors").get(0).get("params").get("value"));
+  }
+
+  @Test
+  void aPriceThatDroppedIsApprovedOnAScanAndOnAResume() throws Exception {
+    Till boss = openTill();
+    long unit = stack.idOf("units_of_measure", ACME, "UN");
+    long product = id(ok(201, send("POST", "/masterdata/products", """
+        {"productNo": "DROP", "name": "Drop", "type": "SERVICE", "unitAmount": "100.00", "currencyId": %d,
+         "unitOfMeasureId": %d, "productCategoryId": %d, "isEnabled": true}"""
+        .formatted(stack.idOf("currencies", ACME, "CAD"), unit,
+            stack.idOf("product_categories", "code", ACME, "LUMBER")), admin)));
+    Till t = signIn(boss, clerk);
+    long id = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
+    JsonNode cart = scan(t, id, "DROP");
+    ok(200, patch(t, cart, "\"lines\": [{\"id\": %d, \"discountPercent\": 20, \"discountReasonCode\": \"DISC\"}], "
+        .formatted(id(cart.get("lines").get(0))) + approval(boss, PIN)));
+
+    price(product, "90.00");
+    String scans = "{\"scans\": [{\"code\": \"DROP\"}]";
+    String path = CARTS + "/" + id;
+    assertEquals(List.of("lines[0].discountPercent:APPROVAL_REQUIRED"), errors(pos("POST", path + "/scans", t,
+        scans + "}")));
+    assertEquals(List.of("approval:INVALID_APPROVAL"), errors(pos("POST", path + "/scans", t,
+        scans + ", " + approval(boss, "0000") + "}")));
+    // the PIN is no part of the key: a retry without it is the same request
+    Map<String, String> key = Map.of(DeviceKeys.HEADER, t.key(), "Idempotency-Key", UUID.randomUUID().toString());
+    ok(200, stack.send("POST", path + "/scans", scans + ", " + approval(boss, PIN) + "}", t.token(), ACME, key));
+    cart = ok(200, stack.send("POST", path + "/scans", scans + "}", t.token(), ACME, key)).get("cart");
+    assertAmount("2", cart.get("lines").get(0).get("quantity"));
+    assertAmount("90.00", cart.get("lines").get(0).get("unitPrice"));
+    assertEquals(boss.employeeId(), cart.get("lines").get(0).get("approvedByEmployeeId").asLong());
+
+    ok(200, pos("POST", path + "/suspend", t, null));
+    price(product, "80.00");
+    assertEquals(List.of("lines[0].discountPercent:APPROVAL_REQUIRED"), errors(pos("POST", path + "/resume", t,
+        null)));
+    assertEquals("SUSPENDED", ok(200, pos("GET", path, t, null)).get("cart").get("status").asText());
+    cart = ok(200, pos("POST", path + "/resume", t, "{" + approval(boss, PIN) + "}")).get("cart");
+    assertEquals("OPEN", cart.get("status").asText());
+    assertAmount("80.00", cart.get("lines").get(0).get("unitPrice"));
+    assertEquals(boss.employeeId(), cart.get("lines").get(0).get("approvedByEmployeeId").asLong());
+  }
+
   // ---- what a cashier hasn't the permission for ----
 
   @Test
@@ -370,6 +459,12 @@ class PosApprovalsMySqlTest {
   private static JsonNode scan(Till t, long cart, String code) throws Exception {
     return ok(200, pos("POST", CARTS + "/" + cart + "/scans", t, "{\"scans\": [{\"code\": \"%s\"}]}"
         .formatted(code))).get("cart");
+  }
+
+  /** The product's price, as if it had always been so. */
+  private static void price(long product, String unitPrice) throws SQLException {
+    sql("UPDATE product_prices SET unit_price = ? WHERE product_id = ?", new BigDecimal(unitPrice), product);
+    sql("UPDATE products SET unit_amount = ? WHERE id = ?", new BigDecimal(unitPrice), product);
   }
 
   private static List<String> history(long cart) throws Exception {

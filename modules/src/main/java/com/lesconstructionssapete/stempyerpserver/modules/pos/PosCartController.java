@@ -27,7 +27,7 @@ import io.javalin.http.Context;
  * GET   /pos/carts/quotes          the company's saved quotes: quoteNo, customerId, from, to, limit
  * GET   /pos/carts/{id}            a cart of the store
  * PATCH /pos/carts/{id}            a document change: version, header fields, lines
- * POST  /pos/carts/{id}/scans      {scans: [{code, quantity}]} -> {cart, warnings, rejected};
+ * POST  /pos/carts/{id}/scans      {scans: [{code, quantity}], approval} -> {cart, warnings, rejected};
  *                                  Idempotency-Key optional (a replay: Idempotent-Replayed: true)
  * POST  /pos/carts/{id}/returns    {lines: [{lineId, quantity, locationId}], version, approval}: lines of
  *                                  completed receipts brought back (pos.return.make, pos.return.late)
@@ -35,7 +35,7 @@ import io.javalin.http.Context;
  *                                  completed receipts credited (pos.price.adjust)
  * POST  /pos/carts/{id}/suspend    {note, version}
  * POST  /pos/carts/{id}/quote      {note, version}: the quote saved, numbered (§33.15 step 9c)
- * POST  /pos/carts/{id}/resume     a suspended cart of the store, or a quote of any store
+ * POST  /pos/carts/{id}/resume     {approval}: a suspended cart of the store, or a quote of any store
  * POST  /pos/carts/{id}/void       {reasonCode, note, version}: with lines, pos.transaction.void too
  * POST  /pos/carts/{id}/payments   {tenderTypeId, amount, reference, bank, cardLast4} -> {cart, checkout, warnings};
  *                                  Idempotency-Key optional
@@ -134,7 +134,7 @@ public class PosCartController {
     });
     routes.post(one + "/resume", ctx -> {
       RequestContext rc = require(ctx);
-      ctx.json(carts.resume(rc, deviceKey(ctx), id(ctx)));
+      ctx.json(carts.resume(rc, deviceKey(ctx), id(ctx), body(ctx)));
     });
     routes.post(one + "/void", ctx -> {
       RequestContext rc = require(ctx);
