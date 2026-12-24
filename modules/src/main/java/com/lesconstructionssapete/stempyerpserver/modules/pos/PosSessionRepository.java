@@ -210,6 +210,22 @@ public class PosSessionRepository {
         .list(uow, companyId).stream().map(PosSessionRepository::tender).toList();
   }
 
+  /** An enabled tender type as the till's payment buttons need it (§33.15 step 9g). */
+  public record TillTender(long id, String code, String name, TenderKind kind, boolean isCounted,
+      boolean givesChange, boolean mayRefund, long sortOrder) {
+  }
+
+  /** The company's enabled live tender types, in their buttons' order. */
+  public List<TillTender> tillTenders(UnitOfWork uow, long companyId) {
+    return Select.from(TenderType.DEF).where(TenderType.IS_ENABLED.eq(true))
+        .orderBy(TenderType.SORT_ORDER).orderBy(TenderType.CODE).list(uow, companyId).stream()
+        .map(t -> new TillTender(t.id(), TenderType.CODE.get(t), TenderType.NAME.get(t), TenderType.KIND.get(t),
+            Boolean.TRUE.equals(TenderType.IS_COUNTED.get(t)), Boolean.TRUE.equals(TenderType.GIVES_CHANGE.get(t)),
+            Boolean.TRUE.equals(TenderType.MAY_REFUND.get(t)),
+            TenderType.SORT_ORDER.get(t) == null ? 0 : TenderType.SORT_ORDER.get(t)))
+        .toList();
+  }
+
   /** Tender types by id, enabled or not, deleted included: what a closed session's counts name. */
   public List<CountedTender> tenders(UnitOfWork uow, long companyId, List<Long> ids) {
     if (ids.isEmpty()) {

@@ -303,6 +303,28 @@ public class PosDrawerService {
   }
 
   /**
+   * GET /pos/drawer/movements: the open session's movements, oldest first (409
+   * NO_OPEN_SESSION). For any cashier: nothing is expected or added up, so the
+   * count stays blind.
+   */
+  List<MovementView> movements(RequestContext rc, String deviceKey) {
+    return uowFactory.executeReadOnly(uow -> {
+      TillRegister register = till(uow, rc, deviceKey, false).register();
+      StoredSession session = openSession(uow, rc, register, false);
+      List<StoredMovement> stored = movements(uow, rc, session);
+      Set<Long> ids = new HashSet<>();
+      stored.forEach(m -> {
+        ids.add(m.employeeId());
+        if (m.approvedByEmployeeId() != null) {
+          ids.add(m.approvedByEmployeeId());
+        }
+      });
+      Map<Long, Employee> employees = staff.employees(uow, rc.companyId(), ids);
+      return stored.stream().map(m -> DrawerViews.movement(m, session, register, employees)).toList();
+    });
+  }
+
+  /**
    * GET /pos/drawer/x-report: the open session so far (409 NO_OPEN_SESSION).
    * Changes nothing.
    */

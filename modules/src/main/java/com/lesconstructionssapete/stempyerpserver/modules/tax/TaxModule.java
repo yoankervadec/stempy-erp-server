@@ -9,6 +9,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.CreateT
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.FindJurisdictionParentOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.FindTaxCategoryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.FindTaxExemptionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.ListTaxExemptionsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.FindTaxIdOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.LoadTaxRuleSetOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
@@ -80,7 +81,8 @@ public class TaxModule implements ERPModule {
   public void registerServices(ServiceRegistry serviceRegistry) {
     serviceRegistry.register(TaxApi.class,
         new TaxService(new LoadTaxRuleSetOperation(repository), new TaxCalculator(),
-            new FindTaxCategoryOperation(repository), new FindTaxExemptionOperation(repository)));
+            new FindTaxCategoryOperation(repository), new FindTaxExemptionOperation(repository),
+            new ListTaxExemptionsOperation(repository)));
   }
 
   /** The tax data of a setup profile, file by file in this order (TaxSetupService). */

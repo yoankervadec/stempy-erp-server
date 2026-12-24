@@ -249,9 +249,19 @@ public class PricingRepository {
       return List.of();
     }
     return Select.from(ReasonCode.DEF).where(ReasonCode.CODE.in(codes)).list(uow, companyId).stream()
-        .map(r -> new ReasonRow(ReasonCode.CODE.get(r), ReasonCode.NAME.get(r), ReasonCode.KIND.get(r),
-            ReasonCode.IS_ENABLED.get(r)))
-        .toList();
+        .map(PricingRepository::reason).toList();
+  }
+
+  /** The live, enabled reason codes, by kind then code. */
+  public List<ReasonRow> enabledReasonCodes(UnitOfWork uow, long companyId) {
+    return Select.from(ReasonCode.DEF).where(ReasonCode.IS_ENABLED.eq(true))
+        .orderBy(ReasonCode.KIND).orderBy(ReasonCode.CODE)
+        .list(uow, companyId).stream().map(PricingRepository::reason).toList();
+  }
+
+  private static ReasonRow reason(ReasonCode r) {
+    return new ReasonRow(ReasonCode.CODE.get(r), ReasonCode.NAME.get(r), ReasonCode.KIND.get(r),
+        ReasonCode.IS_ENABLED.get(r));
   }
 
   /** The live, enabled discount limits of these roles of the company. */

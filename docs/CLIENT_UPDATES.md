@@ -7,7 +7,25 @@ keeps it).
 
 ---
 
-## 2026-12-23 (latest): discount limits and approvals at the till
+## 2026-12-23 (latest): what a till reads, without back-office permissions
+
+Client asks "What a till needs", "Drawer movements", "Small texts", "Who is a store account" and "Store account title".
+Contract in API_GUIDE §13z, §13k and §4.
+
+- **`GET /pos/till-setup`** on a POS token with `pos.sale.make` alone: payment buttons, reason codes, the store's
+  settings, the currency, sales staff, tax exemption types and the store's sellable locations. Read it at each sign-in
+  with `If-None-Match` (`304` when unchanged). It replaces `/pos/tender-types` and `/pricing/reason-codes` at the till:
+  store accounts no longer need `posAdmin.tenderType.read`, `pricing.reasonCode.read` or `masterdata.customer.read`.
+- **`GET /pos/customers?search=&limit=`**: by number, name or phone, enabled only, 2 characters or more. Creating a
+  customer at the till is still to come.
+- **The cart's `_refs.customerId`** is always filled.
+- **`GET /pos/drawer/movements`** with `pos.sale.make`: the open session's movements, without totals.
+- **`storeAccount: {siteId}`** on a company in the login, `GET /auth/session` and `GET /auth/me` answers when the user is
+  an enabled store account there; absent otherwise. Offer the POS only then, on a workstation of that store.
+- **`/meta`**: `storeAccount` has `title: "userId"`, `subtitle: "siteId"`.
+- **Text**: once stock is at or below zero, `NOT_AVAILABLE` says "none of PR0001 available at MTL", `params.available` 0.
+
+## 2026-12-23: discount limits and approvals at the till
 
 Client asks "Approved discount refused on a scan" and "Approval on scans". Contract in API_GUIDE §13l and §13o.
 

@@ -37,6 +37,13 @@ public class InventoryRepository {
     return out;
   }
 
+  /** The site's enabled, sellable live locations, by code. */
+  public List<InventoryApi.SellableLocation> sellableLocations(UnitOfWork uow, long companyId, long siteId) {
+    return Select.from(Location.DEF).where(Location.SITE_ID.eq(siteId)).where(Location.IS_SELLABLE.eq(true))
+        .where(Location.IS_ENABLED.eq(true)).orderBy(Location.CODE).list(uow, companyId).stream()
+        .map(l -> new InventoryApi.SellableLocation(l.id(), l.code(), l.name())).toList();
+  }
+
   /**
    * Whether something live still points at the site: one of its locations, or
    * a product's replenishment at it or from it.

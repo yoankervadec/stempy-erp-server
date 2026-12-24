@@ -2,6 +2,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.staff;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Locale;
 import java.util.Optional;
@@ -13,6 +14,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffRepository.
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.FindEmployeesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.FindOwnEmployeeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.FindPinCandidateOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.ListSiteEmployeesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.LoadCommissionPlansOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.LoadPosGrantOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.UpgradePinHashOperation;
@@ -32,6 +34,7 @@ class StaffApiService implements StaffApi {
 
   private final FindEmployeesOperation findEmployees;
   private final FindOwnEmployeeOperation findOwnEmployee;
+  private final ListSiteEmployeesOperation listSiteEmployees;
   private final LoadCommissionPlansOperation loadPlans;
   private final FindPinCandidateOperation findPinCandidate;
   private final UpgradePinHashOperation upgradePinHash;
@@ -46,9 +49,10 @@ class StaffApiService implements StaffApi {
   StaffApiService(FindEmployeesOperation findEmployees, FindOwnEmployeeOperation findOwnEmployee,
       LoadCommissionPlansOperation loadPlans, FindPinCandidateOperation findPinCandidate,
       UpgradePinHashOperation upgradePinHash, LoadPosGrantOperation loadPosGrant, PermissionRegistry registry,
-      PasswordHasher hasher, LoginThrottle throttle, AuditLog audit) {
+      PasswordHasher hasher, LoginThrottle throttle, AuditLog audit, ListSiteEmployeesOperation listSiteEmployees) {
     this.findEmployees = findEmployees;
     this.findOwnEmployee = findOwnEmployee;
+    this.listSiteEmployees = listSiteEmployees;
     this.loadPlans = loadPlans;
     this.findPinCandidate = findPinCandidate;
     this.upgradePinHash = upgradePinHash;
@@ -63,6 +67,11 @@ class StaffApiService implements StaffApi {
   @Override
   public Map<Long, Employee> employees(UnitOfWork uow, long companyId, Collection<Long> ids) {
     return ids.isEmpty() ? Map.of() : findEmployees.execute(uow, new FindEmployeesOperation.Input(companyId, ids));
+  }
+
+  @Override
+  public List<Employee> employeesAt(UnitOfWork uow, long companyId, long siteId) {
+    return listSiteEmployees.execute(uow, new ListSiteEmployeesOperation.Input(companyId, siteId));
   }
 
   @Override

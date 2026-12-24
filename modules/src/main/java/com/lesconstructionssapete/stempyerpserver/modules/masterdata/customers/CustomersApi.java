@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -23,7 +24,20 @@ public interface CustomersApi {
   Map<Long, CustomerInfo> customers(UnitOfWork uow, long companyId, Collection<Long> customerIds);
 
   /**
-   * The same, the customer's row locked until the caller's transaction ends:
+   * The company's enabled customers {@code text} finds, at most {@code limit}
+   * (the till's customer search, §33.15 step 9g): a number starting with it,
+   * a name holding each of its words, or, when it is a phone number (3 digits
+   * or more, spaces and punctuation aside), a phone holding its digits. The
+   * customer with exactly that number first, then by name.
+   */
+  List<CustomerMatch> search(UnitOfWork uow, long companyId, String text, int limit);
+
+  /** A customer a search found; phone and city null when none was typed. */
+  record CustomerMatch(long id, String customerNo, String name, String phone, String city) {
+  }
+
+  /**
+   * As {@link #customer}, the customer's row locked until the caller's transaction ends:
    * what reads and then raises a customer's balance (a credit check, §33.15
    * step 7) runs one at a time per customer.
    */

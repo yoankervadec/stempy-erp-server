@@ -643,7 +643,7 @@ error.UNKNOWN_CODE:
 error.NOT_PRICED:
   fr: "Le produit {productNo} a son prix dans une autre devise"
 error.NOT_AVAILABLE:
-  fr: "Seulement {available} de {productNo} disponible(s) à {siteCode}"
+  fr: "Quantité de {productNo} disponible à {siteCode} : {available}"
 error.APPROVAL_REQUIRED:
   fr: "Au-delà de votre limite : une approbation est nécessaire"
 error.INVALID_APPROVAL:

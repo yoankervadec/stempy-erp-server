@@ -158,6 +158,7 @@ class PosCartMySqlTest {
     assertEquals("97.73", money(cart.get("total")));
     // no stock at the store yet: a warning, never a refusal
     assertEquals(List.of("lines[0].quantity:NOT_AVAILABLE"), problems(scanned.get("warnings")));
+    assertEquals("Quantité de P-1 disponible à STORE : 0", scanned.at("/warnings/0/message").asText());
 
     // more of an existing line adds to it; with stock, no warning
     opening(plank, "100");

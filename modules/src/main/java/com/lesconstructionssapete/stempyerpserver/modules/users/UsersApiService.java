@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.users;
 import java.time.Clock;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.EndPosSessionsOperation;
@@ -28,11 +29,12 @@ final class UsersApiService implements UsersApi {
   private final FindPosSessionOperation findPosSession;
   private final AuthSettings settings;
   private final Clock clock;
+  private final StoreAccountHints storeAccounts;
 
   UsersApiService(AuthService auth, AuthorizationService authorization, FindRoleGrantsOperation findRoleGrants,
       CheckActiveMemberOperation checkActiveMember, OpenPosSessionOperation openPosSession,
       EndPosSessionsOperation endPosSessions, EndWorkstationPosSessionsOperation endWorkstationPosSessions,
-      FindPosSessionOperation findPosSession, AuthSettings settings, Clock clock) {
+      FindPosSessionOperation findPosSession, AuthSettings settings, Clock clock, StoreAccountHints storeAccounts) {
     this.auth = auth;
     this.authorization = authorization;
     this.findRoleGrants = findRoleGrants;
@@ -43,6 +45,7 @@ final class UsersApiService implements UsersApi {
     this.findPosSession = findPosSession;
     this.settings = settings;
     this.clock = clock;
+    this.storeAccounts = storeAccounts;
   }
 
   @Override
@@ -68,6 +71,11 @@ final class UsersApiService implements UsersApi {
     return findPosSession.execute(uow, new FindPosSessionOperation.Input(token))
         .map(s -> new PosSessionInfo(s.companyId(), s.employeeId(), s.workstationId(), s.expiresAt(),
             settings.posIdleTimeout().toSeconds()));
+  }
+
+  @Override
+  public void storeAccounts(StoreAccountLookup lookup) {
+    storeAccounts.use(Objects.requireNonNull(lookup, "lookup"));
   }
 
   @Override

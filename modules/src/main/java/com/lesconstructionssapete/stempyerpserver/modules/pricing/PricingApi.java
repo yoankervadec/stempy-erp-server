@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.pricing;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -42,6 +43,9 @@ public interface PricingApi {
 
   /** The company's live reason codes among {@code codes}, by code (disabled ones included). */
   Map<String, Reason> reasons(UnitOfWork uow, long companyId, Collection<String> codes);
+
+  /** The company's enabled reason codes, by kind then code: what the till's pickers offer (§33.15 step 9g). */
+  List<Reason> enabledReasons(UnitOfWork uow, long companyId);
 
   /** A reason code (§32.5). */
   record Reason(String code, String name, ReasonKind kind, boolean isEnabled) {

@@ -836,10 +836,11 @@ public class CartCalculationService implements DocumentRules {
       ProductInfo p = CartReturns.isCredit(draft, i) ? null : product(draft, i, products);
       SiteAvailability row = p == null ? null : byProduct.get(p.id());
       if (p != null && row != null && !row.isAvailable()) {
-        draft.warn(LINES + "[" + i + "]." + PosTransactionLine.QUANTITY.name(), "NOT_AVAILABLE", "only "
-            + row.available().stripTrailingZeros().toPlainString() + " of " + p.productNo() + " available at "
-            + site.code(), Map.of("productNo", p.productNo(), "available", row.available(), "siteCode",
-                site.code()));
+        BigDecimal available = row.available().signum() > 0 ? row.available() : BigDecimal.ZERO; // oversold: none
+        draft.warn(LINES + "[" + i + "]." + PosTransactionLine.QUANTITY.name(), "NOT_AVAILABLE",
+            (available.signum() == 0 ? "none" : "only " + available.stripTrailingZeros().toPlainString()) + " of "
+                + p.productNo() + " available at " + site.code(),
+            Map.of("productNo", p.productNo(), "available", available, "siteCode", site.code()));
       }
     }
   }

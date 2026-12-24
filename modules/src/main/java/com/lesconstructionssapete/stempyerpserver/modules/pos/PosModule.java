@@ -36,6 +36,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCar
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindOrderToPayOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.CompleteCustomerOrderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.HoldChangeOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.ListTillTendersOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPosOptionsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadLinesToCopyOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadChangeOperation;
@@ -122,8 +123,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  *
  * Drawer sessions at the till (§33.15 step 4b, /pos/drawer: PosDrawerService),
  * read in the back office at /pos/sessions and /pos/cash-movements. The cart
- * (§33.15 step 4c, /pos/carts: PosCartService) and the register catalog
- * (/pos/catalog), read in the back office at /pos/transactions.
+ * (§33.15 step 4c, /pos/carts: PosCartService), the register catalog
+ * (/pos/catalog) and what a till reads to work (/pos/till-setup and
+ * /pos/customers: PosTillSetupService). Carts are read in the back office at /pos/transactions.
  *
  * Uses users (POS sessions), gl (the accounts, the session entries),
  * customers (a store's walk-in customer), devices (the workstation, the store
@@ -311,6 +313,13 @@ public class PosModule implements ERPModule {
   public void registerRoutes(Routes routes, ServiceRegistry serviceRegistry) {
     new PosController(service).register(routes);
     new PosDrawerController(drawer, serviceRegistry.get(PermissionChecker.class)).register(routes);
+    new PosTillSetupController(new PosTillSetupService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
+        serviceRegistry.get(CompanyApi.class), serviceRegistry.get(PricingApi.class),
+        serviceRegistry.get(StaffApi.class), serviceRegistry.get(TaxApi.class),
+        serviceRegistry.get(InventoryApi.class), serviceRegistry.get(CustomersApi.class),
+        new ListTillTendersOperation(sessionRepository), new LoadPosOptionsOperation(sessionRepository),
+        new FindReturnDaysOperation(returnRepository), new FindPriceAdjustmentDaysOperation(returnRepository)),
+        serviceRegistry.get(PermissionChecker.class)).register(routes);
     registerCart(routes, serviceRegistry);
 
     EntityEndpoints entities = serviceRegistry.get(EntityEndpoints.class);
@@ -399,7 +408,7 @@ public class PosModule implements ERPModule {
         new MarkPostVoidOperation(returnRepository, serviceRegistry.get(AuditLog.class)),
         new LoadPastPriceLinesOperation(returnRepository), new FindPriceAdjustmentDaysOperation(returnRepository),
         serviceRegistry.get(DocumentNumbers.class), new ListQuotesOperation(cartRepository),
-        new ReleasePickupLinesOperation(customerOrderRepository));
+        new ReleasePickupLinesOperation(customerOrderRepository), serviceRegistry.get(CustomersApi.class));
     AuditLog audit = serviceRegistry.get(AuditLog.class);
     PosPickupService pickups = new PosPickupService(serviceRegistry.get(UnitOfWorkFactory.class), tills, carts,
         serviceRegistry.get(CustomersApi.class), serviceRegistry.get(InventoryApi.class),

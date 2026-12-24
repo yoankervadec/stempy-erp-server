@@ -35,6 +35,8 @@ class StoreAccountsMySqlTest {
   private static final long ACME = 2, OTHER = 3;
   /** U1 admin; U2 reader; U3..U5 store accounts to be; U6 no member of ACME; U7 disabled membership; U8 disabled user. */
   private static final long U1 = 2, U2 = 3, U3 = 4, U4 = 5, U5 = 6, U6 = 7, U7 = 8, U8 = 9;
+  /** Works in ACME and OTHER; a store account only while its own test makes it one. */
+  private static final long U9 = 10;
   private static final String ACCOUNTS = DevicesModule.STORE_ACCOUNTS_PATH;
   private static final String WORKSTATIONS = WorkstationController.PATH;
 
@@ -73,9 +75,11 @@ class StoreAccountsMySqlTest {
     for (long u : List.of(U3, U4, U5, U6, U7)) {
       seed.user(u, "S" + u, "Store " + u, ACME);
     }
+    seed.user(U9, "S10", "Store 10", ACME);
     seed.user(U8, "S9", "Disabled", ACME, "is_enabled", false);
     seed.member(U1, ACME).member(U1, OTHER).member(U2, ACME).member(U3, ACME).member(U4, ACME).member(U5, ACME)
-        .member(U5, OTHER).member(U7, ACME, false).member(U8, ACME).member(U6, OTHER);
+        .member(U5, OTHER).member(U7, ACME, false).member(U8, ACME).member(U6, OTHER)
+        .member(U9, ACME).member(U9, OTHER);
     seed.role(ACME, 11, "DEVICE_READER", List.of("devices.storeAccount.read"));
     seed.administrator(U1, ACME).administrator(U1, OTHER).assign(U2, ACME, 11);
     seed.store(ACME);
@@ -175,6 +179,45 @@ class StoreAccountsMySqlTest {
     assertEquals(204, deleted.statusCode(), deleted.body());
     ok(201, send("POST", ACCOUNTS, """
         {"userId": %d, "siteId": %d}""".formatted(U4, store2), admin));
+  }
+
+  @Test
+  void theSignInSaysWhereTheUserIsAStoreAccount() throws Exception {
+    stack.users().setPassword("S10", PASSWORD.toCharArray());
+    String user = "{\"userNo\": \"S10\", \"password\": \"%s\"}".formatted(PASSWORD);
+    JsonNode login = MySqlTestStack.json(stack.send("POST", "/auth/login", user, null, null));
+    String token = login.get("token").asText();
+    login.get("companies").forEach(c -> assertFalse(c.has("storeAccount"), "no store account yet: " + c));
+
+    JsonNode account = ok(201, send("POST", ACCOUNTS, "{\"userId\": %d, \"siteId\": %d}".formatted(U9, store2),
+        admin));
+    for (JsonNode answer : List.of(MySqlTestStack.json(stack.send("POST", "/auth/login", user, null, null)),
+        ok(200, send("GET", "/auth/session", null, token)))) {
+      for (JsonNode c : answer.get("companies")) {
+        if (c.get("id").asLong() == ACME) {
+          assertEquals(store2, c.at("/storeAccount/siteId").asLong(), c.toString());
+        } else {
+          assertFalse(c.has("storeAccount"), "in ACME only: " + c);
+        }
+      }
+    }
+    assertEquals(store2, ok(200, send("GET", "/auth/me", null, token)).at("/company/storeAccount/siteId").asLong());
+    // titled by its user and store
+    JsonNode meta = ok(200, send("GET", "/meta", null, admin));
+    List<String> titles = new ArrayList<>();
+    for (JsonNode r : meta.get("resources")) {
+      if (ACCOUNTS.equals(r.path("path").asText())) {
+        titles.add(r.path("title").asText() + "/" + r.path("subtitle").asText());
+      }
+    }
+    assertEquals(List.of("userId/siteId"), titles);
+    // a disabled one is no store account
+    ok(200, send("PATCH", ACCOUNTS + "/" + account.get("id").asLong(), "{\"version\": %d, \"isEnabled\": false}"
+        .formatted(account.get("version").asLong()), admin));
+    ok(200, send("GET", "/auth/session", null, token)).get("companies")
+        .forEach(c -> assertFalse(c.has("storeAccount"), c.toString()));
+    assertEquals(204, send("DELETE", ACCOUNTS + "/" + account.get("id").asLong() + "?version="
+        + (account.get("version").asLong() + 1), null, admin).statusCode());
   }
 
   @Test

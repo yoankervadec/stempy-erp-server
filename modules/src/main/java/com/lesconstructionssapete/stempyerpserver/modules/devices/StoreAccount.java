@@ -38,7 +38,7 @@ public final class StoreAccount extends StandardEntity {
 
   /** UI hints (docs/ARCHITECTURE.md §23.4). */
   static {
-    DEF.listColumns(USER_ID, SITE_ID, IS_ENABLED).defaultSort(SortKey.asc(USER_ID));
+    DEF.titleField(USER_ID).subtitleField(SITE_ID).listColumns(USER_ID, SITE_ID, IS_ENABLED).defaultSort(SortKey.asc(USER_ID));
   }
 
   private Long userId;

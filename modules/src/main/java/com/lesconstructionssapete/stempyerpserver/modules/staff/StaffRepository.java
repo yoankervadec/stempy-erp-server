@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -73,6 +74,20 @@ public class StaffRepository {
           }
         });
     return out;
+  }
+
+  /** The live, enabled employees who may work at the site, by name (as posGrant reads "may work"). */
+  public List<Employee> employeesAt(UnitOfWork uow, long companyId, long siteId) {
+    return Jdbc.queryList(uow, """
+        SELECT e.id, e.employee_no, e.name, e.commission_plan_id
+        FROM employees e
+        WHERE e.company_id = ? AND e.is_enabled AND e.deleted_at IS NULL
+          AND (e.home_site_id = ? OR EXISTS (SELECT 1 FROM employee_sites s
+            WHERE s.company_id = e.company_id AND s.employee_id = e.id AND s.site_id = ?
+              AND s.is_enabled AND s.deleted_at IS NULL))
+        ORDER BY e.name, e.id""",
+        rs -> new Employee(rs.getLong(1), rs.getString(2), rs.getString(3), true, rs.getObject(4, Long.class)),
+        companyId, siteId, siteId);
   }
 
   // ---- PIN and POS permissions (§37.2) ----

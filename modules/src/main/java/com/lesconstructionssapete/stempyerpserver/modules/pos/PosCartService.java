@@ -24,6 +24,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.Items
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductUnits;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.UnitInfo;
 import com.lesconstructionssapete.stempyerpserver.modules.masterdata.items.ItemsApi.ProductInfo;
+import com.lesconstructionssapete.stempyerpserver.modules.masterdata.customers.CustomersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.CartLimits.CartState;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.CartLimits.Subject;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.CartLine;
@@ -189,6 +190,7 @@ public class PosCartService {
   private final FindPriceAdjustmentDaysOperation findAdjustmentDays;
   private final DocumentNumbers numbers;
   private final ListQuotesOperation listQuotes;
+  private final CustomersApi customers;
 
   public PosCartService(UnitOfWorkFactory uowFactory, DocumentEndpoints documents, Document document,
       TillService tills, ItemsApi items, PricingApi pricing, StaffApi staff, Idempotency idempotency,
@@ -199,7 +201,8 @@ public class PosCartService {
       LoadReturnOriginalsOperation loadOriginals, FindReturnDaysOperation findReturnDays,
       LockPostVoidOriginalOperation lockOriginal, MarkPostVoidOperation markPostVoid,
       LoadPastPriceLinesOperation loadPastPrices, FindPriceAdjustmentDaysOperation findAdjustmentDays,
-      DocumentNumbers numbers, ListQuotesOperation listQuotes, ReleasePickupLinesOperation releasePickup) {
+      DocumentNumbers numbers, ListQuotesOperation listQuotes, ReleasePickupLinesOperation releasePickup,
+      CustomersApi customers) {
     this.uowFactory = uowFactory;
     this.documents = documents;
     this.document = document;
@@ -228,6 +231,7 @@ public class PosCartService {
     this.findAdjustmentDays = findAdjustmentDays;
     this.numbers = numbers;
     this.listQuotes = listQuotes;
+    this.customers = customers;
   }
 
   /** A scan's answer: the cart, its warnings, the scans refused, and whether it replays an earlier request. */
@@ -1400,7 +1404,7 @@ public class PosCartService {
 
   Map<String, Object> answer(RequestContext rc, long id, List<FieldError> warnings) {
     Map<String, Object> out = new LinkedHashMap<>();
-    Map<String, Object> cart = documents.read(rc, document, id);
+    Map<String, Object> cart = read(rc, id);
     out.put("cart", cart);
     out.put("checkout", uowFactory.executeReadOnly(uow -> CheckoutViews.of(
         new BigDecimal(String.valueOf(cart.get(PosTransaction.TOTAL.name()))),
@@ -1409,13 +1413,43 @@ public class PosCartService {
     return out;
   }
 
+  /**
+   * The cart as GET gives it, its customer always named: _refs leaves out
+   * what the caller can't read, and a till may read no customer
+   * (masterdata.customer.read is the back office's) but works on this one.
+   */
+  private Map<String, Object> read(RequestContext rc, long id) {
+    Map<String, Object> cart = documents.read(rc, document, id);
+    String field = PosTransaction.CUSTOMER_ID.name();
+    if (!(cart.get(field) instanceof Number customerId)
+        || cart.get("_refs") instanceof Map<?, ?> named && named.containsKey(field)) {
+      return cart;
+    }
+    uowFactory.executeReadOnly(uow -> customers.customer(uow, rc.companyId(), customerId.longValue())).ifPresent(c -> {
+      Map<String, Object> ref = new LinkedHashMap<>();
+      ref.put("id", c.id());
+      ref.put("title", c.customerNo());
+      ref.put("subtitle", c.name());
+      if (!c.isEnabled()) {
+        ref.put("disabled", true);
+      }
+      Map<String, Object> refs = new LinkedHashMap<>();
+      if (cart.get("_refs") instanceof Map<?, ?> others) {
+        others.forEach((k, v) -> refs.put(String.valueOf(k), v));
+      }
+      refs.put(field, ref);
+      cart.put("_refs", refs);
+    });
+    return cart;
+  }
+
   /** A VERSION_CONFLICT carries the cart as it is now, for the till's conflict handling. */
   private <T> T withCurrent(RequestContext rc, long id, Supplier<T> work) {
     try {
       return work.get();
     } catch (ErpException e) {
       if ("VERSION_CONFLICT".equals(e.code()) && e.current() == null) {
-        throw e.withCurrent(documents.read(rc, document, id));
+        throw e.withCurrent(read(rc, id));
       }
       throw e;
     }

@@ -9,6 +9,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryJou
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryJournalRepository.PostingSetup;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindLocationsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.FindSitesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.ListSellableLocationsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.operations.LoadPostingSetupOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RequestContext;
@@ -25,16 +26,19 @@ class InventoryApiService implements InventoryApi {
   private final FindSitesOperation findSites;
   private final FindLocationsOperation findLocations;
   private final LoadPostingSetupOperation loadSetup;
+  private final ListSellableLocationsOperation listSellable;
 
   InventoryApiService(InventoryPostingService posting, ReservationService reservations,
       AvailabilityService availability,
-      FindSitesOperation findSites, FindLocationsOperation findLocations, LoadPostingSetupOperation loadSetup) {
+      FindSitesOperation findSites, FindLocationsOperation findLocations, LoadPostingSetupOperation loadSetup,
+      ListSellableLocationsOperation listSellable) {
     this.posting = posting;
     this.reservations = reservations;
     this.availability = availability;
     this.findSites = findSites;
     this.findLocations = findLocations;
     this.loadSetup = loadSetup;
+    this.listSellable = listSellable;
   }
 
   @Override
@@ -62,6 +66,11 @@ class InventoryApiService implements InventoryApi {
   public Map<Long, LocationInfo> locations(UnitOfWork uow, long companyId, Collection<Long> locationIds) {
     return locationIds.isEmpty() ? Map.of()
         : findLocations.execute(uow, new FindLocationsOperation.Input(companyId, locationIds));
+  }
+
+  @Override
+  public List<SellableLocation> sellableLocations(UnitOfWork uow, long companyId, long siteId) {
+    return listSellable.execute(uow, new ListSellableLocationsOperation.Input(companyId, siteId));
   }
 
   @Override
