@@ -126,7 +126,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
  * read in the back office at /pos/sessions and /pos/cash-movements. The cart
  * (§33.15 step 4c, /pos/carts: PosCartService), the register catalog
  * (/pos/catalog) and what a till reads to work (/pos/till-setup and
- * /pos/customers: PosTillSetupService). Carts are read in the back office at /pos/transactions.
+ * /pos/customers: PosTillSetupService; /pos/availability:
+ * PosAvailabilityService). Carts are read in the back office at
+ * /pos/transactions.
  *
  * Uses users (POS sessions), gl (the accounts, the session entries),
  * customers (a store's walk-in customer), devices (the workstation, the store
@@ -322,6 +324,8 @@ public class PosModule implements ERPModule {
         serviceRegistry.get(InventoryApi.class), serviceRegistry.get(CustomersApi.class),
         new ListTillTendersOperation(sessionRepository), new LoadPosOptionsOperation(sessionRepository),
         new FindReturnDaysOperation(returnRepository), new FindPriceAdjustmentDaysOperation(returnRepository)),
+        new PosAvailabilityService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
+            serviceRegistry.get(ItemsApi.class), serviceRegistry.get(InventoryApi.class)),
         serviceRegistry.get(PermissionChecker.class)).register(routes);
     registerCart(routes, serviceRegistry);
 
@@ -442,7 +446,8 @@ public class PosModule implements ERPModule {
         new CompleteCustomerOrderOperation(customerOrderRepository, audit),
         new AddCustomerOrderLinesOperation(customerOrderRepository, audit));
     PosCatalogService catalog = new PosCatalogService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
-        serviceRegistry.get(ItemsApi.class), clock);
+        serviceRegistry.get(ItemsApi.class), serviceRegistry.get(PricingApi.class),
+        serviceRegistry.get(CompanyApi.class), clock);
     new PosCartController(carts, checkout, catalog, pickups, changes, serviceRegistry.get(PermissionChecker.class))
         .register(routes);
 

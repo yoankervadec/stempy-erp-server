@@ -58,19 +58,34 @@ public interface ItemsApi {
 
   /**
    * For the register catalog (docs/ARCHITECTURE.md §33.17): the company's
-   * products and barcodes changed after a position each (changedAt, then id),
+   * products, barcodes and product categories changed after a position each,
    * deleted and disabled ones included, in that order, at most {@code limit}
-   * of each. Prices are not in it: the cart's calculation gives them.
+   * of each. A new current price ({@link #setCurrentPrice}) is a change of
+   * its product.
    */
-  CatalogChanges catalogChanges(UnitOfWork uow, long companyId, Instant productsAfter, long productsAfterId,
-      Instant barcodesAfter, long barcodesAfterId, int limit);
+  CatalogChanges catalogChanges(UnitOfWork uow, long companyId, CatalogPosition products, CatalogPosition barcodes,
+      CatalogPosition categories, int limit);
 
-  record CatalogChanges(List<CatalogProduct> products, List<CatalogBarcode> barcodes) {
+  /** A place in a list ordered by changedAt, then id: what comes after it is asked. */
+  record CatalogPosition(Instant changedAt, long id) {
+  }
+
+  record CatalogChanges(List<CatalogProduct> products, List<CatalogBarcode> barcodes,
+      List<CatalogCategory> categories) {
 
     public CatalogChanges {
       products = List.copyOf(products);
       barcodes = List.copyOf(barcodes);
+      categories = List.copyOf(categories);
     }
+  }
+
+  /** A row of the register catalog, with its position. */
+  interface CatalogRow {
+
+    long id();
+
+    Instant changedAt();
   }
 
   /**
@@ -78,20 +93,27 @@ public interface ItemsApi {
    * its updated_at (a change of its units is a change of the product).
    * unitOfMeasureId and unitCode are its stock unit; salesUnitId the unit a
    * product number scans in; units the ones it sells in, the stock unit
-   * included when it does.
+   * included when it does; unitAmount its current price per its price unit,
+   * in currencyId.
    */
-  record CatalogProduct(long id, String productNo, String name, ProductType type, long unitOfMeasureId,
-      String unitCode, long salesUnitId, List<CatalogUnit> units, String taxCategoryCode, boolean isEnabled,
-      boolean isDeleted, Instant changedAt) {
+  record CatalogProduct(long id, String productNo, String name, ProductType type, long productCategoryId,
+      long unitOfMeasureId, String unitCode, long salesUnitId, List<CatalogUnit> units, String taxCategoryCode,
+      BigDecimal unitAmount, long currencyId, boolean isEnabled, boolean isDeleted, Instant changedAt)
+      implements CatalogRow {
 
     public CatalogProduct {
       units = List.copyOf(units);
     }
 
     public CatalogProduct withUnits(List<CatalogUnit> sellable) {
-      return new CatalogProduct(id, productNo, name, type, unitOfMeasureId, unitCode, salesUnitId, sellable,
-          taxCategoryCode, isEnabled, isDeleted, changedAt);
+      return new CatalogProduct(id, productNo, name, type, productCategoryId, unitOfMeasureId, unitCode,
+          salesUnitId, sellable, taxCategoryCode, unitAmount, currencyId, isEnabled, isDeleted, changedAt);
     }
+  }
+
+  /** A product category as the register keeps it, to browse by; name is its description. */
+  record CatalogCategory(long id, String code, String name, boolean isEnabled, boolean isDeleted, Instant changedAt)
+      implements CatalogRow {
   }
 
   /**
@@ -109,7 +131,7 @@ public interface ItemsApi {
    * the product's sales unit).
    */
   record CatalogBarcode(long id, long productId, String barcode, String lookupKey, BigDecimal quantity,
-      Long unitOfMeasureId, boolean isEnabled, boolean isDeleted, Instant changedAt) {
+      Long unitOfMeasureId, boolean isEnabled, boolean isDeleted, Instant changedAt) implements CatalogRow {
   }
 
   /**

@@ -1,6 +1,5 @@
 package com.lesconstructionssapete.stempyerpserver.modules.masterdata.items;
 
-import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -64,10 +63,10 @@ public class ItemsApiService implements ItemsApi {
   }
 
   @Override
-  public CatalogChanges catalogChanges(UnitOfWork uow, long companyId, Instant productsAfter, long productsAfterId,
-      Instant barcodesAfter, long barcodesAfterId, int limit) {
-    return loadCatalogChanges.execute(uow, new LoadCatalogChangesOperation.Input(companyId, productsAfter,
-        productsAfterId, barcodesAfter, barcodesAfterId, limit));
+  public CatalogChanges catalogChanges(UnitOfWork uow, long companyId, CatalogPosition products,
+      CatalogPosition barcodes, CatalogPosition categories, int limit) {
+    return loadCatalogChanges.execute(uow, new LoadCatalogChangesOperation.Input(companyId, products, barcodes,
+        categories, limit));
   }
 
   @Override

@@ -250,6 +250,7 @@ class PosUnitsMySqlTest {
     }
     assertTrue(p != null, page.toString());
     assertEquals(un, p.get("salesUnitId").asLong());
+    assertEquals("4.53", p.get("unitPrice").asText(), "0.85 / FBM, a piece, to the cent as on a line");
     List<String> units = new ArrayList<>();
     p.get("units").forEach(u -> units.add(u.get("code").asText() + " " + u.get("decimals").asInt() + " "
         + plain(u.get("unitQuantity")) + "=" + plain(u.get("stockQuantity"))));

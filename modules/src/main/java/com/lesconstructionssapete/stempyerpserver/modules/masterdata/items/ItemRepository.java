@@ -1,7 +1,6 @@
 package com.lesconstructionssapete.stempyerpserver.modules.masterdata.items;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -211,27 +210,29 @@ public class ItemRepository {
 
   /**
    * The register catalog (docs/ARCHITECTURE.md §33.17): the company's products
-   * changed after (changedAt, id), deleted and disabled ones included, in that
+   * changed after the position, deleted and disabled ones included, in that
    * order, at most {@code limit}.
    */
-  public List<ItemsApi.CatalogProduct> changedProducts(UnitOfWork uow, long companyId, Instant after, long afterId,
-      int limit) {
+  public List<ItemsApi.CatalogProduct> changedProducts(UnitOfWork uow, long companyId,
+      ItemsApi.CatalogPosition after, int limit) {
     return Jdbc.queryList(uow, """
-        SELECT p.id, p.product_no, p.name, p.type, p.unit_of_measure_id, u.code AS unit_code, p.sales_unit_id,
-               p.tax_category_code, p.is_enabled, p.deleted_at IS NOT NULL AS is_deleted, p.updated_at
+        SELECT p.id, p.product_no, p.name, p.type, p.product_category_id, p.unit_of_measure_id,
+               u.code AS unit_code, p.sales_unit_id, p.tax_category_code, p.unit_amount, p.currency_id,
+               p.is_enabled, p.deleted_at IS NOT NULL AS is_deleted, p.updated_at
         FROM products p JOIN units_of_measure u ON u.company_id = p.company_id AND u.id = p.unit_of_measure_id
         WHERE p.company_id = ? AND (p.updated_at > ? OR (p.updated_at = ? AND p.id > ?))
         ORDER BY p.updated_at, p.id LIMIT ?""",
         rs -> new ItemsApi.CatalogProduct(rs.getLong("id"), rs.getString("product_no"), rs.getString("name"),
-            ProductType.valueOf(rs.getString("type")), rs.getLong("unit_of_measure_id"), rs.getString("unit_code"),
-            rs.getLong("sales_unit_id"), List.of(), rs.getString("tax_category_code"), rs.getBoolean("is_enabled"), rs.getBoolean("is_deleted"),
-            Timestamps.read(rs, "updated_at")),
-        companyId, after, after, afterId, limit);
+            ProductType.valueOf(rs.getString("type")), rs.getLong("product_category_id"),
+            rs.getLong("unit_of_measure_id"), rs.getString("unit_code"), rs.getLong("sales_unit_id"), List.of(),
+            rs.getString("tax_category_code"), rs.getBigDecimal("unit_amount"), rs.getLong("currency_id"),
+            rs.getBoolean("is_enabled"), rs.getBoolean("is_deleted"), Timestamps.read(rs, "updated_at")),
+        companyId, after.changedAt(), after.changedAt(), after.id(), limit);
   }
 
-  /** The register catalog's barcodes changed after (changedAt, id), deleted and disabled ones included. */
-  public List<ItemsApi.CatalogBarcode> changedBarcodes(UnitOfWork uow, long companyId, Instant after, long afterId,
-      int limit) {
+  /** The register catalog's barcodes changed after the position, deleted and disabled ones included. */
+  public List<ItemsApi.CatalogBarcode> changedBarcodes(UnitOfWork uow, long companyId,
+      ItemsApi.CatalogPosition after, int limit) {
     return Jdbc.queryList(uow, """
         SELECT id, product_id, barcode, lookup_key, quantity, unit_of_measure_id, is_enabled,
                deleted_at IS NOT NULL AS is_deleted, updated_at
@@ -242,6 +243,19 @@ public class ItemRepository {
             rs.getString("lookup_key"), rs.getBigDecimal("quantity"), rs.getObject("unit_of_measure_id", Long.class),
             rs.getBoolean("is_enabled"),
             rs.getBoolean("is_deleted"), Timestamps.read(rs, "updated_at")),
-        companyId, after, after, afterId, limit);
+        companyId, after.changedAt(), after.changedAt(), after.id(), limit);
+  }
+
+  /** The register catalog's product categories changed after the position, deleted and disabled ones included. */
+  public List<ItemsApi.CatalogCategory> changedCategories(UnitOfWork uow, long companyId,
+      ItemsApi.CatalogPosition after, int limit) {
+    return Jdbc.queryList(uow, """
+        SELECT id, code, description, is_enabled, deleted_at IS NOT NULL AS is_deleted, updated_at
+        FROM product_categories
+        WHERE company_id = ? AND (updated_at > ? OR (updated_at = ? AND id > ?))
+        ORDER BY updated_at, id LIMIT ?""",
+        rs -> new ItemsApi.CatalogCategory(rs.getLong("id"), rs.getString("code"), rs.getString("description"),
+            rs.getBoolean("is_enabled"), rs.getBoolean("is_deleted"), Timestamps.read(rs, "updated_at")),
+        companyId, after.changedAt(), after.changedAt(), after.id(), limit);
   }
 }
