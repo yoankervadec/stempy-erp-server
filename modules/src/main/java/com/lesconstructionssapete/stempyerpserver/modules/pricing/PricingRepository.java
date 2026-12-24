@@ -241,7 +241,7 @@ public class PricingRepository {
   // ---- reason codes and limits (§32.5, §32.7) ----
 
   /** A live reason code. */
-  public record ReasonRow(String code, String name, ReasonKind kind, boolean isEnabled) {
+  public record ReasonRow(String code, String name, ReasonKind kind, boolean isEnabled, Long glAccountId) {
   }
 
   public List<ReasonRow> reasonCodes(UnitOfWork uow, long companyId, Collection<String> codes) {
@@ -261,7 +261,7 @@ public class PricingRepository {
 
   private static ReasonRow reason(ReasonCode r) {
     return new ReasonRow(ReasonCode.CODE.get(r), ReasonCode.NAME.get(r), ReasonCode.KIND.get(r),
-        ReasonCode.IS_ENABLED.get(r));
+        ReasonCode.IS_ENABLED.get(r), ReasonCode.GL_ACCOUNT_ID.get(r));
   }
 
   /** The live, enabled discount limits of these roles of the company. */

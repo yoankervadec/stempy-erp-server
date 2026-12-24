@@ -99,7 +99,8 @@ class PosDayInTheStoreMySqlTest {
     ok(201, send("POST", DevicesModule.STORE_ACCOUNTS_PATH, "{\"userId\": %d, \"siteId\": %d}".formatted(U2, SITE),
         admin));
     ok(201, send("POST", "/pricing/reason-codes",
-        "{\"code\": \"PAYOUT\", \"name\": \"Paid out\", \"kind\": \"PAID_OUT\"}", admin));
+        "{\"code\": \"PAYOUT\", \"name\": \"Paid out\", \"kind\": \"PAID_OUT\", \"glAccountId\": %d}"
+            .formatted(expense), admin));
     long unit = stack.idOf("units_of_measure", ACME, "UN");
     long category = id(ok(201, send("POST", "/masterdata/product-categories",
         "{\"code\": \"LUMBER\", \"description\": \"Lumber\"}", admin)));
@@ -176,7 +177,7 @@ class PosDayInTheStoreMySqlTest {
 
     // the afternoon: a paid out, a drop
     ok(201, pos("POST", DRAWER + "/paid-outs", t, """
-        {"amount": "10.00", "accountId": %d, "reasonCode": "PAYOUT", "note": "Coffee"}""".formatted(expense)));
+        {"amount": "10.00", "reasonCode": "PAYOUT", "note": "Coffee"}"""));
     ok(201, pos("POST", DRAWER + "/drops", t, "{\"amount\": \"50.00\"}"));
 
     // what the drawer expects: 100 + 14.40 + 10.00 - 10 - 50 in cash; the cards and the cheque as taken

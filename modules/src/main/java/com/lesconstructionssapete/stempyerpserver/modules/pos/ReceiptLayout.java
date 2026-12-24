@@ -231,10 +231,7 @@ public final class ReceiptLayout {
         }
         w.sides(labels.get("accountBalance"), w.money(r.account().balance()), true);
         if (r.account().amount() != null && r.account().amount().signum() > 0) {
-          w.add("", false, false);
-          w.add("", false, false);
-          String signature = labels.get("signature");
-          w.add(signature + " " + "_".repeat(Math.max(1, columns - signature.length() - 1)), false, false);
+          w.signature(labels.get("signature"));
         }
         w.rule();
       }
@@ -251,7 +248,7 @@ public final class ReceiptLayout {
     if (r.copy()) {
       w.large(labels.get("copy"));
     }
-    return new Layout(columns, List.copyOf(w.elements), w.plain.toString().stripTrailing());
+    return w.layout();
   }
 
   /** "Discount 10 %" with a percentage, "Discount" for an amount. */
@@ -299,8 +296,8 @@ public final class ReceiptLayout {
     return s.stripTrailing();
   }
 
-  /** Accumulates the elements and the plain preview. */
-  private static final class Writer {
+  /** Accumulates the elements and the plain preview; the drawer's slips are written with it too (DrawerSlips). */
+  static final class Writer {
     private final int columns;
     private final boolean comma;
     private final List<Element> elements = new ArrayList<>();
@@ -309,6 +306,10 @@ public final class ReceiptLayout {
     Writer(int columns, boolean comma) {
       this.columns = columns;
       this.comma = comma;
+    }
+
+    Layout layout() {
+      return new Layout(columns, List.copyOf(elements), plain.toString().stripTrailing());
     }
 
     String money(BigDecimal amount) {
@@ -397,6 +398,13 @@ public final class ReceiptLayout {
 
     void rule() {
       add("-".repeat(columns), false, false);
+    }
+
+    /** Room to sign, then the label and a line to the paper's edge. */
+    void signature(String label) {
+      add("", false, false);
+      add("", false, false);
+      add(label + " " + "_".repeat(Math.max(1, columns - label.length() - 1)), false, false);
     }
 
     void barcode(String data) {

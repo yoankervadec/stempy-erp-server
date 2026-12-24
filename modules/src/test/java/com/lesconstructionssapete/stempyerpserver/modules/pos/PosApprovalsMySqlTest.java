@@ -89,6 +89,7 @@ class PosApprovalsMySqlTest {
       ok(201, send("POST", "/pricing/reason-codes", "{\"code\": \"%s\", \"name\": \"%s\", \"kind\": \"%s\"}"
           .formatted(r[0], r[0], r[1]), admin));
     }
+    sql("UPDATE reason_codes SET gl_account_id = ? WHERE company_id = ? AND code = 'PAYOUT'", expense, ACME);
     long unit = stack.idOf("units_of_measure", ACME, "UN");
     long category = id(ok(201, send("POST", "/masterdata/product-categories",
         "{\"code\": \"LUMBER\", \"description\": \"Lumber\"}", admin)));
@@ -426,7 +427,7 @@ class PosApprovalsMySqlTest {
     assertEquals(t.employeeId(), copy.get("employeeId").asLong());
     assertEquals(boss.employeeId(), copy.get("approvedByEmployeeId").asLong());
 
-    String paidOut = "{\"amount\": 5, \"accountId\": %d, \"reasonCode\": \"PAYOUT\"".formatted(expense);
+    String paidOut = "{\"amount\": 5, \"reasonCode\": \"PAYOUT\"";
     assertCode(403, "PERMISSION_DENIED", pos("POST", DRAWER + "/paid-outs", t, paidOut + "}"));
     JsonNode out = ok(201, pos("POST", DRAWER + "/paid-outs", t, paidOut + ", " + approval(boss, PIN) + "}"));
     assertEquals(t.employeeId(), out.get("employee").get("id").asLong());

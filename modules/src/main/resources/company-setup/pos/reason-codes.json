@@ -1,6 +1,7 @@
 // Reason codes the till asks for (docs/ARCHITECTURE.md §32.5, §33): voiding a cart or a receipt, discounts and
-// price overrides, a past price, paid outs and no sales, cancelling customer orders. A starting set: rename them, disable them or add the
-// company's own; a code never changes.
+// price overrides, a past price, paid ins, paid outs and no sales, cancelling customer orders. A starting set: rename
+// them, disable them or add the company's own; a code never changes. The paid in's and the paid outs' have no account:
+// the till refuses them until the company sets one.
 [
   { "code": "ERROR", "name": { "fr": "Erreur de saisie", "en": "Entry error" }, "kind": "VOID" },
   { "code": "CUST_CANCEL", "name": { "fr": "Le client a annulé", "en": "Customer cancelled" }, "kind": "VOID" },
@@ -15,6 +16,7 @@
   { "code": "QUOTED", "name": { "fr": "Prix d'une soumission", "en": "Quoted price" }, "kind": "PAST_PRICE" },
   { "code": "MISSED_PRICE", "name": { "fr": "Ancien prix promis", "en": "Old price promised" },
     "kind": "PAST_PRICE" },
+  { "code": "ADD_CHANGE", "name": { "fr": "Ajout de monnaie", "en": "Change added" }, "kind": "PAID_IN" },
   { "code": "DELIVERY", "name": { "fr": "Livraison", "en": "Delivery" }, "kind": "PAID_OUT" },
   { "code": "SUPPLIES", "name": { "fr": "Fournitures", "en": "Supplies" }, "kind": "PAID_OUT" },
   { "code": "CHANGE", "name": { "fr": "Faire de la monnaie", "en": "Making change" }, "kind": "NO_SALE" },

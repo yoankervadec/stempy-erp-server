@@ -15,6 +15,11 @@ final class ReceiptEscPos {
   private ReceiptEscPos() {
   }
 
+  /** A job that only opens the drawer: nothing printed, nothing cut. */
+  static String kick() {
+    return Base64.getEncoder().encodeToString(EscPos.start().kickDrawer().bytes());
+  }
+
   /** The job, base64. */
   static String of(ReceiptLayout.Layout layout, boolean kickDrawer) {
     EscPos job = EscPos.start();

@@ -50,14 +50,14 @@ public class PricingApiService implements PricingApi {
   public Map<String, Reason> reasons(UnitOfWork uow, long companyId, Collection<String> codes) {
     Map<String, Reason> out = new LinkedHashMap<>();
     findReasons.execute(uow, new FindReasonCodesOperation.Input(companyId, codes)).forEach(r -> out.put(r.code(),
-        new Reason(r.code(), r.name(), r.kind(), r.isEnabled())));
+        new Reason(r.code(), r.name(), r.kind(), r.isEnabled(), r.glAccountId())));
     return out;
   }
 
   @Override
   public List<Reason> enabledReasons(UnitOfWork uow, long companyId) {
     return listReasons.execute(uow, new ListReasonCodesOperation.Input(companyId)).stream()
-        .map(r -> new Reason(r.code(), r.name(), r.kind(), r.isEnabled())).toList();
+        .map(r -> new Reason(r.code(), r.name(), r.kind(), r.isEnabled(), r.glAccountId())).toList();
   }
 
   @Override

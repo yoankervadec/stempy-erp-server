@@ -252,6 +252,19 @@ class PosReceiptMySqlTest {
   // ---- the journal ----
 
   @Test
+  void theTenderTypeSaysWhetherItsPaymentOpensTheDrawer() throws Exception {
+    Till t = openTill();
+    sql("UPDATE tender_types SET opens_drawer = FALSE WHERE id = ?", cash);
+    try {
+      long id = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
+      sell(t, id);
+      assertFalse(kicks(ok(200, pos("POST", CARTS + "/" + id + "/receipts", t, null))));
+    } finally {
+      sql("UPDATE tender_types SET opens_drawer = TRUE WHERE id = ?", cash);
+    }
+  }
+
+  @Test
   void theJournalSearchesTheStoresCompletedAndVoidedTransactions() throws Exception {
     Till a = openTill();
     Till b = openTill();

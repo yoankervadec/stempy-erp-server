@@ -69,6 +69,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.MarkPos
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LockPostVoidOriginalOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.OpenSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordCashMovementOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordDrawerKickOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordPaymentOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordReceiptPrintOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RegisterHasSessionsOperation;
@@ -296,14 +297,16 @@ public class PosModule implements ERPModule {
         serviceRegistry.get(PermissionChecker.class));
     drawer = new PosDrawerService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
         serviceRegistry.get(GeneralLedgerApi.class), serviceRegistry.get(PricingApi.class),
-        serviceRegistry.get(StaffApi.class), serviceRegistry.get(Idempotency.class), clock,
+        serviceRegistry.get(StaffApi.class), serviceRegistry.get(CompanyHeaders.class),
+        serviceRegistry.get(Messages.class), serviceRegistry.get(Idempotency.class), clock,
         new FindLastClosedSessionOperation(sessionRepository), new OpenSessionOperation(sessionRepository),
         new RecordCashMovementOperation(sessionRepository), new LinkJournalEntryOperation(sessionRepository),
         new LoadCountedTendersOperation(sessionRepository), new LoadSessionAccountsOperation(sessionRepository),
         new CloseSessionOperation(sessionRepository), new LoadSessionOperation(sessionRepository),
         new FindMovementOperation(sessionRepository), new FindCartOperation(cartRepository),
         new ChangeCartStatusOperation(cartRepository, serviceRegistry.get(AuditLog.class)),
-        new LoadSessionSalesOperation(checkoutRepository), approvals);
+        new LoadSessionSalesOperation(checkoutRepository),
+        new RecordDrawerKickOperation(serviceRegistry.get(AuditLog.class)), approvals);
     var walkIn = new CheckWalkInCustomerOperation(setupRepository);
     serviceRegistry.get(CustomersApi.class).addUsageCheck((uow, companyId, customerId) ->
         walkIn.execute(uow, new CheckWalkInCustomerOperation.Input(companyId, customerId)));
