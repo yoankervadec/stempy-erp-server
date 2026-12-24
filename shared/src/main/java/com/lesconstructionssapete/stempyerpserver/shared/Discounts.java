@@ -68,6 +68,49 @@ public final class Discounts {
     return part.multiply(HUNDRED).divide(whole, 4, RoundingMode.HALF_UP);
   }
 
+  /**
+   * A discount as the limits see it (docs/ARCHITECTURE.md §32.7): what came
+   * off, what it came off, and its percentage when it was given as one, null
+   * when given as an amount. A percentage is compared as given, never worked
+   * back from the cents (20 % of 468.74 is 93.75, which is 20.0004 %); an
+   * amount may be what the limit's percentage rounds to.
+   */
+  public record Taken(Money off, Money base, BigDecimal given) {
+
+    /** In percent: as given, else worked out; 0 when nothing came off. */
+    public BigDecimal percent() {
+      if (!off.isPositive()) {
+        return BigDecimal.ZERO.setScale(4);
+      }
+      return given != null ? given : Discounts.percent(off.amount(), base.amount());
+    }
+
+    /** No more than {@code limit} percent. */
+    public boolean within(BigDecimal limit) {
+      return percent().compareTo(limit) <= 0
+          || given == null && !off.isGreaterThan(discount(base, limit, null));
+    }
+
+    /**
+     * No larger, in percent, than {@code before}. A percentage replacing an
+     * amount is a new discount: the amount may stand for a little more than
+     * was allowed, by its rounding, and a percentage would carry that over
+     * to any quantity.
+     */
+    public boolean noMoreThan(Taken before) {
+      if (!off.isPositive()) {
+        return true;
+      }
+      if (!before.off.isPositive()) {
+        return false;
+      }
+      if (before.given != null) {
+        return within(before.given);
+      }
+      return given == null && percent().compareTo(before.percent()) <= 0;
+    }
+  }
+
   /** The base of the document's discount: the sum of the lines' positive amounts. */
   public static Money positiveTotal(Money zero, List<Money> amounts) {
     Money total = zero;

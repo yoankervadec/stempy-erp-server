@@ -239,6 +239,12 @@ class SalesDiscountsMySqlTest {
     ok(200, send("PATCH", INVOICES + "/" + id(saved), """
         {"version": %d, "customerReference": "PO-2"}""".formatted(version(saved)), clerk));
 
+    // a percentage counts as given: 5% of 99.90 is 5.00, 5.005% of it
+    ok(201, send("POST", INVOICES, """
+        {"customerId": %d, "invoiceDate": "%s", "discountPercent": "5", "discountReasonCode": "LOYAL",
+         "lines": [%s]}""".formatted(quebec, DATE, line(bolts, "1",
+        "\"unitPrice\": \"99.90\", \"priceOverrideReasonCode\": \"MATCH\"")), clerk));
+
     // a price 3% below the list: within; 10% below: not; above the list: any holder
     // of mayOverridePrice
     ok(201, send("POST", INVOICES, invoice(line(bolts, "1",

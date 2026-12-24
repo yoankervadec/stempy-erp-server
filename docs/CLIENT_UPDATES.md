@@ -7,7 +7,19 @@ keeps it).
 
 ---
 
-## 2026-12-23 (latest): editing customer orders (step 9f2)
+## 2026-12-23 (latest): discount limits and approvals at the till
+
+Client asks "Approved discount refused on a scan" and "Approval on scans". Contract in API_GUIDE §13l and §13o.
+
+- **Fixed**: a discount in percent is compared as given, so an approved 20 % no longer comes back as
+  `APPROVAL_REQUIRED` when the cents round up; one in dollars may be what the limit rounds to. Lines, the cart and
+  back-office invoices alike.
+- **Fixed**: in an exchange, the cart's discount is counted on the sale lines only, not on the total less the returns.
+- **`approval` on `POST /pos/carts/{id}/scans` and `/resume`**, as on the `PATCH`. Both can answer `422
+  APPROVAL_REQUIRED` when a price dropped since the discount was approved: ask for the supervisor and send the same
+  request again. A refused resume leaves the cart suspended.
+
+## 2026-12-23: editing customer orders (step 9f2)
 
 POS step 9f2. Full contract in API_GUIDE §13y ("Editing an open order"); design in ARCHITECTURE §33.15 step 9f2.
 

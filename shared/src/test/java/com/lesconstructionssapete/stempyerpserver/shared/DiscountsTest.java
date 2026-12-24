@@ -1,6 +1,8 @@
 package com.lesconstructionssapete.stempyerpserver.shared;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -30,6 +32,34 @@ class DiscountsTest {
     assertEquals(cad("0"), Discounts.discount(cad("-10"), d("10"), null)); // nothing off a negative line
     assertEquals(cad("0"), Discounts.discount(cad("50"), d("10"), d("5"))); // both: refused by the rules
     assertEquals(cad("0"), Discounts.discount(cad("50"), null, null));
+  }
+
+  @Test
+  void aPercentageIsLimitedAsGivenAndAnAmountUpToItsRounding() {
+    // 20 % of 468.74 is 93.75, 20.0004 % of it; of 481.73, 96.35, 20.0008 %
+    Discounts.Taken twenty = new Discounts.Taken(cad("93.75"), cad("468.74"), d("20.000000"));
+    Discounts.Taken more = new Discounts.Taken(cad("96.35"), cad("481.73"), d("20.000000"));
+    assertTrue(twenty.within(d("20")));
+    assertTrue(more.noMoreThan(twenty));
+    assertFalse(new Discounts.Taken(cad("98.75"), cad("481.73"), d("20.5")).noMoreThan(twenty));
+    // the rounding doesn't let a larger percentage through on a cheap line
+    assertFalse(new Discounts.Taken(cad("0.02"), cad("0.15"), d("13")).within(d("10")));
+
+    // an amount: what the percentage rounds to, not a cent more
+    Discounts.Taken amount = new Discounts.Taken(cad("93.75"), cad("468.74"), null);
+    assertTrue(amount.within(d("20")));
+    assertFalse(new Discounts.Taken(cad("93.76"), cad("468.74"), null).within(d("20")));
+    assertTrue(amount.noMoreThan(twenty));
+    assertTrue(new Discounts.Taken(cad("93.75"), cad("481.73"), null).noMoreThan(amount));
+    assertFalse(new Discounts.Taken(cad("93.75"), cad("400"), null).noMoreThan(amount));
+    // a percentage in place of an amount is a new discount
+    assertFalse(twenty.noMoreThan(amount));
+
+    // nothing off asks nothing, and is no approval of what comes later
+    Discounts.Taken none = new Discounts.Taken(cad("0"), cad("0"), d("20"));
+    assertEquals(0, none.percent().signum());
+    assertTrue(none.noMoreThan(twenty));
+    assertFalse(twenty.noMoreThan(none));
   }
 
   @Test

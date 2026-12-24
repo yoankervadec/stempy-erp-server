@@ -45,6 +45,10 @@ final class CartForms {
   record Suspend(String note, Long version) {
   }
 
+  /** POST /pos/carts/{id}/scans {scans, approval}. */
+  record Scans(List<Scan> scans, TillApprovals.Approval approval) {
+  }
+
   /**
    * POST /pos/carts/{id}/void {reasonCode, note, version, approval}: the
    * reason is required once the cart has lines.
@@ -105,11 +109,24 @@ final class CartForms {
     return new Change(asMap(TillApprovals.withoutApproval(b)), approval);
   }
 
-  /** POST /pos/carts/{id}/scans {"scans": [{"code", "quantity"}]}. */
-  static List<Scan> scans(JsonNode body) {
+  /** POST /pos/carts/{id}/resume {approval}, optional. */
+  static TillApprovals.Approval resume(JsonNode body) {
     JsonNode b = object(body);
     Validation v = Validation.check();
-    unknown(v, b, "", Set.of("scans"));
+    unknown(v, b, "", Set.of(TillApprovals.FIELD));
+    TillApprovals.Approval approval = TillApprovals.read(v, b);
+    if (!v.isValid() && approval != null) {
+      approval.wipe();
+    }
+    v.throwIfInvalid();
+    return approval;
+  }
+
+  /** POST /pos/carts/{id}/scans {"scans": [{"code", "quantity"}], approval}. */
+  static Scans scans(JsonNode body) {
+    JsonNode b = object(body);
+    Validation v = Validation.check();
+    unknown(v, b, "", Set.of("scans", TillApprovals.FIELD));
     JsonNode list = b.get("scans");
     List<Scan> out = new ArrayList<>();
     if (list == null || list.isNull()) {
@@ -146,8 +163,12 @@ final class CartForms {
         }
       }
     }
+    TillApprovals.Approval approval = TillApprovals.read(v, b);
+    if (!v.isValid() && approval != null) {
+      approval.wipe();
+    }
     v.throwIfInvalid();
-    return List.copyOf(out);
+    return new Scans(List.copyOf(out), approval);
   }
 
   static Suspend suspend(JsonNode body) {

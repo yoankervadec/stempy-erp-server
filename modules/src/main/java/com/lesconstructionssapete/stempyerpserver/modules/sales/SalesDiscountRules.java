@@ -52,8 +52,20 @@ final class SalesDiscountRules {
 
   private static final String LINES = SalesInvoiceService.LINES;
 
-  /** What one line (index) or the invoice (-1) asks for beyond the list price. */
-  private record Ask(Limits.Kind kind, BigDecimal value, String path) {
+  /** What one line (index) or the invoice (-1) asks for beyond the list price; the discount it is, if one. */
+  private record Ask(Limits.Kind kind, BigDecimal value, String path, Discounts.Taken discount) {
+
+    Ask(Limits.Kind kind, BigDecimal value, String path) {
+      this(kind, value, path, null);
+    }
+
+    static Ask of(Limits.Kind kind, Discounts.Taken discount, String path) {
+      return new Ask(kind, discount.percent(), path, discount);
+    }
+
+    boolean coveredBy(Limits limits) {
+      return limits.covers(kind, value) || discount != null && discount.within(limits.limit(kind));
+    }
   }
 
   private record Subject(int line, List<Ask> asks) {
@@ -167,7 +179,7 @@ final class SalesDiscountRules {
         continue; // nothing asked, or no more than when it was saved
       }
       for (Ask ask : s.asks()) {
-        if (!mine.covers(ask.kind(), ask.value())) {
+        if (!ask.coveredBy(mine)) {
           v.add(ask.path(), "OVER_LIMIT", "is above your limit: someone whose role allows it must save it",
               params(ask, mine));
         }
@@ -189,7 +201,8 @@ final class SalesDiscountRules {
       boolean discounted = gross != null && gross.isPositive() && afterLine.get(i) != null
           && afterLine.get(i).isLessThan(gross);
       if (discounted) {
-        asks.add(new Ask(Limits.Kind.LINE_DISCOUNT, lineDiscountPercent(gross, afterLine.get(i)),
+        asks.add(Ask.of(Limits.Kind.LINE_DISCOUNT, new Discounts.Taken(gross.minus(afterLine.get(i)), gross,
+            draft.decimal(LINES, i, SalesInvoiceLine.DISCOUNT_PERCENT.name())),
             at + (draft.decimal(LINES, i, SalesInvoiceLine.DISCOUNT_PERCENT.name()) != null
                 ? SalesInvoiceLine.DISCOUNT_PERCENT.name()
                 : SalesInvoiceLine.DISCOUNT_AMOUNT.name())));
@@ -217,10 +230,12 @@ final class SalesDiscountRules {
       out.add(new Subject(i, asks));
     }
     List<Ask> header = new ArrayList<>();
-    BigDecimal orderPercent = orderDiscountPercent(draft.decimal(SalesInvoice.ORDER_DISCOUNT_TOTAL.name()),
-        draft.decimal(SalesInvoice.SUBTOTAL.name()));
-    if (orderPercent.signum() > 0) {
-      header.add(new Ask(Limits.Kind.DOCUMENT_DISCOUNT, orderPercent,
+    Discounts.Taken order = new Discounts.Taken(
+        money(draft.decimal(SalesInvoice.ORDER_DISCOUNT_TOTAL.name()), currency),
+        Discounts.positiveTotal(Money.zero(currency), afterLine),
+        draft.decimal(SalesInvoice.DISCOUNT_PERCENT.name()));
+    if (order.off().isPositive()) {
+      header.add(Ask.of(Limits.Kind.DOCUMENT_DISCOUNT, order,
           draft.decimal(SalesInvoice.DISCOUNT_PERCENT.name()) != null ? SalesInvoice.DISCOUNT_PERCENT.name()
               : SalesInvoice.DISCOUNT_AMOUNT.name()));
     }
@@ -234,9 +249,12 @@ final class SalesDiscountRules {
       if (draft.id().isEmpty()) {
         return false;
       }
-      BigDecimal before = orderDiscountPercent(decimal(draft.stored(SalesInvoice.ORDER_DISCOUNT_TOTAL.name())),
-          decimal(draft.stored(SalesInvoice.SUBTOTAL.name())));
-      return s.asks().stream().allMatch(a -> a.value().compareTo(before) <= 0);
+      Money off = money(decimal(draft.stored(SalesInvoice.ORDER_DISCOUNT_TOTAL.name())), currency);
+      // the lines before it: the subtotal is after it
+      Discounts.Taken before = new Discounts.Taken(off,
+          money(decimal(draft.stored(SalesInvoice.SUBTOTAL.name())), currency).plus(off),
+          decimal(draft.stored(SalesInvoice.DISCOUNT_PERCENT.name())));
+      return s.asks().stream().allMatch(a -> a.discount().noMoreThan(before));
     }
     int i = s.line();
     if (draft.stored(LINES, i, SalesInvoiceLine.PRODUCT_ID.name()) == null
@@ -254,9 +272,10 @@ final class SalesDiscountRules {
     Money storedOff = Discounts.discount(storedGross,
         decimal(draft.stored(LINES, i, SalesInvoiceLine.DISCOUNT_PERCENT.name())),
         decimal(draft.stored(LINES, i, SalesInvoiceLine.DISCOUNT_AMOUNT.name())));
-    BigDecimal before = Discounts.percent(storedOff.amount(), storedGross.amount());
+    Discounts.Taken before = new Discounts.Taken(storedOff, storedGross,
+        decimal(draft.stored(LINES, i, SalesInvoiceLine.DISCOUNT_PERCENT.name())));
     return s.asks().stream().filter(a -> a.kind() == Limits.Kind.LINE_DISCOUNT)
-        .allMatch(a -> a.value().compareTo(before) <= 0);
+        .allMatch(a -> a.discount().noMoreThan(before));
   }
 
   private static Map<String, Object> params(Ask ask, Limits mine) {
@@ -286,16 +305,8 @@ final class SalesDiscountRules {
     return out;
   }
 
-  private static BigDecimal lineDiscountPercent(Money gross, Money after) {
-    return Discounts.percent(gross.minus(after).amount(), gross.amount());
-  }
-
-  /** The invoice's discount in percent of the lines before it (the subtotal is after it). */
-  private static BigDecimal orderDiscountPercent(BigDecimal orderDiscount, BigDecimal subtotal) {
-    if (orderDiscount == null || subtotal == null) {
-      return BigDecimal.ZERO;
-    }
-    return Discounts.percent(orderDiscount, subtotal.add(orderDiscount));
+  private static Money money(BigDecimal amount, java.util.Currency currency) {
+    return amount == null ? Money.zero(currency) : Money.of(amount, currency);
   }
 
   /** A unit price other than a known list price. */
