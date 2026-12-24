@@ -9,11 +9,13 @@ import java.net.URLEncoder;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.LongStream;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -31,7 +33,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.security.DeviceKeys;
 /**
  * What a till reads to work (docs/ARCHITECTURE.md §33.15 step 9g) against
  * MySQL: /pos/till-setup and its ETag, the customer search, and the cart's
- * customer named, all with a store account that holds no permission at all.
+ * customer named, the stock here and elsewhere (step 9i), all with a store
+ * account that holds no permission at all.
  */
 class PosTillSetupMySqlTest {
 
@@ -41,7 +44,7 @@ class PosTillSetupMySqlTest {
   private static final long ACME = 2;
   /** U1 admin; U2 the store's account, without any role. */
   private static final long U1 = 2, U2 = 3;
-  private static final long SITE = 10, SITE2 = 11;
+  private static final long SITE = 10, SITE2 = 11, WAREHOUSE = 12;
   private static final String SETUP = PosTillSetupController.SETUP_PATH;
 
   private static MySqlTestStack stack;
@@ -86,7 +89,10 @@ class PosTillSetupMySqlTest {
         INSERT INTO sites (id, company_id, code, name, kind, default_location_id, created_by, updated_by, version,
                            country_code, is_enabled, created_at, updated_at) VALUES
           (10, 2, 'STORE', 'Sawmill counter', 'STORE', 1, 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (11, 2, 'DEPOT', 'Depot store', 'STORE', NULL, 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+          (11, 2, 'DEPOT', 'Depot store', 'STORE', NULL, 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (12, 2, 'WH', 'Warehouse', 'WAREHOUSE', NULL, 2, 2, 0, 'CA', TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (13, 2, 'CLOSED', 'Closed store', 'STORE', NULL, 2, 2, 0, 'CA', FALSE, UTC_TIMESTAMP(),
+           UTC_TIMESTAMP())""");
     seed.st().execute("""
         INSERT INTO locations (id, company_id, site_id, code, name, purpose, is_sellable, negative_policy,
                                created_by, updated_by, version, is_enabled, created_at, updated_at) VALUES
@@ -94,7 +100,8 @@ class PosTillSetupMySqlTest {
           (2, 2, 10, 'BROKEN', 'Defective', 'DEFECTIVE', FALSE, NULL, 2, 2, 0, TRUE, UTC_TIMESTAMP(),
            UTC_TIMESTAMP()),
           (3, 2, 10, 'OFF', 'Disabled', 'STOCK', TRUE, NULL, 2, 2, 0, FALSE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-          (4, 2, 11, 'BAY', 'Loading bay', 'STOCK', TRUE, NULL, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
+          (4, 2, 11, 'BAY', 'Loading bay', 'STOCK', TRUE, NULL, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+          (5, 2, 12, 'RACK', 'Rack', 'STOCK', TRUE, NULL, 2, 2, 0, TRUE, UTC_TIMESTAMP(), UTC_TIMESTAMP())""");
   }
 
   // ---- the setup ----
@@ -246,7 +253,94 @@ class PosTillSetupMySqlTest {
     assertEquals("Rénovations Côté", MySqlTestStack.json(stale).at("/current/_refs/customerId/subtitle").asText());
   }
 
+  // ---- stock (step 9i) ----
+
+  @Test
+  void theStockHereAndElsewhereIsReadWithoutAnyBackOfficePermission() throws Exception {
+    Till t = till(true, supervisor);
+    long category = id(ok(201, send("POST", "/masterdata/product-categories",
+        "{\"code\": \"LUMBER\", \"description\": \"Lumber\"}", admin)));
+    long held = product("P-HELD", "INVENTORY", category);
+    long oversold = product("P-OVER", "INVENTORY", category);
+    long nowhere = product("P-NONE", "INVENTORY", category);
+    long service = product("P-CUT", "SERVICE", category);
+    balance(held, 1, "10", "4");
+    balance(held, 2, "50", "0"); // defective: not to sell
+    balance(held, 4, "3", "0");
+    balance(held, 5, "120", "20");
+    balance(oversold, 1, "-2", "0");
+    balance(oversold, 5, "7", "0");
+    ok(201, send("POST", "/inventory/product-sites", """
+        {"productId": %d, "siteId": %d, "replenishment": "TRANSFER", "replenishedFromSiteId": %d,
+         "leadTimeDays": 2}""".formatted(oversold, SITE, WAREHOUSE), admin));
+
+    JsonNode answer = ok(200, post(PosTillSetupController.AVAILABILITY_PATH, t,
+        "{\"productIds\": [%d, %d, %d, %d, %d, 999999]}".formatted(oversold, held, service, nowhere, held)));
+    assertEquals(SITE, answer.get("siteId").asLong());
+    List<Long> products = new ArrayList<>();
+    answer.get("data").forEach(p -> products.add(p.get("productId").asLong()));
+    assertEquals(List.of(oversold, held, nowhere), products,
+        "in the order asked, once; no service, no unknown product");
+
+    JsonNode over = answer.get("data").get(0);
+    assertEquals("0", over.get("available").asText(), "never below zero");
+    assertEquals(List.of("DEPOT:true:0", "WH:false:7"), others(over));
+    assertEquals("TRANSFER", over.at("/nextReceipt/source").asText());
+    assertEquals("WH", over.at("/nextReceipt/fromSiteCode").asText());
+    assertEquals(LocalDate.parse(answer.get("workDate").asText()).plusDays(2),
+        LocalDate.parse(over.at("/nextReceipt/date").asText()));
+
+    JsonNode here = answer.get("data").get(1);
+    assertEquals("6", here.get("available").asText(), "less what orders hold");
+    assertEquals(List.of("DEPOT:true:3", "WH:false:100"), others(here));
+    assertTrue(here.get("nextReceipt").isNull());
+    assertTrue(answer.get("data").get(2).get("nextReceipt").isNull(), "nothing says when");
+
+    assertTrue(ok(200, post(PosTillSetupController.AVAILABILITY_PATH, t, "{\"productIds\": [%d]}".formatted(service)))
+        .get("data").isEmpty());
+  }
+
+  @Test
+  void theStocksRefusals() throws Exception {
+    Till t = till(true, supervisor);
+    String path = PosTillSetupController.AVAILABILITY_PATH;
+    for (String body : List.of("", "{}", "{\"productIds\": []}")) {
+      assertEquals(List.of("productIds:REQUIRED"), errors(post(path, t, body)));
+    }
+    assertEquals(List.of("productIds[1]:REQUIRED"), errors(post(path, t, "{\"productIds\": [1, null]}")));
+    assertEquals(List.of("productIds:TOO_MANY"), errors(post(path, t,
+        "{\"productIds\": " + LongStream.rangeClosed(1, 201).boxed().toList() + "}")));
+    assertEquals(400, post(path, t, "{\"productIds\": [\"x\"]}").statusCode());
+    assertCode(403, "PERMISSION_DENIED", stack.send("POST", path, "{\"productIds\": [1]}",
+        stack.login("STORE", PASSWORD), ACME, Map.of(DeviceKeys.HEADER, t.key())));
+    sql("UPDATE pos_registers SET workstation_id = NULL WHERE id = ?", t.registerId());
+    assertCode(409, "NOT_A_REGISTER", post(path, t, "{\"productIds\": [1]}"));
+  }
+
   // ---- helpers ----
+
+  private static long product(String productNo, String type, long category) throws Exception {
+    return id(ok(201, send("POST", "/masterdata/products", """
+        {"productNo": "%s", "name": "%s", "type": "%s", "unitAmount": "1.00", "currencyId": %d,
+         "unitOfMeasureId": %d, "productCategoryId": %d, "isEnabled": true}""".formatted(productNo, productNo, type,
+        cad, stack.idOf("units_of_measure", ACME, "UN"), category), admin)));
+  }
+
+  private static void balance(long product, long location, String onHand, String reserved) throws SQLException {
+    sql("""
+        INSERT INTO inventory_balances (company_id, product_id, location_id, on_hand, reserved, value, version,
+                                        updated_at, created_at, created_by)
+        VALUES (?, ?, ?, ?, ?, 0, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?)""", ACME, product, location,
+        new BigDecimal(onHand), new BigDecimal(reserved), U1);
+  }
+
+  /** The other sites as "code:isStore:available". */
+  private static List<String> others(JsonNode stock) {
+    List<String> out = new ArrayList<>();
+    stock.get("others").forEach(s -> out.add(s.get("code").asText() + ":" + s.get("isStore").asBoolean() + ":"
+        + s.get("available").asText()));
+    return out;
+  }
 
   private static long customer(String name, String phone, String city) throws Exception {
     return id(ok(201, send("POST", "/masterdata/customers", """

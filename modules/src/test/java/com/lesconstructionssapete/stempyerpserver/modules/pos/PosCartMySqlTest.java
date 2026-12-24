@@ -321,7 +321,11 @@ class PosCartMySqlTest {
     List<String> barcodes = new ArrayList<>();
     page.get("barcodes").forEach(b -> barcodes.add(b.get("barcode").asText() + "x" + plain(b.get("quantity"))));
     assertTrue(barcodes.containsAll(List.of("PLANK-1x1", "CASE-1x6")), barcodes.toString());
-    assertFalse(page.toString().contains("unitAmount"), "no prices: the cart gives them");
+    assertEquals("2.50", money(find(page.get("products"), service).get("unitPrice")));
+    JsonNode lumber = find(page.get("categories"), p1.get("productCategoryId").asLong());
+    assertEquals("LUMBER", lumber.get("code").asText());
+    assertEquals("Lumber", lumber.get("name").asText());
+    assertFalse(p1.has("unitAmount") || p1.has("unitCost") || p1.has("currencyId"), p1.toString());
 
     // a change since: in the next page (rows of the last minute come again; the till keeps the last)
     JsonNode product = ok(200, send("GET", "/masterdata/products/" + service, null, admin));
@@ -332,6 +336,54 @@ class PosCartMySqlTest {
     assertEquals("Cutting to length", find(next.get("products"), service).get("name").asText());
     assertEquals(List.of("cursor:INVALID_VALUE"), errors(pos("GET", PosCartController.CATALOG_PATH
         + "?cursor=nope", t, null)));
+    assertEquals(List.of("cursor:INVALID_VALUE"), errors(pos("GET", PosCartController.CATALOG_PATH
+        + "?cursor=c2.1.1.1.1.1.-1", t, null)));
+  }
+
+  @Test
+  void aPriceChangeBringsTheProductInTheNextPage() throws Exception {
+    Till t = openTill(supervisor);
+    long unit = stack.idOf("units_of_measure", ACME, "UN");
+    long cad = stack.idOf("currencies", ACME, "CAD");
+    long category = id(ok(201, send("POST", "/masterdata/product-categories",
+        "{\"code\": \"HARDWARE\", \"description\": \"Hardware\"}", admin)));
+    long nails = product("P-NAILS", "Nails", "NON_INVENTORY", "8.00", true, cad, unit, category);
+    long usd = product("P-USD", "Priced in dollars", "NON_INVENTORY", "8.00", true, usd(), unit, category);
+    // long ago for the catalog: read to its end, a page repeats the last minute only
+    sql("UPDATE products SET updated_at = updated_at - INTERVAL 1 DAY WHERE company_id = ?", ACME);
+    sql("UPDATE product_categories SET updated_at = updated_at - INTERVAL 1 DAY WHERE company_id = ?", ACME);
+    JsonNode page = ok(200, pos("GET", PosCartController.CATALOG_PATH, t, null));
+    assertEquals("8.00", money(find(page.get("products"), nails).get("unitPrice")));
+    assertTrue(find(page.get("products"), usd).get("unitPrice").isNull(), "a cart can't price it either");
+    String cursor = PosCartController.CATALOG_PATH + "?cursor=" + page.get("cursor").asText();
+    // the page's last second is read again, so make the nails alone older than it
+    sql("UPDATE products SET updated_at = updated_at - INTERVAL 1 DAY WHERE id = ?", nails);
+    assertFalse(ids(ok(200, pos("GET", cursor, t, null)).get("products")).contains(nails));
+
+    JsonNode change = ok(201, send("POST", "/pricing/price-changes", """
+        {"effectiveDate": "%s", "lines": [{"productId": %d, "newPrice": "9.25"}]}"""
+        .formatted(LocalDate.now(), nails), admin));
+    ok(200, send("POST", "/pricing/price-changes/" + id(change) + "/approve", null, admin));
+    JsonNode next = ok(200, pos("GET", cursor, t, null));
+    assertEquals("9.25", money(find(next.get("products"), nails).get("unitPrice")));
+    // what the cart charges
+    long cart = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
+    JsonNode line = ok(200, pos("POST", CARTS + "/" + cart + "/scans", t, "{\"scans\": [{\"code\": \"P-NAILS\"}]}"))
+        .at("/cart/lines/0");
+    assertEquals("9.25", money(line.get("unitPrice")));
+
+    // a renamed category comes alone; a deleted product comes without a price
+    sql("UPDATE product_categories SET description = 'Fasteners', updated_at = UTC_TIMESTAMP() WHERE id = ?", category);
+    sql("UPDATE products SET deleted_at = UTC_TIMESTAMP(), live_key = NULL, updated_at = UTC_TIMESTAMP() WHERE id = ?",
+        usd);
+    next = ok(200, pos("GET", cursor, t, null));
+    assertEquals("Fasteners", find(next.get("categories"), category).get("name").asText());
+    JsonNode gone = find(next.get("products"), usd);
+    assertTrue(gone.get("isDeleted").asBoolean() && gone.get("unitPrice").isNull(), gone.toString());
+    // a cursor from before prices were in the catalog reads everything again
+    JsonNode again = ok(200, pos("GET", PosCartController.CATALOG_PATH + "?cursor=c1.4102444800.0.4102444800.0", t,
+        null));
+    assertTrue(ids(again.get("products")).containsAll(List.of(plank, service, nails)), again.toString());
   }
 
   // ---- the back office ----
@@ -434,6 +486,17 @@ class PosCartMySqlTest {
 
   private static String money(JsonNode n) {
     return new BigDecimal(n.asText()).setScale(2).toPlainString();
+  }
+
+  private static long usd() throws Exception {
+    return id(ok(201, send("POST", "/masterdata/currencies", """
+        {"code": "USD", "name": "US dollar"}""", admin)));
+  }
+
+  private static List<Long> ids(JsonNode list) {
+    List<Long> out = new ArrayList<>();
+    list.forEach(n -> out.add(n.get("id").asLong()));
+    return out;
   }
 
   private static JsonNode find(JsonNode list, long id) {

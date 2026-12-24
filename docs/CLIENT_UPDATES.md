@@ -7,7 +7,23 @@ keeps it).
 
 ---
 
-## 2026-12-23 (latest): the store account stays signed in on a till
+## 2026-12-23 (latest): prices, categories and stock in the product list
+
+Client ask "Product list at the till". Contract in API_GUIDE §13l (the catalog) and §13z (`POST /pos/availability`).
+
+- **`GET /pos/catalog`**: products gain `unitPrice` (one sales unit, today, before taxes; null when deleted or in another
+  currency) and `productCategoryId`; the page gains `categories` (`{id, code, name, isEnabled, isDeleted, changedAt}`),
+  kept by `id` like the two other lists. Display only: the cart's price is the one charged.
+- **A cursor already kept works**: the server reads everything again from it once, so every product gets its price.
+  Nothing to clear.
+- **`POST /pos/availability {productIds}`** (at most 200): per product `available` here, `others` (each other site) and
+  `nextReceipt`. Ask for the rows on the screen, not the whole list. Quantities are in the stock unit (`unitCode`), not
+  the sales unit the price is for.
+- **`nextReceipt`** comes only when the store has less than one, and is mostly a delay ("2 days if ordered today"): only
+  `source: "MANUAL"` is a date someone was told.
+- Products without stock to show (services) are left out of the answer. Pictures are for later.
+
+## 2026-12-23: the store account stays signed in on a till
 
 Client ask "Store account session on a till". Contract in API_GUIDE §13i ("The store account's session on a till") and §4.
 

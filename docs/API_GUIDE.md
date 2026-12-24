@@ -1981,7 +1981,7 @@ The cart at the till (docs/ARCHITECTURE.md §33.4, §33.15 step 4c, §33.17). Li
 - **Suspend**: `409 EMPTY_CART`. The register is then free for another cart. A suspended cart in the list: `{id, register: {id, code, name}, customer, note, total, lines (a count), suspendedAt, suspendedBy, openedBy}`. **Resume** on any register of the store whose open cart is none (`409 CART_ALREADY_OPEN`): the cart moves to that register and its lines are priced again (prices may have changed). `409 CART_NOT_SUSPENDED`.
 - **Void**: an empty cart needs no body. One with lines needs `pos.transaction.void` (`403 PERMISSION_DENIED`), or an approval (§13o) and an enabled reason code of type `VOID` (`422 reasonCode: REQUIRED`, `UNKNOWN_REASON_CODE`). A voided cart keeps its lines.
 - **The drawer's close** (§13k) is `409 OPEN_CART` (`params.id`) while the open cart has lines; an empty open cart is voided for you. Suspended carts don't stop a close.
-- **The catalog**: `{products: [{id, productNo, name, type, unitOfMeasureId, unitCode, salesUnitId, units, taxCategoryCode, isEnabled, isDeleted, changedAt}], barcodes: [{id, productId, barcode, lookupKey, quantity, unitOfMeasureId, isEnabled, isDeleted, changedAt}], cursor, complete}`. `unitOfMeasureId` / `unitCode` are the stock unit; `units` the units the product sells in, the stock unit first: `{unitOfMeasureId, code, decimals, unitQuantity, stockQuantity, isEnabled}` ("unitQuantity of it = stockQuantity of the stock unit"); a change of a product's units comes as a change of the product. A barcode's `unitOfMeasureId` is the unit one scan is in (`quantity` of it); null: the product's sales unit. No prices: the cart gives them. Start without `cursor`, keep the `cursor` of each answer and ask again while `complete` is false; later, ask with the last cursor for what changed. Rows may come again (the last minute is read twice): keep the last copy by `id`. Disabled and deleted rows come so the cache can drop them. The cursor is opaque; a bad one is `422 cursor: INVALID_VALUE`.
+- **The catalog**: `{products: [{id, productNo, name, type, productCategoryId, unitOfMeasureId, unitCode, salesUnitId, unitPrice, units, taxCategoryCode, isEnabled, isDeleted, changedAt}], barcodes: [{id, productId, barcode, lookupKey, quantity, unitOfMeasureId, isEnabled, isDeleted, changedAt}], categories: [{id, code, name, isEnabled, isDeleted, changedAt}], cursor, complete}`. `unitPrice` is today's price of one `salesUnitId`, before taxes, as a new line takes it; null for a deleted product, or one priced in another currency than the carts'. It is for display: the cart prices its lines itself. A price change taking effect brings its product in the next page. `categories` are the product categories to browse by (`productCategoryId`), sent once each, then when they change. `unitOfMeasureId` / `unitCode` are the stock unit; `units` the units the product sells in, the stock unit first: `{unitOfMeasureId, code, decimals, unitQuantity, stockQuantity, isEnabled}` ("unitQuantity of it = stockQuantity of the stock unit"); a change of a product's units comes as a change of the product. A barcode's `unitOfMeasureId` is the unit one scan is in (`quantity` of it); null: the product's sales unit. Start without `cursor`, keep the `cursor` of each answer and ask again while `complete` is false; later, ask with the last cursor for what changed. Rows may come again (the last minute is read twice): keep the last copy by `id`. Disabled and deleted rows come so the cache can drop them. The cursor is opaque; one kept from before prices were in the catalog (2026-12-23) reads everything again; a bad one is `422 cursor: INVALID_VALUE`.
 - **Back office**: `/pos/transactions` (`posTransaction`) and `/pos/transaction-lines` (`posTransactionLine`), read-only entity routes (§5) under `posAdmin.transaction.read`, with history (`CREATED`, `SUSPENDED`, `RESUMED`, `VOIDED`, `COMPLETED`, `APPROVED`).
 
 ## 13m. POS payments and completion
@@ -2298,7 +2298,7 @@ Docs/ARCHITECTURE.md §33.8 and §33.15 step 9f1 (since 2026-12-23, V43). A cust
 - **Completing**: `409`: `REASON_REQUIRED`, `NOTHING_TO_CHANGE`, `ORDER_CHANGED`, `CUSTOMER_ORDER_NOT_OPEN`, `DEPOSIT_BELOW_MINIMUM` (when the edit raises the order's total and its deposits fall below the store's `minimumDepositPercent` of it; params `minimum` (to take now) and `deposit`; else `pos.customerOrder.depositOverride` or an `approval`); `422 transferOrderId` `NOTHING_TO_TRANSFER`, `DEPOSIT_EXCEEDS_BALANCE`. `pos.customerOrder.cancel` is needed only for lines cancelled outright or deposits given back; one `approval` covers both permissions. The cart's lines join the order after its last line (`addedTransactionId`; a replaced line gets `replacedByLineId`, `cancelledOn`, no `cancelReasonCode`) and the open sales order at their source (else a new one); the order's `total` rises. A deposit: `depositAmount`, `depositApprovedByEmployeeId`, a GL entry and a register entry as for an order's cart.
 - **The printout**: the lines added, then under "Cancelled" the order's lines cancelled; "Deposits to date" when a deposit was taken.
 
-## 13z. What a till reads: its setup and customers
+## 13z. What a till reads: its setup, customers and stock
 
 Everything a till needs to work, with a POS session's token, its workstation's `X-Device-Key` and `pos.sale.make` alone (docs/ARCHITECTURE.md §33.15 step 9g): the store account needs no back-office role.
 
@@ -2329,6 +2329,24 @@ Everything a till needs to work, with a POS session's token, its workstation's `
 - It matches the start of a customer number; or each word anywhere in the name, in any order, accents and case aside; or, when it is all digits and phone punctuation (3 digits or more), those digits in the phone, however either is written ("514-555" finds "(514) 555-0142").
 - The customer with exactly that number comes first, then by name.
 - `422 search`: `REQUIRED`, `TOO_SHORT` (under 2 characters, `params.min`), `TOO_LONG` (over 100). Wait for a pause in the typing before asking.
+
+### `POST /pos/availability`
+
+`{"productIds": [12, 15]}`, at most 200: what is in stock now, for the products on the screen (§33.15 step 9i). The catalog (§13l) has no stock, which changes too fast to be kept. It writes nothing.
+
+```json
+{ "workDate": "2026-12-23", "siteId": 10,
+  "data": [
+    { "productId": 12, "available": "0",
+      "others": [ { "siteId": 11, "code": "LAVAL", "name": "Laval", "isStore": true, "available": "3" },
+                  { "siteId": 12, "code": "WH", "name": "Warehouse", "isStore": false, "available": "100" } ],
+      "nextReceipt": { "date": "2026-12-25", "source": "TRANSFER", "fromSiteId": 12, "fromSiteCode": "WH" } } ] }
+```
+
+- `available` is at the store (`siteId`); `others` are the company's other enabled sites, by code. On hand in the sellable locations less what orders hold, in the product's **stock unit** (`unitCode` in the catalog), never below zero.
+- `nextReceipt` is when the store can have one more, as the `eta` of §13c. Null while the store has one, or when nothing says. Only `MANUAL` is a date someone was told; `LEAD_TIME` and `TRANSFER` are how long it takes **if ordered today**: show them as a delay, not as a delivery on its way. Dated receipts come with transfer orders and purchasing.
+- Products come in the order asked, each once. A service, a non-inventory product and an unknown or deleted one are left out, not refused.
+- `422 productIds`: `REQUIRED`, `TOO_MANY` (`params.max`). `409 NOT_A_REGISTER` on a workstation without a register.
 
 ## 14. Optional: a second user and company, to test permissions
 
