@@ -1,10 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.platform.web;
 
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -122,15 +119,7 @@ public final class MetaRoutes {
   }
 
   private void handle(Context ctx) throws JsonProcessingException {
-    byte[] body = json.writeValueAsBytes(describe(RequestContexts.require(ctx)));
-    String etag = etag(body);
-    ctx.header("ETag", etag);
-    ctx.header("Cache-Control", "private, no-cache");
-    if (etag.equals(ctx.header("If-None-Match"))) {
-      ctx.status(304);
-      return;
-    }
-    ctx.contentType("application/json").result(body);
+    ETags.json(ctx, json.writeValueAsBytes(describe(RequestContexts.require(ctx))));
   }
 
   /** The body of GET /meta for this caller. */
@@ -858,15 +847,6 @@ public final class MetaRoutes {
   private static void putIfSet(Map<String, Object> out, String key, Object value) {
     if (value != null) {
       out.put(key, value);
-    }
-  }
-
-  private static String etag(byte[] body) {
-    try {
-      byte[] hash = MessageDigest.getInstance("SHA-256").digest(body);
-      return "\"" + Base64.getUrlEncoder().withoutPadding().encodeToString(hash) + "\"";
-    } catch (NoSuchAlgorithmException e) {
-      throw new IllegalStateException("SHA-256 is not available", e);
     }
   }
 }

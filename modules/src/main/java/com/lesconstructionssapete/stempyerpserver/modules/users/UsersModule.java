@@ -157,6 +157,7 @@ public class UsersModule implements ERPModule {
         settings.permissionCacheTtl(), clock);
 
     var throttle = new LoginThrottle(settings.maxFailedLogins(), settings.lockout(), clock);
+    var storeAccounts = new StoreAccountHints();
     var upgradeHash = new UpgradeHashOperation(accounts);
     authService = new AuthService(uowFactory, settings, hasher, new CredentialVerifier(hasher), throttle, clock,
         new FindLoginCandidateOperation(accounts),
@@ -167,7 +168,7 @@ public class UsersModule implements ERPModule {
         listCompanies, resolveLanguage, new SetLanguageOperation(accounts, audit), companyAccess,
         new FindCredentialOperation(accounts), new ChangeOwnPasswordOperation(accounts, sessions, audit),
         new SetTimeZoneOperation(accounts, audit), new SetWorkDateOperation(sessions), upgradeHash,
-        new FindSessionExpiryOperation(sessions));
+        new FindSessionExpiryOperation(sessions), storeAccounts);
     var preferences = new PreferenceRepository();
     preferencesService = new PreferencesService(uowFactory, clock, new ListPreferencesOperation(preferences),
         new PutPreferenceOperation(preferences, PreferencesService.MAX_KEYS), new DeletePreferenceOperation(preferences));
@@ -198,7 +199,8 @@ public class UsersModule implements ERPModule {
     serviceRegistry.register(UsersApi.class, new UsersApiService(authService, authorization,
         new FindRoleGrantsOperation(accounts), new CheckActiveMemberOperation(accounts),
         new OpenPosSessionOperation(sessions, settings), new EndPosSessionsOperation(sessions),
-        new EndWorkstationPosSessionsOperation(sessions), new FindPosSessionOperation(sessions), settings, clock));
+        new EndWorkstationPosSessionsOperation(sessions), new FindPosSessionOperation(sessions), settings, clock,
+        storeAccounts));
     sessionCleanup = new SessionCleanupService(uowFactory, settings, clock,
         new PurgeDeadSessionsOperation(sessions));
 

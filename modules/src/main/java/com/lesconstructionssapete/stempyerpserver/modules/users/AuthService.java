@@ -33,6 +33,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetPa
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetTimeZoneOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.SetWorkDateOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.operations.UpgradeHashOperation;
+import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ForbiddenException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.UnauthenticatedException;
@@ -85,6 +86,7 @@ public class AuthService {
   private final SetWorkDateOperation setWorkDate;
   private final UpgradeHashOperation upgradeHash;
   private final FindSessionExpiryOperation findSessionExpiry;
+  private final StoreAccountHints storeAccounts;
 
   public AuthService(UnitOfWorkFactory uowFactory, AuthSettings settings, PasswordHasher hasher,
       CredentialVerifier verifier, LoginThrottle throttle, Clock clock,
@@ -94,7 +96,7 @@ public class AuthService {
       SetLanguageOperation setLanguage, CachedCompanyAccess companyAccess, FindCredentialOperation findCredential,
       ChangeOwnPasswordOperation changeOwnPassword, SetTimeZoneOperation setTimeZone,
       SetWorkDateOperation setWorkDate, UpgradeHashOperation upgradeHash,
-      FindSessionExpiryOperation findSessionExpiry) {
+      FindSessionExpiryOperation findSessionExpiry, StoreAccountHints storeAccounts) {
     this.uowFactory = uowFactory;
     this.settings = settings;
     this.hasher = hasher;
@@ -116,6 +118,13 @@ public class AuthService {
     this.setWorkDate = setWorkDate;
     this.upgradeHash = upgradeHash;
     this.findSessionExpiry = findSessionExpiry;
+    this.storeAccounts = storeAccounts;
+  }
+
+  /** The companies the user may work in, those where they are a store account marked (§36.6). */
+  private UserCompanies companies(UnitOfWork uow, long userId) {
+    UserCompanies found = listCompanies.execute(uow, userId);
+    return new UserCompanies(storeAccounts.mark(uow, userId, found.companies()), found.defaultCompanyId());
   }
 
   public LoginResponse login(LoginRequest request, String clientIp, String userAgent) {
@@ -151,7 +160,7 @@ public class AuthService {
             upgraded));
       }
       var session = createSession.execute(uow, new CreateSessionOperation.Input(user, now, clientIp, userAgent));
-      UserCompanies companies = listCompanies.execute(uow, user.id());
+      UserCompanies companies = companies(uow, user.id());
       Language language = resolveLanguage.execute(uow,
           new ResolveLanguageOperation.Input(user.id(), companies.defaultCompanyId())).orElse(Language.DEFAULT);
       return new Started(session, companies, language);
@@ -175,7 +184,7 @@ public class AuthService {
         Language language) {
     }
     Loaded loaded = uowFactory.executeReadOnly(uow -> {
-      UserCompanies companies = listCompanies.execute(uow, userId);
+      UserCompanies companies = companies(uow, userId);
       return new Loaded(getProfile.execute(uow, userId),
           findSessionExpiry.execute(uow, new FindSessionExpiryOperation.Input(token)), companies,
           resolveLanguage.execute(uow, new ResolveLanguageOperation.Input(userId, companies.defaultCompanyId()))
@@ -203,7 +212,7 @@ public class AuthService {
     record Loaded(Optional<UserProfile> user, UserCompanies companies) {
     }
     Loaded loaded = uowFactory.executeReadOnly(
-        uow -> new Loaded(getProfile.execute(uow, rc.userId()), listCompanies.execute(uow, rc.userId())));
+        uow -> new Loaded(getProfile.execute(uow, rc.userId()), companies(uow, rc.userId())));
     UserProfile user = loaded.user()
         .orElseThrow(() -> new UnauthenticatedException("SESSION_INVALID", "The session is invalid or has expired"));
     CompanySummary company = loaded.companies().companies().stream()

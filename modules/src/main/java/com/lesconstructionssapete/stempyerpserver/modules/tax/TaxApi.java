@@ -57,6 +57,9 @@ public interface TaxApi {
    */
   Optional<Exemption> exemption(UnitOfWork uow, long companyId, String code);
 
+  /** The enabled tax exemption types, by code: what the till's exemption picker offers (§33.15 step 9g). */
+  List<Exemption> enabledExemptions(UnitOfWork uow, long companyId);
+
   /**
    * A tax exemption type.
    *

@@ -125,6 +125,7 @@ Every error has the same shape (RFC 7807, `Content-Type: application/problem+jso
 - The token is shown only here. A session ends after 8 h without use, after 7 days in any case, at logout, or when the password changes.
 - `defaultCompanyId` is `null` when you belong to several companies and have no default: then every company-scoped request needs `X-Company-Id`. Without a default, your only working company is it; the SYSTEM company only if it is your only one.
 - `isSystem` marks the **SYSTEM company** (id 1). It has no books: a request there reaches only sign-in and your own settings (`/auth/*`), users and access (`/access/*`), companies (`/system/*`, §12b), the install-wide schedules (`/scheduler/*`), `/meta` and `/home`; any other route answers `403 SYSTEM_COMPANY`, and there you hold only those modules' permissions, so `/meta` shows nothing else. Its members are the install administrators. Don't offer it as a working company: show it apart, for administration.
+- A company where the user is an enabled store account (§13h) also has `"storeAccount": { "siteId": 10 }`, the store it belongs to; the key is absent otherwise. Offer the POS only there, on a workstation of that store. A hint: `POST /pos/sign-in` still checks. `GET /auth/session` and the `company` of `GET /auth/me` have it too.
 - Wrong user number and wrong password give the same `401 INVALID_CREDENTIALS`.
 - `language` is what the server will answer in for the default company: your own choice (`user.language`), else that company's default.
 
@@ -1800,6 +1801,7 @@ Elsewhere a missing or wrong key is ignored, except for the POS: its sign-in, an
   - **One per user in a company:** `422 userId: ALREADY_EXISTS`; deleting one frees the user.
   - **The user must be able to work in the company:** while the store account is enabled, its user must be enabled, with enabled access to the company (`422 userId: NOT_AN_ACTIVE_MEMBER`). Give the account access (§12) first.
   - A head office account simply has no store account.
+  - Its `/meta` title is `userId`, its subtitle `siteId`: show them by their `_refs` titles. The sign-in answers say where a user is one (§4, `storeAccount`).
 
 ## 13i. POS sign-in
 
@@ -1918,6 +1920,7 @@ The drawer at the till (docs/ARCHITECTURE.md §33.3, §33.15 step 4b). Every `/p
 | `POST /pos/drawer/paid-ins` | `pos.cash.paidIn` | `{amount, accountId, note}` | `201` the movement |
 | `POST /pos/drawer/paid-outs` | `pos.cash.paidOut`, or an approval (§13o) | `{amount, accountId, reasonCode, note, approval}` | `201` the movement |
 | `POST /pos/drawer/no-sales` | `pos.cash.noSale`, or an approval (§13o) | `{reasonCode, note, approval}` | `201` the movement |
+| `GET /pos/drawer/movements` | `pos.sale.make` | | `{data: [...]}`, the open session's movements, oldest first (`409 NO_OPEN_SESSION`); no totals, so the count stays blind |
 | `GET /pos/drawer/x-report` | `pos.report.read` | | the X report |
 | `POST /pos/drawer/close` | `pos.session.close` | `{counts, closingFloat}` | `200` the Z report |
 | `GET /pos/drawer/last-report` | `pos.report.read` | | the last Z report (`404 NO_CLOSED_SESSION`) |
@@ -1951,7 +1954,8 @@ The cart at the till (docs/ARCHITECTURE.md §33.4, §33.15 step 4c, §33.17). Li
 | `GET /pos/catalog?cursor=` | | a catalog page |
 
 - **The cart** is a document (§13, Drafts): `{id, version, storeId, registerId, sessionId, status, openedByEmployeeId, customerId, salesStaffId, currencyId, placeOfSupply, locationId, note, discountPercent, discountAmount, discountReasonCode, discountApprovedByEmployeeId, lineDiscountTotal, orderDiscountTotal, subtotal, gstAmount, hstAmount, qstAmount, pstAmount, taxTotal, total, accountPayment, taxExemptionCode, taxExemptionNumber, taxExemptionHolder, suspendedAt, suspendedByEmployeeId, voidedAt, voidedByEmployeeId, voidApprovedByEmployeeId, voidReasonCode, voidNote, lines, _refs}` (`accountPayment`: a payment on account's amount, §13s; the tax exemption, §13t). `status` is `OPEN`, `SUSPENDED`, `COMPLETED` (§13m) or `VOIDED`. A line: `{id, lineNo, lineKind ("SALE"), productId, barcode, description, quantity, unitOfMeasureId, unitQuantity, stockQuantity, priceUnitPrice, listPrice, unitPrice, priceOverrideReasonCode, discountPercent, discountAmount, discountReasonCode, orderDiscountAmount, approvedByEmployeeId, taxCategoryCode, lineAmount, taxAmount, salesStaffId}`. One open cart per register (`409 CART_ALREADY_OPEN`, `params.id`). A new cart takes the store's place of supply and location, and the cashier as sales staff; `registerId` and the like in the start body are `READ_ONLY`.
-- **Every write prices the cart**: prices, taxes and totals are the server's; send `version` and the fields you change. `warnings` never stop a save: `lines[i].quantity: NOT_AVAILABLE` (`params.available`, `productNo`, `siteCode`) when the store's site has less on hand than the line, `placeOfSupply: PLACE_OF_SUPPLY_REQUIRED`, a tax problem. Refused (`422`): `MUST_BE_POSITIVE`, `READ_ONLY` (list prices, ratios, amounts), a discount or price override refused (§13o), a product newly named that is disabled (`PRODUCT_DISABLED`) or without a price (`NOT_PRICED`), a disabled customer or sales staff. `409 VERSION_CONFLICT` carries `current`, the cart as it is now.
+- **`_refs.customerId`** is always there when the cart has a customer, whatever the store account may read.
+- **Every write prices the cart**: prices, taxes and totals are the server's; send `version` and the fields you change. `warnings` never stop a save: `lines[i].quantity: NOT_AVAILABLE` (`params.available`, `productNo`, `siteCode`) when the store's site has less on hand than the line (never below 0: `available` is 0 and the message says none once stock is oversold), `placeOfSupply: PLACE_OF_SUPPLY_REQUIRED`, a tax problem. Refused (`422`): `MUST_BE_POSITIVE`, `READ_ONLY` (list prices, ratios, amounts), a discount or price override refused (§13o), a product newly named that is disabled (`PRODUCT_DISABLED`) or without a price (`NOT_PRICED`), a disabled customer or sales staff. `409 VERSION_CONFLICT` carries `current`, the cart as it is now.
 - **Units** (since 6b, ARCHITECTURE §33.17): a line is in a unit of its product. `unitOfMeasureId` is the scan's (the barcode's unit, else the product's sales unit), or the one a `PATCH` names: a new line `{productId, unitOfMeasureId, quantity}`, or `{id, unitOfMeasureId}` to change a sale line's unit (a sellable unit of the product, from the catalog's `units`). `unitQuantity` / `stockQuantity` are its ratio to the stock unit, kept while the line stays in that unit. `priceUnitPrice` is the product's price per its price unit; `listPrice` that price in the line's unit, rounded to the cent once (0.85 / FBM is 4.53 a piece of "16 FBM = 3 UN"). A line changing unit is priced again: its price override goes unless the same `PATCH` sends `unitPrice`. Refused on `lines[i].unitOfMeasureId` for a unit newly chosen: `NOT_A_PRODUCT_UNIT`, `NOT_SELLABLE`, `UNIT_DISABLED` (`code`); a `RETURN` or `PRICE_ADJUSTMENT` with a receipt stays in the unit sold (`UNIT_AS_SOLD`). A quantity newly sent, or of a unit newly chosen, has at most the unit's `decimals` (`lines[i].quantity: TOO_MANY_DECIMALS`, `params: {scale, code}`: 1.5 pieces is refused when the piece is whole). The below-cost check compares the line's net price with the cost of one of its unit. The receipt prints the quantity and unit of a line in another unit than the stock unit even for one ("1 BDL x 942,93").
 - **Scans**: up to 100 per call; `code` is a barcode or a product number (at most 50 characters), `quantity` above 0, default 1; a barcode's own quantity multiplies it (a case of 6). A scan is in the barcode's unit, else the sales unit; a scan of a product already on a line in the same unit (and without its own sales staff) adds to that line. Send the scans made while a write is in flight together in the next call. `rejected` lists the scans not added, `{field: "scans[i].code", code, message, params}`: `UNKNOWN_CODE`, `PRODUCT_DISABLED`, `NOT_PRICED`, `NOT_SELLABLE`, `UNIT_DISABLED`, and on `scans[i].quantity` `TOO_MANY_DECIMALS` (more than the unit's decimals, `params: {scale, code}`); the rest are saved. Keep a rejected scan on screen, marked. With an `Idempotency-Key`, a retry adds once and answers the same `rejected` (`Idempotent-Replayed: true`; the same key with another body is `409 IDEMPOTENCY_KEY_REUSED`).
 - **A line by search**: `PATCH` with `lines` holding every line kept (`{id}` alone keeps one unchanged) and the new one as `{productId, quantity}` (in the sales unit), or `{productId, unitOfMeasureId, quantity}`. A line left out is removed.
@@ -2276,6 +2280,38 @@ Docs/ARCHITECTURE.md §33.8 and §33.15 step 9f1 (since 2026-12-23, V43). A cust
 - **The total**: `changeOpenTotal` (the order's open lines not held) + the cart's lines − `changeDepositsHeld`. Above zero: a payment is a deposit (optional; not on account). Below zero: `depositRefund` or `transferAmount`, as before.
 - **Completing**: `409`: `REASON_REQUIRED`, `NOTHING_TO_CHANGE`, `ORDER_CHANGED`, `CUSTOMER_ORDER_NOT_OPEN`, `DEPOSIT_BELOW_MINIMUM` (when the edit raises the order's total and its deposits fall below the store's `minimumDepositPercent` of it; params `minimum` (to take now) and `deposit`; else `pos.customerOrder.depositOverride` or an `approval`); `422 transferOrderId` `NOTHING_TO_TRANSFER`, `DEPOSIT_EXCEEDS_BALANCE`. `pos.customerOrder.cancel` is needed only for lines cancelled outright or deposits given back; one `approval` covers both permissions. The cart's lines join the order after its last line (`addedTransactionId`; a replaced line gets `replacedByLineId`, `cancelledOn`, no `cancelReasonCode`) and the open sales order at their source (else a new one); the order's `total` rises. A deposit: `depositAmount`, `depositApprovedByEmployeeId`, a GL entry and a register entry as for an order's cart.
 - **The printout**: the lines added, then under "Cancelled" the order's lines cancelled; "Deposits to date" when a deposit was taken.
+
+## 13z. What a till reads: its setup and customers
+
+Everything a till needs to work, with a POS session's token, its workstation's `X-Device-Key` and `pos.sale.make` alone (docs/ARCHITECTURE.md §33.15 step 9g): the store account needs no back-office role.
+
+### `GET /pos/till-setup`
+
+```json
+{
+  "store": { "id": 1, "code": "MTL", "name": "Montreal", "siteId": 10, "walkInCustomerId": 3 },
+  "currency": { "id": 1, "code": "CAD" },
+  "settings": { "returnDays": 30, "priceAdjustmentDays": 14, "chequeLimit": "500.00", "minimumDepositPercent": "25.00", "orderChangesAnyStore": true },
+  "tenderTypes": [ { "id": 1, "code": "CASH", "name": "Comptant", "kind": "CASH", "isCounted": true, "givesChange": true, "mayRefund": true, "sortOrder": 10 } ],
+  "reasonCodes": [ { "code": "DAMAGED", "name": "Damaged", "kind": "DISCOUNT" } ],
+  "salesStaff": [ { "id": 7, "employeeNo": "E007", "name": "Marie Roy" } ],
+  "taxExemptions": [ { "code": "FIRST_NATIONS", "name": "First Nations status card", "numberRequired": true } ],
+  "sellableLocations": [ { "id": 4, "code": "YARD", "name": "Yard" } ]
+}
+```
+
+- **Read it at each sign-in**, sending back the last answer's `ETag` as `If-None-Match`: `304` without a body when nothing changed.
+- Only what is enabled: `tenderTypes` in their buttons' order (every kind; `GIFT_CARD` and `STORE_CREDIT` are still refused, `TENDER_NOT_SUPPORTED`, §13m), `reasonCodes` by kind then code, `salesStaff` who may work at the store, by name (`salesStaffId`), `taxExemptions` by code (`taxExemptionCode`, §13t), `sellableLocations` of the store's site by code (an order line's `locationId`, §13v).
+- `currency` is every cart's. `chequeLimit` null: no limit.
+- `409 NOT_A_REGISTER` on a workstation without a register, as the drawer's routes (§13k).
+
+### `GET /pos/customers?search=&limit=`
+
+`{"data": [{"id", "customerNo", "name", "phone", "city"}]}`: the enabled customers the text finds, at most `limit` (default 20, 1 to 50).
+
+- It matches the start of a customer number; or each word anywhere in the name, in any order, accents and case aside; or, when it is all digits and phone punctuation (3 digits or more), those digits in the phone, however either is written ("514-555" finds "(514) 555-0142").
+- The customer with exactly that number comes first, then by name.
+- `422 search`: `REQUIRED`, `TOO_SHORT` (under 2 characters, `params.min`), `TOO_LONG` (over 100). Wait for a pause in the typing before asking.
 
 ## 14. Optional: a second user and company, to test permissions
 

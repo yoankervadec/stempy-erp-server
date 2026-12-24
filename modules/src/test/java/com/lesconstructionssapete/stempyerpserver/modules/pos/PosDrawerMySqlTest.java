@@ -300,6 +300,24 @@ class PosDrawerMySqlTest {
     }
   }
 
+  @Test
+  void aCashierSeesTheSessionsMovementsButNoTotals() throws Exception {
+    Till t = till(true, supervisor);
+    assertCode(409, "NO_OPEN_SESSION", pos("GET", DRAWER + "/movements", t, null));
+    ok(200, pos("POST", DRAWER + "/open", t, "{\"openingFloat\": {\"amount\": 50}}"));
+    assertTrue(ok(200, pos("GET", DRAWER + "/movements", t, null)).get("data").isEmpty());
+    JsonNode drop = ok(201, pos("POST", DRAWER + "/drops", t, "{\"amount\": 5, \"note\": \"Noon\"}"));
+    ok(201, pos("POST", DRAWER + "/no-sales", t, "{\"reasonCode\": \"NOSALE\"}"));
+    // the register's next cashier, without pos.report.read
+    sql("UPDATE employees SET pos_role_id = ? WHERE employee_no = ?", cashier, t.employeeNo());
+    assertCode(403, "PERMISSION_DENIED", pos("GET", DRAWER + "/x-report", t, null));
+    JsonNode answer = ok(200, pos("GET", DRAWER + "/movements", t, null));
+    assertEquals(1, answer.size(), "the movements and nothing added up: " + answer);
+    assertEquals(2, answer.get("data").size());
+    assertEquals(drop, answer.get("data").get(0), "as the drop answered");
+    assertEquals("NO_SALE", answer.get("data").get(1).get("kind").asText());
+  }
+
   // ---- idempotency ----
 
   @Test

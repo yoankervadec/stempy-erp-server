@@ -1,10 +1,12 @@
 package com.lesconstructionssapete.stempyerpserver.modules.tax;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.FindTaxCategoryOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.FindTaxExemptionOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.ListTaxExemptionsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.tax.operations.LoadTaxRuleSetOperation;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
 
@@ -19,13 +21,16 @@ public class TaxService implements TaxApi {
   private final TaxCalculator calculator;
   private final FindTaxCategoryOperation findCategory;
   private final FindTaxExemptionOperation findExemption;
+  private final ListTaxExemptionsOperation listExemptions;
 
   public TaxService(LoadTaxRuleSetOperation loadRules, TaxCalculator calculator,
-      FindTaxCategoryOperation findCategory, FindTaxExemptionOperation findExemption) {
+      FindTaxCategoryOperation findCategory, FindTaxExemptionOperation findExemption,
+      ListTaxExemptionsOperation listExemptions) {
     this.loadRules = loadRules;
     this.calculator = calculator;
     this.findCategory = findCategory;
     this.findExemption = findExemption;
+    this.listExemptions = listExemptions;
   }
 
   @Override
@@ -33,6 +38,11 @@ public class TaxService implements TaxApi {
     Objects.requireNonNull(uow, "uow");
     return code == null || code.isBlank() ? Optional.empty()
         : findExemption.execute(uow, new FindTaxExemptionOperation.Input(companyId, code));
+  }
+
+  @Override
+  public List<Exemption> enabledExemptions(UnitOfWork uow, long companyId) {
+    return listExemptions.execute(uow, new ListTaxExemptionsOperation.Input(companyId));
   }
 
   @Override

@@ -169,6 +169,17 @@ public interface InventoryApi {
   }
 
   /**
+   * Where the site's stock may be sold from: its enabled, sellable
+   * locations, by code. The till picks a customer order line's source among
+   * its store's (§33.15 step 9g).
+   */
+  List<SellableLocation> sellableLocations(UnitOfWork uow, long companyId, long siteId);
+
+  /** A location stock may be sold from. */
+  record SellableLocation(long id, String code, String name) {
+  }
+
+  /**
    * The accounts stock of each product category posts to (§30.9): the
    * category's in the inventory setup, else the setup's. Every category asked
    * is in the answer; an account is null where neither sets one (or there is

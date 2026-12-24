@@ -10,6 +10,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.Fin
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindReasonCodesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindLowestPricesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindRegularPricesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.ListReasonCodesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.UsersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.users.UsersApi.RoleGrant;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -22,14 +23,17 @@ public class PricingApiService implements PricingApi {
   private final FindDiscountLimitsOperation findLimits;
   private final FindReasonCodesOperation findReasons;
   private final FindLowestPricesOperation findLowest;
+  private final ListReasonCodesOperation listReasons;
 
   PricingApiService(FindRegularPricesOperation findRegular, UsersApi users, FindDiscountLimitsOperation findLimits,
-      FindReasonCodesOperation findReasons, FindLowestPricesOperation findLowest) {
+      FindReasonCodesOperation findReasons, FindLowestPricesOperation findLowest,
+      ListReasonCodesOperation listReasons) {
     this.findRegular = findRegular;
     this.findLowest = findLowest;
     this.users = users;
     this.findLimits = findLimits;
     this.findReasons = findReasons;
+    this.listReasons = listReasons;
   }
 
   @Override
@@ -48,6 +52,12 @@ public class PricingApiService implements PricingApi {
     findReasons.execute(uow, new FindReasonCodesOperation.Input(companyId, codes)).forEach(r -> out.put(r.code(),
         new Reason(r.code(), r.name(), r.kind(), r.isEnabled())));
     return out;
+  }
+
+  @Override
+  public List<Reason> enabledReasons(UnitOfWork uow, long companyId) {
+    return listReasons.execute(uow, new ListReasonCodesOperation.Input(companyId)).stream()
+        .map(r -> new Reason(r.code(), r.name(), r.kind(), r.isEnabled())).toList();
   }
 
   @Override

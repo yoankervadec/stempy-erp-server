@@ -1,5 +1,7 @@
 package com.lesconstructionssapete.stempyerpserver.modules.pos;
 
+import java.util.Map;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.IdempotencyKey;
 import com.lesconstructionssapete.stempyerpserver.platform.security.DeviceKeys;
@@ -26,6 +28,7 @@ import io.javalin.http.Context;
  *      (the four: Idempotency-Key optional; a replay answers 201 with Idempotent-Replayed: true)
  *      (a paid out and a no sale: or an approval, TillApprovals; the route checks pos.sale.make first)
  * GET  /pos/drawer/x-report        pos.report.read      the open session so far
+ * GET  /pos/drawer/movements       pos.sale.make        the open session's movements, no totals -> {data}
  * POST /pos/drawer/close           pos.session.close    {counts, closingFloat} -> 200 the Z report
  * GET  /pos/drawer/last-report     pos.report.read      the last Z report, to print again
  *
@@ -71,6 +74,10 @@ public class PosDrawerController {
     // a paid out and a no sale may be approved (§33.15 step 4f): the service checks their permission
     movement(routes, "/paid-outs", PosService.SIGN_IN, CashMovementKind.PAID_OUT);
     movement(routes, "/no-sales", PosService.SIGN_IN, CashMovementKind.NO_SALE);
+    routes.get(DRAWER_PATH + "/movements", ctx -> {
+      RequestContext rc = require(ctx, PosService.SIGN_IN);
+      ctx.json(Map.of("data", service.movements(rc, deviceKey(ctx))));
+    });
     routes.get(DRAWER_PATH + "/x-report", ctx -> {
       RequestContext rc = require(ctx, REPORT);
       ctx.json(service.xReport(rc, deviceKey(ctx)));

@@ -8,6 +8,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.Creat
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.FindEmployeesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.FindOwnEmployeeOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.FindPinCandidateOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.ListSiteEmployeesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.FindPosRoleOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.LoadCommissionPlansOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.staff.operations.LoadPosGrantOperation;
@@ -113,7 +114,8 @@ public class StaffModule implements ERPModule {
     serviceRegistry.register(StaffApi.class, new StaffApiService(new FindEmployeesOperation(repository),
         new FindOwnEmployeeOperation(repository), new LoadCommissionPlansOperation(repository),
         new FindPinCandidateOperation(repository), new UpgradePinHashOperation(repository),
-        new LoadPosGrantOperation(repository), permissions, hasher, pinThrottle, audit));
+        new LoadPosGrantOperation(repository), permissions, hasher, pinThrottle, audit,
+        new ListSiteEmployeesOperation(repository)));
   }
 
   /** A profile's pos-roles.json: POS roles with their POS permissions, by code. */

@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.staff;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -21,6 +22,13 @@ public interface StaffApi {
 
   /** The company's live employees with these ids, enabled or not, by id; an unknown one is absent. */
   Map<Long, Employee> employees(UnitOfWork uow, long companyId, Collection<Long> ids);
+
+  /**
+   * The enabled employees who may work at the site (their home store, or an
+   * enabled line of their stores), by name: who a sale made there may be
+   * allocated to (the till's sales staff picker, §33.15 step 9g).
+   */
+  List<Employee> employeesAt(UnitOfWork uow, long companyId, long siteId);
 
   /** The user's own enabled employee in the company, if they have one: a new invoice's default sales staff. */
   Optional<Long> ownEmployee(UnitOfWork uow, long companyId, long userId);

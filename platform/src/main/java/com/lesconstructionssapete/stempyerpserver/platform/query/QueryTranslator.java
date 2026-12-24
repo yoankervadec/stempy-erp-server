@@ -193,9 +193,10 @@ public final class QueryTranslator {
    * MySQL string literal means different things depending on the
    * NO_BACKSLASH_ESCAPES sql_mode, '!' does not.
    */
-  static final char LIKE_ESCAPE = '!';
+  public static final char LIKE_ESCAPE = '!';
 
-  static String escapeLike(String s) {
+  /** Text to match literally inside a LIKE pattern, with ESCAPE '!' (LIKE_ESCAPE). */
+  public static String escapeLike(String s) {
     StringBuilder out = new StringBuilder(s.length() + 8);
     for (int i = 0; i < s.length(); i++) {
       char ch = s.charAt(i);

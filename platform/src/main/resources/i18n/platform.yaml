@@ -91,6 +91,8 @@ error.REQUIRED:
   fr: est obligatoire
 error.TOO_LONG:
   fr: doit compter au plus {max} caractères
+error.TOO_SHORT:
+  fr: doit compter au moins {min} caractères
 error.INVALID_LENGTH:
   fr: doit compter de {min} à {max} caractères
 error.INVALID_FORMAT:

@@ -5,6 +5,7 @@ import java.time.Clock;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.FindStoreAccountOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.FindWorkstationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.FindWorkstationByKeyOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.ListStoreAccountSitesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.PairWorkstationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.devices.operations.UnpairWorkstationOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.inventory.InventoryApi;
@@ -69,15 +70,19 @@ public class DevicesModule implements ERPModule {
   @Override
   public void registerServices(ServiceRegistry serviceRegistry) {
     var repository = new WorkstationRepository();
+    var storeAccounts = new StoreAccountRepository();
     AuditLog audit = serviceRegistry.get(AuditLog.class);
     service = new WorkstationService(serviceRegistry.get(UnitOfWorkFactory.class),
         serviceRegistry.get(PermissionChecker.class), clock, new PairWorkstationOperation(repository, audit),
         new UnpairWorkstationOperation(repository, audit), new FindWorkstationByKeyOperation(repository),
-        new FindStoreAccountOperation(new StoreAccountRepository()), new FindWorkstationOperation(repository),
+        new FindStoreAccountOperation(storeAccounts), new FindWorkstationOperation(repository),
         serviceRegistry.get(InventoryApi.class), serviceRegistry.get(UsersApi.class),
         serviceRegistry.get(Messages.class));
     serviceRegistry.register(DevicesApi.class, service);
     serviceRegistry.register(WorkstationKeys.class, service);
+    var sites = new ListStoreAccountSitesOperation(storeAccounts);
+    serviceRegistry.get(UsersApi.class).storeAccounts((uow, userId) ->
+        sites.execute(uow, new ListStoreAccountSitesOperation.Input(userId)));
   }
 
   @Override

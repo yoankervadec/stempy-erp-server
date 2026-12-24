@@ -12,6 +12,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.Fin
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindDiscountLimitsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindDueChangesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindReasonCodesOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.ListReasonCodesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.users.UsersApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindPendingPricesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.operations.FindLowestPricesOperation;
@@ -158,7 +159,8 @@ public class PricingModule implements ERPModule {
     AuditLog audit = serviceRegistry.get(AuditLog.class);
     serviceRegistry.register(PricingApi.class, new PricingApiService(findRegular,
         serviceRegistry.get(UsersApi.class), new FindDiscountLimitsOperation(repository),
-        new FindReasonCodesOperation(repository), new FindLowestPricesOperation(repository)));
+        new FindReasonCodesOperation(repository), new FindLowestPricesOperation(repository),
+        new ListReasonCodesOperation(repository)));
     applier = new PriceChangeApplyService(serviceRegistry.get(UnitOfWorkFactory.class), items, clock, findRegular,
         new WriteRegularPriceOperation(repository), new MarkPriceChangeAppliedOperation(repository, audit),
         lockChange, new FindDueChangesOperation(repository));

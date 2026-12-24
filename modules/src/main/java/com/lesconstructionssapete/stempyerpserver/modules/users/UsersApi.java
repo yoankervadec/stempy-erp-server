@@ -3,6 +3,7 @@ package com.lesconstructionssapete.stempyerpserver.modules.users;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -69,6 +70,19 @@ public interface UsersApi {
     public String toString() {
       return "PosSession[expiresAt=" + expiresAt + "]";
     }
+  }
+
+  /**
+   * For devices, whose store accounts the sign-in and session answers show
+   * per company (§36.6). Call it while the server starts (registerServices),
+   * never per request.
+   */
+  void storeAccounts(StoreAccountLookup lookup);
+
+  /** The site of the user's enabled store account in each company where they have one, by company. */
+  @FunctionalInterface
+  interface StoreAccountLookup {
+    Map<Long, Long> sitesByCompany(UnitOfWork uow, long userId);
   }
 
   /** A user's enabled roles in a company (none without an enabled membership). */
