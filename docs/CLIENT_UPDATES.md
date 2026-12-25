@@ -41,105 +41,6 @@ Contract in API_GUIDE §13l, §13m and §13p. **Breaking** at the till (the firs
   list at `/sales/posted-invoice-lines`. `salesRegisterLink` is one too, at `/sales/register-links`.
   `posPayment` at `/pos/payments` stays, for finished transactions.
 
-## 2026-12-24: card payments on a mock terminal
-
-Client ask "Card payments on the terminal (Moneris)", against a mock. Contract in API_GUIDE §13m and §13z.
-
-- **`settings.cardTerminal`** in `GET /pos/till-setup`: `NONE` (as before, `reference` and `cardLast4` required) or
-  `MOCK`, the server's setting. Worth a "test mode" mark on the payment screen: nobody is charged.
-- **With `MOCK`, send `{tenderTypeId, amount}` alone** for a card, refunds included: drop `MOCK_CARD`. `reference` and
-  `cardLast4` from the till are then `422 NOT_APPLICABLE`.
-- **The payment comes back `PENDING`**: show "waiting for the terminal" with a Cancel button, and read
-  `GET /pos/carts/{id}/payments/{paymentId}` about every second until it is `APPROVED`, `DECLINED`, `TIMED_OUT` (show
-  `terminalMessage`) or `CANCELLED`. Every answer is the cart's, as today.
-- **`POST /pos/carts/{id}/payments/{paymentId}/cancel`**; `409 PAYMENT_NOT_PENDING` when the terminal was faster.
-- **`409 PAYMENT_PENDING`** on anything else done to the cart meanwhile. A till that restarts finds the pending payment
-  in `GET /pos/carts/current`: go back to waiting.
-- **`409 VOID_REFUSED`**: the terminal wouldn't void; the payment stays approved.
-- **To try each case**, pay part of a cart with exactly `1.01` (declined), `1.02` (no answer, 30 seconds) or `1.03`
-  (approved, its void refused). Anything else is approved after 5 seconds.
-- **Payment `status`** has four new values: don't list the ones that failed as money taken.
-- **Still to come, with the real terminal**: which card was read, a register without a terminal or with one that is
-  down. Keep the ask for those.
-
-## 2026-12-23: prices, categories and stock in the product list
-
-Client ask "Product list at the till". Contract in API_GUIDE §13l (the catalog) and §13z (`POST /pos/availability`).
-
-- **`GET /pos/catalog`**: products gain `unitPrice` (one sales unit, today, before taxes; null when deleted or in another
-  currency) and `productCategoryId`; the page gains `categories` (`{id, code, name, isEnabled, isDeleted, changedAt}`),
-  kept by `id` like the two other lists. Display only: the cart's price is the one charged.
-- **A cursor already kept works**: the server reads everything again from it once, so every product gets its price.
-  Nothing to clear.
-- **`POST /pos/availability {productIds}`** (at most 200): per product `available` here, `others` (each other site) and
-  `nextReceipt`. Ask for the rows on the screen, not the whole list. Quantities are in the stock unit (`unitCode`), not
-  the sales unit the price is for.
-- **`nextReceipt`** comes only when the store has less than one, and is mostly a delay ("2 days if ordered today"): only
-  `source: "MANUAL"` is a date someone was told.
-- Products without stock to show (services) are left out of the answer. Pictures are for later.
-
-## 2026-12-23: the store account stays signed in on a till
-
-Client ask "Store account session on a till". Contract in API_GUIDE §13i ("The store account's session on a till") and §4.
-
-- **At the first PIN sign-in**, not at the login, the account's session becomes the till's: 90 days, no idle timeout.
-  "Stay signed in" works as it is; no `X-Device-Key` is needed at `POST /auth/login`.
-- **`idleTimeoutSeconds` can be null** in `GET /auth/session` (none): `bridge.ts` types it `number`. `expiresAt` says when
-  the store password will next be needed, there and in the sign-in's answer.
-- **From then on the account's token needs the till's `X-Device-Key`** on every route but `GET /auth/session` and
-  `POST /auth/logout`, else `403 DEVICE_NOT_PAIRED`; so that code no longer comes from the POS routes only. The client
-  already sends the key whenever a company is chosen.
-- **It works in the till's company only**: `403 COMPANY_ACCESS_DENIED` in another. Don't offer the company switch there.
-- **It ends with the pairing**: unpairing, pairing again or disabling the workstation answers `401 SESSION_INVALID`, as
-  does disabling the store account.
-
-## 2026-12-23: paid in and out by reason, the drawer's kick, slips and printed reports
-
-Client asks "Paid in and paid out" and "Drawer kick and slips". Contract in API_GUIDE §13k, §13e and §13n.
-
-- **Breaking**: `POST /pos/drawer/paid-ins` and `/paid-outs` no longer take `accountId` (`422 UNKNOWN_FIELD`). Both need
-  `reasonCode`, of the new kind `PAID_IN` or of `PAID_OUT`; the account is the reason's.
-- **`REASON_WITHOUT_ACCOUNT`** on `reasonCode`: the back office has not set the reason's account yet. The shipped
-  `ADD_CHANGE`, `DELIVERY` and `SUPPLIES` start that way. Show the message; the till can't fix it.
-- **`layout`, `printer`, `escpos`** beside the fields of the answers of `/pos/drawer/open`, `/drops`, `/paid-ins`,
-  `/paid-outs`, `/no-sales`, `/x-report`, `/close` and `/last-report`. Send `escpos` through `printer.print` when it isn't
-  null. `layout` is null when the job only opens the drawer (`/open`, `/no-sales`): there is nothing to preview.
-- **No separate print route** for the X and Z reports: the job is in the report's answer. Send it when the cashier asks.
-- **`POST /pos/drawer/close/kick`** (`pos.session.close`): opens the drawer for the closing count. Call it when the count
-  screen opens, not on each redraw: each call is recorded.
-- **A receipt opens the drawer** for any payment whose tender type has `opensDrawer`: cheques now do too, not cash alone.
-- **`/meta`**: `reasonCode` has `glAccountId`.
-
-## 2026-12-23: what a till reads, without back-office permissions
-
-Client asks "What a till needs", "Drawer movements", "Small texts", "Who is a store account" and "Store account title".
-Contract in API_GUIDE §13z, §13k and §4.
-
-- **`GET /pos/till-setup`** on a POS token with `pos.sale.make` alone: payment buttons, reason codes, the store's
-  settings, the currency, sales staff, tax exemption types and the store's sellable locations. Read it at each sign-in
-  with `If-None-Match` (`304` when unchanged). It replaces `/pos/tender-types` and `/pricing/reason-codes` at the till:
-  store accounts no longer need `posAdmin.tenderType.read`, `pricing.reasonCode.read` or `masterdata.customer.read`.
-- **`GET /pos/customers?search=&limit=`**: by number, name or phone, enabled only, 2 characters or more. Creating a
-  customer at the till is still to come.
-- **The cart's `_refs.customerId`** is always filled.
-- **`GET /pos/drawer/movements`** with `pos.sale.make`: the open session's movements, without totals.
-- **`storeAccount: {siteId}`** on a company in the login, `GET /auth/session` and `GET /auth/me` answers when the user is
-  an enabled store account there; absent otherwise. Offer the POS only then, on a workstation of that store.
-- **`/meta`**: `storeAccount` has `title: "userId"`, `subtitle: "siteId"`.
-- **Text**: once stock is at or below zero, `NOT_AVAILABLE` says "none of PR0001 available at MTL", `params.available` 0.
-
-## 2026-12-23: discount limits and approvals at the till
-
-Client asks "Approved discount refused on a scan" and "Approval on scans". Contract in API_GUIDE §13l and §13o.
-
-- **Fixed**: a discount in percent is compared as given, so an approved 20 % no longer comes back as
-  `APPROVAL_REQUIRED` when the cents round up; one in dollars may be what the limit rounds to. Lines, the cart and
-  back-office invoices alike.
-- **Fixed**: in an exchange, the cart's discount is counted on the sale lines only, not on the total less the returns.
-- **`approval` on `POST /pos/carts/{id}/scans` and `/resume`**, as on the `PATCH`. Both can answer `422
-  APPROVAL_REQUIRED` when a price dropped since the discount was approved: ask for the supervisor and send the same
-  request again. A refused resume leaves the cart suspended.
-
 ## 2026-12-23: editing customer orders (step 9f2)
 
 POS step 9f2. Full contract in API_GUIDE §13y ("Editing an open order"); design in ARCHITECTURE §33.15 step 9f2.
@@ -276,19 +177,6 @@ POS step 9b1. Full contract in API_GUIDE §13 ("Sales orders"); design in ARCHIT
   `backorder` and `status` (`PENDING` shown as "waiting" for up to a minute after a save, then `RESERVED` or
   `BACKORDERED`). Refresh it after a save rather than expecting the answer in the save's response.
 
-## 2026-12-23: reservations (step 9a)
-
-POS step 9a, the first part of customer orders. Full contract in API_GUIDE §13c ("Reservations"); design in
-ARCHITECTURE §30.5 and §33.15 step 9a.
-
-- **Two read-only lists** (permission `inventory.reservation.read`), on the generic list and record screens:
-  `/inventory/demands` (what each order line wants, and its status: `PENDING` shown as "waiting", `RESERVED`,
-  `BACKORDERED`) and `/inventory/reservations` (what each line holds). The client writes nothing here: documents
-  say what they want as they are saved, from step 9b, and a server job allocates every minute.
-- **Availability** (`/inventory/availability`, the cart's warnings): `reserved` is now real, so `available` drops as
-  orders hold stock. The response shape doesn't change.
-- **A new warning, `RESERVED_STOCK_TAKEN`**, comes with step 9b's postings. Nothing to build yet.
-
 ## 2026-12-22: tax exemptions at the till (step 8b)
 
 POS step 8b, on top of 8a below. Full contract in API_GUIDE §13t (and §13l, §13n, §13k); design in ARCHITECTURE
@@ -306,20 +194,6 @@ POS step 8b, on top of 8a below. Full contract in API_GUIDE §13t (and §13l, §
   `{name, number, holder}`.
 - **X and Z reports**: `sales.taxExempt {transactions, total}` (total before tax) is new; print it under the sales if
   the report screen lists them.
-
-## 2026-12-22: tax exemptions in the back office (step 8a)
-
-POS step 8a. Full contract in API_GUIDE §13g ("Tax exemptions"); design in ARCHITECTURE §19.7 and §33.15 step 8a.
-
-- **A new resource** `/tax/exemption-types` (generic screens from `/meta`): code, name, the four taxes it takes off,
-  whether a certificate number is required. The `ca-tax` profile seeds `FIRST_NATIONS` and `EXPORT`.
-- **Customers** have a "Tax exemption" section: type (a picker), certificate number, expiry date.
-- **Invoices and credit notes** have a "Tax exemption" section: type, number, holder. A draft fills it from the
-  customer by itself and recalculates the taxes as usual; nothing to do in the client beyond showing the fields.
-  Posting errors to show on their fields: `taxExemptionNumber: REQUIRED`, `taxExemptionCode: TAX_EXEMPTION_DISABLED`,
-  `TAX_EXEMPTION_EXPIRED`, `CREDIT_EXEMPTION_MISMATCH`.
-- **A new report** `salesTaxExemptions` (from `/meta`, generic report screen): the period's exempt documents, each
-  row opening its posted invoice.
 
 ## 2026-12-22: payments on account at the till (step 7d)
 
@@ -390,25 +264,10 @@ POS step 7c1. Full contract in API_GUIDE §13s (and §13j, §13m, §13n); design
   otherwise). The store may print two copies, one for the customer to sign and keep at the counter: the second is
   a COPY, which needs `pos.receipt.reprint` or an approval as today.
 
-## 2026-12-22: receipt printing, the server writes the bytes
+## 2026-12-22: receipt printing, setting up the Mac
 
-The first printer is here: an Epson TM-T88V on USB to the Mac. Full contract in API_GUIDE §13n and §13h; design in
-ARCHITECTURE §33.14. **This replaces the printing plan of 2026-12-16 below**: the app no longer turns
-`layout.elements` into ESC/POS, encodes accents or decides on the drawer. It is a pipe.
+The client prints (API_GUIDE §13n and §13h); what stays here is the setup of a computer with an Epson TM-T88V on USB.
 
-- **The print answer** (`POST /pos/carts/{id}/receipts`) now carries `escpos` (the whole job, base64) and
-  `printer` (`{queue, address}`, one of them set, or null). Decode `escpos` and send the bytes as they are:
-  - `printer.queue`: in the main process, `spawn('lp', ['-d', queue, '-o', 'raw'])` and write the bytes to its stdin
-    (never through a shell: the queue name is data). Exit code 0 means queued; anything else, show `stderr` and
-    offer to retry with the same `Idempotency-Key` (the same print, no copy).
-  - `printer.address`: open a TCP socket to `host:port`, write the bytes, close it.
-  - `null`: no printer on this workstation, show `layout.plain` in a monospace preview as today.
-  - The drawer opens from the bytes when the server says so; the app does nothing for it.
-- **A "Test printer" button** on the workstation's own screen (or in the app's settings once paired):
-  `POST /devices/workstations/current/test-print` answers `{printer, columns, plain, escpos}`, sent the same way.
-  The ruler on the paper must fit on one line; if it wraps, the workstation's `receiptPrinterWidth` is wrong.
-- **Workstation fields**: `receiptPrinterQueue` (new, the queue's name on that Mac, never with an address) and the
-  width `MM_80_512` (80 mm, 42 columns: the TM-T88V). Both come through `/meta` like the others.
 - **Setting up the Mac, once** (for the setup notes, not the app): a print queue whose driver is never used.
   macOS 26 refuses to create a raw queue (`lpadmin -m raw`: "Raw queues are no longer supported on
   macOS"), so the queue takes any driver that ships with macOS; the app sends its jobs with `-o raw`, which
@@ -539,28 +398,6 @@ POS step 6b. Full contract in API_GUIDE §13l (cart, scans, catalog), §13q (ret
 - **Back-office invoices and credit notes**: a product line takes the sales unit when it names none, may name any
   sellable unit (same refusals), and is priced through the price unit; a line crediting an invoice line keeps that
   line's unit (`UNIT_AS_SOLD`).
-
-## 2026-12-18: units with conversions, master data (step 6a)
-
-Not a roadmap ask: the master data units are counted in, for every module (ARCHITECTURE §33.17, §33.15 step 6a;
-API_GUIDE §5). Lines don't use it yet: the POS and back-office sales lines take it at 6b, inventory journals and price
-changes at 6c, so nothing changes on a cart or an invoice today.
-
-- **Units of measure** gain `decimals` (0 to 4, default 0): how many decimals a quantity in the unit may have.
-- **Products are documents now**: same routes and bodies as before, plus `GET /masterdata/products/new`,
-  `POST .../calculate`, and a `units` collection read and written with the product (`/meta` declares it editable,
-  like an employee's stores). A line is a unit and its ratio to the stock unit: `unitOfMeasureId`, `unitQuantity`,
-  `stockQuantity` ("16 FBM = 3 UN"), `isSellable`, `isPurchasable`. Errors on `units[i].unitOfMeasureId`:
-  `STOCK_UNIT`, `DUPLICATE_UNIT`; on `units`: `UNIT_IN_USE` (with `barcode`). An update event's `fields` now lists
-  only what really changed.
-- **Two new product fields**, in a new "Units" section with the stock unit (`unitOfMeasureId`, now labelled "Stock
-  unit"): `salesUnitId` and `priceUnitId` (in "Pricing"), each the stock unit when left out, refused with
-  `NOT_A_PRODUCT_UNIT` or `NOT_SELLABLE`. `priceUnitId` is chosen on create and then always in `_meta.locked`;
-  `unitOfMeasureId` joins `type` there once the product has moved stock. A new product priced per board foot needs
-  its FBM line in the same `POST`, which the document form already does.
-- **Barcodes** gain `unitOfMeasureId` (null: the sales unit), in the product's barcodes collection too; `quantity` is
-  now "Quantity per scan" of that unit. `GET /masterdata/products/lookup` answers `unitOfMeasureId` (the barcode's,
-  else the sales unit).
 
 ## 2026-12-17: price adjustments and past prices
 
@@ -758,36 +595,6 @@ the POS session's token and the `X-Device-Key`:
 - A warning `CASH_DRAWER_NOT_WIRED` on open: the workstation has no drawer wired, open it by hand.
 - Back office: `posSession` at `/pos/sessions` and `posCashMovement` at `/pos/cash-movements` (generic read-only
   screens, `posAdmin.session.read`), with a "Report" action calling `GET /pos/sessions/{id}/report`.
-
-## 2026-12-14: POS setup screens
-
-POS step 4a. Full contract in API_GUIDE §13j, design in ARCHITECTURE §33.15 step 4a. Four new resources, all generic
-entity screens with their layouts in `/meta`, nothing custom:
-
-- **`posSetup`** at `/pos/setup`: one record per company (open the existing one, like the sales setup).
-- **`tenderType`** at `/pos/tender-types`: list sorted by `sortOrder`; `kind` is fixed after create.
-- **`posStore`** at `/pos/stores` and **`posRegister`** at `/pos/registers`. A register's `workstationId` would be
-  easier as a lookup filtered to the store's site; today the server answers `WORKSTATION_OF_ANOTHER_STORE`.
-- Permissions are `posAdmin.*` (user roles), not `pos.*` (POS roles): a navigation group "POS setup" in the back
-  office.
-- The `pos` setup profile now appears in the create-company and apply-profiles screens (it pulls in `ca-accounts`).
-
-## 2026-12-14: sales invoices move stock
-
-Inventory step 6. Full contract in API_GUIDE §13 (Drafts, Posting, Credit notes), design in ARCHITECTURE §30.11 step 6.
-Nothing to change for the client to keep working: every new field is in `/meta` and the layouts already. What to
-check on the invoice screen:
-
-- **`locationId`** on the invoice header (section `general`): where its stock leaves from, a credit note's where it
-  comes back to. A new invoice gets the sales setup's new **`defaultLocationId`** (setup section `stock`); a new credit
-  note of an invoice gets the invoice's. Warning `locationId: LOCATION_REQUIRED` while an inventory line has none.
-- **Credit note lines**: `creditedLineId` (a lookup among the credited invoice's lines would help: today it is a plain
-  id field) and `returnToStock` (checkbox, default checked; unchecked credits money only). Naming `creditedLineId`
-  fills the product, description, unit, tax category and price on `calculate`. Warning `RETURN_EXCEEDS_SOLD` on the
-  quantity.
-- **Posted lines** show `costAmount` (only with `masterdata.product.field.cost.read`) and `inventoryEntryId`.
-- New refusals when posting: `422` on `locationId` and `lines[i].quantity`, `409 INVENTORY_SETUP_INCOMPLETE`,
-  `409 INSUFFICIENT_STOCK`, `409 NO_COST`; shown like the other posting refusals.
 
 ## 2026-12-11: creating companies
 
