@@ -103,13 +103,37 @@ public class PosReceiptRepository {
   public record JournalTender(long transactionId, String tenderCode, TenderKind kind, BigDecimal amount) {
   }
 
-  /** Locks the transaction FOR UPDATE; false when there is none. */
+  /**
+   * Locks the transaction, a saved quote's cart or a finished one, FOR
+   * UPDATE; false when there is none. Which of the two is read first, without
+   * a lock: locking an id its table doesn't have would lock the gap around it
+   * (REPEATABLE READ), where new carts are inserted.
+   */
   public boolean lock(UnitOfWork uow, long companyId, long transactionId) {
-    return Select.from(PosTransaction.DEF).where(PosTransaction.DEF.id().eq(transactionId)).forUpdate()
-        .exists(uow, companyId);
+    boolean live = Select.from(PosCart.DEF).where(PosCart.DEF.id().eq(transactionId)).exists(uow, companyId);
+    return live && Select.from(PosCart.DEF).where(PosCart.DEF.id().eq(transactionId)).forUpdate()
+        .exists(uow, companyId)
+        || Select.from(PosTransaction.DEF).where(PosTransaction.DEF.id().eq(transactionId)).forUpdate()
+            .exists(uow, companyId);
   }
 
+  private static final String FINISHED = "pos_transactions";
+  /** The live carts read as transactions: nothing a completion writes yet. A saved quote prints. */
+  private static final String LIVE = """
+      (SELECT k.*, NULL AS receipt_no, NULL AS business_date, NULL AS completed_at,
+              NULL AS completed_by_employee_id, NULL AS invoiced_customer_id, NULL AS paid_amount,
+              NULL AS change_given, NULL AS cash_rounding, NULL AS on_account_amount, NULL AS account_due_date,
+              NULL AS account_balance, NULL AS customer_order_id, NULL AS deposit_amount
+       FROM pos_carts k WHERE k.deleted_at IS NULL)""";
+
+  /** A finished transaction, else a live cart (a quote's receipt). */
   public Optional<ReceiptSource> source(UnitOfWork uow, long companyId, long transactionId) {
+    return source(uow, FINISHED, companyId, transactionId)
+        .or(() -> source(uow, LIVE, companyId, transactionId));
+  }
+
+  private static Optional<ReceiptSource> source(UnitOfWork uow, String transactions, long companyId,
+      long transactionId) {
     return Jdbc.queryFirst(uow, """
         SELECT t.id, t.status, t.store_id, t.register_id, t.receipt_no, t.business_date, t.completed_at,
                t.completed_by_employee_id, t.sales_staff_id, t.invoiced_customer_id, t.discount_percent,
@@ -135,7 +159,7 @@ public class PosReceiptRepository {
                   AND (d.id = t.id OR (t.id <> cord.transaction_id
                        AND (d.completed_at < t.completed_at
                             OR (d.completed_at = t.completed_at AND d.id < t.id))))) AS deposits_to_date
-        FROM pos_transactions t
+        FROM {TRANSACTIONS} t
         LEFT JOIN {ORDERS} cord ON cord.company_id = t.company_id AND cord.id = t.customer_order_id
         LEFT JOIN {ORDERS} tord ON tord.company_id = t.company_id AND tord.id = t.transfer_order_id
         LEFT JOIN pos_transactions pv ON pv.company_id = t.company_id AND pv.id = t.post_void_of_id
@@ -148,23 +172,86 @@ public class PosReceiptRepository {
         LEFT JOIN customers c ON c.company_id = t.company_id
           AND c.id = COALESCE(t.invoiced_customer_id, t.customer_id)
         LEFT JOIN tax_exemption_types x ON x.company_id = t.company_id AND x.code = t.tax_exemption_code
-        WHERE t.company_id = ? AND t.id = ? AND t.deleted_at IS NULL""".replace("{ORDERS}", ORDERS),
+        WHERE t.company_id = ? AND t.id = ?""".replace("{TRANSACTIONS}", transactions).replace("{ORDERS}", ORDERS),
         PosReceiptRepository::source, companyId, transactionId);
   }
 
+  /**
+   * Its product lines: a live cart's (a quote), else what the transaction
+   * posted, its invoice's lines then its credit notes' (below zero); an
+   * order's as it was taken, or those a change added; a pickup's, or a
+   * change's without any, the order's (orderLines).
+   */
   public List<ReceiptLine> lines(UnitOfWork uow, long companyId, long transactionId) {
-    List<ReceiptLine> lines = Jdbc.queryList(uow, """
-        SELECT l.line_no, p.product_no, l.description, l.quantity, u.code AS unit_code, l.unit_price,
-               l.discount_percent, l.order_discount_amount, l.line_amount, l.tax_amount, l.sales_staff_id,
-               ot.receipt_no AS return_of, l.line_kind, l.price_date,
+    for (List<String> from : List.of(LIVE_LINES, POSTED_LINES, TAKEN_LINES)) {
+      List<ReceiptLine> lines = lines(uow, from, companyId, transactionId);
+      if (!lines.isEmpty()) {
+        return lines;
+      }
+    }
+    return orderLines(uow, companyId, transactionId);
+  }
+
+  /** Each part of these reads one transaction, its company and id given to each. */
+  private static final List<String> LIVE_LINES = List.of("""
+      SELECT 0 AS part, company_id, line_no, line_kind, NULL AS credited_line_id, product_id, description, quantity,
+             unit_of_measure_id, unit_price, discount_percent, order_discount_amount, line_amount, tax_amount,
+             sales_staff_id, price_date
+      FROM pos_cart_lines
+      WHERE company_id = ? AND transaction_id = ? AND line_kind <> 'PAYMENT' AND deleted_at IS NULL""");
+
+  /** A credit note's amounts are above zero; a receipt shows what is given back below it. */
+  private static final List<String> POSTED_LINES = List.of("""
+      SELECT 0 AS part, l.company_id, l.line_no, 'SALE' AS line_kind, NULL AS credited_line_id, l.product_id,
+             l.description, l.quantity, l.unit_of_measure_id, l.unit_price, l.discount_percent,
+             l.order_discount_amount, l.line_amount, l.tax_amount, l.sales_staff_id, l.price_date
+      FROM pos_transactions t
+      JOIN posted_sales_invoice_lines l ON l.company_id = t.company_id AND l.invoice_id = t.invoice_id
+      WHERE t.company_id = ? AND t.id = ?""", """
+      SELECT k.line_no, l.company_id, l.line_no,
+             CASE WHEN l.credit_kind = 'PRICE' THEN 'PRICE_ADJUSTMENT' ELSE 'RETURN' END, l.credited_line_id,
+             l.product_id, l.description, l.quantity, l.unit_of_measure_id, l.unit_price, l.discount_percent,
+             l.order_discount_amount, -l.line_amount, -l.tax_amount, l.sales_staff_id, NULL
+      FROM pos_transactions t
+      JOIN sales_register_links k ON k.company_id = t.company_id AND k.entry_id = t.register_entry_id
+                                 AND k.kind = 'CREDIT_NOTE'
+      JOIN posted_sales_invoice_lines l ON l.company_id = k.company_id AND l.invoice_id = k.target_id
+      WHERE t.company_id = ? AND t.id = ?""");
+
+  private static final String TAKEN = """
+      SELECT 0 AS part, l.company_id, l.line_no, 'SALE' AS line_kind, NULL AS credited_line_id, l.product_id,
+             l.description, l.quantity, l.unit_of_measure_id, l.unit_price, l.discount_percent,
+             l.order_discount_amount, l.line_amount, l.tax_amount, l.sales_staff_id, NULL AS price_date
+      """;
+
+  /** An order's lines as it was taken, or those a change of it added (§33.15 steps 9d1, 9f2), open or done. */
+  private static final List<String> TAKEN_LINES = List.of(TAKEN + """
+      FROM pos_customer_orders o
+      JOIN pos_customer_order_lines l ON l.company_id = o.company_id AND l.order_id = o.id
+      WHERE o.company_id = ? AND o.transaction_id = ? AND l.added_transaction_id IS NULL AND l.deleted_at IS NULL""",
+      TAKEN + """
+      FROM pos_customer_order_lines l
+      WHERE l.company_id = ? AND l.added_transaction_id = ? AND l.deleted_at IS NULL""", TAKEN + """
+      FROM posted_customer_orders o
+      JOIN posted_customer_order_lines l ON l.company_id = o.company_id AND l.order_id = o.id
+      WHERE o.company_id = ? AND o.transaction_id = ? AND l.added_transaction_id IS NULL""", TAKEN + """
+      FROM posted_customer_order_lines l
+      WHERE l.company_id = ? AND l.added_transaction_id = ?""");
+
+  private static List<ReceiptLine> lines(UnitOfWork uow, List<String> parts, long companyId, long transactionId) {
+    List<Object> params = new ArrayList<>();
+    parts.forEach(p -> params.addAll(List.of(companyId, transactionId)));
+    return Jdbc.queryList(uow, """
+        SELECT ROW_NUMBER() OVER (ORDER BY l.part, l.line_no) AS line_no, p.product_no, l.description, l.quantity,
+               u.code AS unit_code, l.unit_price, l.discount_percent, l.order_discount_amount, l.line_amount,
+               l.tax_amount, l.sales_staff_id, ot.receipt_no AS return_of, l.line_kind, l.price_date,
                l.unit_of_measure_id <> p.unit_of_measure_id AS other_unit
-        FROM pos_transaction_lines l
+        FROM ({LINES}) l
         JOIN products p ON p.company_id = l.company_id AND p.id = l.product_id
         JOIN units_of_measure u ON u.company_id = l.company_id AND u.id = l.unit_of_measure_id
-        LEFT JOIN pos_transaction_lines o ON o.company_id = l.company_id AND o.id = l.return_of_line_id
-        LEFT JOIN pos_transactions ot ON ot.company_id = o.company_id AND ot.id = o.transaction_id
-        WHERE l.company_id = ? AND l.transaction_id = ? AND l.deleted_at IS NULL
-        ORDER BY l.line_no""",
+        LEFT JOIN posted_sales_invoice_lines o ON o.company_id = l.company_id AND o.id = l.credited_line_id
+        LEFT JOIN pos_transactions ot ON ot.company_id = o.company_id AND ot.invoice_id = o.invoice_id
+        ORDER BY l.part, l.line_no""".replace("{LINES}", String.join("\nUNION ALL\n", parts)),
         rs -> new ReceiptLine(rs.getInt("line_no"), rs.getString("product_no"), rs.getString("description"),
             rs.getBigDecimal("quantity"), rs.getString("unit_code"), rs.getBigDecimal("unit_price"),
             rs.getBigDecimal("discount_percent"), rs.getBigDecimal("order_discount_amount"),
@@ -173,18 +260,13 @@ public class PosReceiptRepository {
             LineKind.RETURN.name().equals(rs.getString("line_kind")),
             LineKind.PRICE_ADJUSTMENT.name().equals(rs.getString("line_kind")),
             rs.getObject("price_date", java.time.LocalDate.class), rs.getBoolean("other_unit")),
-        companyId, transactionId);
-    if (!lines.isEmpty()) {
-      return lines;
-    }
-    return orderLines(uow, companyId, transactionId);
+        params.toArray());
   }
 
-  /** Whether the transaction has lines of its own. */
+  /** Whether the finished transaction's cart had product lines of its own. */
   public boolean hasOwnLines(UnitOfWork uow, long companyId, long transactionId) {
-    return Jdbc.queryFirst(uow, """
-        SELECT 1 FROM pos_transaction_lines WHERE company_id = ? AND transaction_id = ? AND deleted_at IS NULL
-        LIMIT 1""", rs -> true, companyId, transactionId).isPresent();
+    return Select.from(PosTransaction.DEF).where(PosTransaction.DEF.id().eq(transactionId)).first(uow, companyId)
+        .map(t -> PosTransaction.LINE_COUNT.get(t) > 0).orElse(false);
   }
 
   /**
@@ -252,9 +334,7 @@ public class PosReceiptRepository {
                t.void_approved_by_employee_id, COALESCE(t.invoiced_customer_id, t.customer_id) AS customer_id,
                c.customer_no, c.name AS customer_name,
                t.line_discount_total + t.order_discount_total AS discount_total,
-               (t.discount_approved_by_employee_id IS NOT NULL OR EXISTS (SELECT 1 FROM pos_transaction_lines l
-                  WHERE l.company_id = t.company_id AND l.transaction_id = t.id AND l.deleted_at IS NULL
-                    AND l.approved_by_employee_id IS NOT NULL)) AS discounts_approved,
+               (t.discount_approved_by_employee_id IS NOT NULL OR t.lines_approved) AS discounts_approved,
                t.total, t.paid_amount, t.change_given, t.cash_rounding, t.invoice_id,
                t.register_entry_id,
                (SELECT COUNT(*) FROM pos_receipt_prints p
@@ -264,13 +344,11 @@ public class PosReceiptRepository {
         JOIN pos_sessions ss ON ss.company_id = t.company_id AND ss.id = t.session_id
         LEFT JOIN customers c ON c.company_id = t.company_id
                              AND c.id = COALESCE(t.invoiced_customer_id, t.customer_id)
-        WHERE t.company_id = ? AND t.store_id = ? AND t.deleted_at IS NULL""");
+        WHERE t.company_id = ? AND t.store_id = ?""");
     List<Object> params = new ArrayList<>(List.of(q.companyId(), q.storeId()));
     if (q.status() != null) {
       sql.append(" AND t.status = ?");
       params.add(q.status().name());
-    } else {
-      sql.append(" AND t.status IN ('COMPLETED', 'VOIDED')");
     }
     if (q.registerId() != null) {
       sql.append(" AND t.register_id = ?");

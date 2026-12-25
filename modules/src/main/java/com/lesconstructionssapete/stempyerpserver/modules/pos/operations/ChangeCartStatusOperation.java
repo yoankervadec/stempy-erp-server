@@ -8,6 +8,7 @@ import java.util.Map;
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository.StoredCart;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCart;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosTransaction;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.TransactionStatus;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
@@ -20,8 +21,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
  * A cart's status change (docs/ARCHITECTURE.md §33.4), on a cart the caller
  * locked and checked: marked open once created, suspended, saved as a quote
  * (§33.15 step 9c), resumed on a register (a quote moving to its store), or
- * voided. Audited on the cart (SUSPENDED, QUOTED, RESUMED, VOIDED) with what
- * changed, so its history shows it.
+ * voided (moved to the finished transactions). Audited on the cart
+ * (SUSPENDED, QUOTED, RESUMED), a void on the transaction it becomes
+ * (VOIDED), with what changed, so its history shows it.
  */
 public class ChangeCartStatusOperation implements Operation<ChangeCartStatusOperation.Input, Void> {
 
@@ -75,10 +77,10 @@ public class ChangeCartStatusOperation implements Operation<ChangeCartStatusOper
         carts.suspend(uow, ctx(in), c.id(), in.employeeId(), in.note());
         action = "SUSPENDED";
         status(changes, c.status(), TransactionStatus.SUSPENDED);
-        changes.put(PosTransaction.SUSPENDED_BY_EMPLOYEE_ID.name(), new FieldChange(
+        changes.put(PosCart.SUSPENDED_BY_EMPLOYEE_ID.name(), new FieldChange(
             str(c.suspendedByEmployeeId()), str(in.employeeId())));
         if (!java.util.Objects.equals(c.note(), in.note())) {
-          changes.put(PosTransaction.NOTE.name(), new FieldChange(c.note(), in.note()));
+          changes.put(PosCart.NOTE.name(), new FieldChange(c.note(), in.note()));
         }
       }
       case QUOTE -> {
@@ -86,12 +88,12 @@ public class ChangeCartStatusOperation implements Operation<ChangeCartStatusOper
         action = "QUOTED";
         status(changes, c.status(), TransactionStatus.QUOTE);
         if (!in.quoteNo().equals(c.quoteNo())) {
-          changes.put(PosTransaction.QUOTE_NO.name(), new FieldChange(c.quoteNo(), in.quoteNo()));
+          changes.put(PosCart.QUOTE_NO.name(), new FieldChange(c.quoteNo(), in.quoteNo()));
         }
-        changes.put(PosTransaction.QUOTED_BY_EMPLOYEE_ID.name(), new FieldChange(null, str(in.employeeId())));
-        changes.put(PosTransaction.QUOTED_ON.name(), new FieldChange(null, in.quotedOn().toString()));
+        changes.put(PosCart.QUOTED_BY_EMPLOYEE_ID.name(), new FieldChange(null, str(in.employeeId())));
+        changes.put(PosCart.QUOTED_ON.name(), new FieldChange(null, in.quotedOn().toString()));
         if (!java.util.Objects.equals(c.note(), in.note())) {
-          changes.put(PosTransaction.NOTE.name(), new FieldChange(c.note(), in.note()));
+          changes.put(PosCart.NOTE.name(), new FieldChange(c.note(), in.note()));
         }
       }
       case RESUME -> {
@@ -101,12 +103,12 @@ public class ChangeCartStatusOperation implements Operation<ChangeCartStatusOper
         action = "RESUMED";
         status(changes, c.status(), TransactionStatus.OPEN);
         if (moved) {
-          changes.put(PosTransaction.STORE_ID.name(), new FieldChange(str(c.storeId()), str(storeId)));
+          changes.put(PosCart.STORE_ID.name(), new FieldChange(str(c.storeId()), str(storeId)));
         }
         if (c.registerId() != in.registerId()) {
-          changes.put(PosTransaction.REGISTER_ID.name(), new FieldChange(str(c.registerId()), str(in.registerId())));
+          changes.put(PosCart.REGISTER_ID.name(), new FieldChange(str(c.registerId()), str(in.registerId())));
         }
-        changes.put(PosTransaction.SESSION_ID.name(), new FieldChange(str(c.sessionId()), str(in.sessionId())));
+        changes.put(PosCart.SESSION_ID.name(), new FieldChange(str(c.sessionId()), str(in.sessionId())));
       }
       case VOID -> {
         carts.voidCart(uow, ctx(in), c.id(), in.employeeId(), in.reasonCode(), in.note(), in.approvedBy());
@@ -126,13 +128,14 @@ public class ChangeCartStatusOperation implements Operation<ChangeCartStatusOper
       }
       default -> throw new IllegalStateException(in.change().name());
     }
-    audit.record(uow, new AuditEntry(PosTransaction.DEF.name(), c.id(), in.companyId(), action, in.userId(),
+    audit.record(uow, new AuditEntry(in.change() == Change.VOID ? PosTransaction.DEF.name() : PosCart.DEF.name(),
+        c.id(), in.companyId(), action, in.userId(),
         in.requestId(), in.at(), changes));
     return null;
   }
 
   private static void status(Map<String, FieldChange> changes, TransactionStatus from, TransactionStatus to) {
-    changes.put(PosTransaction.STATUS.name(), new FieldChange(from.name(), to.name()));
+    changes.put(PosCart.STATUS.name(), new FieldChange(from.name(), to.name()));
   }
 
   private static String str(Long value) {

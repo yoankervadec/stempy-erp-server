@@ -178,7 +178,8 @@ class PosMockCardMySqlTest {
     assertTrue(receipt.at("/tenders/0/detail").asText().contains(MockCardTerminal.CARD_LAST4), receipt.toString());
 
     // its refund goes through the terminal too
-    long line = ((Number) row("SELECT id FROM pos_transaction_lines WHERE transaction_id = ?", id)).longValue();
+    long line = ((Number) row("SELECT l.id FROM posted_sales_invoice_lines l"
+        + " JOIN pos_transactions t ON t.invoice_id = l.invoice_id WHERE l.line_no = 1 AND t.id = ?", id)).longValue();
     long back = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
     ok(200, pos("POST", CARTS + "/" + back + "/returns", t, "{\"lines\": [{\"lineId\": %d, \"quantity\": 1}]}"
         .formatted(line)));
@@ -261,7 +262,7 @@ class PosMockCardMySqlTest {
   }
 
   private static void sent(long payment, int secondsAgo) throws SQLException {
-    sql("UPDATE pos_payments SET created_at = UTC_TIMESTAMP() - INTERVAL ? SECOND WHERE id = ?", secondsAgo, payment);
+    sql("UPDATE pos_cart_lines SET created_at = UTC_TIMESTAMP() - INTERVAL ? SECOND WHERE id = ?", secondsAgo, payment);
   }
 
   private static String pay(long tender, String amount, String reference, String bank) {

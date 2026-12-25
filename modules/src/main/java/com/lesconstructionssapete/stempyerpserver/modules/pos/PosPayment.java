@@ -12,10 +12,11 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.SortKey;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity;
 
 /**
- * A payment taken at the till for a cart (docs/ARCHITECTURE.md §33.5), as it
- * is taken: a split payment is several. Written by the POS
- * (/pos/carts/{id}/payments), read in the back office (/pos/payments).
- * Never deleted: one taken back before the cart completes is VOIDED. The
+ * A payment of a finished transaction (docs/ARCHITECTURE.md §33.5): a split
+ * payment is several. While its cart is live it is a PAYMENT line of it
+ * (PosCartLine); it comes here under that line's id when the cart completes
+ * or is voided (PosCartMoveRepository). Read in the back office (/pos/payments).
+ * Never changed or deleted: one taken back at the till is VOIDED. The
  * amount is what the customer handed over in that tender; the change and the
  * cash rounding are the cart's. Amounts in the company's base currency.
  */
@@ -74,7 +75,7 @@ public final class PosPayment extends StandardEntity {
   static {
     AMOUNT.money().rounded();
     DEF.listColumns(TRANSACTION_ID, PAYMENT_NO, TENDER_TYPE_ID, AMOUNT, REFERENCE, STATUS, EMPLOYEE_ID)
-        .defaultSort(SortKey.desc(TRANSACTION_ID), SortKey.desc(PAYMENT_NO));
+        .defaultSort(SortKey.desc(TRANSACTION_ID), SortKey.asc(PAYMENT_NO));
   }
 
   private Long transactionId;

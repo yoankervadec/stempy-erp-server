@@ -43,9 +43,10 @@ import io.javalin.http.Context;
  * POST  /pos/carts/{id}/complete   {version}: the paid cart posted, its receipt numbered; Idempotency-Key optional
  * GET   /pos/catalog?cursor=       the register catalog (§33.17)
  *
- * In the back office, /pos/transactions, /pos/transaction-lines and
- * /pos/payments are read-only entity routes (posAdmin.transaction.read),
- * registered by PosModule.
+ * In the back office, /pos/active-carts (the live ones), /pos/transactions
+ * (the finished ones), the live lines and the finished payments are read-only
+ * routes
+ * (posAdmin.transaction.read), registered by PosModule.
  */
 public class PosCartController {
 

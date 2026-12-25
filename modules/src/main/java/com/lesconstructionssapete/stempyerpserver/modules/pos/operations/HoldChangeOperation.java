@@ -8,7 +8,7 @@ import java.util.Map;
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCustomerOrderRepository;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCustomerOrderRepository.ChangeAmounts;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.PosTransaction;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCart;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -48,21 +48,21 @@ public class HoldChangeOperation implements Operation<HoldChangeOperation.Input,
     orders.holdChangeLines(uow, in.companyId(), in.transactionId(), in.lineIds(), in.at(), in.userId());
     orders.setChange(uow, in.companyId(), in.transactionId(), in.change(), in.at(), in.userId());
     Map<String, FieldChange> changes = new LinkedHashMap<>();
-    changes.put(PosTransaction.CHANGE_ORDER_ID.name(), new FieldChange(null, in.orderNo()));
+    changes.put(PosCart.CHANGE_ORDER_ID.name(), new FieldChange(null, in.orderNo()));
     changes.put("lineNos", new FieldChange(null, String.join(",", in.lineNos().stream().map(String::valueOf)
         .toList())));
     ChangeAmounts c = in.change();
     if (c.reasonCode() != null) {
-      changes.put(PosTransaction.CHANGE_REASON_CODE.name(), new FieldChange(null, c.reasonCode()));
+      changes.put(PosCart.CHANGE_REASON_CODE.name(), new FieldChange(null, c.reasonCode()));
     }
     if (c.depositRefund() != null) {
-      changes.put(PosTransaction.DEPOSIT_REFUND.name(), new FieldChange(null, c.depositRefund().toPlainString()));
+      changes.put(PosCart.DEPOSIT_REFUND.name(), new FieldChange(null, c.depositRefund().toPlainString()));
     }
     if (c.transferAmount() != null) {
-      changes.put(PosTransaction.TRANSFER_AMOUNT.name(), new FieldChange(null,
+      changes.put(PosCart.TRANSFER_AMOUNT.name(), new FieldChange(null,
           c.transferAmount().toPlainString()));
     }
-    audit.record(uow, new AuditEntry(PosTransaction.DEF.name(), in.transactionId(), in.companyId(), "ORDER_CHANGE",
+    audit.record(uow, new AuditEntry(PosCart.DEF.name(), in.transactionId(), in.companyId(), "ORDER_CHANGE",
         in.userId(), in.requestId(), in.at(), changes));
     return null;
   }

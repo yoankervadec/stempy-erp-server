@@ -270,7 +270,11 @@ public final class DocumentEndpoints {
     Prepared p = prepare(uow, rc, document, id, body, true);
     Set<String> changed = new LinkedHashSet<>(p.parsed().header().keySet());
     changed.addAll(p.parsed().lines().keySet());
-    entities.enforceRules(uow, document.header(), id, changed, rc, false);
+    if (document.rules() != null) {
+      entities.enforceRules(uow, document.header(), id, changed, rc, false, document.rules());
+    } else {
+      entities.enforceRules(uow, document.header(), id, changed, rc, false);
+    }
     p.throwIfInvalid();
     save(uow, rc, document, p, id);
     return List.copyOf(p.draft().warnings());
@@ -946,7 +950,8 @@ public final class DocumentEndpoints {
   }
 
   private static QuerySpec byParent(Document.Collection c, long id) {
-    return new QuerySpec(new FilterNode.Condition(c.parentField().name(), Operator.EQUALS, id), List.of(),
+    FilterNode ofParent = new FilterNode.Condition(c.parentField().name(), Operator.EQUALS, id);
+    return new QuerySpec(c.only() == null ? ofParent : new FilterNode.And(List.of(ofParent, c.only())), List.of(),
         MAX_LINES, 0);
   }
 

@@ -117,13 +117,13 @@ public final class CartLimits {
       boolean discounted = own.base().isPositive() && own.off().isPositive();
       if (discounted) {
         asks.add(Ask.of(Limits.Kind.LINE_DISCOUNT, own,
-            at + (l.discountPercent() != null ? PosTransactionLine.DISCOUNT_PERCENT.name()
-                : PosTransactionLine.DISCOUNT_AMOUNT.name())));
+            at + (l.discountPercent() != null ? PosCartLine.DISCOUNT_PERCENT.name()
+                : PosCartLine.DISCOUNT_AMOUNT.name())));
       }
       boolean overridden = l.listPrice() != null && l.unitPrice().compareTo(l.listPrice()) != 0;
       if (overridden) {
         asks.add(new Ask(Limits.Kind.PRICE_OVERRIDE, belowList(l.listPrice(), l.unitPrice()),
-            at + PosTransactionLine.UNIT_PRICE.name()));
+            at + PosCartLine.UNIT_PRICE.name()));
       }
       // the cost is per the stock unit: per the line's unit, as its price is (§33.17)
       BigDecimal cost = unitCosts.get(l.productId()) instanceof BigDecimal c
@@ -131,7 +131,7 @@ public final class CartLimits {
       if ((discounted || overridden || l.pastPrice()) && cost != null && cost.signum() > 0 && l.quantity().signum() > 0) {
         BigDecimal netUnit = net.divide(l.quantity(), 4, RoundingMode.HALF_UP);
         if (netUnit.compareTo(cost) < 0) {
-          asks.add(new Ask(Limits.Kind.BELOW_COST, netUnit, at + PosTransactionLine.UNIT_PRICE.name()));
+          asks.add(new Ask(Limits.Kind.BELOW_COST, netUnit, at + PosCartLine.UNIT_PRICE.name()));
         }
       }
       LineState was = stored.get(l.id());
@@ -142,7 +142,7 @@ public final class CartLimits {
     Discounts.Taken discount = cartDiscount(after);
     if (discount.off().isPositive()) {
       cart.add(Ask.of(Limits.Kind.DOCUMENT_DISCOUNT, discount, after.discountPercent() != null
-          ? PosTransaction.DISCOUNT_PERCENT.name() : PosTransaction.DISCOUNT_AMOUNT.name()));
+          ? PosCart.DISCOUNT_PERCENT.name() : PosCart.DISCOUNT_AMOUNT.name()));
     }
     boolean kept = before != null && discount.noMoreThan(cartDiscount(before));
     out.add(new Subject(null, cart, kept, before == null ? null : before.discountApprovedByEmployeeId()));

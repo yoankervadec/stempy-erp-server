@@ -108,10 +108,9 @@ public class PosReturnService {
   }
 
   private List<LineView> lines(UnitOfWork uow, RequestContext rc, List<ReceiptLine> lines) {
-    List<ReceiptLine> posted = lines.stream().filter(l -> l.postedLineId() != null).toList();
     // first what remains of each (an ask of 0), then what all of it gives back
-    List<ReturnQuote> remains = posted.isEmpty() ? List.of() : sales.quoteReturns(uow, rc.companyId(),
-        posted.stream().map(l -> new ReturnAsk(l.postedLineId(), BigDecimal.ZERO)).toList());
+    List<ReturnQuote> remains = lines.isEmpty() ? List.of() : sales.quoteReturns(uow, rc.companyId(),
+        lines.stream().map(l -> new ReturnAsk(l.id(), BigDecimal.ZERO)).toList());
     List<ReturnQuote> quotes = new ArrayList<>(remains);
     List<Integer> left = new ArrayList<>();
     for (int i = 0; i < remains.size(); i++) {
@@ -121,15 +120,15 @@ public class PosReturnService {
     }
     if (!left.isEmpty()) {
       List<ReturnQuote> all = sales.quoteReturns(uow, rc.companyId(), left.stream().map(i -> new ReturnAsk(
-          posted.get(i).postedLineId(), remains.get(i).remaining())).toList());
+          lines.get(i).id(), remains.get(i).remaining())).toList());
       for (int k = 0; k < left.size(); k++) {
         quotes.set(left.get(k), all.get(k));
       }
     }
     Map<Long, ReturnQuote> byLine = new LinkedHashMap<>();
-    for (int i = 0; i < posted.size(); i++) {
+    for (int i = 0; i < lines.size(); i++) {
       if (quotes.get(i) != null) {
-        byLine.put(posted.get(i).id(), quotes.get(i));
+        byLine.put(lines.get(i).id(), quotes.get(i));
       }
     }
     List<LineView> out = new ArrayList<>();

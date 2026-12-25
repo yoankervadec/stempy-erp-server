@@ -44,7 +44,6 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindTen
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadCompletionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadKeptByTenderOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReturnOriginalsOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SetPostedLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReturnRepository.OriginalLine;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadPaymentsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionAccountsOperation;
@@ -148,7 +147,6 @@ public class PosCheckoutService {
   private final TillApprovals approvals;
   private final LoadReturnOriginalsOperation loadOriginals;
   private final LoadKeptByTenderOperation loadKept;
-  private final SetPostedLinesOperation setPostedLines;
   private final CustomersApi customers;
   private final LoadCartOrderOperation loadCartOrder;
   private final InsertCustomerOrderOperation insertOrder;
@@ -173,7 +171,7 @@ public class PosCheckoutService {
       VoidPaymentOperation voidPayment, LoadCompletionOperation loadCompletion,
       LoadSessionAccountsOperation loadAccounts, CompleteCartOperation completeCart, TillApprovals approvals,
       LoadReturnOriginalsOperation loadOriginals, LoadKeptByTenderOperation loadKept,
-      SetPostedLinesOperation setPostedLines, CustomersApi customers, LoadCartOrderOperation loadCartOrder,
+      CustomersApi customers, LoadCartOrderOperation loadCartOrder,
       InsertCustomerOrderOperation insertOrder, InsertCustomerOrderLinesOperation insertOrderLines,
       FindOrderToPayOperation findOrderToPay, AddDepositOperation addDeposit, PosPickupService pickups,
       LoadOrderLinesOperation loadOrderLines, RecordFulfilmentOperation recordFulfilment,
@@ -201,7 +199,6 @@ public class PosCheckoutService {
     this.approvals = approvals;
     this.loadOriginals = loadOriginals;
     this.loadKept = loadKept;
-    this.setPostedLines = setPostedLines;
     this.customers = customers;
     this.loadCartOrder = loadCartOrder;
     this.insertOrder = insertOrder;
@@ -858,18 +855,16 @@ public class PosCheckoutService {
       String receiptNo = numbers.next(uow, NumberRequest.of(rc.companyId(), RECEIPT_TYPE)
           .param(RECEIPT_REGISTER, String.valueOf(register.id())));
       LocalDate dueDate = onAccount.signum() > 0 ? sales.dueDate(uow, rc.companyId(), cartCustomer, date) : null;
-      Map<Long, Long> postedLines = new LinkedHashMap<>();
       PostedSale invoice = null;
       if (!sold.isEmpty()) {
         invoice = sales.postSale(uow, rc, sale(cart, sold, cartCustomer, date, receiptNo, dueDate));
-        mapPosted(sold, invoice, postedLines);
       }
       List<PostedSale> credits = new ArrayList<>();
       if (!withReceipt.isEmpty()) {
-        credits.addAll(credits(uow, rc, cart, withReceipt, date, receiptNo, postedLines));
+        credits.addAll(credits(uow, rc, cart, withReceipt, date, receiptNo));
       }
       if (!noReceipt.isEmpty()) {
-        credits.addAll(noReceiptCredits(uow, rc, cart, noReceipt, cartCustomer, date, receiptNo, postedLines));
+        credits.addAll(noReceiptCredits(uow, rc, cart, noReceipt, cartCustomer, date, receiptNo));
       }
       List<PostedSale> documents = new ArrayList<>();
       if (invoice != null) {
@@ -940,7 +935,6 @@ public class PosCheckoutService {
               BigDecimal.ZERO, state.kept().subtract(onAccount), state.change(), state.cashRounding(),
               onAccount), links));
 
-      setPostedLines.execute(uow, new SetPostedLinesOperation.Input(rc.companyId(), postedLines));
       Instant now = clock.instant();
       completeCart.execute(uow, new CompleteCartOperation.Input(new PosCheckoutRepository.Completion(
           rc.companyId(), id, receiptNo, date, now, tills.employee(rc), customerId,
@@ -1700,11 +1694,10 @@ public class PosCheckoutService {
    * cart's location as a PRICE credit of what the cart priced (no stock),
    * after the returns: within a credit note the returns come first, and the
    * credit notes with an adjustment are posted after the invoice's others,
-   * so it is priced from what the returns left, as the cart was. Each cart
-   * line's credit note line goes to {@code postedLines}.
+   * so it is priced from what the returns left, as the cart was.
    */
   private List<PostedSale> credits(UnitOfWork uow, RequestContext rc, CompletingCart cart,
-      List<CompletingLine> lines, LocalDate date, String receiptNo, Map<Long, Long> postedLines) {
+      List<CompletingLine> lines, LocalDate date, String receiptNo) {
     Map<Long, OriginalLine> originals = loadOriginals.execute(uow, new LoadReturnOriginalsOperation.Input(
         rc.companyId(), lines.stream().map(CompletingLine::returnOfLineId).distinct().toList()));
     record Group(long invoiceId, Long locationId) {
@@ -1712,7 +1705,7 @@ public class PosCheckoutService {
     Map<Group, List<CompletingLine>> groups = new LinkedHashMap<>();
     for (CompletingLine l : lines) {
       OriginalLine o = originals.get(l.returnOfLineId());
-      if (o == null || o.invoiceId() == null || o.postedLineId() == null) {
+      if (o == null) {
         throw (ConflictException) new ConflictException("NOT_RETURNABLE", "Line " + l.returnOfLineId()
             + " brought back wasn't posted").param("lineId", l.returnOfLineId());
       }
@@ -1728,15 +1721,12 @@ public class PosCheckoutService {
     List<PostedSale> out = new ArrayList<>();
     for (Map.Entry<Group, List<CompletingLine>> g : ordered) {
       List<SalesApi.CreditLine> credited = g.getValue().stream().map(l -> l.kind() == LineKind.PRICE_ADJUSTMENT
-          ? new SalesApi.CreditLine(originals.get(l.returnOfLineId()).postedLineId(), l.quantity(), false,
+          ? new SalesApi.CreditLine(l.returnOfLineId(), l.quantity(), false,
               l.salesStaffId(), l.lineAmount().negate())
-          : new SalesApi.CreditLine(originals.get(l.returnOfLineId()).postedLineId(), l.quantity(), true,
+          : new SalesApi.CreditLine(l.returnOfLineId(), l.quantity(), true,
               l.salesStaffId())).toList();
       PostedSale credit = sales.postCredit(uow, rc, new SalesApi.Credit(date, g.getKey().invoiceId(),
           g.getKey().locationId(), receiptNo, credited));
-      for (int i = 0; i < g.getValue().size() && i < credit.lineIds().size(); i++) {
-        postedLines.put(g.getValue().get(i).id(), credit.lineIds().get(i));
-      }
       out.add(credit);
     }
     return out;
@@ -1781,7 +1771,7 @@ public class PosCheckoutService {
    * taxed again on its date, the stock back at the location's average cost).
    */
   private List<PostedSale> noReceiptCredits(UnitOfWork uow, RequestContext rc, CompletingCart cart,
-      List<CompletingLine> lines, long customerId, LocalDate date, String receiptNo, Map<Long, Long> postedLines) {
+      List<CompletingLine> lines, long customerId, LocalDate date, String receiptNo) {
     Map<Long, List<CompletingLine>> byLocation = new LinkedHashMap<>();
     for (CompletingLine l : lines) {
       byLocation.computeIfAbsent(l.locationId() != null ? l.locationId() : cart.locationId(),
@@ -1802,17 +1792,9 @@ public class PosCheckoutService {
       PostedSale credit = sales.postReturn(uow, rc, new SalesApi.Sale(date, customerId, cart.currencyId(),
           cart.placeOfSupply(), g.getKey(), receiptNo, cart.salesStaffId(), null, null, null, BigDecimal.ZERO,
           BigDecimal.ZERO, subtotal, taxTotal, subtotal.add(taxTotal), credited, null, taxExemption(cart)));
-      mapPosted(g.getValue(), credit, postedLines);
       out.add(credit);
     }
     return out;
-  }
-
-  /** Each cart line to the document line it was posted as, in order. */
-  private static void mapPosted(List<CompletingLine> lines, PostedSale posted, Map<Long, Long> postedLines) {
-    for (int i = 0; i < lines.size() && i < posted.lineIds().size(); i++) {
-      postedLines.put(lines.get(i).id(), posted.lineIds().get(i));
-    }
   }
 
   /** What the tenders' entry settles: "invoice 0003-000042, credit notes CN-000007, CN-000008". */

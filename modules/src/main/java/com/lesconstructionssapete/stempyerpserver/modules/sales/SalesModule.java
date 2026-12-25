@@ -112,6 +112,8 @@ public class SalesModule implements ERPModule {
   static final String INVOICE = "sales.invoice";
   public static final String INVOICES_PATH = "/sales/invoices";
   public static final String POSTED_INVOICES_PATH = "/sales/posted-invoices";
+  public static final String POSTED_INVOICE_LINES_PATH = "/sales/posted-invoice-lines";
+  public static final String REGISTER_LINKS_PATH = "/sales/register-links";
   static final String ORDER = "sales.salesOrder";
   public static final String ORDERS_PATH = "/sales/orders";
   public static final String POSTED_ORDERS_PATH = "/sales/posted-orders";
@@ -305,9 +307,11 @@ public class SalesModule implements ERPModule {
     Document posted = Document.of(PostedSalesInvoice.DEF).collection(PostedSalesInvoice.LINES_REL);
     entities.historyAlso(PostedSalesInvoice.DEF, SalesInvoice.DEF);
     documents.registerReadOnly(routes, POSTED_INVOICES_PATH, posted, INVOICE);
+    entities.register(routes, POSTED_INVOICE_LINES_PATH, PostedSalesInvoiceLine.DEF, INVOICE, Action.READ);
     // the sales register (§28.12): each entry with what it posted
     documents.registerReadOnly(routes, REGISTER_PATH,
         Document.of(SalesRegisterEntry.DEF).collection(SalesRegisterEntry.LINKS_REL), REGISTER);
+    entities.register(routes, REGISTER_LINKS_PATH, SalesRegisterLink.DEF, REGISTER, Action.READ);
 
     // the customer ledger (§33.6): read-only, written by posting and by the POS's payments
     entities.register(routes, LEDGER_PATH, CustomerLedgerEntry.DEF, LEDGER, Action.READ);

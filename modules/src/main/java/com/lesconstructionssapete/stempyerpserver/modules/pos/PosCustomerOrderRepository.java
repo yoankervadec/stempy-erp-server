@@ -160,8 +160,8 @@ public class PosCustomerOrderRepository {
              l.cancelled_on, l.cancel_reason_code
       FROM pos_customer_order_lines l
       JOIN units_of_measure u ON u.company_id = l.company_id AND u.id = l.unit_of_measure_id
-      LEFT JOIN pos_transactions t ON t.company_id = l.company_id AND t.id = l.pickup_transaction_id
-      LEFT JOIN pos_transactions c ON c.company_id = l.company_id AND c.id = l.change_transaction_id
+      LEFT JOIN pos_carts t ON t.company_id = l.company_id AND t.id = l.pickup_transaction_id
+      LEFT JOIN pos_carts c ON c.company_id = l.company_id AND c.id = l.change_transaction_id
       """;
 
   private static OrderLineToFulfil lineToFulfil(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -249,7 +249,7 @@ public class PosCustomerOrderRepository {
     BigDecimal z = BigDecimal.ZERO;
     BigDecimal total = c.orderId() == null ? z : c.openTotal().subtract(c.depositsHeld());
     int n = Jdbc.update(uow, """
-        UPDATE pos_transactions SET change_order_id = ?, customer_id = ?, change_reason_code = ?, cancelled_total = ?,
+        UPDATE pos_carts SET change_order_id = ?, customer_id = ?, change_reason_code = ?, cancelled_total = ?,
           deposit_refund = ?, transfer_order_id = ?, transfer_amount = ?, change_open_total = ?,
           change_deposits_held = ?, subtotal = ?, gst_amount = ?, hst_amount = ?, qst_amount = ?, pst_amount = ?,
           tax_total = ?, total = ?, version = version + 1, updated_at = ?, updated_by = ?
@@ -264,7 +264,7 @@ public class PosCustomerOrderRepository {
     }
     if (c.orderId() != null) {
       Jdbc.update(uow, """
-          UPDATE pos_transactions t
+          UPDATE pos_carts t
           JOIN pos_customer_orders o ON o.company_id = t.company_id AND o.id = ?
           JOIN pos_stores s ON s.company_id = o.company_id AND s.id = o.store_id
           JOIN sites si ON si.company_id = s.company_id AND si.id = s.site_id
@@ -274,7 +274,7 @@ public class PosCustomerOrderRepository {
           WHERE t.company_id = ? AND t.id = ?""", c.orderId(), companyId, transactionId);
     } else {
       Jdbc.update(uow, """
-          UPDATE pos_transactions t
+          UPDATE pos_carts t
           JOIN pos_stores s ON s.company_id = t.company_id AND s.id = t.store_id
           JOIN sites si ON si.company_id = s.company_id AND si.id = s.site_id
           SET t.place_of_supply = CASE WHEN si.country_code = 'CA' AND si.province_code IS NOT NULL
@@ -289,7 +289,7 @@ public class PosCustomerOrderRepository {
     return Jdbc.queryFirst(uow, """
         SELECT change_order_id, customer_id, change_reason_code, cancelled_total, deposit_refund, transfer_order_id,
                transfer_amount, change_open_total, change_deposits_held
-        FROM pos_transactions WHERE company_id = ? AND id = ? AND change_order_id IS NOT NULL""",
+        FROM pos_carts WHERE company_id = ? AND id = ? AND change_order_id IS NOT NULL""",
         rs -> new ChangeAmounts(rs.getLong("change_order_id"), rs.getObject("customer_id", Long.class),
             rs.getString("change_reason_code"), rs.getBigDecimal("cancelled_total"),
             rs.getBigDecimal("deposit_refund"), rs.getObject("transfer_order_id", Long.class),
@@ -393,7 +393,7 @@ public class PosCustomerOrderRepository {
   /** Who approved the change, when the cashier couldn't cancel. */
   public void approveChange(UnitOfWork uow, long companyId, long transactionId, long employeeId) {
     Jdbc.update(uow, """
-        UPDATE pos_transactions SET change_approved_by_employee_id = ? WHERE company_id = ? AND id = ?""",
+        UPDATE pos_carts SET change_approved_by_employee_id = ? WHERE company_id = ? AND id = ?""",
         employeeId, companyId, transactionId);
   }
 
@@ -451,7 +451,7 @@ public class PosCustomerOrderRepository {
     return Jdbc.queryList(uow, """
         SELECT id FROM pos_transactions
         WHERE company_id = ? AND customer_order_id = ? AND status = 'COMPLETED' AND deposit_amount > 0
-          AND deleted_at IS NULL ORDER BY id""", rs -> rs.getLong(1), companyId, orderId);
+        ORDER BY id""", rs -> rs.getLong(1), companyId, orderId);
   }
 
   private static final String ORDER_COLUMNS = """
@@ -508,7 +508,7 @@ public class PosCustomerOrderRepository {
   public void setPickup(UnitOfWork uow, long companyId, long transactionId, Long orderId, Long customerId,
       PickupAmounts amounts, Instant at, long userId) {
     int n = Jdbc.update(uow, """
-        UPDATE pos_transactions SET pickup_order_id = ?, customer_id = ?, pickup_total = ?, deposit_applied = ?,
+        UPDATE pos_carts SET pickup_order_id = ?, customer_id = ?, pickup_total = ?, deposit_applied = ?,
           subtotal = ?, gst_amount = ?, hst_amount = ?, qst_amount = ?, pst_amount = ?, tax_total = ?, total = ?,
           version = version + 1, updated_at = ?, updated_by = ?
         WHERE company_id = ? AND id = ? AND status = 'OPEN'""", orderId, customerId,
@@ -576,14 +576,14 @@ public class PosCustomerOrderRepository {
   }
 
   public Optional<CartOrder> cartOrder(UnitOfWork uow, long companyId, long transactionId) {
-    return Select.from(PosTransaction.DEF).where(PosTransaction.DEF.id().eq(transactionId)).first(uow, companyId)
-        .map(t -> new CartOrder(PosTransaction.STORE_ID.get(t), PosTransaction.FULFILLMENT.get(t),
-            PosTransaction.REQUESTED_DATE.get(t), PosTransaction.DELIVERY_ADDRESS_LINE1.get(t),
-            PosTransaction.DELIVERY_ADDRESS_LINE2.get(t), PosTransaction.DELIVERY_CITY.get(t),
-            PosTransaction.DELIVERY_PROVINCE_CODE.get(t), PosTransaction.DELIVERY_POSTAL_CODE.get(t),
-            PosTransaction.DELIVERY_COUNTRY_CODE.get(t), PosTransaction.NOTE.get(t),
-            PosTransaction.GST_AMOUNT.get(t), PosTransaction.HST_AMOUNT.get(t), PosTransaction.QST_AMOUNT.get(t),
-            PosTransaction.PST_AMOUNT.get(t)));
+    return Select.from(PosCart.DEF).where(PosCart.DEF.id().eq(transactionId)).first(uow, companyId)
+        .map(t -> new CartOrder(PosCart.STORE_ID.get(t), PosCart.FULFILLMENT.get(t),
+            PosCart.REQUESTED_DATE.get(t), PosCart.DELIVERY_ADDRESS_LINE1.get(t),
+            PosCart.DELIVERY_ADDRESS_LINE2.get(t), PosCart.DELIVERY_CITY.get(t),
+            PosCart.DELIVERY_PROVINCE_CODE.get(t), PosCart.DELIVERY_POSTAL_CODE.get(t),
+            PosCart.DELIVERY_COUNTRY_CODE.get(t), PosCart.NOTE.get(t),
+            PosCart.GST_AMOUNT.get(t), PosCart.HST_AMOUNT.get(t), PosCart.QST_AMOUNT.get(t),
+            PosCart.PST_AMOUNT.get(t)));
   }
 
   /** Writes the order's header: its id. A pickup keeps no address. */

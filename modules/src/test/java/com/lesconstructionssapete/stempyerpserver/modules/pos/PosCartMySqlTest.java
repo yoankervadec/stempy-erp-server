@@ -254,7 +254,7 @@ class PosCartMySqlTest {
 
     // its history: created, suspended, resumed
     List<String> actions = new ArrayList<>();
-    ok(200, send("GET", PosModule.TRANSACTIONS_PATH + "/" + id + "/history", null, admin)).get("data")
+    ok(200, send("GET", PosModule.CARTS_PATH + "/" + id + "/history", null, admin)).get("data")
         .forEach(h -> actions.add(h.get("action").asText()));
     assertTrue(actions.containsAll(List.of("CREATED", "SUSPENDED", "RESUMED")), actions.toString());
   }
@@ -276,7 +276,8 @@ class PosCartMySqlTest {
     assertEquals("MISTAKE", voided.get("voidReasonCode").asText());
     assertEquals("Wrong customer", voided.get("voidNote").asText());
     assertEquals(boss.employeeId(), voided.get("voidedByEmployeeId").asLong());
-    assertEquals(1, voided.get("lines").size(), "a voided cart keeps its lines");
+    assertFalse(voided.has("lines"), "a finished transaction is a header");
+    assertEquals(1, voided.get("lineCount").asInt());
     assertCode(409, "CART_NOT_OPEN", pos("PATCH", CARTS + "/" + id, boss, "{\"version\": %d, \"note\": \"x\"}"
         .formatted(voided.get("version").asLong())));
     assertCode(409, "CART_NOT_OPEN", pos("POST", CARTS + "/" + id + "/void", boss,
@@ -393,13 +394,13 @@ class PosCartMySqlTest {
     Till t = openTill(supervisor);
     long id = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
     scan(t, id, "PLANK-1");
-    JsonNode row = ok(200, send("GET", PosModule.TRANSACTIONS_PATH + "/" + id, null, admin));
+    JsonNode row = ok(200, send("GET", PosModule.CARTS_PATH + "/" + id, null, admin));
     assertEquals("OPEN", row.get("status").asText());
     assertEquals(t.registerId(), row.get("registerId").asLong());
-    JsonNode lines = ok(200, send("QUERY", PosModule.TRANSACTION_LINES_PATH, """
+    JsonNode lines = ok(200, send("QUERY", PosModule.CART_LINES_PATH, """
         {"where": {"field": "transactionId", "op": "equals", "value": %d}}""".formatted(id), admin)).get("data");
     assertEquals(1, lines.size());
-    int write = send("PATCH", PosModule.TRANSACTIONS_PATH + "/" + id, "{\"version\": 0}", admin).statusCode();
+    int write = send("PATCH", PosModule.CARTS_PATH + "/" + id, "{\"version\": 0}", admin).statusCode();
     assertTrue(write == 404 || write == 405, "no generic write: " + write);
   }
 

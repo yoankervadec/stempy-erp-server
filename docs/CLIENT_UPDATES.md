@@ -7,7 +7,41 @@ keeps it).
 
 ---
 
-## 2026-12-24 (latest): card payments on a mock terminal
+## 2026-12-25 (latest): the cart's payments among its lines, finished transactions as headers
+
+Contract in API_GUIDE §13l, §13m and §13p. **Breaking** at the till (the first four points) and in the back office.
+
+- **`cart.lines` now holds the payments too**, after the products: `lineKind: "PAYMENT"` with `description` (the
+  tender's name), `paymentAmount`, `paymentStatus`, `paymentReference`, `cardLast4`, `tenderTypeId`. Show products and
+  payments in one list from it. A payment line's `productId`, `quantity`, `unitPrice`, `lineAmount`... are null.
+- **Check every loop over `cart.lines`**: count, total and edit the product lines only (`lineKind !== "PAYMENT"`).
+  A test like `lineKind !== "SALE"` no longer means "brought back".
+- **The cart in the answers of `/complete` and `/void` has no `lines`**: it is finished, a header. It has `lineCount`,
+  `payments` and the completion fields. Keep the lines you had on screen, or show the receipt's `layout.plain`. The
+  completion fields (`receiptNo`, `completedAt`, `invoiceId`, `paidAmount`, `changeGiven`, `voidedAt`...) are absent,
+  not null, on a live cart.
+- **A return's `lineId` is the `id` of a line of `GET /pos/receipts/{id}`**, which is no longer the id the line had in
+  its cart: never keep a cart line's id to bring it back later. Same for a price adjustment.
+- **`paymentStatus`** says if a payment counts: only `APPROVED` does. Voided and refused ones stay in the list, to
+  strike out or hide.
+- **`checkout` doesn't change**: `checkout.payments[].id` is the id of the payment's line. Voiding, reading and
+  cancelling a payment use the same routes.
+- **`PATCH` with `lines`**: a payment can be sent back as `{id}` or left out, it stays either way. Any other field on it
+  is `422 UNKNOWN_LINE`; a new `PAYMENT` line is `422 INVALID_VALUE`: use `POST .../payments`.
+- **A cart answer's `_meta.locked` is `["*"]`**: it describes the read-only back-office record, not the till. Don't
+  use it to disable the cart; `status` and the routes' answers say what may change.
+- **Back office, live carts**: open and suspended carts and quotes are a new resource, `posCart` at
+  `/pos/active-carts`, with its lines table (products and payments). Add it to the menu. A cart keeps its id when it
+  finishes, and its history follows.
+- **Back office, transactions**: `posTransaction` at `/pos/transactions` holds completed and voided ones only, a header
+  with its payments table and, as FactBoxes from `/meta`, the products sold, the linked entries (invoice, credit notes,
+  GL and customer ledger entries), its receipt prints, the customer's balance and statistics.
+  When `invoiceId` or `registerEntryId` is null (voided, or nothing sold), show that list empty without a query.
+- **`posTransactionLine` and `/pos/transaction-lines` are gone**: the products are `postedSalesInvoiceLine`, now also a
+  list at `/sales/posted-invoice-lines`. `salesRegisterLink` is one too, at `/sales/register-links`.
+  `posPayment` at `/pos/payments` stays, for finished transactions.
+
+## 2026-12-24: card payments on a mock terminal
 
 Client ask "Card payments on the terminal (Moneris)", against a mock. Contract in API_GUIDE §13m and §13z.
 

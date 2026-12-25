@@ -208,7 +208,11 @@ class PosPricesMySqlTest {
     assertEquals(sold.invoiceId(), credit.get("creditedInvoiceId").asLong());
     assertEquals("PRICE", row("SELECT credit_kind FROM posted_sales_invoice_lines WHERE invoice_id = ?",
         creditId));
-    long postedLine = ((Number) row("SELECT posted_line_id FROM pos_transaction_lines WHERE transaction_id = ?",
+    long postedLine = ((Number) row("""
+        SELECT l.id FROM pos_transactions t
+        JOIN sales_register_links k ON k.entry_id = t.register_entry_id AND k.kind = 'CREDIT_NOTE'
+        JOIN posted_sales_invoice_lines l ON l.invoice_id = k.target_id
+        WHERE l.line_no = 1 AND t.id = ?""",
         adj)).longValue();
     assertEquals(0, ((Number) row("SELECT COUNT(*) FROM inventory_entries WHERE source_line_id = ?", postedLine))
         .intValue());
@@ -381,7 +385,7 @@ class PosPricesMySqlTest {
     assertEquals("15.00", money(l.get("unitPrice")));
     assertTrue(l.get("priceDate").isNull());
     assertTrue(l.get("priceDateReasonCode").isNull());
-    assertTrue(row("SELECT COALESCE(price_date, price_date_reason_code) FROM pos_transaction_lines WHERE id = ?",
+    assertTrue(row("SELECT COALESCE(price_date, price_date_reason_code) FROM pos_cart_lines WHERE id = ?",
         lineId) == null, "nothing dated is stored");
     assertEquals(List.of("lines[0].priceDateReasonCode:NOT_APPLICABLE"), errors(pos("PATCH", CARTS + "/" + id, t,
         "{\"version\": %d, \"lines\": [{\"id\": %d, \"priceDateReasonCode\": \"OLDAD\"}]}"
@@ -394,6 +398,7 @@ class PosPricesMySqlTest {
       String employeeNo) {
   }
 
+  /** lineId: its invoice's line, what a return names. */
   private record Sold(long id, long lineId, String receiptNo, long invoiceId, String total) {
   }
 
@@ -408,13 +413,15 @@ class PosPricesMySqlTest {
   /** A completed sale of a product, paid as given. */
   private static Sold sell(Till t, String code, String quantity, String... payments) throws Exception {
     long id = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
-    JsonNode cart = ok(200, pos("POST", CARTS + "/" + id + "/scans", t, """
-        {"scans": [{"code": "%s", "quantity": "%s"}]}""".formatted(code, quantity))).get("cart");
+    ok(200, pos("POST", CARTS + "/" + id + "/scans", t, """
+        {"scans": [{"code": "%s", "quantity": "%s"}]}""".formatted(code, quantity)));
     for (String p : payments) {
       ok(200, pos("POST", CARTS + "/" + id + "/payments", t, p));
     }
     JsonNode done = ok(200, pos("POST", CARTS + "/" + id + "/complete", t, "{}")).get("cart");
-    return new Sold(id, id(cart.get("lines").get(0)), done.get("receiptNo").asText(),
+    long line = ((Number) row("SELECT id FROM posted_sales_invoice_lines WHERE line_no = 1 AND invoice_id = ?",
+        done.get("invoiceId").asLong())).longValue();
+    return new Sold(id, line, done.get("receiptNo").asText(),
         done.get("invoiceId").asLong(), money(done.get("total")));
   }
 

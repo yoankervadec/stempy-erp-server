@@ -142,10 +142,7 @@ class PosReturnsMySqlTest {
     // 3 planks: 30.00 + GST 1.50 + QST 2.99 = 34.49; 20.00 on Visa, the rest in cash (14.50, rounded up 0.01)
     Sold sold = sell(sup, "3", card(visa, "20.00", "4242"), pay(cash, "14.50"));
     assertEquals("34.49", sold.total());
-    long postedLine = ((Number) row("SELECT posted_line_id FROM pos_transaction_lines WHERE id = ?", sold.lineId()))
-        .longValue();
-    assertEquals(sold.invoiceId(), ((Number) row("SELECT invoice_id FROM posted_sales_invoice_lines WHERE id = ?",
-        postedLine)).longValue(), "the sale line knows its invoice line");
+    long postedLine = sold.lineId();
 
     // the receipt found, and what may come back of it
     JsonNode found = ok(200, pos("GET", RECEIPTS + "?receiptNo=" + sold.receiptNo(), sup, null)).get("data");
@@ -199,8 +196,9 @@ class PosReturnsMySqlTest {
     long open = id(ok(201, pos("POST", CARTS, elsewhere, "{}")).get("cart"));
     long openLine = id(ok(200, pos("POST", CARTS + "/" + open + "/scans", elsewhere,
         "{\"scans\": [{\"code\": \"P-1\"}]}")).get("cart").get("lines").get(0));
-    assertEquals(List.of("lines[1].returnOfLineId:NOT_RETURNABLE"), errors(pos("POST", CARTS + "/" + ret
-        + "/returns", cash1, withApproval("{\"lines\": [{\"lineId\": %d}]}".formatted(openLine),
+    // a live cart's line is no receipt's: unknown there, so its product isn't filled in either
+    assertEquals(List.of("lines[1].productId:REQUIRED", "lines[1].returnOfLineId:NOT_RETURNABLE"), errors(pos("POST",
+        CARTS + "/" + ret + "/returns", cash1, withApproval("{\"lines\": [{\"lineId\": %d}]}".formatted(openLine),
             sup.employeeNo()))));
 
     // the refund: not on a tender that doesn't refund, not more than is due
@@ -214,7 +212,7 @@ class PosReturnsMySqlTest {
         sup.employeeNo()))).get("checkout");
     assertEquals("-5.00", money(refunded.get("payments").get(0).get("amount")));
     assertEquals("-6.50", money(refunded.get("balance")));
-    assertEquals(sup.employeeId(), ((Number) row("SELECT approved_by_employee_id FROM pos_payments WHERE id = ?",
+    assertEquals(sup.employeeId(), ((Number) row("SELECT approved_by_employee_id FROM pos_cart_lines WHERE id = ?",
         id(refunded.get("payments").get(0)))).longValue());
     // cash went in: it goes back without approval
     refunded = ok(200, pos("POST", payments, cash1, pay(cash, "6.50"))).get("checkout");
@@ -243,7 +241,11 @@ class PosReturnsMySqlTest {
     JsonNode credit = ok(200, send("GET", SalesModule.POSTED_INVOICES_PATH + "/" + creditId, null, admin));
     assertEquals("11.50", money(credit.get("total")));
     assertEquals(sold.invoiceId(), credit.get("creditedInvoiceId").asLong());
-    long creditLine = ((Number) row("SELECT posted_line_id FROM pos_transaction_lines WHERE transaction_id = ?",
+    long creditLine = ((Number) row("""
+        SELECT l.id FROM pos_transactions t
+        JOIN sales_register_links k ON k.entry_id = t.register_entry_id AND k.kind = 'CREDIT_NOTE'
+        JOIN posted_sales_invoice_lines l ON l.invoice_id = k.target_id
+        WHERE l.line_no = 1 AND t.id = ?""",
         ret)).longValue();
     assertEquals(creditId, ((Number) row("SELECT invoice_id FROM posted_sales_invoice_lines WHERE id = ?",
         creditLine)).longValue());
@@ -294,7 +296,8 @@ class PosReturnsMySqlTest {
     assertEquals("-22.99", money(cart.get("total")));
     assertTrue(cart.get("lines").get(0).get("approvedByEmployeeId").isNull(), "the supervisor may");
     ok(200, pos("POST", CARTS + "/" + rest + "/payments", sup, card(visa, "22.99", "4242")));
-    assertTrue(row("SELECT approved_by_employee_id FROM pos_payments WHERE transaction_id = ? LIMIT 1", rest)
+    assertTrue(row("SELECT approved_by_employee_id FROM pos_cart_lines"
+        + " WHERE line_kind = 'PAYMENT' AND transaction_id = ? LIMIT 1", rest)
         == null, "the supervisor holds pos.refund.otherTender");
     ok(200, pos("POST", CARTS + "/" + rest + "/complete", sup, "{}"));
     assertEquals("CANCELLED", ok(200, send("GET", SalesModule.POSTED_INVOICES_PATH + "/" + sold.invoiceId(), null,
@@ -334,19 +337,22 @@ class PosReturnsMySqlTest {
       String employeeNo) {
   }
 
+  /** lineId: its invoice's line, what a return names. */
   private record Sold(long id, long lineId, String receiptNo, long invoiceId, String total) {
   }
 
   /** A completed sale of planks, paid as given. */
   private static Sold sell(Till t, String quantity, String... payments) throws Exception {
     long id = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
-    JsonNode cart = ok(200, pos("POST", CARTS + "/" + id + "/scans", t, """
-        {"scans": [{"code": "P-1", "quantity": "%s"}]}""".formatted(quantity))).get("cart");
+    ok(200, pos("POST", CARTS + "/" + id + "/scans", t, """
+        {"scans": [{"code": "P-1", "quantity": "%s"}]}""".formatted(quantity)));
     for (String p : payments) {
       ok(200, pos("POST", CARTS + "/" + id + "/payments", t, p));
     }
     JsonNode done = ok(200, pos("POST", CARTS + "/" + id + "/complete", t, "{}")).get("cart");
-    return new Sold(id, id(cart.get("lines").get(0)), done.get("receiptNo").asText(),
+    long line = ((Number) row("SELECT id FROM posted_sales_invoice_lines WHERE line_no = 1 AND invoice_id = ?",
+        done.get("invoiceId").asLong())).longValue();
+    return new Sold(id, line, done.get("receiptNo").asText(),
         done.get("invoiceId").asLong(), money(done.get("total")));
   }
 

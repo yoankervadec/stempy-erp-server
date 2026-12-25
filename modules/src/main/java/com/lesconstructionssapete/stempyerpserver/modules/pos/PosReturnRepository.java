@@ -22,21 +22,21 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
 /**
  * Returns at the till (docs/ARCHITECTURE.md §33.10, §33.15 step 5a): the
- * completed receipts a return finds, the sale lines it brings back, the
- * store's return window, what the original receipts were paid with, and the
- * posted lines completing a cart wrote. No rules.
+ * completed receipts a return finds, the lines of their posted invoices it
+ * brings back, the store's return window, and what the original receipts were
+ * paid with. No rules.
  */
 public class PosReturnRepository {
 
   /**
-   * A line of a transaction as a return names it.
+   * What a completed transaction sold, as a return names it: a line of its
+   * posted invoice.
    *
-   * @param postedLineId the invoice line it was posted as; null: not posted (not completed, or before V22)
-   * @param unitQuantity  its unit's conversion to the stock unit, as sold: unitQuantity = stockQuantity (§33.17)
+   * @param unitQuantity its unit's conversion to the stock unit, as sold: unitQuantity = stockQuantity (§33.17)
    */
-  public record OriginalLine(long id, long transactionId, long lineNo, LineKind lineKind, long productId,
-      Long postedLineId, TransactionStatus status, String receiptNo, LocalDate businessDate, long storeId,
-      Long invoiceId, BigDecimal unitQuantity, BigDecimal stockQuantity, Long invoicedCustomerId) {
+  public record OriginalLine(long id, long transactionId, long lineNo, long productId, String receiptNo,
+      LocalDate businessDate, long storeId, long invoiceId, BigDecimal unitQuantity, BigDecimal stockQuantity,
+      Long invoicedCustomerId) {
   }
 
   /**
@@ -84,9 +84,9 @@ public class PosReturnRepository {
       String customerName, BigDecimal total, Long invoiceId, int lines) {
   }
 
-  /** A sale line of a completed transaction, as the return screen shows it. */
+  /** What a completed transaction sold, a line of its posted invoice, as the return screen shows it. */
   public record ReceiptLine(long id, long lineNo, long productId, String productNo, String description,
-      BigDecimal quantity, BigDecimal lineAmount, BigDecimal taxAmount, Long postedLineId) {
+      BigDecimal quantity, BigDecimal lineAmount, BigDecimal taxAmount) {
   }
 
   /** How a receipt search narrows: each null is no filter. */
@@ -94,10 +94,10 @@ public class PosReturnRepository {
   }
 
   private static final String ORIGINAL_COLUMNS = """
-      l.id, l.transaction_id, l.line_no, l.line_kind, l.product_id, l.posted_line_id, t.status, t.receipt_no,
-      t.business_date, t.store_id, t.invoice_id, l.unit_quantity, l.stock_quantity, t.invoiced_customer_id""";
+      l.id, t.id AS transaction_id, l.line_no, l.product_id, t.receipt_no, t.business_date, t.store_id,
+      l.invoice_id, l.unit_quantity, l.stock_quantity, t.invoiced_customer_id""";
 
-  /** Lines of the company's transactions, by id: an unknown or deleted line is left out. */
+  /** Lines of the invoices of the company's completed transactions, by id: any other is left out. */
   public Map<Long, OriginalLine> originals(UnitOfWork uow, long companyId, Collection<Long> ids) {
     Map<Long, OriginalLine> out = new LinkedHashMap<>();
     if (ids.isEmpty()) {
@@ -107,38 +107,38 @@ public class PosReturnRepository {
     params.add(companyId);
     params.addAll(ids);
     Jdbc.queryList(uow, "SELECT " + ORIGINAL_COLUMNS + """
-         FROM pos_transaction_lines l
-        JOIN pos_transactions t ON t.company_id = l.company_id AND t.id = l.transaction_id
-        WHERE l.company_id = ? AND l.deleted_at IS NULL AND l.id IN (""" + marks(ids.size()) + ")",
+         FROM posted_sales_invoice_lines l
+        JOIN pos_transactions t ON t.company_id = l.company_id AND t.invoice_id = l.invoice_id
+        WHERE l.company_id = ? AND l.id IN (""" + marks(ids.size()) + ")",
         PosReturnRepository::original, params.toArray()).forEach(l -> out.put(l.id(), l));
     return out;
   }
 
   /** A cart's live RETURN and PRICE_ADJUSTMENT lines, in line order. */
   public List<ReturnLine> returnLines(UnitOfWork uow, long companyId, long transactionId) {
-    return Select.from(PosTransactionLine.DEF)
-        .where(PosTransactionLine.TRANSACTION_ID.eq(transactionId))
-        .where(PosTransactionLine.LINE_KIND.in(List.of(LineKind.RETURN, LineKind.PRICE_ADJUSTMENT)))
-        .orderBy(PosTransactionLine.LINE_NO).orderBy(PosTransactionLine.DEF.id())
+    return Select.from(PosCartLine.DEF)
+        .where(PosCartLine.TRANSACTION_ID.eq(transactionId))
+        .where(PosCartLine.LINE_KIND.in(List.of(LineKind.RETURN, LineKind.PRICE_ADJUSTMENT)))
+        .orderBy(PosCartLine.LINE_NO).orderBy(PosCartLine.DEF.id())
         .list(uow, companyId).stream()
-        .map(l -> new ReturnLine(l.id(), PosTransactionLine.LINE_NO.get(l), PosTransactionLine.LINE_KIND.get(l),
-            PosTransactionLine.RETURN_OF_LINE_ID.get(l), PosTransactionLine.PRODUCT_ID.get(l),
-            PosTransactionLine.UNIT_OF_MEASURE_ID.get(l), PosTransactionLine.QUANTITY.get(l),
-            PosTransactionLine.LOCATION_ID.get(l),
-            PosTransactionLine.APPROVED_BY_EMPLOYEE_ID.get(l)))
+        .map(l -> new ReturnLine(l.id(), PosCartLine.LINE_NO.get(l), PosCartLine.LINE_KIND.get(l),
+            PosCartLine.RETURN_OF_LINE_ID.get(l), PosCartLine.PRODUCT_ID.get(l),
+            PosCartLine.UNIT_OF_MEASURE_ID.get(l), PosCartLine.QUANTITY.get(l),
+            PosCartLine.LOCATION_ID.get(l),
+            PosCartLine.APPROVED_BY_EMPLOYEE_ID.get(l)))
         .toList();
   }
 
   /** A cart's live SALE lines at a past price, in line order. */
   public List<PastPriceLine> pastPriceLines(UnitOfWork uow, long companyId, long transactionId) {
-    return Select.from(PosTransactionLine.DEF)
-        .where(PosTransactionLine.TRANSACTION_ID.eq(transactionId))
-        .where(PosTransactionLine.LINE_KIND.eq(LineKind.SALE))
-        .where(PosTransactionLine.PRICE_DATE.isNotNull())
-        .orderBy(PosTransactionLine.LINE_NO).orderBy(PosTransactionLine.DEF.id())
+    return Select.from(PosCartLine.DEF)
+        .where(PosCartLine.TRANSACTION_ID.eq(transactionId))
+        .where(PosCartLine.LINE_KIND.eq(LineKind.SALE))
+        .where(PosCartLine.PRICE_DATE.isNotNull())
+        .orderBy(PosCartLine.LINE_NO).orderBy(PosCartLine.DEF.id())
         .list(uow, companyId).stream()
-        .map(l -> new PastPriceLine(l.id(), PosTransactionLine.LINE_NO.get(l), PosTransactionLine.PRICE_DATE.get(l),
-            PosTransactionLine.PRICE_DATE_APPROVED_BY_EMPLOYEE_ID.get(l)))
+        .map(l -> new PastPriceLine(l.id(), PosCartLine.LINE_NO.get(l), PosCartLine.PRICE_DATE.get(l),
+            PosCartLine.PRICE_DATE_APPROVED_BY_EMPLOYEE_ID.get(l)))
         .toList();
   }
 
@@ -167,13 +167,12 @@ public class PosReturnRepository {
         SELECT t.id, t.receipt_no, t.business_date, t.completed_at, t.store_id, st.code AS store_code,
                t.register_id, r.code AS register_code, t.invoiced_customer_id AS customer_id, c.customer_no,
                c.name AS customer_name, t.total, t.invoice_id,
-               (SELECT COUNT(*) FROM pos_transaction_lines l WHERE l.company_id = t.company_id
-                AND l.transaction_id = t.id AND l.deleted_at IS NULL) AS line_count
+               t.line_count
         FROM pos_transactions t
         JOIN pos_stores st ON st.company_id = t.company_id AND st.id = t.store_id
         JOIN pos_registers r ON r.company_id = t.company_id AND r.id = t.register_id
         LEFT JOIN customers c ON c.company_id = t.company_id AND c.id = t.invoiced_customer_id
-        WHERE t.company_id = ? AND t.status = 'COMPLETED' AND t.deleted_at IS NULL""");
+        WHERE t.company_id = ? AND t.status = 'COMPLETED'""");
     List<Object> params = new ArrayList<>();
     params.add(companyId);
     if (s.receiptNo() != null) {
@@ -203,28 +202,27 @@ public class PosReturnRepository {
         SELECT t.id, t.receipt_no, t.business_date, t.completed_at, t.store_id, st.code AS store_code,
                t.register_id, r.code AS register_code, t.invoiced_customer_id AS customer_id, c.customer_no,
                c.name AS customer_name, t.total, t.invoice_id,
-               (SELECT COUNT(*) FROM pos_transaction_lines l WHERE l.company_id = t.company_id
-                AND l.transaction_id = t.id AND l.deleted_at IS NULL) AS line_count
+               t.line_count
         FROM pos_transactions t
         JOIN pos_stores st ON st.company_id = t.company_id AND st.id = t.store_id
         JOIN pos_registers r ON r.company_id = t.company_id AND r.id = t.register_id
         LEFT JOIN customers c ON c.company_id = t.company_id AND c.id = t.invoiced_customer_id
-        WHERE t.company_id = ? AND t.id = ? AND t.status = 'COMPLETED' AND t.deleted_at IS NULL""",
+        WHERE t.company_id = ? AND t.id = ? AND t.status = 'COMPLETED'""",
         PosReturnRepository::receipt, companyId, id);
   }
 
-  /** A transaction's live SALE lines, in line order. */
+  /** What a transaction sold, in line order: its posted invoice's lines. */
   public List<ReceiptLine> saleLines(UnitOfWork uow, long companyId, long transactionId) {
     return Jdbc.queryList(uow, """
-        SELECT l.id, l.line_no, l.product_id, p.product_no, l.description, l.quantity, l.line_amount, l.tax_amount,
-               l.posted_line_id
-        FROM pos_transaction_lines l JOIN products p ON p.company_id = l.company_id AND p.id = l.product_id
-        WHERE l.company_id = ? AND l.transaction_id = ? AND l.line_kind = 'SALE' AND l.deleted_at IS NULL
+        SELECT l.id, l.line_no, l.product_id, p.product_no, l.description, l.quantity, l.line_amount, l.tax_amount
+        FROM pos_transactions t
+        JOIN posted_sales_invoice_lines l ON l.company_id = t.company_id AND l.invoice_id = t.invoice_id
+        JOIN products p ON p.company_id = l.company_id AND p.id = l.product_id
+        WHERE t.company_id = ? AND t.id = ?
         ORDER BY l.line_no, l.id""",
         rs -> new ReceiptLine(rs.getLong("id"), rs.getLong("line_no"), rs.getLong("product_id"),
             rs.getString("product_no"), rs.getString("description"), rs.getBigDecimal("quantity"),
-            rs.getBigDecimal("line_amount"), rs.getBigDecimal("tax_amount"),
-            rs.getObject("posted_line_id", Long.class)),
+            rs.getBigDecimal("line_amount"), rs.getBigDecimal("tax_amount")),
         companyId, transactionId);
   }
 
@@ -245,7 +243,8 @@ public class PosReturnRepository {
         FROM pos_payments p
         JOIN pos_transactions t ON t.company_id = p.company_id AND t.id = p.transaction_id
         JOIN tender_types tt ON tt.company_id = p.company_id AND tt.id = p.tender_type_id
-        WHERE p.company_id = ? AND p.status = 'APPROVED' AND t.status = 'COMPLETED' AND t.id IN ("""
+        WHERE p.company_id = ? AND p.status = 'APPROVED'
+          AND t.status = 'COMPLETED' AND t.id IN ("""
         + marks(transactionIds.size()) + """
         )
         GROUP BY p.tender_type_id, tt.kind, t.id, t.change_given ORDER BY t.id, MIN(p.payment_no)""",
@@ -262,8 +261,8 @@ public class PosReturnRepository {
   /**
    * What completed returns and price adjustments of those transactions'
    * lines refunded per tender type (below zero): approved refunds (payments
-   * below zero) of completed transactions with a RETURN or PRICE_ADJUSTMENT
-   * line of one of them; an exchange's payments above zero aren't refunds.
+   * below zero) of completed transactions with a credit note of one of their
+   * invoices (the sales register links it); an exchange's payments above zero aren't refunds.
    */
   public Map<Long, BigDecimal> refundedByTender(UnitOfWork uow, long companyId, Collection<Long> transactionIds) {
     Map<Long, BigDecimal> out = new LinkedHashMap<>();
@@ -278,12 +277,13 @@ public class PosReturnRepository {
         SELECT p.tender_type_id, SUM(p.amount) AS amount
         FROM pos_payments p
         JOIN pos_transactions t ON t.company_id = p.company_id AND t.id = p.transaction_id
-        WHERE p.company_id = ? AND p.status = 'APPROVED' AND p.amount < 0 AND t.status = 'COMPLETED' AND EXISTS (
-          SELECT 1 FROM pos_transaction_lines r
-          JOIN pos_transaction_lines o ON o.company_id = r.company_id AND o.id = r.return_of_line_id
-          WHERE r.company_id = ? AND r.transaction_id = t.id AND r.line_kind IN ('RETURN', 'PRICE_ADJUSTMENT')
-            AND r.deleted_at IS NULL
-            AND o.transaction_id IN (""" + marks(transactionIds.size()) + """
+        WHERE p.company_id = ? AND p.status = 'APPROVED'
+          AND p.amount < 0 AND t.status = 'COMPLETED' AND EXISTS (
+          SELECT 1 FROM sales_register_links k
+          JOIN posted_sales_invoices c ON c.company_id = k.company_id AND c.id = k.target_id
+          JOIN pos_transactions o ON o.company_id = c.company_id AND o.invoice_id = c.credited_invoice_id
+          WHERE k.company_id = ? AND k.entry_id = t.register_entry_id AND k.kind = 'CREDIT_NOTE'
+            AND o.id IN (""" + marks(transactionIds.size()) + """
         ))
         GROUP BY p.tender_type_id""",
         rs -> Map.entry(rs.getLong("tender_type_id"), rs.getBigDecimal("amount")), params.toArray())
@@ -297,58 +297,52 @@ public class PosReturnRepository {
    */
   public Optional<PostVoidOriginal> lockForPostVoid(UnitOfWork uow, long companyId, long id) {
     record Head(long id, String receiptNo, long storeId, long registerId, long sessionId, Long customerId,
-        boolean accountPayment, boolean customerOrder) {
+        boolean accountPayment, boolean customerOrder, boolean hasReturns) {
     }
     Optional<Head> head = Jdbc.queryFirst(uow, """
-        SELECT id, receipt_no, store_id, register_id, session_id, customer_id, account_payment, customer_order_id
+        SELECT id, receipt_no, store_id, register_id, session_id, customer_id, account_payment, customer_order_id,
+               returned_total IS NOT NULL OR adjusted_total IS NOT NULL AS has_returns
         FROM pos_transactions
-        WHERE company_id = ? AND id = ? AND status = 'COMPLETED' AND deleted_at IS NULL FOR UPDATE""",
+        WHERE company_id = ? AND id = ? AND status = 'COMPLETED' FOR UPDATE""",
         rs -> new Head(rs.getLong("id"), rs.getString("receipt_no"), rs.getLong("store_id"),
             rs.getLong("register_id"), rs.getLong("session_id"), rs.getObject("customer_id", Long.class),
-            rs.getBigDecimal("account_payment") != null, rs.getObject("customer_order_id") != null),
+            rs.getBigDecimal("account_payment") != null, rs.getObject("customer_order_id") != null,
+            rs.getBoolean("has_returns")),
         companyId, id);
     if (head.isEmpty()) {
       return Optional.empty();
     }
     Head h = head.get();
-    boolean hasReturns = Jdbc.queryFirst(uow, """
-        SELECT 1 FROM pos_transaction_lines WHERE company_id = ? AND transaction_id = ? AND line_kind <> 'SALE'
-          AND deleted_at IS NULL LIMIT 1""", rs -> true, companyId, id).isPresent();
+    // brought back in a live cart, or by a posted credit note (a price adjustment isn't a return)
     boolean returnedBefore = Jdbc.queryFirst(uow, """
-        SELECT 1 FROM pos_transaction_lines r
-        JOIN pos_transaction_lines o ON o.company_id = r.company_id AND o.id = r.return_of_line_id
-        JOIN pos_transactions t ON t.company_id = r.company_id AND t.id = r.transaction_id
-        WHERE r.company_id = ? AND o.transaction_id = ? AND r.line_kind = 'RETURN' AND r.deleted_at IS NULL
-          AND t.status <> 'VOIDED'
-          AND t.deleted_at IS NULL LIMIT 1""", rs -> true, companyId, id).isPresent();
+        SELECT 1 FROM pos_transactions t
+        JOIN posted_sales_invoice_lines o ON o.company_id = t.company_id AND o.invoice_id = t.invoice_id
+        WHERE t.company_id = ? AND t.id = ? AND (
+          EXISTS (SELECT 1 FROM pos_cart_lines r WHERE r.company_id = o.company_id AND r.return_of_line_id = o.id
+                    AND r.line_kind = 'RETURN' AND r.deleted_at IS NULL)
+          OR EXISTS (SELECT 1 FROM posted_sales_invoice_lines c WHERE c.company_id = o.company_id
+                       AND c.credited_line_id = o.id AND (c.credit_kind IS NULL OR c.credit_kind <> 'PRICE')))
+        LIMIT 1""", rs -> true, companyId, id).isPresent();
     return Optional.of(new PostVoidOriginal(h.id(), h.receiptNo(), h.storeId(), h.registerId(), h.sessionId(),
-        h.customerId(), hasReturns, returnedBefore, saleLines(uow, companyId, id), h.accountPayment(), h.customerOrder()));
+        h.customerId(), h.hasReturns(), returnedBefore, saleLines(uow, companyId, id), h.accountPayment(),
+        h.customerOrder()));
   }
 
   /** A cart made a post-void of a receipt. */
   public void markPostVoid(UnitOfWork uow, PostVoidMark m) {
-    Update.of(PosTransaction.DEF)
-        .set(PosTransaction.POST_VOID_OF_ID, m.originalId())
-        .set(PosTransaction.POST_VOID_REASON_CODE, m.reasonCode())
-        .set(PosTransaction.POST_VOID_APPROVED_BY_EMPLOYEE_ID, m.approvedByEmployeeId())
-        .where(PosTransaction.DEF.id().eq(m.transactionId()))
+    Update.of(PosCart.DEF)
+        .set(PosCart.POST_VOID_OF_ID, m.originalId())
+        .set(PosCart.POST_VOID_REASON_CODE, m.reasonCode())
+        .set(PosCart.POST_VOID_APPROVED_BY_EMPLOYEE_ID, m.approvedByEmployeeId())
+        .where(PosCart.DEF.id().eq(m.transactionId()))
         .run(uow, new WriteContext(m.companyId(), m.userId(), m.at()));
-  }
-
-  /** Each line of a completed cart: the invoice or credit note line it was posted as. */
-  public void setPostedLines(UnitOfWork uow, long companyId, Map<Long, Long> postedByLine) {
-    postedByLine.forEach((line, posted) -> Jdbc.update(uow,
-        "UPDATE pos_transaction_lines SET posted_line_id = ? WHERE company_id = ? AND id = ?", posted, companyId,
-        line));
   }
 
   private static OriginalLine original(ResultSet rs) throws SQLException {
     return new OriginalLine(rs.getLong("id"), rs.getLong("transaction_id"), rs.getLong("line_no"),
-        LineKind.valueOf(rs.getString("line_kind")), rs.getLong("product_id"),
-        rs.getObject("posted_line_id", Long.class), TransactionStatus.valueOf(rs.getString("status")),
-        rs.getString("receipt_no"), rs.getObject("business_date", LocalDate.class), rs.getLong("store_id"),
-        rs.getObject("invoice_id", Long.class), rs.getBigDecimal("unit_quantity"), rs.getBigDecimal("stock_quantity"),
-        rs.getObject("invoiced_customer_id", Long.class));
+        rs.getLong("product_id"), rs.getString("receipt_no"), rs.getObject("business_date", LocalDate.class),
+        rs.getLong("store_id"), rs.getLong("invoice_id"), rs.getBigDecimal("unit_quantity"),
+        rs.getBigDecimal("stock_quantity"), rs.getObject("invoiced_customer_id", Long.class));
   }
 
   private static ReceiptRow receipt(ResultSet rs) throws SQLException {

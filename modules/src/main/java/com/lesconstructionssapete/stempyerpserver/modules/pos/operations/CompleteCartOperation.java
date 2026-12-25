@@ -15,7 +15,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.F
 
 /**
  * An open cart the caller locked becomes COMPLETED with what completing
- * wrote (docs/ARCHITECTURE.md §33.4), audited COMPLETED on the cart.
+ * wrote (docs/ARCHITECTURE.md §33.4), moved to the finished
+ * transactions with its lines, and audited COMPLETED on the transaction.
  */
 public class CompleteCartOperation implements Operation<CompleteCartOperation.Input, Void> {
 

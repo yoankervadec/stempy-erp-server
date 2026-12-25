@@ -20,18 +20,18 @@ import com.lesconstructionssapete.stempyerpserver.platform.entity.SortKey;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.StandardEntity;
 
 /**
- * A POS transaction, the cart (docs/ARCHITECTURE.md §33.4): one customer at
- * the counter, from the first scan to its completion or its void. Written by
- * the till only (/pos/carts, PosCartService), read in the back office
- * (/pos/transactions). The register, session and store are set when it
- * starts; the currency, place of supply and location come from the store;
- * the totals are computed on every change. Amounts in the company's base
- * currency.
+ * A finished POS transaction (docs/ARCHITECTURE.md §33.4): COMPLETED or
+ * VOIDED, never live. The header of a PosCart, moved here under the same id
+ * when the till completed or voided it (PosCartMoveRepository), and never changed
+ * again. It has no lines: it links what it made, its invoice, its sales
+ * register entry (with the credit notes and entries), its customer order and
+ * its payments (PosPayment). Read in the back office (/pos/transactions).
+ * Amounts in the company's base currency.
  */
 public final class PosTransaction extends StandardEntity {
 
-  public static final EntityDefinition<PosTransaction> DEF = Entities.define("posTransaction", "pos_transactions",
-      PosTransaction::new);
+  public static final EntityDefinition<PosTransaction> DEF = Entities.defineWithoutDelete("posTransaction",
+      "pos_transactions", PosTransaction::new);
 
   public static final Field<PosTransaction, Long> STORE_ID = DEF.integer("storeId", "store_id",
       t -> t.storeId, (t, v) -> t.storeId = v).required().immutable();
@@ -204,6 +204,18 @@ public final class PosTransaction extends StandardEntity {
   /** The posted invoice it made (§28.12). */
   public static final Field<PosTransaction, Long> INVOICE_ID = DEF.integer("invoiceId", "invoice_id",
       t -> t.invoiceId, (t, v) -> t.invoiceId = v).readOnly();
+  /** How many product lines its cart had; the lines themselves are its invoice's, credit notes' or order's (§33.4). */
+  public static final Field<PosTransaction, Long> LINE_COUNT = DEF.integer("lineCount", "line_count",
+      t -> t.lineCount, (t, v) -> t.lineCount = v).readOnly();
+  /** What its returns gave back, taxes in, below zero (§33.10); none: it brought nothing back. */
+  public static final Field<PosTransaction, BigDecimal> RETURNED_TOTAL = DEF.amount("returnedTotal",
+      "returned_total", t -> t.returnedTotal, (t, v) -> t.returnedTotal = v).readOnly();
+  /** What its price adjustments gave back, taxes in, below zero (§33.10); none: it made none. */
+  public static final Field<PosTransaction, BigDecimal> ADJUSTED_TOTAL = DEF.amount("adjustedTotal",
+      "adjusted_total", t -> t.adjustedTotal, (t, v) -> t.adjustedTotal = v).readOnly();
+  /** Whether a line of its cart took an approval (§32.7): who gave it is in its history. */
+  public static final Field<PosTransaction, Boolean> LINES_APPROVED = DEF.bool("linesApproved", "lines_approved",
+      t -> t.linesApproved, (t, v) -> t.linesApproved = v).readOnly();
   /** The tenders' GL entry (§33.13): what was paid, against receivables. */
   public static final Field<PosTransaction, Long> JOURNAL_ENTRY_ID = DEF.integer("journalEntryId",
       "journal_entry_id", t -> t.journalEntryId, (t, v) -> t.journalEntryId = v).readOnly();
@@ -299,9 +311,6 @@ public final class PosTransaction extends StandardEntity {
       "change_open_total", t -> t.changeOpenTotal, (t, v) -> t.changeOpenTotal = v).readOnly();
   public static final Field<PosTransaction, BigDecimal> CHANGE_DEPOSITS_HELD = DEF.amount("changeDepositsHeld",
       "change_deposits_held", t -> t.changeDepositsHeld, (t, v) -> t.changeDepositsHeld = v).readOnly();
-  /** 1 while the register's OPEN cart, NULL otherwise (the unique key); kept by PosCartRepository. */
-  public static final Field<PosTransaction, Long> OPEN_KEY = DEF.integer("openKey", "open_key",
-      t -> t.openKey, (t, v) -> t.openKey = v).internal();
 
   public static final Relation<PosTransaction, PosStore> STORE_REL = DEF.manyToOne("store", () -> PosStore.DEF,
       "store_id");
@@ -345,12 +354,11 @@ public final class PosTransaction extends StandardEntity {
       "pickupOrder", () -> PosCustomerOrder.DEF, "pickup_order_id");
   public static final Relation<PosTransaction, Employee> DEPOSIT_APPROVED_BY_REL = DEF.manyToOne(
       "depositApprovedByEmployee", () -> Employee.DEF, "deposit_approved_by_employee_id");
-  public static final Relation<PosTransaction, PosPayment> PAYMENTS_REL = DEF.oneToMany("payments",
-      () -> PosPayment.DEF, "transaction_id");
   public static final Relation<PosTransaction, PosReceiptPrint> RECEIPT_PRINTS_REL = DEF.oneToMany(
       "receiptPrints", () -> PosReceiptPrint.DEF, "transaction_id");
-  public static final Relation<PosTransaction, PosTransactionLine> LINES_REL = DEF.oneToMany("lines",
-      () -> PosTransactionLine.DEF, "transaction_id");
+  /** Its payments, voided and refused ones included (§33.5). */
+  public static final Relation<PosTransaction, PosPayment> PAYMENTS_REL = DEF.oneToMany("payments",
+      () -> PosPayment.DEF, "transaction_id");
 
   static {
     List<Field<PosTransaction, BigDecimal>> amounts = List.of(SUBTOTAL, LINE_DISCOUNT_TOTAL, ORDER_DISCOUNT_TOTAL,
@@ -360,14 +368,14 @@ public final class PosTransaction extends StandardEntity {
       f.defaultValue(BigDecimal.ZERO); // computed on every save; zero until the first lines
     }
     for (Field<PosTransaction, BigDecimal> f : List.of(DISCOUNT_AMOUNT, PAID_AMOUNT, CHANGE_GIVEN, CASH_ROUNDING,
-        ON_ACCOUNT_AMOUNT, ACCOUNT_BALANCE, ACCOUNT_PAYMENT, ORDER_PAYMENT, DEPOSIT_AMOUNT, PICKUP_TOTAL,
-        DEPOSIT_APPLIED, CANCELLED_TOTAL, DEPOSIT_REFUND, TRANSFER_AMOUNT, CHANGE_OPEN_TOTAL, CHANGE_DEPOSITS_HELD)) {
+        ON_ACCOUNT_AMOUNT, ACCOUNT_BALANCE, RETURNED_TOTAL, ADJUSTED_TOTAL, ACCOUNT_PAYMENT, ORDER_PAYMENT,
+        DEPOSIT_AMOUNT, PICKUP_TOTAL, DEPOSIT_APPLIED, CANCELLED_TOTAL, DEPOSIT_REFUND, TRANSFER_AMOUNT,
+        CHANGE_OPEN_TOTAL, CHANGE_DEPOSITS_HELD)) {
       f.money(CURRENCY_ID).rounded();
     }
     INVOICE_ID.references(() -> PostedSalesInvoice.DEF);
     JOURNAL_ENTRY_ID.references(() -> JournalEntry.DEF);
     REGISTER_ENTRY_ID.references(() -> SalesRegisterEntry.DEF);
-    STATUS.defaultValue(TransactionStatus.OPEN);
     IS_QUOTE.defaultValue(Boolean.FALSE);
     IS_ORDER.defaultValue(Boolean.FALSE);
     DEF.titleField(RECEIPT_NO)
@@ -375,6 +383,10 @@ public final class PosTransaction extends StandardEntity {
         .defaultSort(SortKey.desc(DEF.id()));
   }
 
+  private Long lineCount;
+  private BigDecimal returnedTotal;
+  private BigDecimal adjustedTotal;
+  private Boolean linesApproved;
   private Long storeId;
   private Long registerId;
   private Long sessionId;
@@ -458,5 +470,4 @@ public final class PosTransaction extends StandardEntity {
   private BigDecimal transferAmount;
   private BigDecimal changeOpenTotal;
   private BigDecimal changeDepositsHeld;
-  private Long openKey;
 }
