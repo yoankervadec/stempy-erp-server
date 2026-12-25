@@ -210,12 +210,11 @@ class PosUnitsMySqlTest {
     ok(200, pos("POST", CARTS + "/" + id + "/payments", t, card(visa, money(cart.get("total")))));
     JsonNode done = ok(200, pos("POST", CARTS + "/" + id + "/complete", t, "{}")).get("cart");
     assertEquals(0, before.subtract(new BigDecimal("210")).compareTo(onHand()), "208 + 2 pieces out");
-    long bundleLine = id(cart.get("lines").get(0));
-    long postedLine = ((Number) row("SELECT posted_line_id FROM pos_transaction_lines WHERE id = ?", bundleLine))
-        .longValue();
+    long bundleLine = ((Number) row("SELECT id FROM posted_sales_invoice_lines WHERE line_no = 1 AND invoice_id = ?",
+        done.get("invoiceId").asLong())).longValue();
     assertEquals("1 = 208", row("SELECT CONCAT(TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM unit_quantity)), "
         + "' = ', TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM stock_quantity))) FROM posted_sales_invoice_lines "
-        + "WHERE id = ?", postedLine));
+        + "WHERE id = ?", bundleLine));
 
     // the bundle comes back as a bundle
     long back = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
@@ -235,7 +234,7 @@ class PosUnitsMySqlTest {
     assertEquals(List.of("lines[0].unitOfMeasureId:UNIT_AS_SOLD"), errors(send("POST", "/sales/invoices", """
         {"kind": "CREDIT_NOTE", "creditedInvoiceId": %d, "invoiceDate": "%s",
          "lines": [{"creditedLineId": %d, "quantity": "1", "unitOfMeasureId": %d}]}"""
-        .formatted(done.get("invoiceId").asLong(), LocalDate.now(), postedLine, un), admin)));
+        .formatted(done.get("invoiceId").asLong(), LocalDate.now(), bundleLine, un), admin)));
   }
 
   @Test

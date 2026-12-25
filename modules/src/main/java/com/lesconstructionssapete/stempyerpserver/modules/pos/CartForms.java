@@ -91,7 +91,7 @@ final class CartForms {
     for (Iterator<String> it = b.fieldNames(); it.hasNext();) {
       String f = it.next();
       if (!START_FIELDS.contains(f)) {
-        boolean server = PosTransaction.DEF.field(f).isPresent();
+        boolean server = PosCart.DEF.field(f).isPresent();
         v.add(f, server ? "READ_ONLY" : "UNKNOWN_FIELD", server ? "is set by the till" : "unknown field '" + f + "'");
       }
     }

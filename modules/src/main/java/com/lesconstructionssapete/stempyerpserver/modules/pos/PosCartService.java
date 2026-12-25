@@ -14,6 +14,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -52,6 +54,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadRet
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReturnOriginalsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LockPostVoidOriginalOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.MarkPostVoidOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.NumberPaymentLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SetCartApproversOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.Limits;
@@ -66,6 +69,7 @@ import com.lesconstructionssapete.stempyerpserver.platform.error.ErpException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.FieldError;
 import com.lesconstructionssapete.stempyerpserver.platform.error.ResourceNotFoundException;
 import com.lesconstructionssapete.stempyerpserver.platform.error.Validation;
+import com.lesconstructionssapete.stempyerpserver.platform.error.ValidationFailedException;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.Idempotency;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.IdempotencyKey;
@@ -166,6 +170,7 @@ public class PosCartService {
   private final UnitOfWorkFactory uowFactory;
   private final DocumentEndpoints documents;
   private final Document document;
+  private final Views views;
   private final TillService tills;
   private final ItemsApi items;
   private final PricingApi pricing;
@@ -192,8 +197,14 @@ public class PosCartService {
   private final DocumentNumbers numbers;
   private final ListQuotesOperation listQuotes;
   private final CustomersApi customers;
+  private final NumberPaymentLinesOperation numberPayments;
 
-  public PosCartService(UnitOfWorkFactory uowFactory, DocumentEndpoints documents, Document document,
+  /** What the answers read: a live cart with its lines, a finished transaction with its payments. */
+  public record Views(Document live, Document finished) {
+  }
+
+  /** @param document the cart as it is written: its product lines only (a payment is the payment routes') */
+  public PosCartService(UnitOfWorkFactory uowFactory, DocumentEndpoints documents, Document document, Views views,
       TillService tills, ItemsApi items, PricingApi pricing, StaffApi staff, Idempotency idempotency,
       Messages messages, Clock clock, FindCartOperation findCart, LoadCartLinesOperation loadLines,
       ChangeCartStatusOperation changeStatus, ListSuspendedCartsOperation listSuspended,
@@ -203,10 +214,12 @@ public class PosCartService {
       LockPostVoidOriginalOperation lockOriginal, MarkPostVoidOperation markPostVoid,
       LoadPastPriceLinesOperation loadPastPrices, FindPriceAdjustmentDaysOperation findAdjustmentDays,
       DocumentNumbers numbers, ListQuotesOperation listQuotes, ReleasePickupLinesOperation releasePickup,
-      CustomersApi customers) {
+      CustomersApi customers, NumberPaymentLinesOperation numberPayments) {
+    this.numberPayments = numberPayments;
     this.uowFactory = uowFactory;
     this.documents = documents;
     this.document = document;
+    this.views = views;
     this.tills = tills;
     this.items = items;
     this.pricing = pricing;
@@ -268,10 +281,10 @@ public class PosCartService {
       Till till = tills.till(uow, rc, deviceKey, true);
       long sessionId = tills.openSession(uow, rc, till.register(), false).id();
       refuseOpenCart(uow, rc, till);
-      fields.put(PosTransaction.STORE_ID.name(), till.register().storeId());
-      fields.put(PosTransaction.REGISTER_ID.name(), till.register().id());
-      fields.put(PosTransaction.SESSION_ID.name(), sessionId);
-      fields.put(PosTransaction.OPENED_BY_EMPLOYEE_ID.name(), tills.employee(rc));
+      fields.put(PosCart.STORE_ID.name(), till.register().storeId());
+      fields.put(PosCart.REGISTER_ID.name(), till.register().id());
+      fields.put(PosCart.SESSION_ID.name(), sessionId);
+      fields.put(PosCart.OPENED_BY_EMPLOYEE_ID.name(), tills.employee(rc));
       Saved s = documents.createSaved(uow, rc, document, fields);
       StoredCart cart = findCart.execute(uow, FindCartOperation.Input.byId(rc.companyId(), s.id(), true))
           .orElseThrow();
@@ -319,11 +332,64 @@ public class PosCartService {
       editable(uow, rc, till, id);
       CartState before = state(uow, rc, id);
       Before lines = before(uow, rc, id);
-      List<FieldError> w = documents.update(uow, rc, document, id, patch.fields());
-      checkApprovals(uow, rc, till, id, lines, before, patch.approval());
-      return w;
+      List<Integer> sent = withoutPayments(uow, rc, id, patch.fields());
+      try {
+        List<FieldError> w = save(uow, rc, id, patch.fields());
+        checkApprovals(uow, rc, till, id, lines, before, patch.approval());
+        return w;
+      } catch (ValidationFailedException e) {
+        throw asSent(e, sent);
+      }
     }));
     return answer(rc, id, warnings);
+  }
+
+  /** The cart's document saved in the caller's transaction, its payment lines numbered after its products. */
+  private List<FieldError> save(UnitOfWork uow, RequestContext rc, long id, Map<String, Object> body) {
+    List<FieldError> warnings = documents.update(uow, rc, document, id, body);
+    numberPayments.execute(uow, new NumberPaymentLinesOperation.Input(rc.companyId(), id));
+    return warnings;
+  }
+
+  /**
+   * A PATCH's lines without the cart's payments: a till sends back the lines
+   * it was given, payments among them, by id. They aren't the document's to
+   * change: named by id alone, they are taken out of {@code fields} (left
+   * out or not, they stay); with anything else on it, a payment is left in,
+   * for the document to refuse (UNKNOWN_LINE). Returns each remaining line's
+   * index in the request.
+   */
+  private List<Integer> withoutPayments(UnitOfWork uow, RequestContext rc, long id, Map<String, Object> fields) {
+    if (!(fields.get(CartCalculationService.LINES) instanceof List<?> lines)) {
+      return List.of();
+    }
+    Set<String> payments = new HashSet<>();
+    loadPayments.execute(uow, new LoadPaymentsOperation.Input(rc.companyId(), id))
+        .forEach(p -> payments.add(String.valueOf(p.id())));
+    List<Object> kept = new ArrayList<>();
+    List<Integer> sent = new ArrayList<>();
+    for (int i = 0; i < lines.size(); i++) {
+      if (lines.get(i) instanceof Map<?, ?> l && l.size() == 1 && payments.contains(String.valueOf(l.get("id")))) {
+        continue;
+      }
+      kept.add(lines.get(i));
+      sent.add(i);
+    }
+    fields.put(CartCalculationService.LINES, kept);
+    return sent;
+  }
+
+  private static final Pattern LINE_PATH = Pattern.compile("^" + CartCalculationService.LINES + "\\[(\\d+)]");
+
+  /** The errors on the lines the till sent: withoutPayments moved some. */
+  private static ValidationFailedException asSent(ValidationFailedException e, List<Integer> sent) {
+    List<FieldError> errors = e.fieldErrors().stream().map(f -> {
+      Matcher m = LINE_PATH.matcher(f.field());
+      int i = m.find() ? Integer.parseInt(m.group(1)) : -1;
+      return i < 0 || i >= sent.size() || sent.get(i) == i ? f : new FieldError(CartCalculationService.LINES + "["
+          + sent.get(i) + "]" + f.field().substring(m.end()), f.code(), f.message(), f.params());
+    }).toList();
+    return errors.equals(e.fieldErrors()) ? e : new ValidationFailedException(e.getMessage(), errors);
   }
 
   /**
@@ -337,7 +403,7 @@ public class PosCartService {
     if (!(fields.get(CartCalculationService.LINES) instanceof List<?> lines)) {
       return;
     }
-    String date = PosTransactionLine.PRICE_DATE.name(), reason = PosTransactionLine.PRICE_DATE_REASON_CODE.name();
+    String date = PosCartLine.PRICE_DATE.name(), reason = PosCartLine.PRICE_DATE_REASON_CODE.name();
     for (Object o : lines) {
       if (o instanceof Map<?, ?> m && m.containsKey(date)) {
         Map<String, Object> line = (Map<String, Object>) m;
@@ -399,7 +465,7 @@ public class PosCartService {
       List<FieldError> warnings = List.of();
       if (lines != null) {
         CartState before = state(uow, rc, id);
-        warnings = documents.update(uow, rc, document, id, body(cart.version(), lines));
+        warnings = save(uow, rc, id, body(cart.version(), lines));
         checkApprovals(uow, rc, till, id, null, before, form.approval());
       }
       if (key != null) {
@@ -452,26 +518,26 @@ public class PosCartService {
             continue;
           }
           Map<String, Object> line = added.stream().filter(l -> r.sameAs(
-              (Long) l.get(PosTransactionLine.RETURN_OF_LINE_ID.name()),
-              (Long) l.get(PosTransactionLine.PRODUCT_ID.name()),
-              (Long) l.get(PosTransactionLine.UNIT_OF_MEASURE_ID.name())) && Objects.equals(r.locationId(),
-                  l.get(PosTransactionLine.LOCATION_ID.name()))).findFirst().orElse(null);
+              (Long) l.get(PosCartLine.RETURN_OF_LINE_ID.name()),
+              (Long) l.get(PosCartLine.PRODUCT_ID.name()),
+              (Long) l.get(PosCartLine.UNIT_OF_MEASURE_ID.name())) && Objects.equals(r.locationId(),
+                  l.get(PosCartLine.LOCATION_ID.name()))).findFirst().orElse(null);
           if (line != null) {
-            line.put(PosTransactionLine.QUANTITY.name(),
-                ((BigDecimal) line.get(PosTransactionLine.QUANTITY.name())).add(r.quantity()));
+            line.put(PosCartLine.QUANTITY.name(),
+                ((BigDecimal) line.get(PosCartLine.QUANTITY.name())).add(r.quantity()));
             continue;
           }
           line = new LinkedHashMap<>();
-          line.put(PosTransactionLine.LINE_KIND.name(), LineKind.RETURN.name());
+          line.put(PosCartLine.LINE_KIND.name(), LineKind.RETURN.name());
           if (r.lineId() != null) {
-            line.put(PosTransactionLine.RETURN_OF_LINE_ID.name(), r.lineId());
+            line.put(PosCartLine.RETURN_OF_LINE_ID.name(), r.lineId());
           } else {
-            line.put(PosTransactionLine.PRODUCT_ID.name(), r.productId());
-            line.put(PosTransactionLine.UNIT_OF_MEASURE_ID.name(), r.unitOfMeasureId());
+            line.put(PosCartLine.PRODUCT_ID.name(), r.productId());
+            line.put(PosCartLine.UNIT_OF_MEASURE_ID.name(), r.unitOfMeasureId());
           }
-          line.put(PosTransactionLine.QUANTITY.name(), r.quantity());
+          line.put(PosCartLine.QUANTITY.name(), r.quantity());
           if (r.locationId() != null) {
-            line.put(PosTransactionLine.LOCATION_ID.name(), r.locationId());
+            line.put(PosCartLine.LOCATION_ID.name(), r.locationId());
           }
           added.add(line);
         }
@@ -480,12 +546,12 @@ public class PosCartService {
           Map<String, Object> line = new LinkedHashMap<>();
           line.put("id", l.id());
           if (grown.containsKey(l.id())) {
-            line.put(PosTransactionLine.QUANTITY.name(), grown.get(l.id()).toPlainString());
+            line.put(PosCartLine.QUANTITY.name(), grown.get(l.id()).toPlainString());
           }
           lines.add(line);
         }
         for (Map<String, Object> l : added) {
-          l.put(PosTransactionLine.QUANTITY.name(), ((BigDecimal) l.get(PosTransactionLine.QUANTITY.name()))
+          l.put(PosCartLine.QUANTITY.name(), ((BigDecimal) l.get(PosCartLine.QUANTITY.name()))
               .toPlainString());
           lines.add(l);
         }
@@ -495,9 +561,9 @@ public class PosCartService {
           loadOriginals.execute(uow, new LoadReturnOriginalsOperation.Input(rc.companyId(), receiptLines)).values()
               .stream().map(OriginalLine::invoicedCustomerId)
               .filter(c -> c != null && c != till.register().walkInCustomerId()).findFirst()
-              .ifPresent(c -> patch.put(PosTransaction.CUSTOMER_ID.name(), c));
+              .ifPresent(c -> patch.put(PosCart.CUSTOMER_ID.name(), c));
         }
-        List<FieldError> w = documents.update(uow, rc, document, id, patch);
+        List<FieldError> w = save(uow, rc, id, patch);
         checkApprovals(uow, rc, till, id, linesBefore, before, form.approval());
         return w;
       } finally {
@@ -541,12 +607,12 @@ public class PosCartService {
         for (Long lineId : form.lineIds()) {
           if (adjusted.add(lineId)) {
             Map<String, Object> line = new LinkedHashMap<>();
-            line.put(PosTransactionLine.LINE_KIND.name(), LineKind.PRICE_ADJUSTMENT.name());
-            line.put(PosTransactionLine.RETURN_OF_LINE_ID.name(), lineId);
+            line.put(PosCartLine.LINE_KIND.name(), LineKind.PRICE_ADJUSTMENT.name());
+            line.put(PosCartLine.RETURN_OF_LINE_ID.name(), lineId);
             lines.add(line);
           }
         }
-        List<FieldError> w = documents.update(uow, rc, document, id, body(cart.version(), lines));
+        List<FieldError> w = save(uow, rc, id, body(cart.version(), lines));
         checkApprovals(uow, rc, till, id, linesBefore, before, form.approval());
         return w;
       } finally {
@@ -674,19 +740,19 @@ public class PosCartService {
           v.throwIfInvalid();
         }
         Map<String, Object> fields = new LinkedHashMap<>();
-        fields.put(PosTransaction.STORE_ID.name(), till.register().storeId());
-        fields.put(PosTransaction.REGISTER_ID.name(), till.register().id());
-        fields.put(PosTransaction.SESSION_ID.name(), sessionId);
-        fields.put(PosTransaction.OPENED_BY_EMPLOYEE_ID.name(), tills.employee(rc));
+        fields.put(PosCart.STORE_ID.name(), till.register().storeId());
+        fields.put(PosCart.REGISTER_ID.name(), till.register().id());
+        fields.put(PosCart.SESSION_ID.name(), sessionId);
+        fields.put(PosCart.OPENED_BY_EMPLOYEE_ID.name(), tills.employee(rc));
         if (original.customerId() != null) {
-          fields.put(PosTransaction.CUSTOMER_ID.name(), original.customerId());
+          fields.put(PosCart.CUSTOMER_ID.name(), original.customerId());
         }
         List<Map<String, Object>> lines = new ArrayList<>();
         for (PosReturnRepository.ReceiptLine l : original.lines()) {
           Map<String, Object> line = new LinkedHashMap<>();
-          line.put(PosTransactionLine.LINE_KIND.name(), LineKind.RETURN.name());
-          line.put(PosTransactionLine.RETURN_OF_LINE_ID.name(), l.id());
-          line.put(PosTransactionLine.QUANTITY.name(), l.quantity().toPlainString());
+          line.put(PosCartLine.LINE_KIND.name(), LineKind.RETURN.name());
+          line.put(PosCartLine.RETURN_OF_LINE_ID.name(), l.id());
+          line.put(PosCartLine.QUANTITY.name(), l.quantity().toPlainString());
           lines.add(line);
         }
         fields.put(CartCalculationService.LINES, lines);
@@ -798,7 +864,7 @@ public class PosCartService {
         lines.add(Map.of("id", l.id()));
       }
       CartState before = state(uow, rc, id);
-      List<FieldError> w = documents.update(uow, rc, document, id, body(resumed.version(), lines));
+      List<FieldError> w = save(uow, rc, id, body(resumed.version(), lines));
       checkApprovals(uow, rc, till, id, null, before, approval); // what was saved stays: an override at a higher list price too
       return w;
     });
@@ -1256,7 +1322,7 @@ public class PosCartService {
           OriginalLine o = originals.get(l.returnOfLineId());
           if (o != null && o.businessDate() != null && o.businessDate().plusDays(days).isBefore(today)) {
             v.add(CartCalculationService.LINES + "[" + (l.lineNo() - 1) + "]."
-                + PosTransactionLine.RETURN_OF_LINE_ID.name(), "PRICE_ADJUSTMENT_EXPIRED", "receipt "
+                + PosCartLine.RETURN_OF_LINE_ID.name(), "PRICE_ADJUSTMENT_EXPIRED", "receipt "
                 + o.receiptNo() + " is more than " + days + " days old: its price is no longer adjusted",
                 Validation.params("receiptNo", o.receiptNo(), "days", days));
           }
@@ -1421,7 +1487,7 @@ public class PosCartService {
     Map<String, Object> cart = read(rc, id);
     out.put("cart", cart);
     out.put("checkout", uowFactory.executeReadOnly(uow -> CheckoutViews.of(
-        new BigDecimal(String.valueOf(cart.get(PosTransaction.TOTAL.name()))),
+        new BigDecimal(String.valueOf(cart.get(PosCart.TOTAL.name()))),
         loadPayments.execute(uow, new LoadPaymentsOperation.Input(rc.companyId(), id)))));
     out.put("warnings", localizer.localize(warnings, rc.language()));
     return out;
@@ -1433,8 +1499,8 @@ public class PosCartService {
    * (masterdata.customer.read is the back office's) but works on this one.
    */
   private Map<String, Object> read(RequestContext rc, long id) {
-    Map<String, Object> cart = documents.read(rc, document, id);
-    String field = PosTransaction.CUSTOMER_ID.name();
+    Map<String, Object> cart = readLines(rc, id);
+    String field = PosCart.CUSTOMER_ID.name();
     if (!(cart.get(field) instanceof Number customerId)
         || cart.get("_refs") instanceof Map<?, ?> named && named.containsKey(field)) {
       return cart;
@@ -1455,6 +1521,18 @@ public class PosCartService {
       cart.put("_refs", refs);
     });
     return cart;
+  }
+
+  /**
+   * The live cart with every line, products and payments; once completed or
+   * voided, the finished transaction it became, in the same shape.
+   */
+  private Map<String, Object> readLines(RequestContext rc, long id) {
+    try {
+      return documents.read(rc, views.live(), id);
+    } catch (ResourceNotFoundException e) {
+      return documents.read(rc, views.finished(), id);
+    }
   }
 
   /** A VERSION_CONFLICT carries the cart as it is now, for the till's conflict handling. */
@@ -1508,15 +1586,15 @@ public class PosCartService {
       }
       changed = true;
       Map<String, Object> line = new LinkedHashMap<>();
-      line.put(PosTransactionLine.REPLACES_ORDER_LINE_ID.name(), c.id());
-      line.put(PosTransactionLine.PRODUCT_ID.name(), c.productId());
-      line.put(PosTransactionLine.UNIT_OF_MEASURE_ID.name(), c.unitOfMeasureId());
-      line.put(PosTransactionLine.QUANTITY.name(), c.quantity().toPlainString());
-      line.put(PosTransactionLine.LOCATION_ID.name(), c.sourceLocationId());
-      putIfSet(line, PosTransactionLine.SALES_STAFF_ID.name(), c.salesStaffId());
+      line.put(PosCartLine.REPLACES_ORDER_LINE_ID.name(), c.id());
+      line.put(PosCartLine.PRODUCT_ID.name(), c.productId());
+      line.put(PosCartLine.UNIT_OF_MEASURE_ID.name(), c.unitOfMeasureId());
+      line.put(PosCartLine.QUANTITY.name(), c.quantity().toPlainString());
+      line.put(PosCartLine.LOCATION_ID.name(), c.sourceLocationId());
+      putIfSet(line, PosCartLine.SALES_STAFF_ID.name(), c.salesStaffId());
       lines.add(line);
     }
-    return changed || always ? documents.update(uow, rc, document, id, body(cart.version(), lines)) : List.of();
+    return changed || always ? save(uow, rc, id, body(cart.version(), lines)) : List.of();
   }
 
   /** How many lines of the cart are its own: not replacing a line of the order it changes. */

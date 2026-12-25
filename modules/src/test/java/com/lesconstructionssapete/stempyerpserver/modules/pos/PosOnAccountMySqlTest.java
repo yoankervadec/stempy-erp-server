@@ -222,15 +222,16 @@ class PosOnAccountMySqlTest {
         withApproval(onAccount("45.99", null), other.employeeNo()))));
     ok(200, pos("POST", CARTS + "/" + id + "/payments", t, withApproval(onAccount("45.99", null),
         boss.employeeNo())));
-    assertEquals(boss.employeeId(), ((Number) row("SELECT approved_by_employee_id FROM pos_payments "
-        + "WHERE transaction_id = ? AND status = 'APPROVED'", id)).longValue());
+    assertEquals(boss.employeeId(), ((Number) row("SELECT approved_by_employee_id FROM pos_cart_lines "
+        + "WHERE transaction_id = ? AND payment_status = 'APPROVED'", id)).longValue());
     JsonNode done = ok(200, pos("POST", CARTS + "/" + id + "/complete", t, "{}")).get("cart");
     assertEquals("45.99", money(done.get("accountBalance")), "over the limit, approved");
 
     // the supervisor holds pos.account.overLimit: no approval to ask for, nothing recorded
     long theirs = cart(boss, none, "1");
     ok(200, pos("POST", CARTS + "/" + theirs + "/payments", boss, onAccount("11.50", null)));
-    assertNull(row("SELECT approved_by_employee_id FROM pos_payments WHERE transaction_id = ?", theirs));
+    assertNull(row("SELECT approved_by_employee_id FROM pos_cart_lines"
+        + " WHERE line_kind = 'PAYMENT' AND transaction_id = ?", theirs));
     ok(200, pos("POST", CARTS + "/" + theirs + "/complete", boss, "{}"));
   }
 
@@ -269,11 +270,11 @@ class PosOnAccountMySqlTest {
     Till desk = signIn(t, returnsRole());
     // 4 planks, 45.99: 10.00 in cash, 35.99 on account
     long sale = cart(t, builder, "4");
-    long lineId = id(ok(200, pos("GET", CARTS + "/" + sale, t, null)).get("cart").get("lines").get(0));
     ok(200, pos("POST", CARTS + "/" + sale + "/payments", t, pay(cash, "10.00")));
     ok(200, pos("POST", CARTS + "/" + sale + "/payments", t, onAccount("35.99", null)));
     long invoiceId = ok(200, pos("POST", CARTS + "/" + sale + "/complete", t, "{}")).get("cart").get("invoiceId")
         .asLong();
+    long lineId = id(ok(200, pos("GET", "/pos/receipts/" + sale, desk, null)).get("lines").get(0));
 
     // two planks back: 23.00, all of it to the account while the account holds it
     long ret = id(ok(201, pos("POST", CARTS, desk, "{}")).get("cart"));
@@ -289,7 +290,7 @@ class PosOnAccountMySqlTest {
     JsonNode approved = ok(200, pos("POST", CARTS + "/" + ret + "/payments", desk,
         withApproval(pay(cash, "5.00"), boss.employeeNo()))).get("checkout");
     long cashBack = approved.get("payments").get(0).get("id").asLong();
-    assertEquals(boss.employeeId(), ((Number) row("SELECT approved_by_employee_id FROM pos_payments WHERE id = ?",
+    assertEquals(boss.employeeId(), ((Number) row("SELECT approved_by_employee_id FROM pos_cart_lines WHERE id = ?",
         cashBack)).longValue());
     ok(200, pos("POST", CARTS + "/" + ret + "/payments/" + cashBack + "/void", desk, null));
     JsonNode checkout = ok(200, pos("POST", CARTS + "/" + ret + "/payments", desk, onAccount(back, null)))
@@ -370,8 +371,8 @@ class PosOnAccountMySqlTest {
       ok(200, pos("POST", CARTS + "/" + id + "/payments/" + within.get("payments").get(0).get("id").asLong()
           + "/void", t, null));
       ok(200, pos("POST", CARTS + "/" + id + "/payments", t, withApproval(big, boss.employeeNo())));
-      assertEquals(boss.employeeId(), ((Number) row("SELECT approved_by_employee_id FROM pos_payments "
-          + "WHERE transaction_id = ? AND status = 'APPROVED'", id)).longValue());
+      assertEquals(boss.employeeId(), ((Number) row("SELECT approved_by_employee_id FROM pos_cart_lines "
+          + "WHERE transaction_id = ? AND payment_status = 'APPROVED'", id)).longValue());
       ok(200, pos("POST", CARTS + "/" + id + "/complete", t, "{}"));
     } finally {
       JsonNode now = ok(200, send("GET", PosModule.STORES_PATH + "/" + store, null, admin));

@@ -4,10 +4,12 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCart;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReceiptPrint;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReceiptRepository;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReceiptRepository.NewPrint;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosTransaction;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.ReceiptKind;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -15,8 +17,9 @@ import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.F
 
 /**
  * Writes a receipt printed for a transaction the caller locked and checked
- * (docs/ARCHITECTURE.md §33.14), audited RECEIPT_PRINTED on the transaction,
- * so its history shows each print and reprint. Returns its id.
+ * (docs/ARCHITECTURE.md §33.14), audited RECEIPT_PRINTED on the transaction
+ * (a quote's on its cart), so its history shows each print and reprint.
+ * Returns its id.
  */
 public class RecordReceiptPrintOperation implements Operation<RecordReceiptPrintOperation.Input, Long> {
 
@@ -43,8 +46,8 @@ public class RecordReceiptPrintOperation implements Operation<RecordReceiptPrint
       changes.put(PosReceiptPrint.APPROVED_BY_EMPLOYEE_ID.name(), new FieldChange(null,
           String.valueOf(p.approvedByEmployeeId())));
     }
-    audit.record(uow, new AuditEntry(PosTransaction.DEF.name(), p.transactionId(), p.companyId(),
-        "RECEIPT_PRINTED", p.userId(), in.requestId(), p.now(), changes));
+    audit.record(uow, new AuditEntry(p.kind() == ReceiptKind.QUOTE ? PosCart.DEF.name() : PosTransaction.DEF.name(),
+        p.transactionId(), p.companyId(), "RECEIPT_PRINTED", p.userId(), in.requestId(), p.now(), changes));
     return id;
   }
 }

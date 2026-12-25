@@ -13,14 +13,15 @@ import java.util.Optional;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Jdbc;
 import com.lesconstructionssapete.stempyerpserver.platform.db.Timestamps;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
 import com.lesconstructionssapete.stempyerpserver.platform.query.Select;
 import com.lesconstructionssapete.stempyerpserver.platform.query.Update;
 import com.lesconstructionssapete.stempyerpserver.platform.write.WriteContext;
 
 /**
  * Paying for a cart and completing it (docs/ARCHITECTURE.md §33.4, §33.5,
- * §33.15 step 4d): pos_payments, the cart as completing reads and writes it,
- * and what a drawer session's completed carts took, per tender. No rules.
+ * §33.15 step 4d): a cart's PAYMENT lines, the cart as completing reads and
+ * finishes it, and what a drawer session's completed carts took, per tender. No rules.
  */
 public class PosCheckoutRepository {
 
@@ -124,116 +125,140 @@ public class PosCheckoutRepository {
             t.deletedAt() == null, Boolean.TRUE.equals(TenderType.MAY_REFUND.get(t))));
   }
 
-  /** A cart's payments, voided ones included, in the order taken. */
+  private static final String PAYMENTS = """
+      SELECT p.id, p.payment_no, p.tender_type_id, t.code, t.name, t.kind, t.gl_account_id, p.amount, p.reference,
+             p.bank, p.card_last4, p.status, p.terminal_message, p.employee_id, p.created_at, p.voided_at,
+             p.voided_by_employee_id, p.approved_by_employee_id, t.opens_drawer
+      FROM {PAYMENTS} p JOIN tender_types t ON t.company_id = p.company_id AND t.id = p.tender_type_id
+      WHERE p.company_id = ? AND p.transaction_id = ? ORDER BY p.payment_no""";
+
+  /** A live cart's PAYMENT lines read as payments. */
+  private static final String LIVE_PAYMENTS = """
+      (SELECT id, company_id, transaction_id, payment_no, tender_type_id, payment_amount AS amount,
+              payment_reference AS reference, payment_bank AS bank, card_last4, payment_status AS status,
+              terminal_message, taken_by_employee_id AS employee_id, created_at, voided_at, voided_by_employee_id,
+              approved_by_employee_id
+       FROM pos_cart_lines WHERE line_kind = 'PAYMENT' AND deleted_at IS NULL)""";
+
+  /**
+   * A cart's payments, voided ones included, in the order taken: its PAYMENT
+   * lines while it is live, the finished transaction's after (one side has
+   * them, never both).
+   */
   public List<StoredPayment> payments(UnitOfWork uow, long companyId, long transactionId) {
-    return Jdbc.queryList(uow, """
-        SELECT p.id, p.payment_no, p.tender_type_id, t.code, t.name, t.kind, t.gl_account_id, p.amount, p.reference,
-               p.bank, p.card_last4, p.status, p.terminal_message, p.employee_id, p.created_at, p.voided_at,
-               p.voided_by_employee_id, p.approved_by_employee_id, t.opens_drawer
-        FROM pos_payments p JOIN tender_types t ON t.company_id = p.company_id AND t.id = p.tender_type_id
-        WHERE p.company_id = ? AND p.transaction_id = ? ORDER BY p.payment_no""",
+    List<StoredPayment> live = Jdbc.queryList(uow, PAYMENTS.replace("{PAYMENTS}", LIVE_PAYMENTS),
+        PosCheckoutRepository::payment, companyId, transactionId);
+    return !live.isEmpty() ? live : Jdbc.queryList(uow, PAYMENTS.replace("{PAYMENTS}", "pos_payments"),
         PosCheckoutRepository::payment, companyId, transactionId);
   }
 
+  /** A payment as the cart's next line, after its others; its description is its tender's name. */
   public long insertPayment(UnitOfWork uow, NewPayment p) {
-    int no = Jdbc.queryFirst(uow, """
-        SELECT COALESCE(MAX(payment_no), 0) + 1 FROM pos_payments WHERE company_id = ? AND transaction_id = ?""",
-        rs -> rs.getInt(1), p.companyId(), p.transactionId()).orElse(1);
+    record Next(int lineNo, int paymentNo) {
+    }
+    Next next = Jdbc.queryFirst(uow, """
+        SELECT COALESCE(SUM(line_kind <> 'PAYMENT'), 0), COALESCE(MAX(payment_no), 0) + 1 FROM pos_cart_lines
+        WHERE company_id = ? AND transaction_id = ? AND deleted_at IS NULL""",
+        rs -> new Next(rs.getInt(1) + rs.getInt(2), rs.getInt(2)), p.companyId(), p.transactionId()).orElseThrow();
+    String tender = tender(uow, p.companyId(), p.tenderTypeId()).map(Tender::name).orElseThrow();
     return Jdbc.insert(uow, """
-        INSERT INTO pos_payments (company_id, version, transaction_id, payment_no, tender_type_id, amount, reference,
-          bank, card_last4, status, employee_id, approved_by_employee_id, voided_at, voided_by_employee_id,
-          created_at, created_by, updated_at, updated_by)
-        VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)""",
-        p.companyId(), p.transactionId(), no, p.tenderTypeId(), p.amount(), p.reference(), p.bank(),
-        p.cardLast4(), p.status().name(), p.employeeId(), p.approvedByEmployeeId(), p.at(), p.userId(),
-        p.at(), p.userId());
+        INSERT INTO pos_cart_lines (company_id, version, transaction_id, line_no, line_kind, description,
+          payment_no, tender_type_id, payment_amount, payment_reference, payment_bank, card_last4, payment_status,
+          taken_by_employee_id, approved_by_employee_id, created_at, created_by, updated_at, updated_by, live_key)
+        VALUES (?, 0, ?, ?, 'PAYMENT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+        p.companyId(), p.transactionId(), next.lineNo(), tender, next.paymentNo(), p.tenderTypeId(), p.amount(),
+        p.reference(), p.bank(), p.cardLast4(), p.status().name(), p.employeeId(), p.approvedByEmployeeId(), p.at(),
+        p.userId(), p.at(), p.userId());
   }
 
   /** PENDING to what the terminal, or the till, made of it; 0 when it wasn't pending. */
   public int settleCard(UnitOfWork uow, long companyId, long id, PaymentStatus status, String reference,
       String cardLast4, String message, Instant at, long userId) {
-    return Update.of(PosPayment.DEF)
-        .set(PosPayment.STATUS, status)
-        .set(PosPayment.REFERENCE, reference)
-        .set(PosPayment.CARD_LAST4, cardLast4)
-        .set(PosPayment.TERMINAL_MESSAGE, message)
-        .where(PosPayment.DEF.id().eq(id))
-        .where(PosPayment.STATUS.eq(PaymentStatus.PENDING))
+    return Update.of(PosCartLine.DEF)
+        .set(PosCartLine.PAYMENT_STATUS, status)
+        .set(PosCartLine.PAYMENT_REFERENCE, reference)
+        .set(PosCartLine.CARD_LAST4, cardLast4)
+        .set(PosCartLine.TERMINAL_MESSAGE, message)
+        .where(PosCartLine.DEF.id().eq(id))
+        .where(PosCartLine.PAYMENT_STATUS.eq(PaymentStatus.PENDING))
         .run(uow, new WriteContext(companyId, userId, at));
   }
 
   /** APPROVED to VOIDED; 0 when it wasn't approved. */
   public int voidPayment(UnitOfWork uow, long companyId, long id, Instant at, long employeeId, long userId) {
-    return Update.of(PosPayment.DEF)
-        .set(PosPayment.STATUS, PaymentStatus.VOIDED)
-        .set(PosPayment.VOIDED_AT, at)
-        .set(PosPayment.VOIDED_BY_EMPLOYEE_ID, employeeId)
-        .where(PosPayment.DEF.id().eq(id))
-        .where(PosPayment.STATUS.eq(PaymentStatus.APPROVED))
+    return Update.of(PosCartLine.DEF)
+        .set(PosCartLine.PAYMENT_STATUS, PaymentStatus.VOIDED)
+        .set(PosCartLine.VOIDED_AT, at)
+        .set(PosCartLine.VOIDED_BY_EMPLOYEE_ID, employeeId)
+        .where(PosCartLine.DEF.id().eq(id))
+        .where(PosCartLine.PAYMENT_STATUS.eq(PaymentStatus.APPROVED))
         .run(uow, new WriteContext(companyId, userId, at));
   }
 
   // ---- completing ----
 
   public Optional<CompletingCart> completingCart(UnitOfWork uow, long companyId, long id) {
-    return Select.from(PosTransaction.DEF).where(PosTransaction.DEF.id().eq(id)).first(uow, companyId)
-        .map(t -> new CompletingCart(t.id(), t.version(), PosTransaction.CUSTOMER_ID.get(t),
-            PosTransaction.SALES_STAFF_ID.get(t), PosTransaction.CURRENCY_ID.get(t),
-            PosTransaction.PLACE_OF_SUPPLY.get(t), PosTransaction.LOCATION_ID.get(t),
-            PosTransaction.DISCOUNT_PERCENT.get(t), PosTransaction.DISCOUNT_AMOUNT.get(t),
-            PosTransaction.DISCOUNT_REASON_CODE.get(t), PosTransaction.LINE_DISCOUNT_TOTAL.get(t),
-            PosTransaction.ORDER_DISCOUNT_TOTAL.get(t), PosTransaction.SUBTOTAL.get(t),
-            PosTransaction.TAX_TOTAL.get(t), PosTransaction.TOTAL.get(t), PosTransaction.TAX_EXEMPTION_CODE.get(t),
-            PosTransaction.TAX_EXEMPTION_NUMBER.get(t), PosTransaction.TAX_EXEMPTION_HOLDER.get(t),
-            PosTransaction.GST_AMOUNT.get(t), PosTransaction.HST_AMOUNT.get(t), PosTransaction.QST_AMOUNT.get(t),
-            PosTransaction.PST_AMOUNT.get(t)));
+    return Select.from(PosCart.DEF).where(PosCart.DEF.id().eq(id)).first(uow, companyId)
+        .map(t -> new CompletingCart(t.id(), t.version(), PosCart.CUSTOMER_ID.get(t),
+            PosCart.SALES_STAFF_ID.get(t), PosCart.CURRENCY_ID.get(t),
+            PosCart.PLACE_OF_SUPPLY.get(t), PosCart.LOCATION_ID.get(t),
+            PosCart.DISCOUNT_PERCENT.get(t), PosCart.DISCOUNT_AMOUNT.get(t),
+            PosCart.DISCOUNT_REASON_CODE.get(t), PosCart.LINE_DISCOUNT_TOTAL.get(t),
+            PosCart.ORDER_DISCOUNT_TOTAL.get(t), PosCart.SUBTOTAL.get(t),
+            PosCart.TAX_TOTAL.get(t), PosCart.TOTAL.get(t), PosCart.TAX_EXEMPTION_CODE.get(t),
+            PosCart.TAX_EXEMPTION_NUMBER.get(t), PosCart.TAX_EXEMPTION_HOLDER.get(t),
+            PosCart.GST_AMOUNT.get(t), PosCart.HST_AMOUNT.get(t), PosCart.QST_AMOUNT.get(t),
+            PosCart.PST_AMOUNT.get(t)));
   }
 
+  /** The cart's product lines: its payments aren't sold. */
   public List<CompletingLine> completingLines(UnitOfWork uow, long companyId, long transactionId) {
-    return Select.from(PosTransactionLine.DEF)
-        .where(PosTransactionLine.TRANSACTION_ID.eq(transactionId))
-        .orderBy(PosTransactionLine.LINE_NO).orderBy(PosTransactionLine.DEF.id())
+    return Select.from(PosCartLine.DEF)
+        .where(PosCartLine.TRANSACTION_ID.eq(transactionId))
+        .where(PosCartLine.LINE_KIND.ne(LineKind.PAYMENT))
+        .orderBy(PosCartLine.LINE_NO).orderBy(PosCartLine.DEF.id())
         .list(uow, companyId).stream()
-        .map(l -> new CompletingLine(l.id(), PosTransactionLine.LINE_KIND.get(l),
-            PosTransactionLine.RETURN_OF_LINE_ID.get(l), PosTransactionLine.LOCATION_ID.get(l),
-            PosTransactionLine.PRODUCT_ID.get(l), PosTransactionLine.DESCRIPTION.get(l),
-            PosTransactionLine.QUANTITY.get(l), PosTransactionLine.UNIT_OF_MEASURE_ID.get(l),
-            PosTransactionLine.UNIT_QUANTITY.get(l), PosTransactionLine.STOCK_QUANTITY.get(l),
-            PosTransactionLine.LIST_PRICE.get(l), PosTransactionLine.UNIT_PRICE.get(l),
-            PosTransactionLine.PRICE_OVERRIDE_REASON_CODE.get(l), PosTransactionLine.DISCOUNT_PERCENT.get(l),
-            PosTransactionLine.DISCOUNT_AMOUNT.get(l), PosTransactionLine.DISCOUNT_REASON_CODE.get(l),
-            PosTransactionLine.ORDER_DISCOUNT_AMOUNT.get(l), PosTransactionLine.TAX_CATEGORY_CODE.get(l),
-            PosTransactionLine.LINE_AMOUNT.get(l), PosTransactionLine.TAX_AMOUNT.get(l),
-            PosTransactionLine.SALES_STAFF_ID.get(l), PosTransactionLine.PRICE_DATE.get(l),
-            PosTransactionLine.PRICE_DATE_REASON_CODE.get(l), PosTransactionLine.REPLACES_ORDER_LINE_ID.get(l)))
+        .map(l -> new CompletingLine(l.id(), PosCartLine.LINE_KIND.get(l),
+            PosCartLine.RETURN_OF_LINE_ID.get(l), PosCartLine.LOCATION_ID.get(l),
+            PosCartLine.PRODUCT_ID.get(l), PosCartLine.DESCRIPTION.get(l),
+            PosCartLine.QUANTITY.get(l), PosCartLine.UNIT_OF_MEASURE_ID.get(l),
+            PosCartLine.UNIT_QUANTITY.get(l), PosCartLine.STOCK_QUANTITY.get(l),
+            PosCartLine.LIST_PRICE.get(l), PosCartLine.UNIT_PRICE.get(l),
+            PosCartLine.PRICE_OVERRIDE_REASON_CODE.get(l), PosCartLine.DISCOUNT_PERCENT.get(l),
+            PosCartLine.DISCOUNT_AMOUNT.get(l), PosCartLine.DISCOUNT_REASON_CODE.get(l),
+            PosCartLine.ORDER_DISCOUNT_AMOUNT.get(l), PosCartLine.TAX_CATEGORY_CODE.get(l),
+            PosCartLine.LINE_AMOUNT.get(l), PosCartLine.TAX_AMOUNT.get(l),
+            PosCartLine.SALES_STAFF_ID.get(l), PosCartLine.PRICE_DATE.get(l),
+            PosCartLine.PRICE_DATE_REASON_CODE.get(l), PosCartLine.REPLACES_ORDER_LINE_ID.get(l)))
         .toList();
   }
 
-  /** OPEN to COMPLETED, with what completing wrote; 0 when it wasn't open. */
+  /**
+   * OPEN to COMPLETED, with what completing wrote: moved to the finished
+   * transactions, a header with its payments (PosCartMoveRepository); 0 when it
+   * wasn't open.
+   */
   public int complete(UnitOfWork uow, Completion c) {
-    return Update.of(PosTransaction.DEF)
-        .set(PosTransaction.STATUS, TransactionStatus.COMPLETED)
-        .set(PosTransaction.OPEN_KEY, null)
-        .set(PosTransaction.RECEIPT_NO, c.receiptNo())
-        .set(PosTransaction.BUSINESS_DATE, c.businessDate())
-        .set(PosTransaction.COMPLETED_AT, c.at())
-        .set(PosTransaction.COMPLETED_BY_EMPLOYEE_ID, c.employeeId())
-        .set(PosTransaction.INVOICED_CUSTOMER_ID, c.invoicedCustomerId())
-        .set(PosTransaction.INVOICE_ID, c.invoiceId())
-        .set(PosTransaction.JOURNAL_ENTRY_ID, c.journalEntryId())
-        .set(PosTransaction.REGISTER_ENTRY_ID, c.registerEntryId())
-        .set(PosTransaction.PAID_AMOUNT, c.paidAmount())
-        .set(PosTransaction.CHANGE_GIVEN, c.changeGiven())
-        .set(PosTransaction.CASH_ROUNDING, c.cashRounding())
-        .set(PosTransaction.ON_ACCOUNT_AMOUNT, c.onAccount())
-        .set(PosTransaction.ACCOUNT_DUE_DATE, c.accountDueDate())
-        .set(PosTransaction.ACCOUNT_BALANCE, c.accountBalance())
-        .set(PosTransaction.CUSTOMER_ORDER_ID, c.customerOrderId())
-        .set(PosTransaction.DEPOSIT_AMOUNT, c.depositAmount())
-        .set(PosTransaction.DEPOSIT_APPROVED_BY_EMPLOYEE_ID, c.depositApprovedByEmployeeId())
-        .where(PosTransaction.DEF.id().eq(c.id()))
-        .where(PosTransaction.STATUS.eq(TransactionStatus.OPEN))
-        .run(uow, new WriteContext(c.companyId(), c.userId(), c.at()));
+    Map<Field<PosTransaction, ?>, Object> values = new LinkedHashMap<>();
+    values.put(PosTransaction.RECEIPT_NO, c.receiptNo());
+    values.put(PosTransaction.BUSINESS_DATE, c.businessDate());
+    values.put(PosTransaction.COMPLETED_AT, c.at());
+    values.put(PosTransaction.COMPLETED_BY_EMPLOYEE_ID, c.employeeId());
+    values.put(PosTransaction.INVOICED_CUSTOMER_ID, c.invoicedCustomerId());
+    values.put(PosTransaction.INVOICE_ID, c.invoiceId());
+    values.put(PosTransaction.JOURNAL_ENTRY_ID, c.journalEntryId());
+    values.put(PosTransaction.REGISTER_ENTRY_ID, c.registerEntryId());
+    values.put(PosTransaction.PAID_AMOUNT, c.paidAmount());
+    values.put(PosTransaction.CHANGE_GIVEN, c.changeGiven());
+    values.put(PosTransaction.CASH_ROUNDING, c.cashRounding());
+    values.put(PosTransaction.ON_ACCOUNT_AMOUNT, c.onAccount());
+    values.put(PosTransaction.ACCOUNT_DUE_DATE, c.accountDueDate());
+    values.put(PosTransaction.ACCOUNT_BALANCE, c.accountBalance());
+    values.put(PosTransaction.CUSTOMER_ORDER_ID, c.customerOrderId());
+    values.put(PosTransaction.DEPOSIT_AMOUNT, c.depositAmount());
+    values.put(PosTransaction.DEPOSIT_APPROVED_BY_EMPLOYEE_ID, c.depositApprovedByEmployeeId());
+    return PosCartMoveRepository.finish(uow, new WriteContext(c.companyId(), c.userId(), c.at()), c.id(),
+        List.of(TransactionStatus.OPEN), TransactionStatus.COMPLETED, values);
   }
 
   // ---- a drawer session's sales ----
@@ -266,11 +291,11 @@ public class PosCheckoutRepository {
                                   AND t.change_order_id IS NULL THEN t.total END), 0),
                COALESCE(SUM(t.change_given), 0),
                COALESCE(SUM(t.cash_rounding), 0),
-               COALESCE(SUM(t.post_void_of_id IS NULL AND r.returned IS NOT NULL), 0),
-               COALESCE(SUM(CASE WHEN t.post_void_of_id IS NULL THEN r.returned END), 0),
+               COALESCE(SUM(t.post_void_of_id IS NULL AND t.returned_total IS NOT NULL), 0),
+               COALESCE(SUM(CASE WHEN t.post_void_of_id IS NULL THEN t.returned_total END), 0),
                COALESCE(SUM(t.post_void_of_id IS NOT NULL), 0),
                COALESCE(SUM(CASE WHEN t.post_void_of_id IS NOT NULL THEN t.total END), 0),
-               COALESCE(SUM(a.adjusted IS NOT NULL), 0), COALESCE(SUM(a.adjusted), 0),
+               COALESCE(SUM(t.adjusted_total IS NOT NULL), 0), COALESCE(SUM(t.adjusted_total), 0),
                COALESCE(SUM(t.on_account_amount IS NOT NULL), 0), COALESCE(SUM(t.on_account_amount), 0),
                COALESCE(SUM(t.account_payment IS NOT NULL), 0), COALESCE(SUM(t.account_payment), 0),
                COALESCE(SUM(t.tax_exemption_code IS NOT NULL AND t.is_order = FALSE), 0),
@@ -281,19 +306,13 @@ public class PosCheckoutRepository {
                COALESCE(SUM(t.deposit_applied), 0),
                COALESCE(SUM(t.deposit_refund > 0), 0), COALESCE(SUM(t.deposit_refund), 0)
         FROM pos_transactions t
-        LEFT JOIN (SELECT transaction_id, SUM(line_amount + tax_amount) AS returned FROM pos_transaction_lines
-                   WHERE company_id = ? AND line_kind = 'RETURN' AND deleted_at IS NULL
-                   GROUP BY transaction_id) r ON r.transaction_id = t.id
-        LEFT JOIN (SELECT transaction_id, SUM(line_amount + tax_amount) AS adjusted FROM pos_transaction_lines
-                   WHERE company_id = ? AND line_kind = 'PRICE_ADJUSTMENT' AND deleted_at IS NULL
-                   GROUP BY transaction_id) a ON a.transaction_id = t.id
         WHERE t.company_id = ? AND t.session_id = ? AND t.status = 'COMPLETED'""",
         rs -> new SessionSales(rs.getInt(1), rs.getBigDecimal(2), rs.getBigDecimal(3), rs.getBigDecimal(4),
             rs.getInt(5), rs.getBigDecimal(6), rs.getInt(7), rs.getBigDecimal(8), rs.getInt(9),
             rs.getBigDecimal(10), rs.getInt(11), rs.getBigDecimal(12), rs.getInt(13), rs.getBigDecimal(14),
             rs.getInt(15), rs.getBigDecimal(16), rs.getInt(17), rs.getBigDecimal(18), rs.getInt(19),
             rs.getBigDecimal(20), rs.getBigDecimal(21), rs.getInt(22), rs.getBigDecimal(23)),
-        companyId, companyId, companyId, sessionId).orElseThrow();
+        companyId, sessionId).orElseThrow();
   }
 
   private static StoredPayment payment(ResultSet rs) throws SQLException {

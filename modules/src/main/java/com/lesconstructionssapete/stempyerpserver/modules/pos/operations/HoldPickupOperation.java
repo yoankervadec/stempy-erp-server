@@ -8,7 +8,7 @@ import java.util.Map;
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCustomerOrderRepository;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCustomerOrderRepository.PickupAmounts;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.PosTransaction;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCart;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.write.EntityChanged.FieldChange;
@@ -49,13 +49,13 @@ public class HoldPickupOperation implements Operation<HoldPickupOperation.Input,
     orders.setPickup(uow, in.companyId(), in.transactionId(), in.orderId(), in.customerId(), in.amounts(), in.at(),
         in.userId());
     Map<String, FieldChange> changes = new LinkedHashMap<>();
-    changes.put(PosTransaction.PICKUP_ORDER_ID.name(), new FieldChange(null, in.orderNo()));
+    changes.put(PosCart.PICKUP_ORDER_ID.name(), new FieldChange(null, in.orderNo()));
     changes.put("lineNos", new FieldChange(null, String.join(",", in.lineNos().stream().map(String::valueOf)
         .toList())));
-    changes.put(PosTransaction.PICKUP_TOTAL.name(), new FieldChange(null, in.amounts().total().toPlainString()));
-    changes.put(PosTransaction.DEPOSIT_APPLIED.name(), new FieldChange(null,
+    changes.put(PosCart.PICKUP_TOTAL.name(), new FieldChange(null, in.amounts().total().toPlainString()));
+    changes.put(PosCart.DEPOSIT_APPLIED.name(), new FieldChange(null,
         in.amounts().depositApplied().toPlainString()));
-    audit.record(uow, new AuditEntry(PosTransaction.DEF.name(), in.transactionId(), in.companyId(), "PICKUP",
+    audit.record(uow, new AuditEntry(PosCart.DEF.name(), in.transactionId(), in.companyId(), "PICKUP",
         in.userId(), in.requestId(), in.at(), changes));
     return null;
   }

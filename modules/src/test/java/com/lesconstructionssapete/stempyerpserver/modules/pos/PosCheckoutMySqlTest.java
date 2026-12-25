@@ -26,6 +26,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.staff.StaffModule;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.MySqlTestStack;
 import com.lesconstructionssapete.stempyerpserver.modules.testsupport.TestSeed;
 import com.lesconstructionssapete.stempyerpserver.modules.users.AuthSettings;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.IdempotencyKey;
 import com.lesconstructionssapete.stempyerpserver.platform.security.DeviceKeys;
 
@@ -302,7 +303,7 @@ class PosCheckoutMySqlTest {
     checkout = ok(200, pos("POST", payments + "/" + chequePayment + "/void", t, null)).get("checkout");
     assertEquals("6.50", money(checkout.get("balance")));
     assertEquals("VOIDED", checkout.get("payments").get(1).get("status").asText());
-    assertEquals(t.employeeId(), ((Number) row("SELECT voided_by_employee_id FROM pos_payments WHERE id = ?",
+    assertEquals(t.employeeId(), ((Number) row("SELECT voided_by_employee_id FROM pos_cart_lines WHERE id = ?",
         chequePayment)).longValue());
     assertCode(409, "PAYMENT_NOT_APPROVED", pos("POST", payments + "/" + chequePayment + "/void", t, null));
     assertCode(404, "NOT_FOUND", pos("POST", payments + "/999999/void", t, null));
@@ -338,6 +339,191 @@ class PosCheckoutMySqlTest {
                     {"tenderTypeId": %d, "amount": 0}], "closingFloat": "0"}""".formatted(cash, debit, visa, mc,
         cheque)));
     z.get("tenders").forEach(l -> assertEquals("0.00", l.get("overShort").asText(), l.toString()));
+  }
+
+  // ---- the live tables and the finished ones (§33.4) ----
+
+  @Test
+  void aCartMixesProductsAndPaymentsAndMovesToTheTransactionsWhenItCompletes() throws Exception {
+    Till t = openTill();
+    long id = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
+    ok(200, pos("POST", CARTS + "/" + id + "/scans", t, "{\"scans\": [{\"code\": \"PLANK-1\"}, {\"code\": \"P-2\"}]}"));
+    // 14.38 with taxes: a card, then a card voided
+    JsonNode paid = ok(200, pos("POST", CARTS + "/" + id + "/payments", t, card(visa, "4.38", "4242")));
+    long visaLine = id(paid.get("checkout").get("payments").get(0));
+    paid = ok(200, pos("POST", CARTS + "/" + id + "/payments", t, card(mc, "1.00", "5555")));
+    long mcLine = id(paid.get("checkout").get("payments").get(1));
+    JsonNode cart = ok(200, pos("POST", CARTS + "/" + id + "/payments/" + mcLine + "/void", t, null)).get("cart");
+    assertEquals(List.of("1:SALE", "2:SALE", "3:PAYMENT:4.38:APPROVED", "4:PAYMENT:1.00:VOIDED"), kinds(cart));
+    JsonNode line = cart.get("lines").get(2);
+    assertEquals(visaLine, id(line), "the payment's id is its line's");
+    assertEquals("4242", line.get("cardLast4").asText());
+    assertEquals(visa, line.get("tenderTypeId").asLong());
+    assertTrue(line.get("productId").isNull() && line.get("lineAmount").isNull(), line.toString());
+    assertTrue(cart.get("lines").get(0).get("paymentStatus").isNull());
+    assertFalse(cart.has("receiptNo"), "a live cart has no completion fields");
+
+    // live: in the live tables only
+    assertEquals(List.of(1L, 4L, 0L, 0L), counts(id));
+    assertEquals(kinds(cart), kinds(ok(200, send("GET", PosModule.CARTS_PATH + "/" + id, null, admin))));
+    assertCode(404, "NOT_FOUND", send("GET", PosModule.TRANSACTIONS_PATH + "/" + id, null, admin));
+
+    // completed: a header, linking its invoice, its entries and its payments
+    ok(200, pos("POST", CARTS + "/" + id + "/payments", t, pay(cash, "10")));
+    JsonNode answer = ok(200, pos("POST", CARTS + "/" + id + "/complete", t, "{}"));
+    JsonNode done = answer.get("cart");
+    assertEquals(id, id(done));
+    assertFalse(done.has("lines"));
+    assertEquals(2, done.get("lineCount").asInt());
+    assertTrue(done.get("returnedTotal").isNull());
+    assertEquals(List.of(0L, 0L, 1L, 3L), counts(id));
+    assertEquals(3, answer.get("checkout").get("payments").size());
+    JsonNode record = ok(200, send("GET", PosModule.TRANSACTIONS_PATH + "/" + id, null, admin));
+    List<String> payments = new ArrayList<>();
+    record.get("payments").forEach(p -> payments.add(p.get("paymentNo").asInt() + ":" + money(p.get("amount")) + ":"
+        + p.get("status").asText()));
+    assertEquals(List.of("1:4.38:APPROVED", "2:1.00:VOIDED", "3:10.00:APPROVED"), payments);
+    assertEquals(visaLine, id(record.get("payments").get(0)), "a payment keeps its line's id");
+    assertCode(404, "NOT_FOUND", send("GET", PosModule.CARTS_PATH + "/" + id, null, admin));
+    // what its FactBoxes list
+    JsonNode sold = ok(200, send("QUERY", SalesModule.POSTED_INVOICE_LINES_PATH, """
+        {"where": {"field": "invoiceId", "op": "equals", "value": %d}}""".formatted(done.get("invoiceId").asLong()),
+        admin)).get("data");
+    assertEquals(2, sold.size());
+    JsonNode links = ok(200, send("QUERY", SalesModule.REGISTER_LINKS_PATH, """
+        {"where": {"field": "entryId", "op": "equals", "value": %d}}"""
+        .formatted(done.get("registerEntryId").asLong()), admin)).get("data");
+    List<String> linked = new ArrayList<>();
+    links.forEach(l -> linked.add(l.get("kind").asText()));
+    assertTrue(linked.containsAll(List.of("INVOICE", "GL_ENTRY", "CUSTOMER_LEDGER_ENTRY")), linked.toString());
+    // its history starts at the cart
+    List<String> actions = new ArrayList<>();
+    ok(200, send("GET", PosModule.TRANSACTIONS_PATH + "/" + id + "/history", null, admin)).get("data")
+        .forEach(h -> actions.add(h.get("action").asText()));
+    assertTrue(actions.containsAll(List.of("CREATED", "COMPLETED")), actions.toString());
+  }
+
+  @Test
+  void aChangeOfTheLinesLeavesThePaymentsAlone() throws Exception {
+    Till t = openTill();
+    long id = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
+    ok(200, pos("POST", CARTS + "/" + id + "/scans", t, "{\"scans\": [{\"code\": \"PLANK-1\"}]}"));
+    JsonNode paid = ok(200, pos("POST", CARTS + "/" + id + "/payments", t, card(visa, "5", "4242")));
+    long payment = id(paid.get("checkout").get("payments").get(0));
+    // voided, so the cart may change again
+    JsonNode cart = ok(200, pos("POST", CARTS + "/" + id + "/payments/" + payment + "/void", t, null)).get("cart");
+    long product = id(cart.get("lines").get(0));
+
+    // sent back by id, between two products: kept, and numbered after them
+    cart = ok(200, lines(t, cart, "{\"id\": %d}, {\"id\": %d}, {\"productId\": %d, \"quantity\": \"2\"}"
+        .formatted(product, payment, plank))).get("cart");
+    assertEquals(List.of("1:SALE", "2:SALE", "3:PAYMENT:5.00:VOIDED"), kinds(cart));
+    // left out: kept, where a product left out goes
+    cart = ok(200, lines(t, cart, "{\"id\": %d}".formatted(product))).get("cart");
+    assertEquals(List.of("1:SALE", "2:PAYMENT:5.00:VOIDED"), kinds(cart));
+    assertEquals(payment, id(cart.get("lines").get(1)));
+
+    // never written there; the errors name the lines as sent
+    assertEquals(List.of("lines[1].id:UNKNOWN_LINE"), errors(lines(t, cart,
+        "{\"id\": %d}, {\"id\": %d, \"paymentAmount\": \"1\"}".formatted(product, payment))));
+    assertEquals(List.of("lines[1].lineKind:INVALID_VALUE"), errors(lines(t, cart,
+        "{\"id\": %d}, {\"lineKind\": \"PAYMENT\", \"productId\": %d, \"quantity\": \"1\"}".formatted(product,
+            plank))));
+    assertEquals(List.of("lines[1].quantity:MUST_BE_POSITIVE"), errors(lines(t, cart,
+        "{\"id\": %d}, {\"id\": %d, \"quantity\": \"-1\"}".formatted(payment, product))));
+  }
+
+  @Test
+  void aVoidedCartMovesToTheTransactionsWithItsPayments() throws Exception {
+    Till t = openTill();
+    long id = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
+    ok(200, pos("POST", CARTS + "/" + id + "/scans", t, "{\"scans\": [{\"code\": \"PLANK-1\"}]}"));
+    long payment = id(ok(200, pos("POST", CARTS + "/" + id + "/payments", t, card(visa, "5", "4242")))
+        .get("checkout").get("payments").get(0));
+    ok(200, pos("POST", CARTS + "/" + id + "/payments/" + payment + "/void", t, null));
+    JsonNode voided = ok(200, pos("POST", CARTS + "/" + id + "/void", t, "{\"reasonCode\": \"MISTAKE\"}"))
+        .get("cart");
+    assertEquals("VOIDED", voided.get("status").asText());
+    assertEquals("MISTAKE", voided.get("voidReasonCode").asText());
+    assertFalse(voided.has("lines"));
+    assertEquals(1, voided.get("lineCount").asInt());
+    assertEquals(payment, id(voided.get("payments").get(0)));
+    assertEquals(List.of(0L, 0L, 1L, 1L), counts(id));
+    // what was on it is in its history
+    String history = ok(200, send("GET", PosModule.TRANSACTIONS_PATH + "/" + id + "/history", null, admin)).toString();
+    assertTrue(history.contains("PLANK-1") && history.contains("VOIDED"), history);
+    // the register takes its next cart, under an id never used
+    assertTrue(id(ok(201, pos("POST", CARTS, t, "{}")).get("cart")) > id);
+  }
+
+  @Test
+  void bothRecordsHaveTheirLinesTableAndFactBoxes() throws Exception {
+    JsonNode cart = meta("posCart"), transaction = meta("posTransaction");
+    assertEquals(List.of("customerBalance", "customerStatistics"), factboxes(cart));
+    assertEquals(List.of("customerBalance", "customerStatistics", "documents", "products", "receiptPrints"),
+        factboxes(transaction));
+    String lines = cart.get("layout").get("collections").toString();
+    for (String column : List.of("lineKind", "productId", "lineAmount", "paymentAmount", "paymentStatus")) {
+      assertTrue(lines.contains("\"" + column + "\""), column + " among the lines: " + lines);
+    }
+    String payments = transaction.get("layout").get("collections").toString();
+    for (String column : List.of("tenderTypeId", "amount", "status")) {
+      assertTrue(payments.contains("\"" + column + "\""), column + " among the payments: " + payments);
+    }
+    for (String list : List.of("posCartLine", "posPayment", "postedSalesInvoiceLine", "salesRegisterLink")) {
+      meta(list);
+    }
+  }
+
+  @Test
+  void aFinishedTransactionKeepsEveryFieldOfItsCart() {
+    // what is only the live tables' own: one open cart per register, the soft delete
+    assertEquals(List.of(), missing(PosCart.DEF, PosTransaction.DEF));
+  }
+
+  private static List<String> missing(EntityDefinition<?> live, EntityDefinition<?> finished) {
+    List<String> kept = finished.fields().stream().map(f -> f.name() + ":" + f.column()).toList();
+    return live.fields().stream().map(f -> f.name() + ":" + f.column())
+        .filter(f -> !kept.contains(f) && !f.endsWith(":open_key") && !f.endsWith(":deleted_at")).toList();
+  }
+
+  private static JsonNode meta(String key) throws Exception {
+    for (JsonNode r : ok(200, send("GET", "/meta", null, admin)).get("resources")) {
+      if (r.get("key").asText().equals(key)) {
+        return r;
+      }
+    }
+    throw new AssertionError("no resource " + key);
+  }
+
+  private static List<String> factboxes(JsonNode resource) {
+    List<String> keys = new ArrayList<>();
+    resource.get("layout").get("factboxes").forEach(f -> keys.add(f.get("name").asText()));
+    return keys.stream().sorted().toList();
+  }
+
+  /** The cart's lines as "lineNo:kind", a payment's with its amount and status. */
+  private static List<String> kinds(JsonNode cart) {
+    List<String> out = new ArrayList<>();
+    cart.get("lines").forEach(l -> out.add(l.get("lineNo").asInt() + ":" + l.get("lineKind").asText()
+        + (l.get("lineKind").asText().equals("PAYMENT")
+            ? ":" + money(l.get("paymentAmount")) + ":" + l.get("paymentStatus").asText() : "")));
+    return out;
+  }
+
+  /** Its rows: live, live lines, finished, payments. */
+  private static List<Long> counts(long id) {
+    return List.of(count("pos_carts", "id", id), count("pos_cart_lines", "transaction_id", id),
+        count("pos_transactions", "id", id), count("pos_payments", "transaction_id", id));
+  }
+
+  private static long count(String table, String column, long id) {
+    return ((Number) row("SELECT COUNT(*) FROM " + table + " WHERE " + column + " = ?", id)).longValue();
+  }
+
+  private static HttpResponse<String> lines(Till t, JsonNode cart, String lines) throws Exception {
+    return pos("PATCH", CARTS + "/" + id(cart), t, "{\"version\": %d, \"lines\": [%s]}"
+        .formatted(cart.get("version").asLong(), lines));
   }
 
   // ---- helpers ----

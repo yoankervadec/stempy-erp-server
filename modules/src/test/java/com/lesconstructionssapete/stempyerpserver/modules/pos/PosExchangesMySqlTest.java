@@ -266,7 +266,7 @@ class PosExchangesMySqlTest {
     assertEquals(sup.employeeId(), cart.get("discountApprovedByEmployeeId").asLong());
     assertEquals(sup.employeeId(), cart.get("lines").get(1).get("approvedByEmployeeId").asLong());
     assertTrue(cart.get("lines").get(0).get("approvedByEmployeeId").isNull(), "the beam has no discount of its own");
-    assertEquals(1, ((Number) row("SELECT COUNT(*) FROM audit_log WHERE entity = 'posTransaction' AND "
+    assertEquals(1, ((Number) row("SELECT COUNT(*) FROM audit_log WHERE entity = 'posCart' AND "
         + "entity_id = ? AND action = 'APPROVED'", ex)).intValue(), "one approval, audited once");
     assertEquals("19.54", money(cart.get("total")));
   }
@@ -325,7 +325,8 @@ class PosExchangesMySqlTest {
     JsonNode checkout = ok(200, pos("POST", CARTS + "/" + ret + "/payments", noReceipt, card(mc, "17.25", "1111")))
         .get("checkout");
     assertTrue(checkout.get("settled").asBoolean(), checkout.toString());
-    assertTrue(row("SELECT approved_by_employee_id FROM pos_payments WHERE transaction_id = ?", ret) == null);
+    assertTrue(row("SELECT approved_by_employee_id FROM pos_cart_lines"
+        + " WHERE line_kind = 'PAYMENT' AND transaction_id = ?", ret) == null);
 
     BigDecimal posts = onHand(post);
     JsonNode done = ok(200, pos("POST", CARTS + "/" + ret + "/complete", noReceipt, "{}")).get("cart");
@@ -336,7 +337,11 @@ class PosExchangesMySqlTest {
     assertTrue(credit.get("creditedInvoiceId").isNull(), "a credit note of no invoice");
     assertEquals(walkIn, credit.get("customerId").asLong());
     assertEquals("17.25", money(credit.get("total")));
-    long creditLine = ((Number) row("SELECT posted_line_id FROM pos_transaction_lines WHERE transaction_id = ?",
+    long creditLine = ((Number) row("""
+        SELECT l.id FROM pos_transactions t
+        JOIN sales_register_links k ON k.entry_id = t.register_entry_id AND k.kind = 'CREDIT_NOTE'
+        JOIN posted_sales_invoice_lines l ON l.invoice_id = k.target_id
+        WHERE l.line_no = 1 AND t.id = ?""",
         ret)).longValue();
     long stockEntry = ((Number) row("SELECT id FROM inventory_entries WHERE product_id = ? AND source_line_id = ?",
         post, creditLine)).longValue();
@@ -441,6 +446,7 @@ class PosExchangesMySqlTest {
       String employeeNo) {
   }
 
+  /** lineId: its invoice's line, what a return names. */
   private record Sold(long id, long lineId, String receiptNo, long invoiceId, String total) {
   }
 
@@ -455,13 +461,15 @@ class PosExchangesMySqlTest {
   /** A completed sale of planks, paid as given. */
   private static Sold sell(Till t, String quantity, String... payments) throws Exception {
     long id = id(ok(201, pos("POST", CARTS, t, "{}")).get("cart"));
-    JsonNode cart = ok(200, pos("POST", CARTS + "/" + id + "/scans", t, """
-        {"scans": [{"code": "P-1", "quantity": "%s"}]}""".formatted(quantity))).get("cart");
+    ok(200, pos("POST", CARTS + "/" + id + "/scans", t, """
+        {"scans": [{"code": "P-1", "quantity": "%s"}]}""".formatted(quantity)));
     for (String p : payments) {
       ok(200, pos("POST", CARTS + "/" + id + "/payments", t, p));
     }
     JsonNode done = ok(200, pos("POST", CARTS + "/" + id + "/complete", t, "{}")).get("cart");
-    return new Sold(id, id(cart.get("lines").get(0)), done.get("receiptNo").asText(),
+    long line = ((Number) row("SELECT id FROM posted_sales_invoice_lines WHERE line_no = 1 AND invoice_id = ?",
+        done.get("invoiceId").asLong())).longValue();
+    return new Sold(id, line, done.get("receiptNo").asText(),
         done.get("invoiceId").asLong(), money(done.get("total")));
   }
 

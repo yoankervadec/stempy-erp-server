@@ -6,7 +6,7 @@ import java.util.Map;
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReturnRepository;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosReturnRepository.PostVoidMark;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.PosTransaction;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCart;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -35,14 +35,14 @@ public class MarkPostVoidOperation implements Operation<MarkPostVoidOperation.In
     PostVoidMark m = in.mark();
     returns.markPostVoid(uow, m);
     Map<String, FieldChange> changes = new LinkedHashMap<>();
-    changes.put(PosTransaction.POST_VOID_OF_ID.name(), new FieldChange(null, String.valueOf(m.originalId())));
+    changes.put(PosCart.POST_VOID_OF_ID.name(), new FieldChange(null, String.valueOf(m.originalId())));
     changes.put("receiptNo", new FieldChange(null, m.receiptNo()));
-    changes.put(PosTransaction.POST_VOID_REASON_CODE.name(), new FieldChange(null, m.reasonCode()));
+    changes.put(PosCart.POST_VOID_REASON_CODE.name(), new FieldChange(null, m.reasonCode()));
     if (m.approvedByEmployeeId() != null) {
-      changes.put(PosTransaction.POST_VOID_APPROVED_BY_EMPLOYEE_ID.name(), new FieldChange(null,
+      changes.put(PosCart.POST_VOID_APPROVED_BY_EMPLOYEE_ID.name(), new FieldChange(null,
           String.valueOf(m.approvedByEmployeeId())));
     }
-    audit.record(uow, new AuditEntry(PosTransaction.DEF.name(), m.transactionId(), m.companyId(), "POST_VOID",
+    audit.record(uow, new AuditEntry(PosCart.DEF.name(), m.transactionId(), m.companyId(), "POST_VOID",
         m.userId(), in.requestId(), m.at(), changes));
     return null;
   }

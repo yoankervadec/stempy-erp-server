@@ -60,7 +60,6 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadRet
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SearchReceiptsOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindReceiptForReturnOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadKeptByTenderOperation;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SetPostedLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadReturnLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindReturnDaysOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.FindPriceAdjustmentDaysOperation;
@@ -69,6 +68,7 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSes
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LoadSessionSalesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.MarkPostVoidOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.NumberPaymentLinesOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.LockPostVoidOriginalOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.OpenSessionOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.RecordCashMovementOperation;
@@ -80,6 +80,8 @@ import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SetCart
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SearchJournalOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.SettleCardPaymentOperation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.operations.VoidPaymentOperation;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.PostedSalesInvoiceLine;
+import com.lesconstructionssapete.stempyerpserver.modules.sales.SalesRegisterLink;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.PricingApi.ReasonKind;
 import com.lesconstructionssapete.stempyerpserver.modules.pricing.ReasonCode;
@@ -94,6 +96,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWorkFactory;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityDefinition;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.EntityRegistry;
 import com.lesconstructionssapete.stempyerpserver.platform.entity.Field;
+import com.lesconstructionssapete.stempyerpserver.platform.entity.Operator;
+import com.lesconstructionssapete.stempyerpserver.platform.query.FilterNode;
 import com.lesconstructionssapete.stempyerpserver.platform.i18n.Messages;
 import com.lesconstructionssapete.stempyerpserver.platform.idempotency.Idempotency;
 import com.lesconstructionssapete.stempyerpserver.platform.module.ERPModule;
@@ -113,6 +117,8 @@ import com.lesconstructionssapete.stempyerpserver.platform.web.Document;
 import com.lesconstructionssapete.stempyerpserver.platform.web.DocumentEndpoints;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints.Action;
 import com.lesconstructionssapete.stempyerpserver.platform.web.EntityEndpoints;
+import com.lesconstructionssapete.stempyerpserver.platform.web.FactBox;
+import com.lesconstructionssapete.stempyerpserver.platform.web.Link;
 import com.lesconstructionssapete.stempyerpserver.platform.web.RecordLayout;
 import com.lesconstructionssapete.stempyerpserver.platform.web.Routes;
 
@@ -159,8 +165,10 @@ public class PosModule implements ERPModule {
   public static final String REGISTERS_PATH = "/pos/registers";
   public static final String CASH_MOVEMENTS_PATH = "/pos/cash-movements";
   public static final String TRANSACTIONS_PATH = "/pos/transactions";
-  public static final String TRANSACTION_LINES_PATH = "/pos/transaction-lines";
   public static final String PAYMENTS_PATH = "/pos/payments";
+  /** The live carts in the back office; /pos/carts is the till's. */
+  public static final String CARTS_PATH = "/pos/active-carts";
+  public static final String CART_LINES_PATH = "/pos/active-cart-lines";
   public static final String RECEIPT_PRINTS_PATH = "/pos/receipt-prints";
   public static final String CUSTOMER_ORDERS_PATH = "/pos/customer-orders";
   public static final String CUSTOMER_ORDER_LINES_PATH = "/pos/customer-order-lines";
@@ -236,7 +244,7 @@ public class PosModule implements ERPModule {
         .declare(PosOrderChangeService.CANCEL,
             "Cancel lines of a customer order, or the whole order, and give back its deposits")
         .declare(PosReceiptService.REPRINT, "Reprint a receipt at the till, marked COPY")
-        .declareEntity(TRANSACTION, "POS transactions (carts) and their lines, in the back office", Action.READ)
+        .declareEntity(TRANSACTION, "POS carts and transactions, in the back office", Action.READ)
         .declareEntity(CUSTOMER_ORDER, "customer orders taken at the POS and their lines, in the back office",
             Action.READ);
   }
@@ -244,8 +252,9 @@ public class PosModule implements ERPModule {
   @Override
   public void registerEntities(EntityRegistry entityRegistry) {
     entityRegistry.registerAll(PosSetup.class, TenderType.class, PosStore.class, PosRegister.class,
-        PosSession.class, PosCashMovement.class, PosTransaction.class, PosTransactionLine.class, PosPayment.class,
-        PosReceiptPrint.class, PosCustomerOrder.class, PosCustomerOrderLine.class,
+        PosSession.class, PosCashMovement.class, PosCart.class, PosCartLine.class,
+        PosTransaction.class, PosPayment.class, PosReceiptPrint.class, PosCustomerOrder.class,
+        PosCustomerOrderLine.class,
         PostedCustomerOrder.class, PostedCustomerOrderLine.class);
   }
 
@@ -410,7 +419,7 @@ public class PosModule implements ERPModule {
 
   /**
    * The cart at the till (§33.4, /pos/carts and /pos/catalog), and carts in
-   * the back office: /pos/transactions and /pos/transaction-lines, read-only.
+   * the back office, live and finished (registerTransactions), read-only.
    */
   private void registerCart(Routes routes, ServiceRegistry serviceRegistry) {
     EntityEndpoints entities = serviceRegistry.get(EntityEndpoints.class);
@@ -421,9 +430,15 @@ public class PosModule implements ERPModule {
         serviceRegistry.get(SalesApi.class), new FindCartStoreOperation(cartRepository),
         new LoadReturnOriginalsOperation(returnRepository), new FindOrderToPayOperation(customerOrderRepository),
         new LoadLinesToCopyOperation(customerOrderRepository));
-    Document cart = Document.of(PosTransaction.DEF).collection(PosTransaction.LINES_REL).rules(rules);
+    // written: the products alone; the payments among the cart's lines are the payment routes' (§33.5)
+    Document cart = Document.of(PosCart.DEF).collection(PosCart.LINES_REL, new FilterNode.Condition(
+        PosCartLine.LINE_KIND.name(), Operator.NOT_EQUALS, LineKind.PAYMENT.name())).rules(rules);
+    // read, by the till's answers and the back office: every line
+    Document activeCart = Document.of(PosCart.DEF).collection(PosCart.LINES_REL);
+    Document transaction = Document.of(PosTransaction.DEF).collection(PosTransaction.PAYMENTS_REL);
     PosCartService carts = new PosCartService(serviceRegistry.get(UnitOfWorkFactory.class),
-        serviceRegistry.get(DocumentEndpoints.class), cart, tills, serviceRegistry.get(ItemsApi.class),
+        serviceRegistry.get(DocumentEndpoints.class), cart,
+        new PosCartService.Views(activeCart, transaction), tills, serviceRegistry.get(ItemsApi.class),
         serviceRegistry.get(PricingApi.class), serviceRegistry.get(StaffApi.class),
         serviceRegistry.get(Idempotency.class), serviceRegistry.get(Messages.class), clock,
         new FindCartOperation(cartRepository), new LoadCartLinesOperation(cartRepository),
@@ -436,7 +451,8 @@ public class PosModule implements ERPModule {
         new MarkPostVoidOperation(returnRepository, serviceRegistry.get(AuditLog.class)),
         new LoadPastPriceLinesOperation(returnRepository), new FindPriceAdjustmentDaysOperation(returnRepository),
         serviceRegistry.get(DocumentNumbers.class), new ListQuotesOperation(cartRepository),
-        new ReleasePickupLinesOperation(customerOrderRepository), serviceRegistry.get(CustomersApi.class));
+        new ReleasePickupLinesOperation(customerOrderRepository), serviceRegistry.get(CustomersApi.class),
+        new NumberPaymentLinesOperation(cartRepository));
     AuditLog audit = serviceRegistry.get(AuditLog.class);
     PosPickupService pickups = new PosPickupService(serviceRegistry.get(UnitOfWorkFactory.class), tills, carts,
         serviceRegistry.get(CustomersApi.class), serviceRegistry.get(InventoryApi.class),
@@ -455,7 +471,7 @@ public class PosModule implements ERPModule {
         new LoadCompletionOperation(checkoutRepository), new LoadSessionAccountsOperation(sessionRepository),
         new CompleteCartOperation(checkoutRepository, audit), approvals,
         new LoadReturnOriginalsOperation(returnRepository), new LoadKeptByTenderOperation(returnRepository),
-        new SetPostedLinesOperation(returnRepository), serviceRegistry.get(CustomersApi.class),
+        serviceRegistry.get(CustomersApi.class),
         new LoadCartOrderOperation(customerOrderRepository),
         new InsertCustomerOrderOperation(customerOrderRepository, audit),
         new InsertCustomerOrderLinesOperation(customerOrderRepository),
@@ -473,51 +489,7 @@ public class PosModule implements ERPModule {
     new PosCartController(carts, checkout, catalog, pickups, changes, serviceRegistry.get(PermissionChecker.class))
         .register(routes);
 
-    entities.register(routes, TRANSACTIONS_PATH, PosTransaction.DEF, TRANSACTION, Action.READ);
-    entities.rules(PosTransaction.DEF, rules);
-    entities.layout(PosTransaction.DEF, RecordLayout.of(PosTransaction.DEF)
-        .section("general", 2, PosTransaction.STORE_ID, PosTransaction.REGISTER_ID, PosTransaction.SESSION_ID,
-            PosTransaction.STATUS, PosTransaction.OPENED_BY_EMPLOYEE_ID, PosTransaction.CUSTOMER_ID,
-            PosTransaction.SALES_STAFF_ID, PosTransaction.NOTE)
-        .section("quote", 2, PosTransaction.IS_QUOTE, PosTransaction.QUOTE_NO, PosTransaction.QUOTED_ON,
-            PosTransaction.QUOTED_AT, PosTransaction.QUOTED_BY_EMPLOYEE_ID)
-        .section("order", 2, PosTransaction.IS_ORDER, PosTransaction.CUSTOMER_ORDER_ID, PosTransaction.FULFILLMENT,
-            PosTransaction.REQUESTED_DATE, PosTransaction.DELIVERY_ADDRESS_LINE1,
-            PosTransaction.DELIVERY_ADDRESS_LINE2, PosTransaction.DELIVERY_CITY, PosTransaction.DELIVERY_PROVINCE_CODE,
-            PosTransaction.DELIVERY_POSTAL_CODE, PosTransaction.DELIVERY_COUNTRY_CODE,
-            PosTransaction.DEPOSIT_ORDER_ID, PosTransaction.ORDER_PAYMENT, PosTransaction.DEPOSIT_AMOUNT,
-            PosTransaction.DEPOSIT_APPROVED_BY_EMPLOYEE_ID, PosTransaction.PICKUP_ORDER_ID,
-            PosTransaction.PICKUP_TOTAL, PosTransaction.DEPOSIT_APPLIED, PosTransaction.CHANGE_ORDER_ID,
-            PosTransaction.CHANGE_REASON_CODE, PosTransaction.CHANGE_APPROVED_BY_EMPLOYEE_ID,
-            PosTransaction.CANCELLED_TOTAL, PosTransaction.DEPOSIT_REFUND, PosTransaction.TRANSFER_ORDER_ID,
-            PosTransaction.TRANSFER_AMOUNT)
-        .section("discount", 2, PosTransaction.DISCOUNT_PERCENT, PosTransaction.DISCOUNT_AMOUNT,
-            PosTransaction.DISCOUNT_REASON_CODE, PosTransaction.DISCOUNT_APPROVED_BY_EMPLOYEE_ID)
-        .section("totals", 2, PosTransaction.LINE_DISCOUNT_TOTAL, PosTransaction.ORDER_DISCOUNT_TOTAL,
-            PosTransaction.SUBTOTAL, PosTransaction.GST_AMOUNT, PosTransaction.HST_AMOUNT,
-            PosTransaction.QST_AMOUNT, PosTransaction.PST_AMOUNT, PosTransaction.TAX_TOTAL, PosTransaction.TOTAL)
-        .section("status", 2, PosTransaction.SUSPENDED_AT, PosTransaction.SUSPENDED_BY_EMPLOYEE_ID,
-            PosTransaction.VOIDED_AT, PosTransaction.VOIDED_BY_EMPLOYEE_ID, PosTransaction.VOID_REASON_CODE,
-            PosTransaction.VOID_NOTE, PosTransaction.VOID_APPROVED_BY_EMPLOYEE_ID, PosTransaction.POST_VOID_OF_ID,
-            PosTransaction.POST_VOID_REASON_CODE, PosTransaction.POST_VOID_APPROVED_BY_EMPLOYEE_ID)
-        .section("completion", 2, PosTransaction.RECEIPT_NO, PosTransaction.BUSINESS_DATE,
-            PosTransaction.COMPLETED_AT, PosTransaction.COMPLETED_BY_EMPLOYEE_ID, PosTransaction.INVOICED_CUSTOMER_ID,
-            PosTransaction.INVOICE_ID, PosTransaction.JOURNAL_ENTRY_ID, PosTransaction.REGISTER_ENTRY_ID)
-        .section("payment", 2, PosTransaction.PAID_AMOUNT, PosTransaction.CHANGE_GIVEN,
-            PosTransaction.CASH_ROUNDING));
-    entities.register(routes, TRANSACTION_LINES_PATH, PosTransactionLine.DEF, TRANSACTION, Action.READ);
-    // the reason pickers of the till's discounts and overrides (§32.5): enabled codes of their kind
-    reasonLookup(entities, PosTransaction.DEF, PosTransaction.DISCOUNT_REASON_CODE, ReasonKind.DISCOUNT);
-    // the cart's exemption picks among the enabled tax exemption types (§19.7)
-    entities.lookup(PosTransaction.DEF, PosTransaction.TAX_EXEMPTION_CODE, () -> TaxExemptionType.DEF,
-        TaxExemptionType.CODE.name(), Map.of());
-    reasonLookup(entities, PosTransactionLine.DEF, PosTransactionLine.DISCOUNT_REASON_CODE, ReasonKind.DISCOUNT);
-    reasonLookup(entities, PosTransactionLine.DEF, PosTransactionLine.PRICE_OVERRIDE_REASON_CODE,
-        ReasonKind.PRICE_OVERRIDE);
-    reasonLookup(entities, PosTransactionLine.DEF, PosTransactionLine.PRICE_DATE_REASON_CODE, ReasonKind.PAST_PRICE);
-    // payments (§33.5), read-only in the back office; the tenders' entries open their cart (§23.15 C12)
-    entities.register(routes, PAYMENTS_PATH, PosPayment.DEF, TRANSACTION, Action.READ);
-    entities.source(PosTransaction.DEF, CheckoutJournal.SOURCE);
+    registerTransactions(routes, serviceRegistry, activeCart, transaction);
 
     // receipts and the electronic journal (§33.14); the prints read-only in the back office
     PosReceiptService receipts = new PosReceiptService(serviceRegistry.get(UnitOfWorkFactory.class), tills,
@@ -578,6 +550,133 @@ public class PosModule implements ERPModule {
             PostedCustomerOrder.CANCELLED_TOTAL, PostedCustomerOrder.DEPOSIT_REFUNDED));
     entities.register(routes, POSTED_CUSTOMER_ORDER_LINES_PATH, PostedCustomerOrderLine.DEF, CUSTOMER_ORDER,
         Action.READ);
+  }
+
+  /**
+   * The carts in the back office, read-only: the live ones
+   * (/pos/active-carts) and the finished transactions (/pos/transactions),
+   * each a record with its FactBoxes: a cart with its lines, products and
+   * payments in one table, a transaction with its payments. Both tables are
+   * lists too.
+   */
+  private static void registerTransactions(Routes routes, ServiceRegistry serviceRegistry, Document activeCart,
+      Document transaction) {
+    EntityEndpoints entities = serviceRegistry.get(EntityEndpoints.class);
+    DocumentEndpoints documents = serviceRegistry.get(DocumentEndpoints.class);
+
+    documents.registerReadOnly(routes, CARTS_PATH, activeCart, TRANSACTION);
+    entities.register(routes, CART_LINES_PATH, PosCartLine.DEF, TRANSACTION, Action.READ);
+    entities.layout(PosCart.DEF, RecordLayout.of(PosCart.DEF)
+        .section("general", 2, PosCart.STORE_ID, PosCart.REGISTER_ID, PosCart.SESSION_ID, PosCart.STATUS,
+            PosCart.OPENED_BY_EMPLOYEE_ID, PosCart.CUSTOMER_ID, PosCart.SALES_STAFF_ID, PosCart.NOTE)
+        .section("quote", 2, PosCart.IS_QUOTE, PosCart.QUOTE_NO, PosCart.QUOTED_ON, PosCart.QUOTED_AT,
+            PosCart.QUOTED_BY_EMPLOYEE_ID)
+        .section("order", 2, PosCart.IS_ORDER, PosCart.FULFILLMENT, PosCart.REQUESTED_DATE,
+            PosCart.DELIVERY_ADDRESS_LINE1, PosCart.DELIVERY_ADDRESS_LINE2, PosCart.DELIVERY_CITY,
+            PosCart.DELIVERY_PROVINCE_CODE, PosCart.DELIVERY_POSTAL_CODE, PosCart.DELIVERY_COUNTRY_CODE,
+            PosCart.DEPOSIT_ORDER_ID, PosCart.ORDER_PAYMENT, PosCart.PICKUP_ORDER_ID, PosCart.PICKUP_TOTAL,
+            PosCart.DEPOSIT_APPLIED, PosCart.CHANGE_ORDER_ID, PosCart.CHANGE_REASON_CODE,
+            PosCart.CHANGE_APPROVED_BY_EMPLOYEE_ID, PosCart.CANCELLED_TOTAL, PosCart.DEPOSIT_REFUND,
+            PosCart.TRANSFER_ORDER_ID, PosCart.TRANSFER_AMOUNT)
+        .section("discount", 2, PosCart.DISCOUNT_PERCENT, PosCart.DISCOUNT_AMOUNT, PosCart.DISCOUNT_REASON_CODE,
+            PosCart.DISCOUNT_APPROVED_BY_EMPLOYEE_ID)
+        .section("status", 2, PosCart.SUSPENDED_AT, PosCart.SUSPENDED_BY_EMPLOYEE_ID, PosCart.POST_VOID_OF_ID,
+            PosCart.POST_VOID_REASON_CODE, PosCart.POST_VOID_APPROVED_BY_EMPLOYEE_ID)
+        .promoted(PosCart.STATUS, PosCart.REGISTER_ID, PosCart.CUSTOMER_ID)
+        .collection(PosCart.LINES_REL, c -> c
+            .columns(PosCartLine.LINE_KIND, PosCartLine.PRODUCT_ID, PosCartLine.DESCRIPTION, PosCartLine.QUANTITY,
+                PosCartLine.UNIT_OF_MEASURE_ID, PosCartLine.LIST_PRICE, PosCartLine.UNIT_PRICE,
+                PosCartLine.DISCOUNT_PERCENT, PosCartLine.DISCOUNT_AMOUNT, PosCartLine.ORDER_DISCOUNT_AMOUNT,
+                PosCartLine.LINE_AMOUNT, PosCartLine.TAX_AMOUNT, PosCartLine.PAYMENT_AMOUNT,
+                PosCartLine.PAYMENT_STATUS, PosCartLine.PAYMENT_REFERENCE, PosCartLine.CARD_LAST4,
+                PosCartLine.TAKEN_BY_EMPLOYEE_ID, PosCartLine.SALES_STAFF_ID, PosCartLine.APPROVED_BY_EMPLOYEE_ID)
+            .footerSum(PosCartLine.LINE_AMOUNT, PosCartLine.TAX_AMOUNT))
+        .summary(PosCart.LINE_DISCOUNT_TOTAL, PosCart.ORDER_DISCOUNT_TOTAL, PosCart.SUBTOTAL, PosCart.GST_AMOUNT,
+            PosCart.HST_AMOUNT, PosCart.QST_AMOUNT, PosCart.PST_AMOUNT, PosCart.TAX_TOTAL, PosCart.TOTAL));
+    customerFactBoxes(entities, PosCart.DEF, PosCart.CUSTOMER_ID);
+
+    documents.registerReadOnly(routes, TRANSACTIONS_PATH, transaction, TRANSACTION);
+    entities.register(routes, PAYMENTS_PATH, PosPayment.DEF, TRANSACTION, Action.READ);
+    entities.layout(PosTransaction.DEF, RecordLayout.of(PosTransaction.DEF)
+        .section("general", 2, PosTransaction.STORE_ID, PosTransaction.REGISTER_ID, PosTransaction.SESSION_ID,
+            PosTransaction.STATUS, PosTransaction.OPENED_BY_EMPLOYEE_ID, PosTransaction.CUSTOMER_ID,
+            PosTransaction.SALES_STAFF_ID, PosTransaction.NOTE)
+        .section("completion", 2, PosTransaction.RECEIPT_NO, PosTransaction.BUSINESS_DATE,
+            PosTransaction.COMPLETED_AT, PosTransaction.COMPLETED_BY_EMPLOYEE_ID, PosTransaction.INVOICED_CUSTOMER_ID,
+            PosTransaction.INVOICE_ID, PosTransaction.JOURNAL_ENTRY_ID, PosTransaction.REGISTER_ENTRY_ID)
+        .section("payment", 2, PosTransaction.PAID_AMOUNT, PosTransaction.CHANGE_GIVEN,
+            PosTransaction.CASH_ROUNDING, PosTransaction.ON_ACCOUNT_AMOUNT, PosTransaction.ACCOUNT_DUE_DATE,
+            PosTransaction.ACCOUNT_PAYMENT)
+        .section("status", 2, PosTransaction.VOIDED_AT, PosTransaction.VOIDED_BY_EMPLOYEE_ID,
+            PosTransaction.VOID_REASON_CODE, PosTransaction.VOID_NOTE, PosTransaction.VOID_APPROVED_BY_EMPLOYEE_ID,
+            PosTransaction.POST_VOID_OF_ID, PosTransaction.POST_VOID_REASON_CODE,
+            PosTransaction.POST_VOID_APPROVED_BY_EMPLOYEE_ID, PosTransaction.SUSPENDED_AT,
+            PosTransaction.SUSPENDED_BY_EMPLOYEE_ID)
+        .section("quote", 2, PosTransaction.IS_QUOTE, PosTransaction.QUOTE_NO, PosTransaction.QUOTED_ON,
+            PosTransaction.QUOTED_AT, PosTransaction.QUOTED_BY_EMPLOYEE_ID)
+        .section("order", 2, PosTransaction.IS_ORDER, PosTransaction.CUSTOMER_ORDER_ID, PosTransaction.FULFILLMENT,
+            PosTransaction.REQUESTED_DATE, PosTransaction.DELIVERY_ADDRESS_LINE1,
+            PosTransaction.DELIVERY_ADDRESS_LINE2, PosTransaction.DELIVERY_CITY, PosTransaction.DELIVERY_PROVINCE_CODE,
+            PosTransaction.DELIVERY_POSTAL_CODE, PosTransaction.DELIVERY_COUNTRY_CODE,
+            PosTransaction.DEPOSIT_ORDER_ID, PosTransaction.ORDER_PAYMENT, PosTransaction.DEPOSIT_AMOUNT,
+            PosTransaction.DEPOSIT_APPROVED_BY_EMPLOYEE_ID, PosTransaction.PICKUP_ORDER_ID,
+            PosTransaction.PICKUP_TOTAL, PosTransaction.DEPOSIT_APPLIED, PosTransaction.CHANGE_ORDER_ID,
+            PosTransaction.CHANGE_REASON_CODE, PosTransaction.CHANGE_APPROVED_BY_EMPLOYEE_ID,
+            PosTransaction.CANCELLED_TOTAL, PosTransaction.DEPOSIT_REFUND, PosTransaction.TRANSFER_ORDER_ID,
+            PosTransaction.TRANSFER_AMOUNT)
+        .section("discount", 2, PosTransaction.DISCOUNT_PERCENT, PosTransaction.DISCOUNT_AMOUNT,
+            PosTransaction.DISCOUNT_REASON_CODE, PosTransaction.DISCOUNT_APPROVED_BY_EMPLOYEE_ID)
+        .promoted(PosTransaction.RECEIPT_NO, PosTransaction.STATUS, PosTransaction.BUSINESS_DATE,
+            PosTransaction.INVOICED_CUSTOMER_ID)
+        .collection(PosTransaction.PAYMENTS_REL, c -> c
+            .columns(PosPayment.PAYMENT_NO, PosPayment.TENDER_TYPE_ID, PosPayment.AMOUNT, PosPayment.STATUS,
+                PosPayment.REFERENCE, PosPayment.BANK, PosPayment.CARD_LAST4, PosPayment.EMPLOYEE_ID,
+                PosPayment.APPROVED_BY_EMPLOYEE_ID, PosPayment.VOIDED_AT, PosPayment.VOIDED_BY_EMPLOYEE_ID))
+        .summary(PosTransaction.LINE_DISCOUNT_TOTAL, PosTransaction.ORDER_DISCOUNT_TOTAL, PosTransaction.SUBTOTAL,
+            PosTransaction.GST_AMOUNT, PosTransaction.HST_AMOUNT, PosTransaction.QST_AMOUNT,
+            PosTransaction.PST_AMOUNT, PosTransaction.TAX_TOTAL, PosTransaction.TOTAL,
+            PosTransaction.RETURNED_TOTAL, PosTransaction.ADJUSTED_TOTAL));
+    customerFactBoxes(entities, PosTransaction.DEF, PosTransaction.INVOICED_CUSTOMER_ID);
+    // what it links: its invoice's lines, and every document and entry it made (its sales register entry's)
+    entities.factbox(PosTransaction.DEF, FactBox.list("products", Link.toList(PostedSalesInvoiceLine.DEF.name())
+        .where(PostedSalesInvoiceLine.INVOICE_ID.name(), Operator.EQUALS, Link.row(PosTransaction.INVOICE_ID.name())))
+        .columns(PostedSalesInvoiceLine.PRODUCT_ID.name(), PostedSalesInvoiceLine.DESCRIPTION.name(),
+            PostedSalesInvoiceLine.QUANTITY.name(), PostedSalesInvoiceLine.LINE_AMOUNT.name()).limit(10));
+    entities.factbox(PosTransaction.DEF, FactBox.list("documents", Link.toList(SalesRegisterLink.DEF.name())
+        .where(SalesRegisterLink.ENTRY_ID.name(), Operator.EQUALS,
+            Link.row(PosTransaction.REGISTER_ENTRY_ID.name())))
+        .columns(SalesRegisterLink.KIND.name(), SalesRegisterLink.TARGET_NO.name()).limit(10));
+    entities.factbox(PosTransaction.DEF, FactBox.list("receiptPrints", Link.toList(PosReceiptPrint.DEF.name())
+        .where(PosReceiptPrint.TRANSACTION_ID.name(), Operator.EQUALS, Link.row("id")))
+        .columns(PosReceiptPrint.PRINT_NO.name(), PosReceiptPrint.KIND.name(), PosReceiptPrint.IS_COPY.name(),
+            "createdAt"));
+    // the tenders' entries open their transaction (§23.15 C12)
+    entities.source(PosTransaction.DEF, CheckoutJournal.SOURCE);
+    // a finished one keeps its cart's history: same id, moved (§35.9)
+    entities.historyAlso(PosTransaction.DEF, PosCart.DEF);
+    entities.historyAlso(PosPayment.DEF, PosCartLine.DEF);
+    // a cart open before V47 began its history as a transaction
+    entities.historyAlso(PosCart.DEF, PosTransaction.DEF);
+
+    // the reason pickers of the till's discounts and overrides (§32.5): enabled codes of their kind
+    reasonLookup(entities, PosCart.DEF, PosCart.DISCOUNT_REASON_CODE, ReasonKind.DISCOUNT);
+    reasonLookup(entities, PosTransaction.DEF, PosTransaction.DISCOUNT_REASON_CODE, ReasonKind.DISCOUNT);
+    // the cart's exemption picks among the enabled tax exemption types (§19.7)
+    entities.lookup(PosCart.DEF, PosCart.TAX_EXEMPTION_CODE, () -> TaxExemptionType.DEF,
+        TaxExemptionType.CODE.name(), Map.of());
+    entities.lookup(PosTransaction.DEF, PosTransaction.TAX_EXEMPTION_CODE, () -> TaxExemptionType.DEF,
+        TaxExemptionType.CODE.name(), Map.of());
+    reasonLookup(entities, PosCartLine.DEF, PosCartLine.DISCOUNT_REASON_CODE, ReasonKind.DISCOUNT);
+    reasonLookup(entities, PosCartLine.DEF, PosCartLine.PRICE_OVERRIDE_REASON_CODE, ReasonKind.PRICE_OVERRIDE);
+    reasonLookup(entities, PosCartLine.DEF, PosCartLine.PRICE_DATE_REASON_CODE, ReasonKind.PAST_PRICE);
+  }
+
+  /** The customer's balance and sales beside the record, as beside an invoice. */
+  private static void customerFactBoxes(EntityEndpoints entities, EntityDefinition<?> entity, Field<?, ?> customer) {
+    entities.factbox(entity, FactBox.report("customerBalance", Link.toReport("salesCustomerBalance")
+        .param("customerId", Link.row(customer.name()))));
+    entities.factbox(entity, FactBox.report("customerStatistics", Link.toReport("salesCustomerStatistics")
+        .param("customerId", Link.row(customer.name()))));
   }
 
   /** The codes of that kind; /meta keeps the picker to enabled ones, as for every lookup. */

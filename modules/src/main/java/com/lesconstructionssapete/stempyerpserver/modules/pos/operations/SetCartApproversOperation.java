@@ -7,7 +7,7 @@ import java.util.Map;
 
 import com.lesconstructionssapete.stempyerpserver.modules.Operation;
 import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCartRepository;
-import com.lesconstructionssapete.stempyerpserver.modules.pos.PosTransaction;
+import com.lesconstructionssapete.stempyerpserver.modules.pos.PosCart;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditEntry;
 import com.lesconstructionssapete.stempyerpserver.platform.audit.AuditLog;
 import com.lesconstructionssapete.stempyerpserver.platform.db.UnitOfWork;
@@ -55,7 +55,7 @@ public class SetCartApproversOperation implements Operation<SetCartApproversOper
       Map<String, FieldChange> changes = new LinkedHashMap<>();
       changes.put("approvedByEmployeeId", new FieldChange(null, String.valueOf(in.approverId())));
       changes.put("approved", new FieldChange(null, String.join(", ", in.approved())));
-      audit.record(uow, new AuditEntry(PosTransaction.DEF.name(), in.transactionId(), in.companyId(), "APPROVED",
+      audit.record(uow, new AuditEntry(PosCart.DEF.name(), in.transactionId(), in.companyId(), "APPROVED",
           in.userId(), in.requestId(), in.at(), changes));
     }
     return null;

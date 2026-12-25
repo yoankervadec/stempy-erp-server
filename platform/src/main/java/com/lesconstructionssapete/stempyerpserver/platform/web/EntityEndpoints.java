@@ -1093,7 +1093,16 @@ public final class EntityEndpoints {
    */
   void enforceRules(UnitOfWork uow, EntityDefinition<?> entity, long id, Set<String> changedFields,
       RequestContext rc, boolean deleting) {
-    RecordRules rules = catalog.forEntity(entity).map(Resource::rules).orElse(null);
+    enforceRules(uow, entity, id, changedFields, rc, deleting,
+        catalog.forEntity(entity).map(Resource::rules).orElse(null));
+  }
+
+  /**
+   * The same under {@code rules}, not the resource's: a document its module
+   * writes while its resource is read-only (a live cart, §33.4).
+   */
+  void enforceRules(UnitOfWork uow, EntityDefinition<?> entity, long id, Set<String> changedFields,
+      RequestContext rc, boolean deleting, RecordRules rules) {
     if (rules == null) {
       return;
     }

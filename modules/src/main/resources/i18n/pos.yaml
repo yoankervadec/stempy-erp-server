@@ -685,81 +685,6 @@ posTransaction.field.receiptPrints:
   en: Receipts printed
   fr: Reçus imprimés
 
-posTransactionLine:
-  en: POS transaction lines
-  fr: Lignes de transaction PDV
-posTransactionLine.one:
-  en: POS transaction line
-  fr: Ligne de transaction PDV
-posTransactionLine.field.transactionId:
-  en: Transaction
-  fr: Transaction
-posTransactionLine.field.lineNo:
-  en: "Line"
-  fr: "Ligne"
-posTransactionLine.field.lineKind:
-  en: Kind
-  fr: Type
-posTransactionLine.field.productId:
-  en: Product
-  fr: Produit
-posTransactionLine.field.barcode:
-  en: Barcode
-  fr: Code-barres
-posTransactionLine.field.description:
-  en: Description
-  fr: Description
-posTransactionLine.field.quantity:
-  en: Quantity
-  fr: Quantité
-posTransactionLine.field.unitOfMeasureId:
-  en: Unit
-  fr: Unité
-posTransactionLine.field.unitQuantity:
-  en: Unit quantity
-  fr: Quantité de l'unité
-posTransactionLine.field.stockQuantity:
-  en: Stock quantity
-  fr: Quantité en stock
-posTransactionLine.field.priceUnitPrice:
-  en: Price per price unit
-  fr: Prix par unité de prix
-posTransactionLine.field.listPrice:
-  en: List price
-  fr: Prix courant
-posTransactionLine.field.unitPrice:
-  en: Unit price
-  fr: Prix unitaire
-posTransactionLine.field.priceOverrideReasonCode:
-  en: Price override reason
-  fr: Motif du changement de prix
-posTransactionLine.field.discountPercent:
-  en: Discount (%)
-  fr: Remise (%)
-posTransactionLine.field.discountAmount:
-  en: Discount amount
-  fr: Montant de la remise
-posTransactionLine.field.discountReasonCode:
-  en: Discount reason
-  fr: Motif de la remise
-posTransactionLine.field.orderDiscountAmount:
-  en: Share of the transaction discount
-  fr: Part de la remise sur la transaction
-posTransactionLine.field.approvedByEmployeeId:
-  en: Approved by
-  fr: Approuvé par
-posTransactionLine.field.taxCategoryCode:
-  en: Tax category
-  fr: Catégorie de taxe
-posTransactionLine.field.lineAmount:
-  en: Amount
-  fr: Montant
-posTransactionLine.field.taxAmount:
-  en: Tax
-  fr: Taxe
-posTransactionLine.field.salesStaffId:
-  en: Sales staff
-  fr: Vendeur
 
 error.CART_ALREADY_OPEN:
   fr: "Cette caisse a déjà une transaction ouverte : mettez-la en attente ou annulez-la d'abord"
@@ -812,48 +737,6 @@ enum.PaymentStatus.VOIDED:
   en: Voided
   fr: Annulé
 
-posPayment:
-  en: POS payments
-  fr: Paiements PDV
-posPayment.one:
-  en: POS payment
-  fr: Paiement PDV
-posPayment.field.transactionId:
-  en: Transaction
-  fr: Transaction
-posPayment.field.paymentNo:
-  en: Payment no.
-  fr: No de paiement
-posPayment.field.tenderTypeId:
-  en: Tender type
-  fr: Mode de paiement
-posPayment.field.amount:
-  en: Amount
-  fr: Montant
-posPayment.field.reference:
-  en: Reference
-  fr: Référence
-posPayment.field.bank:
-  en: Bank
-  fr: Banque
-posPayment.field.cardLast4:
-  en: Card last 4
-  fr: 4 derniers chiffres de la carte
-posPayment.field.status:
-  en: Status
-  fr: Statut
-posPayment.field.terminalMessage:
-  en: Terminal message
-  fr: Message du terminal
-posPayment.field.employeeId:
-  en: Taken by
-  fr: Reçu par
-posPayment.field.voidedAt:
-  en: Voided at
-  fr: Annulé le
-posPayment.field.voidedByEmployeeId:
-  en: Voided by
-  fr: Annulé par
 
 error.PAYMENT_PENDING:
   fr: "Un paiement par carte est sur le terminal : attendez-le ou annulez-le"
@@ -1069,18 +952,6 @@ error.NOT_COMPLETED:
 enum.LineKind.RETURN:
   en: Return
   fr: Retour
-posTransactionLine.field.returnOfLineId:
-  en: Line returned
-  fr: Ligne retournée
-posTransactionLine.field.locationId:
-  en: Returned to
-  fr: Retourné à
-posTransactionLine.field.postedLineId:
-  en: Posted line
-  fr: Ligne reportée
-posPayment.field.approvedByEmployeeId:
-  en: Refund approved by
-  fr: Remboursement approuvé par
 
 error.NOT_RETURNABLE:
   fr: "Ce n'est pas une ligne d'une vente terminée"
@@ -1110,15 +981,6 @@ error.REFUND_EXCEEDS_DUE:
 enum.LineKind.PRICE_ADJUSTMENT:
   en: Price adjustment
   fr: Ajustement de prix
-posTransactionLine.field.priceDate:
-  en: Price of
-  fr: Prix du
-posTransactionLine.field.priceDateReasonCode:
-  en: Past price reason
-  fr: Raison du prix passé
-posTransactionLine.field.priceDateApprovedByEmployeeId:
-  en: Past price approved by
-  fr: Prix passé approuvé par
 
 error.PRICE_ADJUSTMENT_EXPIRED:
   fr: "Le reçu {receiptNo} a plus de {days} jours : son prix n'est plus ajusté"
@@ -1157,9 +1019,6 @@ posTransaction.field.quotedByEmployeeId:
 posTransaction.field.quotedOn:
   en: Quote date
   fr: Date de la soumission
-posTransactionLine.field.quotedOn:
-  en: Quoted on
-  fr: Prix soumis le
 error.CART_IS_QUOTE:
   fr: "Cette transaction est une soumission : enregistrez-la, ou repassez-la en vente pour la payer"
 error.NOT_A_QUOTE:
@@ -1857,9 +1716,6 @@ posTransaction.field.changeOpenTotal:
 posTransaction.field.changeDepositsHeld:
   en: Deposits held
   fr: Acomptes détenus
-posTransactionLine.field.replacesOrderLineId:
-  en: Replaces order line
-  fr: Remplace la ligne de commande
 posCustomerOrderLine.field.addedTransactionId:
   en: Added by cart
   fr: Ajoutée par le panier
@@ -1878,3 +1734,426 @@ error.NOT_A_LINE_OF_THE_CHANGE:
   fr: "Cette ligne n'est pas une ligne de la commande remplacée par ce panier"
 error.REASON_REQUIRED:
   fr: "Les lignes annulées demandent une raison : choisissez la modification de nouveau avec une raison"
+
+# ---- the live carts, the payments among the lines (§33.4, §33.5) ----
+
+posCart:
+  en: Active carts
+  fr: Paniers en cours
+posCart.one:
+  en: Active cart
+  fr: Panier en cours
+posCart.section.general:
+  en: General
+  fr: Général
+posCart.section.status:
+  en: Suspended, post-void
+  fr: Mise en attente, annulation après coup
+posCart.section.discount:
+  en: Discount
+  fr: Remise
+posCart.field.storeId:
+  en: Store
+  fr: Magasin
+posCart.field.registerId:
+  en: Register
+  fr: Caisse
+posCart.field.sessionId:
+  en: Drawer session
+  fr: Session de caisse
+posCart.field.status:
+  en: Status
+  fr: Statut
+posCart.field.openedByEmployeeId:
+  en: Started by
+  fr: Commencée par
+posCart.field.customerId:
+  en: Customer
+  fr: Client
+posCart.field.salesStaffId:
+  en: Sales staff
+  fr: Vendeur
+posCart.field.currencyId:
+  en: Currency
+  fr: Devise
+posCart.field.placeOfSupply:
+  en: Place of supply
+  fr: Lieu de fourniture
+posCart.field.locationId:
+  en: Location
+  fr: Emplacement
+posCart.field.note:
+  en: Note
+  fr: Note
+posCart.field.discountPercent:
+  en: Discount (%)
+  fr: Remise (%)
+posCart.field.discountAmount:
+  en: Discount amount
+  fr: Montant de la remise
+posCart.field.discountReasonCode:
+  en: Discount reason
+  fr: Motif de la remise
+posCart.field.discountApprovedByEmployeeId:
+  en: Discount approved by
+  fr: Remise approuvée par
+posCart.field.lineDiscountTotal:
+  en: Line discounts
+  fr: Remises sur les lignes
+posCart.field.orderDiscountTotal:
+  en: Transaction discount
+  fr: Remise sur la transaction
+posCart.field.subtotal:
+  en: Subtotal
+  fr: Sous-total
+posCart.field.gstAmount:
+  en: GST
+  fr: TPS
+posCart.field.hstAmount:
+  en: HST
+  fr: TVH
+posCart.field.qstAmount:
+  en: QST
+  fr: TVQ
+posCart.field.pstAmount:
+  en: PST
+  fr: TVP
+posCart.field.taxTotal:
+  en: Taxes
+  fr: Taxes
+posCart.field.total:
+  en: Total
+  fr: Total
+posCart.field.suspendedAt:
+  en: Suspended at
+  fr: Mise en attente le
+posCart.field.suspendedByEmployeeId:
+  en: Suspended by
+  fr: Mise en attente par
+posCart.field.lines:
+  en: Lines
+  fr: Lignes
+posCart.field.postVoidOfId:
+  en: Post-void of
+  fr: Annulation après coup de
+posCart.field.postVoidReasonCode:
+  en: Post-void reason
+  fr: Motif de l'annulation après coup
+posCart.field.postVoidApprovedByEmployeeId:
+  en: Post-void approved by
+  fr: Annulation après coup approuvée par
+posCart.field.receiptPrints:
+  en: Receipts printed
+  fr: Reçus imprimés
+posCart.field.accountPayment:
+  en: Payment on account
+  fr: Paiement au compte
+posCart.field.taxExemptionCode:
+  en: Tax exemption
+  fr: Exemption de taxe
+posCart.field.taxExemptionNumber:
+  en: Certificate number
+  fr: Numéro du certificat
+posCart.field.taxExemptionHolder:
+  en: Certificate holder
+  fr: Détenteur du certificat
+posCart.section.quote:
+  en: Quote
+  fr: Soumission
+posCart.field.isQuote:
+  en: Quote
+  fr: Soumission
+posCart.field.quoteNo:
+  en: Quote no.
+  fr: No de soumission
+posCart.field.quotedAt:
+  en: Quoted at
+  fr: Soumise le
+posCart.field.quotedByEmployeeId:
+  en: Quoted by
+  fr: Soumise par
+posCart.field.quotedOn:
+  en: Quote date
+  fr: Date de la soumission
+posCart.section.order:
+  en: Customer order
+  fr: Commande client
+posCart.field.isOrder:
+  en: Customer order
+  fr: Commande client
+posCart.field.fulfillment:
+  en: Fulfillment
+  fr: Livraison
+posCart.field.requestedDate:
+  en: Requested date
+  fr: Date demandée
+posCart.field.deliveryAddressLine1:
+  en: Delivery address
+  fr: Adresse de livraison
+posCart.field.deliveryAddressLine2:
+  en: Delivery address (line 2)
+  fr: Adresse de livraison (ligne 2)
+posCart.field.deliveryCity:
+  en: Delivery city
+  fr: Ville de livraison
+posCart.field.deliveryProvinceCode:
+  en: Delivery province
+  fr: Province de livraison
+posCart.field.deliveryPostalCode:
+  en: Delivery postal code
+  fr: Code postal de livraison
+posCart.field.deliveryCountryCode:
+  en: Delivery country
+  fr: Pays de livraison
+posCart.field.depositOrderId:
+  en: Order paid on
+  fr: Commande payée
+posCart.field.orderPayment:
+  en: Payment on the order
+  fr: Paiement sur la commande
+posCart.field.pickupOrderId:
+  en: Order picked up
+  fr: Commande cueillie
+posCart.field.pickupTotal:
+  en: Invoiced
+  fr: Facturé
+posCart.field.depositApplied:
+  en: Deposits applied
+  fr: Acomptes appliqués
+posCart.field.changeOrderId:
+  en: Order changed
+  fr: Commande modifiée
+posCart.field.changeReasonCode:
+  en: Change reason
+  fr: Raison de la modification
+posCart.field.changeApprovedByEmployeeId:
+  en: Change approved by
+  fr: Modification approuvée par
+posCart.field.cancelledTotal:
+  en: Cancelled
+  fr: Annulé
+posCart.field.depositRefund:
+  en: Deposit refunded
+  fr: Acompte remboursé
+posCart.field.transferOrderId:
+  en: Deposit transferred to
+  fr: Acompte transféré à
+posCart.field.transferAmount:
+  en: Deposit transferred
+  fr: Acompte transféré
+posCart.field.changeOpenTotal:
+  en: Open lines left
+  fr: Lignes ouvertes restantes
+posCart.field.changeDepositsHeld:
+  en: Deposits held
+  fr: Acomptes détenus
+posCartLine:
+  en: Active cart lines
+  fr: Lignes de paniers en cours
+posCartLine.one:
+  en: Active cart line
+  fr: Ligne de panier en cours
+posCartLine.field.transactionId:
+  en: Transaction
+  fr: Transaction
+posCartLine.field.lineNo:
+  en: "Line"
+  fr: "Ligne"
+posCartLine.field.lineKind:
+  en: Kind
+  fr: Type
+posCartLine.field.productId:
+  en: Product
+  fr: Produit
+posCartLine.field.barcode:
+  en: Barcode
+  fr: Code-barres
+posCartLine.field.description:
+  en: Description
+  fr: Description
+posCartLine.field.quantity:
+  en: Quantity
+  fr: Quantité
+posCartLine.field.unitOfMeasureId:
+  en: Unit
+  fr: Unité
+posCartLine.field.unitQuantity:
+  en: Unit quantity
+  fr: Quantité de l'unité
+posCartLine.field.stockQuantity:
+  en: Stock quantity
+  fr: Quantité en stock
+posCartLine.field.priceUnitPrice:
+  en: Price per price unit
+  fr: Prix par unité de prix
+posCartLine.field.listPrice:
+  en: List price
+  fr: Prix courant
+posCartLine.field.unitPrice:
+  en: Unit price
+  fr: Prix unitaire
+posCartLine.field.priceOverrideReasonCode:
+  en: Price override reason
+  fr: Motif du changement de prix
+posCartLine.field.discountPercent:
+  en: Discount (%)
+  fr: Remise (%)
+posCartLine.field.discountAmount:
+  en: Discount amount
+  fr: Montant de la remise
+posCartLine.field.discountReasonCode:
+  en: Discount reason
+  fr: Motif de la remise
+posCartLine.field.orderDiscountAmount:
+  en: Share of the transaction discount
+  fr: Part de la remise sur la transaction
+posCartLine.field.approvedByEmployeeId:
+  en: Approved by
+  fr: Approuvé par
+posCartLine.field.taxCategoryCode:
+  en: Tax category
+  fr: Catégorie de taxe
+posCartLine.field.lineAmount:
+  en: Amount
+  fr: Montant
+posCartLine.field.taxAmount:
+  en: Tax
+  fr: Taxe
+posCartLine.field.salesStaffId:
+  en: Sales staff
+  fr: Vendeur
+posCartLine.field.returnOfLineId:
+  en: Line returned
+  fr: Ligne retournée
+posCartLine.field.locationId:
+  en: Returned to
+  fr: Retourné à
+posCartLine.field.priceDate:
+  en: Price of
+  fr: Prix du
+posCartLine.field.priceDateReasonCode:
+  en: Past price reason
+  fr: Raison du prix passé
+posCartLine.field.priceDateApprovedByEmployeeId:
+  en: Past price approved by
+  fr: Prix passé approuvé par
+posCartLine.field.quotedOn:
+  en: Quoted on
+  fr: Prix soumis le
+posCartLine.field.replacesOrderLineId:
+  en: Replaces order line
+  fr: Remplace la ligne de commande
+posCartLine.field.paymentNo:
+  en: Payment no.
+  fr: No de paiement
+posCartLine.field.tenderTypeId:
+  en: Tender type
+  fr: Mode de paiement
+posCartLine.field.paymentAmount:
+  en: Payment
+  fr: Paiement
+posCartLine.field.paymentReference:
+  en: Reference
+  fr: Référence
+posCartLine.field.paymentBank:
+  en: Bank
+  fr: Banque
+posCartLine.field.cardLast4:
+  en: Card last 4
+  fr: 4 derniers chiffres de la carte
+posCartLine.field.paymentStatus:
+  en: Payment status
+  fr: Statut du paiement
+posCartLine.field.terminalMessage:
+  en: Terminal message
+  fr: Message du terminal
+posCartLine.field.takenByEmployeeId:
+  en: Payment taken by
+  fr: Paiement reçu par
+posCartLine.field.voidedAt:
+  en: Payment voided at
+  fr: Paiement annulé le
+posCartLine.field.voidedByEmployeeId:
+  en: Payment voided by
+  fr: Paiement annulé par
+enum.LineKind.PAYMENT:
+  en: Payment
+  fr: Paiement
+posCart.factbox.customerBalance:
+  en: Customer balance
+  fr: Solde du client
+posCart.factbox.customerStatistics:
+  en: Customer statistics
+  fr: Statistiques du client
+posTransaction.factbox.customerBalance:
+  en: Customer balance
+  fr: Solde du client
+posTransaction.factbox.customerStatistics:
+  en: Customer statistics
+  fr: Statistiques du client
+posTransaction.factbox.receiptPrints:
+  en: Receipt prints
+  fr: Impressions du reçu
+posPayment:
+  en: POS payments
+  fr: Paiements PDV
+posPayment.one:
+  en: POS payment
+  fr: Paiement PDV
+posPayment.field.transactionId:
+  en: Transaction
+  fr: Transaction
+posPayment.field.paymentNo:
+  en: Payment no.
+  fr: No de paiement
+posPayment.field.tenderTypeId:
+  en: Tender type
+  fr: Mode de paiement
+posPayment.field.amount:
+  en: Amount
+  fr: Montant
+posPayment.field.reference:
+  en: Reference
+  fr: Référence
+posPayment.field.bank:
+  en: Bank
+  fr: Banque
+posPayment.field.cardLast4:
+  en: Card last 4
+  fr: 4 derniers chiffres de la carte
+posPayment.field.status:
+  en: Status
+  fr: Statut
+posPayment.field.terminalMessage:
+  en: Terminal message
+  fr: Message du terminal
+posPayment.field.employeeId:
+  en: Taken by
+  fr: Reçu par
+posPayment.field.voidedAt:
+  en: Voided at
+  fr: Annulé le
+posPayment.field.voidedByEmployeeId:
+  en: Voided by
+  fr: Annulé par
+posPayment.field.approvedByEmployeeId:
+  en: Refund approved by
+  fr: Remboursement approuvé par
+posTransaction.field.lineCount:
+  en: Product lines
+  fr: Lignes de produits
+posTransaction.field.returnedTotal:
+  en: Returned
+  fr: Retourné
+posTransaction.field.adjustedTotal:
+  en: Price adjustments
+  fr: Ajustements de prix
+posTransaction.field.linesApproved:
+  en: Lines approved
+  fr: Lignes approuvées
+posTransaction.factbox.products:
+  en: Products sold
+  fr: Produits vendus
+posTransaction.factbox.documents:
+  en: Linked entries
+  fr: Écritures liées
